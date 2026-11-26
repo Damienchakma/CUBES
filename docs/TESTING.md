@@ -1,0 +1,117 @@
+# Testing
+
+## Current result
+
+The current tree was validated on Windows 11 x86_64 on 2026-11-26:
+
+```text
+cargo fmt --all -- --check                                      PASS
+cargo check --workspace --all-targets                           PASS
+cargo test --workspace --no-fail-fast                           PASS (59 tests)
+cargo clippy --workspace --all-targets -- -D warnings           PASS
+cargo run --release -p vela-bench -- ... --backend vulkan       PASS
+```
+
+The Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames. A
+windowed runtime smoke run selected the RTX 3060 Ti and logged scene draw metrics.
+
+## Prerequisites
+
+- Rust stable 1.95 or newer (validation used 1.100.0).
+- A GPU and driver supported by wgpu. Vulkan is the current verified path.
+- On Linux/BSD, the Gilrs gamepad backend additionally needs `pkg-config` and `libudev` development
+  files.
+
+```bash
+cargo --version
+rustc --version
+```
+
+## Automated test layers
+
+| Layer | Location | Coverage |
+|---|---|---|
+| Core unit tests | `crates/vela-core/src/project.rs` | Project creation, defaults, legacy manifests, sandbox paths |
+| Input unit tests | `crates/vela-input/src/lib.rs` | Serialization, canonical keyboard names, aggregate edge/held state, axis/deadzone, mouse delta, validation/rebind conflicts |
+| Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene |
+| Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
+| Platform unit tests | `crates/vela-platform/src/lib.rs` | Quality policy for detected hardware classes |
+| Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Picking, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore |
+| Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
+| Scripting test | `crates/vela-scripting/src/lib.rs` | Lua lifecycle hooks |
+| MCP integration test | `crates/vela-mcp/tests/stdio.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection |
+| Asset test | `crates/vela-assets/src/lib.rs` | Import copy and checksum |
+| ECS tests | `crates/vela-ecs/src/lib.rs` | Sparse lookup, generation reuse, component round trip |
+
+Run one package while iterating:
+
+```bash
+cargo test -p vela-input
+cargo test -p vela-renderer
+cargo test -p vela-mcp --test stdio
+```
+
+Run the complete suite:
+
+```bash
+cargo test --workspace --no-fail-fast
+```
+
+`--no-fail-fast` is intentional for milestone validation: one broken package must not hide failures
+in the remaining workspace crates.
+
+## Manual checks
+
+These checks complement, rather than replace, automated coverage.
+
+### Editor
+
+1. Open/create a project and confirm the scene hierarchy, inspector, assets, console, and profiler.
+2. Change `render.uiScale` in the manifest, reopen the project, and confirm the editor UI scale
+   refreshes without restarting the application.
+3. Change Object and World inspector values; confirm the viewport updates.
+4. Edit sky/ambient/exposure/tone mapping/fog; confirm one gesture creates one undo entry and undo
+   and redo restore the environment.
+5. Toggle the directional light's `Cast shadows` option and confirm the shadow pass changes.
+6. Move/rotate/scale an entity and verify the scene remains dirty until saved.
+7. Enter play mode; confirm editor panels, grid, gizmos, and selection highlighting disappear and the
+   scene camera is used.
+8. Stop play mode and confirm the edited scene is restored.
+
+### Runtime and input
+
+1. Launch a project whose camera controller is `FirstPerson`.
+2. Confirm WASD moves relative to camera yaw and the mouse changes yaw/pitch.
+3. Confirm Arrow keys/right stick can look and the left stick can move.
+4. Press Escape and confirm the cursor is released; click and confirm it is confined again.
+5. Focus the window with a key held, move focus away, and confirm the key does not remain stuck.
+6. With a physical controller available, verify button edges, stick deadzone, diagonal normalization,
+   reconnect/disconnect, and that the correct controller is active.
+
+### Rendering
+
+1. Confirm the procedural sky, horizon, sun, ambient response, fog, and tone mapping in the editor.
+2. Enable/disable `cast_shadow` on a directional light and inspect receivers from multiple angles.
+3. Run the benchmark and save raw JSON before interpreting it.
+
+## Platform matrix
+
+| Platform | Current build | Current run | Current automated tests | Notes |
+|---|---|---|---|---|
+| Windows 11 x86_64 | Yes | Editor/runtime/benchmark | Yes | Vulkan, RTX 3060 Ti |
+| Linux x86_64 | Not run | Not run | Not run | Code paths exist; current tree unverified |
+| Linux aarch64 / Raspberry Pi 5 | Not run | Not run | Not run | Historical baseline only; current Gilrs/shadow/environment code unverified |
+| macOS | Not run | Not run | Not run | winit/wgpu code is portable in intent; no claim |
+| Windows ARM64 | Not run | Not run | Not run | No claim |
+
+Unit tests are platform-independent where possible, but the table above records where the **whole
+workspace** was actually compiled and run. A passing test on Windows does not validate a platform
+API or GPU path.
+
+## Adding a test
+
+- Put deterministic logic tests next to the implementation.
+- Add compatibility tests when a serialized field is introduced or its default changes.
+- Use an assert-based self-check for every new parser, branch, or migration path.
+- Avoid tests that require a real GPU or physical controller in the default unit suite.
+- When a feature needs hardware, document both the automated boundary and the manual checklist.

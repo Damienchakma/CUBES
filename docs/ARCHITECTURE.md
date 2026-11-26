@@ -1,69 +1,157 @@
 # Architecture
 
-CUBES is a Rust workspace rather than a single crate. The split keeps the editor, runtime, tools,
-and reusable engine systems separate while allowing one release profile for the whole project.
+CUBES is a Rust workspace. The editor, runtime, tools, and reusable engine systems are separate
+crates, but they share the same scene, project, renderer, and input formats.
 
-## Data flow
+## Workspace boundaries
 
-1. `vela-core` opens `project.vela.json`, canonicalizes the root, and resolves every project path
-   through validation that rejects absolute paths, `..`, and symlink escapes.
-2. `vela-scene` deserializes `scenes/main.velascene` into entities, transforms, and components.
-3. The editor or runtime walks the scene graph, computes `world_transform`, and builds
-   `RenderInstance` values grouped by primitive in `vela-renderer`.
-4. `SceneRenderer` uploads one instance buffer and issues one indexed draw per present primitive
-   kind plus a grid draw. This keeps draw calls bounded independently of instance count.
-5. WGSL computes a simple GGX-style direct light, ambient term, gamma correction, and selection
-   emissive in the editor. There are no shadow passes yet.
+| Crate/app | Responsibility |
+|---|---|
+| `vela-core` | Project manifest, atomic JSON writes, canonical path sandbox, stable IDs |
+| `vela-input` | Serializable actions/bindings, conflict-aware rebinding, runtime device state |
+| `vela-scene` | Serializable entities, transforms, components, camera mode, world environment |
+| `vela-ecs` | Dense type-specific component storage and generation reuse |
+| `vela-platform` | Host hardware, API, GPU/VRAM, storage, and thermal probe |
+| `vela-renderer` | wgpu setup, camera, scene adapter, environment, shadows, meshes, textures, WGSL |
+| `vela-assets` | Asset classification, checksum, and project-local copy |
+| `vela-scripting` | Lua 5.4 runtime and current lifecycle hooks |
+| `vela-mcp` | Sandboxed stdio MCP server, tools, resources, and prompts |
+| `vela-editor` | Native editor application and testable editor state |
+| `vela-runtime` | Standalone player, input bridge, first-person camera, Lua and physics loop |
+| `vela-bench` | Deterministic offscreen renderer benchmark |
+
+## Project and scene flow
+
+1. `vela-core::Project` opens `project.vela.json`, validates the schema, validates the optional input
+   map, canonicalizes the project root, and resolves project-relative paths.
+2. `vela-scene::Scene` loads `scenes/main.velascene` into entities and components. New scenes own a
+   `WorldEnvironment`; old scenes can omit it and receive a legacy camera-colour fallback.
+3. The editor or runtime walks entities, computes world transforms, and creates renderer
+   `RenderInstance` values grouped by primitive, mesh asset, and texture.
+4. `SceneRenderContext::from_scene` extracts the effective environment, the first first-person
+   camera (or the first fixed camera when none exists), and the first real directional light.
+5. `SceneRenderer` submits the environment, optional shadow, opaque mesh, and editor-grid passes.
+
+The project format remains Vela-compatible. `project.vela.json`, `*.velascene`, and the legacy
+`vela_*` crate/tool names are not renamed.
+
+## Renderer
+
+The renderer owns one wgpu device/queue and surface-compatible adapter policy. Windowed applications
+request an adapter compatible with the actual surface and allow all wgpu backends, including Metal
+and Direct3D 12 where the host supports them. The current Windows verification selected Vulkan;
+the available backends were not individually benchmarked.
+
+### Environment pass
+
+A scene environment owns:
+
+- sky mode: solid, gradient, or procedural;
+- sky/ambient/fog colours and intensities;
+- exposure and tone-mapping mode;
+- fog density.
+
+The environment is rendered by one fullscreen WGSL pass. Shared environment uniforms are also used
+by the scene shader for ambient light, fog, exposure, tone mapping, and gamma. The environment pass
+is not a skybox mesh and does not claim HDRI support.
+
+### Shadow pass
+
+A directional light with `cast_shadow = true` creates a 1024×1024 depth texture. The renderer:
+
+1. computes transformed bounds for shadow-casting meshes only;
+2. fits an orthographic light matrix around those bounds;
+3. renders depth-only geometry from a separate shadow instance batch;
+4. samples the depth map with bias and five-tap comparison filtering.
+
+Both the light-level `cast_shadow` switch and each mesh's `cast_shadow` flag are respected.
+
+The current implementation supports one directional shadow caster. Cascades, local-light shadows,
+soft-shadow parameters, and shadow casters other than meshes are not implemented.
+
+### Scene pass
+
+Geometry is instanced and grouped to bound draw calls. The WGSL scene shader combines a direct
+directional term, environment ambient, shadow visibility, fog, exposure, the selected tone-mapping
+mode, and gamma. Grid rendering is an explicit context policy: the editor enables it only while
+editing; the runtime and editor play mode do not.
 
 ## Editor
 
-`apps/vela-editor` uses winit for the window and event loop, wgpu for the surface, and egui for
-panels. The 3D scene is rendered into the central viewport scissor rectangle before egui draws its
-panels over the rest of the surface. egui output is tessellated and submitted in a second render
-pass. Play mode snapshots the scene and restores it on stop, so preview motion cannot silently
-alter the saved scene.
+`apps/vela-editor` uses winit for the window/event loop, wgpu for rendering, and egui for panels. The
+3D viewport is rendered with a scissor rectangle before egui draws over the surface.
 
-Editor state is intentionally plain Rust (`state.rs`) so it can be unit tested without a window.
-The UI reads snapshots from it and writes back only on actual widget changes. Viewport picking casts
-a ray from the orbit camera through the pointer and tests visible mesh bounds in local space; the
-transform gizmos project X/Y/Z axes into screen space and convert pointer drag pixels into move,
-rotate, or scale deltas. Undo/redo keeps bounded scene snapshots; discrete edits checkpoint before
-mutation and gizmo drags checkpoint once on drag start. First launch shows a welcome window,
-tracked by a small marker under the user config directory.
+Editor state is plain Rust in `state.rs` so it can be tested without a window. It owns scene
+selection, undo/redo snapshots, the play-mode backup, viewport metrics, and project state. UI code
+reads snapshots and writes back only after a real widget change.
 
-## Runtime
+The Object inspector edits scene components, including the directional-light shadow switch. The World
+inspector edits the scene-owned environment. Discrete environment changes participate in undo/redo;
+continuous slider and colour gestures checkpoint once, while keyboard-style changes remain
+undoable. Legacy scenes remain in legacy mode until the environment is explicitly edited.
 
-`apps/vela-runtime` opens a project directly, loads all `scripts/*.lua`, calls `on_start`, then calls
-`on_update(entity, delta)` for every entity while rendering on wgpu. Dynamic physics bodies use a
-small semi-implicit Euler integrator with floor collision, friction, and restitution. Live FPS and
-draw metrics are logged every two seconds.
+The editor reapplies the active project's `uiScale` before each egui frame, so opening or creating a
+project refreshes UI scale without a restart. Internal/dynamic render-scale fields are reserved:
+there is no offscreen scaled render target or dynamic-resolution controller yet.
+
+Play mode snapshots the edited scene, hides editor panels/gizmos/selection highlighting and the
+grid, and renders through the scene camera. Stopping play restores the edited scene.
+
+## Runtime and input
+
+`apps/vela-runtime` opens the project directly, loads the main scene and sorted Lua scripts, and
+renders on the project window size. It updates scripts and simple dynamic-body physics before
+drawing.
+
+`vela-input` separates gameplay from physical controls:
+
+- `InputMap` contains named button, axis, and delta actions;
+- bindings are serializable keyboard, mouse, gamepad, and analog data;
+- keyboard names use exact canonical physical-key identifiers; unknown names are rejected on load
+  and rebind, while legacy manifests without `inputMap` receive the default map;
+- duplicate or cross-action physical controls are rejected during validation and rebinding;
+- `InputState` aggregates button edges across all bound controls and tracks held state, mouse
+  delta, and analog values;
+- gamepad sticks use a radial deadzone with range rescaling.
+
+The desktop runtime bridges winit keyboard/window mouse events and Gilrs gamepad events into
+`InputState`. The default map contains `move`, `look`, `mouse_look`, `jump`, `sprint`, `interact`,
+and `cancel` actions.
+
+A camera component can select `Fixed` or `FirstPerson` control. The first-person controller derives
+yaw/pitch from the authored transform, applies mouse and held-look input, and moves relative to
+camera yaw. It currently provides free-fly translation without character collision or gravity.
+Legacy camera components default to `Fixed`; newly created starter scenes use `FirstPerson`.
 
 ## MCP
 
 `vela-mcp` implements `rmcp::ServerHandler` over stdio. It exposes tools, resources, and prompts and
-never exposes shell execution. Project tools require a project path inside the MCP workspace root,
-then use `vela-core` path validation for every scene or asset access.
+does not expose shell execution. Project tools first require a canonical project path inside the
+configured workspace root, then use `vela-core` path validation for scene and asset access.
 
 ## ECS
 
 `vela-ecs` stores components in dense type-specific arrays with sparse entity lookup and generation
-reuse. It is tested independently. The current editor/runtime scene path still uses the
-serializable scene graph directly; the ECS is available for gameplay systems but is not yet the
-authoritative runtime world.
+reuse. It is independently tested. The editor/runtime still use the serializable scene graph as the
+authoritative world; the ECS is available for future gameplay systems but is not silently swapped in
+as the scene representation.
 
 ## Asset geometry pipeline
 
 `vela-renderer::load_gltf_mesh` imports the first usable glTF 2.0 primitive, bakes the first node
-transform into vertex data, and returns an `ImportedMesh` with geometry, base colour, and an optional
-decoded texture. `SceneRenderer::load_asset_mesh` and `load_texture` upload resources under
-project-relative keys. Vertices carry UVs and the WGSL shader samples a material texture through a
-second bind group; untextured batches use a white default texture. `RenderInstance` carries optional
-mesh and texture paths, so batches are grouped by both. Editor and runtime resolve asset paths
-through `ProjectPaths`, persist embedded images as PNG files, and load each unique resource once.
- glTF skins, animation tracks, normal maps, and ORM maps are not yet applied.
+transform into vertices, and returns geometry, base colour, and an optional decoded texture.
+`SceneRenderer::load_asset_mesh` and `load_texture` upload project-relative GPU resources.
+Untextured batches use a white default texture.
 
-## Deliberate non-goals so far
+glTF skins, animation tracks, normal/ORM maps, texture compression, FBX, and formal import reports
+are not implemented.
 
-No Bevy dependency, no physics middleware, no asset loader threads, no shadow maps, no audio device,
-no animation system, and no build/export pipeline. These are listed as planned or in development in
-[STATUS.md](STATUS.md) rather than presented as working features.
+## Current architectural risks
+
+- The scene graph, not the ECS, owns runtime state; the gameplay-system boundary still needs a
+  deliberate migration plan.
+- The input map is stable project data, but editor rebinding UI and per-user overrides are not yet
+  present.
+- First-person translation has no collision/capsule layer.
+- The renderer has one directional shadow map and analytic ambient, not a full lighting solution.
+- Export, audio, animation, and UI authoring do not yet share a stable gameplay API.

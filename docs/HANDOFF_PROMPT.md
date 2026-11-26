@@ -1,158 +1,249 @@
 # Full CUBES handoff prompt
 
-Copy everything below the divider into another AI session. This is the current state as of 2026-11-25.
+Copy everything below the divider into another AI session. This is the current state as of
+2026-11-26.
 
 ---
 
-You are continuing an existing Rust project called **CUBES** at `/home/damien/Documents/Default Project`. Do not restart it, discard working code, replace the architecture unnecessarily, or stop at a proposal. Inspect the workspace, preserve working systems, and implement improvements incrementally. Keep changes minimal but complete, compile and test continuously, and never claim a feature works unless it was actually run or tested. Update `docs/STATUS.md` honestly whenever feature status changes.
+You are continuing an existing native Rust 3D engine project called **CUBES** at
+`C:\Users\damie\CUBES`. Do not restart it, discard working code, replace the architecture
+unnecessarily, or stop at a proposal. Inspect the workspace, preserve working systems, and implement
+improvements incrementally. Keep changes minimal but complete, compile and test continuously, and
+never claim a feature works unless it was actually run or tested. Update `docs/STATUS.md` honestly
+whenever feature status changes.
 
-A "ponytail" senior-dev style was requested: smallest complete change, no unnecessary abstraction, no features nobody asked for. The user prefers clear, concise progress and dislikes fake or placeholder claims.
+A "ponytail" senior-dev style is requested: smallest complete change, no unnecessary abstraction,
+no features nobody asked for. The user prefers clear, concise progress and dislikes fake or
+placeholder claims.
 
 ## Hard rules
 
-- Primary target: Raspberry Pi 5 Model B Rev 1.0, Kali GNU/Linux Rolling 2026.2, aarch64, kernel `6.12.34+rpt-rpi-2712`, 8 GB RAM, X11 `DISPLAY=:0.0`.
-- Vulkan is preferred and verified through Broadcom V3D; OpenGL is a fallback. Adapter selection must use the actual wgpu surface for windowed apps.
-- No fabricated benchmark results. No claiming multi-SBC, shadows, audio, animation, full physics, export, or other unimplemented features work.
-- MCP must never provide shell/code execution and must sandbox all project paths under the configured workspace root.
-- Use `cargo fmt --all --check` and `cargo test --workspace` after changes.
-- Ask before destructive Git actions, force pushes, deleting branches, or creating new repositories.
+- Primary development target is now **Windows 11 x86_64**. Raspberry Pi support remains a target,
+  but current-tree Linux/ARM64 validation is required before claiming it.
+- Preserve the Vela-compatible surface: `project.vela.json`, `*.velascene`, `vela://` resources,
+  `vela_*` MCP tools, `vela_*` Rust crate names, and legacy project files.
+- New serialized fields must remain optional or defaulted so old projects and scenes load without a
+  migration.
+- Do not fabricate benchmark results, platform support, hardware support, or visual verification.
+  A backgrounded runtime FPS value is not a benchmark.
+- Keep project writes atomic, keep MCP project access sandboxed, and do not commit secrets or
+  generated build artifacts.
+- Use a "ponytail" senior-dev style: smallest complete change, no unnecessary abstraction, and no
+  features nobody asked for.
+- Run formatting, workspace checks, tests, and Clippy after changes. Record honest platform and
+  hardware limits in the documentation.
+- Ask before destructive Git actions, force pushes, deleting branches/worktrees, or creating a new
+  repository. Never force-push this repository.
+- Make stable local milestone commits when a coherent increment is validated. Do not push unless the
+  user explicitly asks.
 
 ## Environment and toolchain
 
-- Rust stable `1.100.0` under `~/.cargo`; activate with `. "$HOME/.cargo/env"`.
-- Git `2.53.0` installed.
-- GitHub CLI `gh 2.105.0` installed at `~/.local/bin/gh`; `~/.local/bin` is already in `~/.zshrc`.
-- Authenticated to GitHub as **Damienchakma** via GitHub CLI browser device login using HTTPS. Git operations are configured through `gh auth setup-git`.
-- Access token expires in about 8 hours but refreshes automatically; refresh token lasts about 6 months. Never print or store tokens in chat or files.
-- Git identity: `Damien <122607828+Damienchakma@users.noreply.github.com>`.
-- Workspace is now a Git repository on branch `main` with remote `origin` at `https://github.com/Damienchakma/CUBES.git`.
-- Latest pushed commit at handoff: `5529dbf Initial CUBES implementation: editor, runtime, MCP, assets and docs`.
-- Working tree was clean after the push.
-- `browse` 0.1.5 was installed into `~/.local/bin/browse` and connected to Chromium earlier. Available browser tooling has changed across server restarts; do not assume a browser namespace is present.
+- Repository: `C:\Users\damie\CUBES`
+- Branch: `main`
+- Base commit before this milestone: `aa16f3d` (`Update full handoff prompt with current CUBES state`)
+- Current code milestone: `ffee816f918291fea7f134ccd4a63c967ff3ee9c` (`Add world lighting,
+  shadows, and action-mapped gameplay systems`)
+- Current documentation/evidence milestone: the commit containing this file; inspect it with
+  `git log -2`.
+- Rust validation toolchain: stable Rust `1.100.0`; workspace minimum is Rust `1.95`.
+- Cargo is not on the default shell `PATH` in this environment. In PowerShell use:
+  `& "$env:USERPROFILE\.cargo\bin\cargo.exe" ...`
+- Current machine: Windows 11 Pro build 26300 x86_64, AMD Ryzen 5 5600 (6C/12T), about 16 GiB
+  RAM, NVIDIA GeForce RTX 3060 Ti 8 GiB.
+- Current graphics evidence: Vulkan 1.4 on NVIDIA driver `621.01`; wgpu selected adapter
+  `NVIDIA GeForce RTX 3060 Ti`, vendor `0x10de`, device `0x2489`, Vulkan, discrete GPU. The portable
+  probe reports vendor `NVIDIA Corporation` and an unknown Windows driver version.
+- Temporary smoke projects used during validation:
+  `C:\Users\damie\AppData\Local\Temp\opencode\cubes-runtime-shadow-smoke` and
+  `C:\Users\damie\AppData\Local\Temp\opencode\cubes-input-project-1795661202`.
 
 ## Product identity and compatibility
 
-- User-facing product name is **CUBES**.
+- User-facing product name: **CUBES**.
 - Internal Rust crate names remain `vela-*` to avoid risky renames.
-- Existing Vela files and integrations remain supported:
+- The project format and integration surface remain Vela-compatible:
   - `project.vela.json`
   - `*.velascene`
   - `vela://` MCP resource URIs
   - `vela_*` MCP tool names
-  - `Vela Editor (legacy)` desktop launcher
-- Original 3D cube identity exists in `desktop/cubes-dark.svg`, `desktop/cubes-light.svg`, `desktop/cubes-icon-128.png`, and `desktop/cubes-icon-256.png`.
-- Desktop installer creates both `CUBES Editor` and legacy `Vela Editor (legacy)` entries.
+  - `vela_*` Rust crate names
+  - legacy project files
+- The original CUBES identity and legacy Vela launcher assets remain in the repository.
+- Windows is the current primary development environment. Keep Raspberry Pi buildable, but label
+  the old Pi run as historical until the current tree is rebuilt and run there.
 
 ## Workspace overview
 
-- `apps/vela-cli` — binary named `vela`; CLI help shows CUBES; commands `hardware`, `new-project`, `inspect-project`.
+- `apps/vela-cli` — binary named `vela`; project creation/inspection and hardware probe.
 - `apps/vela-editor` — native winit/wgpu/egui editor.
-- `apps/vela-runtime` — standalone windowed player.
-- `benchmarks/vela-bench` — deterministic offscreen GPU benchmark.
-- `crates/vela-core` — project format, atomic JSON, canonical path sandbox.
-- `crates/vela-scene` — serializable scene graph and component schema.
-- `crates/vela-ecs` — compact dense ECS with generation reuse; tested but not authoritative runtime world.
-- `crates/vela-platform` — hardware, DRM, thermal, capability probe and quality policy.
-- `crates/vela-renderer` — wgpu adapter, camera, instanced meshes, grid, shader, glTF import, texture upload.
-- `crates/vela-assets` — asset classification, checksum, and project copy.
-- `crates/vela-scripting` — embedded Lua 5.4 with `on_start`/`on_update`.
+- `apps/vela-runtime` — standalone winit/wgpu player with action-mapped first-person controls.
+- `benchmarks/vela-bench` — deterministic offscreen GPU throughput benchmark.
+- `crates/vela-core` — project format, atomic JSON, canonical path sandbox, stable IDs.
+- `crates/vela-input` — serializable actions/bindings and runtime device state.
+- `crates/vela-scene` — serializable scene graph, camera controller mode, world environment.
+- `crates/vela-ecs` — compact dense ECS with generation reuse; tested but not the authoritative world.
+- `crates/vela-platform` — portable hardware, API, GPU/VRAM, storage, and thermal probe.
+- `crates/vela-renderer` — wgpu adapter, camera, environment, shadows, instanced meshes, glTF, textures.
+- `crates/vela-assets` — asset classification, checksum, and project-local copy.
+- `crates/vela-scripting` — embedded Lua 5.4 with `on_start`/`on_update` hooks.
 - `crates/vela-mcp` — rmcp 3.11 stdio server with sandboxed tools/resources/prompts.
 
-Major decisions and versions: `wgpu 30.0.2`, `winit 0.30.12` resolving to 0.30.13, `egui/egui-wgpu/egui-winit 0.37.0`, `glam 0.34.3`, `mlua 0.12.3`, `rmcp 3.11.0`, `gltf 1.4.1`, `image 0.25.10`.
+Major dependency versions are recorded in `Cargo.toml` and `docs/DEPENDENCIES.md`; `Cargo.lock` is the
+resolved source of truth. Important current additions are `gilrs 0.11.2` and `sysinfo 0.40.4`.
 
-## Implemented and tested
+## Implemented and tested on the current Windows tree
 
 ### Editor
 
-- Real X11/Vulkan editor window titled `CUBES Editor`.
-- Resizable hierarchy, inspector, asset browser, console, and profiler panels.
-- First-run welcome window with Create New Game, Open Existing Project, Start From Template, Learn CUBES, and Browse Example Projects (disabled/planned). First-run marker at `~/.config/cubes/welcome-seen`.
-- New project wizard and project open/save using atomic JSON writes.
-- Hierarchy search, add empty/cube/plane/camera/light, visibility/lock toggles, duplicate, delete, focus.
-- Inspector editing for name, flags, transform, mesh primitive and asset, material base colour/metallic/roughness/texture, light, camera, and physics basics.
-- Viewport orbit/pan/zoom, object picking by local-space ray/AABB/ground plane tests, and real Move/Rotate/Scale gizmos.
-- Undo/redo using bounded scene snapshots; toolbar buttons, Edit menu, and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z.
-- Play/pause/stop with scene snapshot restored on stop; saving disabled during play.
-- Profiler shows real FPS, frame time, draw calls, triangles, instances, and adapter.
+- Native resizable editor with hierarchy, Object/World inspectors, asset browser, console, profiler,
+  and viewport.
+- Scene creation/open/save, hierarchy search, add/duplicate/delete/focus, visibility/lock toggles,
+  local-space picking, and Move/Rotate/Scale gizmos.
+- Bounded snapshot undo/redo, including discrete environment edits, gesture-level continuous
+  slider/colour edits, and keyboard-style environment changes.
+- Scene-owned world environment controls: solid/gradient/procedural sky, ambient, exposure, tone
+  mapping, and fog.
+- Directional-light `cast_shadow` control in the Object inspector.
+- Project UI scale is reapplied before each editor frame, including after project open/create.
+- Edit/play renderer separation: edit mode retains the grid; play mode uses the scene camera and
+  hides editor panels, grid, gizmos, and selection highlighting.
+- Play mode restores the edited scene when stopped. Saving is disabled during play.
+- Live FPS, frame time, draw calls, triangles, instances, and adapter information.
 
-### Runtime
+### Runtime and input
 
-- Windowed player opens a project and loads `scenes/main.velascene`.
-- Uses the scene camera and clear colour.
+- Opens a project and loads `scenes/main.velascene`; uses the scene camera and environment.
 - Loads sorted `scripts/*.lua`, calls `on_start`, then `on_update(entity, delta)`.
-- Simple semi-implicit Euler physics for dynamic bodies with floor collision, friction, and restitution.
-- Lazily loads glTF meshes and textures through `ProjectPaths`.
-- Logs real FPS, draw calls, triangles, and instances every two seconds.
+- Existing simple dynamic-body physics remains in place.
+- New `vela-input` crate provides serializable named button, axis, and delta actions, canonical
+  physical-key names, keyboard/mouse/gamepad/analog bindings, duplicate and cross-action conflict
+  detection, aggregate edge/held state, mouse deltas, and radial deadzones with range rescaling.
+- Optional project `inputMap`; legacy projects receive the default map without migration.
+- Camera components select `Fixed` or `FirstPerson`. Legacy cameras remain `Fixed`; newly created
+  starter scenes use `FirstPerson`.
+- Runtime first-person controls support WASD, mouse look, arrow/right-stick look, left-stick
+  movement, sprint, Escape/Start cursor release, left-click re-confinement, and focus-loss held-key
+  clearing.
+- Gamepad events use `gilrs`; no physical controller was available, so controller hardware behaviour
+  is not claimed.
 
-### Renderer and assets
+### Renderer and world environment
 
-- Vulkan adapter selected with compatible surface on Pi 5: `V3D 7.1.7.0`, `V3DV Mesa`, vendor `0x14e4`, device `0x55701c33`.
-- Instanced renderer groups draws by mesh and texture key, keeping draw calls bounded.
-- PBR-style WGSL shader with GGX direct light, ambient, gamma, texture sampling, and selection emissive.
-- UV-aware mesh format.
-- `load_gltf_mesh` imports first usable glTF 2.0 primitive, bakes first node transform, reads positions/normals/UVs/indices, base colour factor, and base colour texture.
-- External and embedded glTF images are decoded; embedded images are persisted as PNG under project `assets/`.
-- `write_rgba_png` persists decoded RGBA8 textures.
-- `MaterialComponent.base_color_texture` has `#[serde(default)]` for old project compatibility. MaterialComponent is no longer `Copy`.
+- Surface-compatible wgpu adapter selection with all wgpu backends requested. Current Windows
+  evidence is Vulkan on the RTX 3060 Ti; other backends were not benchmarked.
+- Scene-owned `WorldEnvironment` serialized as optional `Scene.environment`; legacy scenes fall back
+  to camera clear colour and the old ambient behaviour until explicitly edited.
+- Fullscreen solid/gradient/procedural sky pass with a procedural sun disc.
+- Shared environment uniforms drive scene ambient, fog, exposure, Linear/Reinhard/ACES tone
+  mapping, and gamma.
+- One directional shadow caster using a 1024×1024 depth map, transformed-bounds orthographic fit,
+  depth bias, five-tap comparison filtering, a light-level switch, and per-mesh shadow flags.
+- Instanced renderer groups draws by mesh and texture key. Draw metrics include main and shadow
+  calls.
+- Existing glTF geometry and base-colour texture import remains supported.
 
-### MCP
+### Platform and MCP
 
-- `vela-mcp` stdio server built on rmcp 3.11.
-- Tools: `vela_hardware`, `vela_project_info`, `vela_list_entities`, `vela_get_entity`, `vela_list_assets`, `vela_read_asset`, `vela_create_entity`.
-- Resources: `vela://hardware`, `vela://status`, `vela://schema/project`.
-- Prompt: `build-scene` with optional `goal`.
-- Sandbox: project root must canonicalize inside workspace root; scene/asset paths validated; traversal rejected; no shell or arbitrary code execution.
-- Integration test starts the real binary over stdio.
+- Portable CPU, memory, GPU/VRAM, storage, and API probing with `sysinfo`, plus Windows OS/CPU/
+  storage detail and Linux `/proc`, `/sys`, DRM, Vulkan ICD, GPU vendor/driver, and thermal paths.
+- `vela-mcp` exposes tools, resources, and prompts over stdio, with canonical project-root sandboxing
+  and no shell/code-execution tool.
 
-### Desktop and docs
+## Serialization and compatibility details
 
-- `desktop/install-desktop-app.sh` installs CUBES and legacy Vela launchers plus icons.
-- Docs: `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPENDENCIES.md`, `docs/HARDWARE.md`, `docs/TUTORIAL.md`, `docs/MCP.md`, `docs/BENCHMARKS.md`, `docs/STATUS.md`, `docs/CUBES_ASSESSMENT.md`.
-- Screenshots: welcome, gizmos, imported mesh editor/runtime, textured mesh editor/runtime.
+- `ProjectManifest.inputMap` is optional/defaulted.
+- `Scene.environment` is optional/defaulted.
+- Missing legacy render settings receive safe defaults.
+- `CameraControllerMode` is serde-compatible; old camera components deserialize as `Fixed`.
+- `LightComponent.cast_shadow` and `MeshComponent.cast_shadow` default to enabled for old scenes.
+- Internal/dynamic render-scale and related output-quality project fields are reserved; only
+  window dimensions and UI scale are currently applied.
+- Do not rename the Vela project/scene formats or MCP resource/tool prefixes.
 
 ## Validation evidence
 
-- `cargo fmt --all --check` passes.
-- `cargo test --workspace` passes. At handoff: 20 unit/integration tests, 0 failures. The `grep` count of `test result: ok` lines included doc-test result lines, so trust the actual test counts, not that count alone.
-- Editor, runtime, CLI, MCP stdio test, and benchmark were run on the Pi 5.
-- Runtime starter scene: about 57–59 FPS.
-- Textured imported mesh runtime: about 58–59 FPS, 3 draw calls, 6 triangles.
-- Benchmark result: `docs/benchmarks/pi5-vulkan.json`: 1280×720, 512 instances, 300 measured frames, average 39.51 ms, 25.31 FPS, p95 78.05 ms, 5 draw calls, 50,944 triangles. Run occurred at 82.1 °C with throttling detected; do not present as stable sustained performance.
-- Desktop entries validated with `desktop-file-validate`.
+Run from `C:\Users\damie\CUBES`:
+
+```powershell
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" fmt --all -- --check
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" check --workspace --all-targets
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" test --workspace --no-fail-fast
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
+```
+
+The current baseline passed all four commands with **59 tests**, including runtime regressions for
+canonical physical-key names and editor regressions for gesture-level environment undo.
+
+A current Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames:
+
+- Average frame time: `0.3128 ms`
+- p95 frame time: `0.3264 ms`
+- Offscreen throughput: `3196.56 FPS`
+- Main draws: `5`
+- Shadow draws: `4`
+- Triangles: `50,944`
+- Raw evidence: `docs/benchmarks/windows-vulkan.json`
+
+A real windowed runtime smoke run selected the RTX 3060 Ti through Vulkan and logged scene draw
+metrics. The editor also opened a smoke project and remained alive with a real surface. Frame rates
+reported by short smoke processes are not performance results and must not be published as such.
+
+The editor environment controls were visually checked on Windows. The shadow pipeline was exercised
+by the benchmark and runtime, but shadow appearance was not separately visually inspected in this
+milestone.
 
 ## Important technical gotchas
 
-- `egui` must keep the `default_fonts` feature or all text renders as boxes.
-- `MeshComponent::default()` must keep `visible = true`; a derived default once made every mesh invisible.
-- Plane geometry must stay wound counter-clockwise from above or back-face culling hides the ground.
-- Editor/runtime must use winit `ApplicationHandler`/`ActiveEventLoop`; do not revert to deprecated `EventLoop::run` or `EventLoop::create_window`.
-- Windowed GPU contexts must use `GpuContext::from_instance_for_surface(...)`.
-- Wgpu 30 uses `CurrentSurfaceTexture` enum and `queue.present(frame)`; `queue.submit([encoder.finish()])`.
-- `MaterialComponent` is clone-but-not-copy because it owns a texture path string.
-- `base_color_texture` uses serde default for old project compatibility.
+- Keep egui's `default_fonts` feature or text renders as tofu boxes.
+- `MeshComponent::default()` must keep `visible = true`.
+- Plane geometry must remain wound counter-clockwise from above.
+- Editor/runtime must keep winit `ApplicationHandler`/`ActiveEventLoop` and select a surface-compatible
+  adapter.
+- Wgpu 30 uses `CurrentSurfaceTexture` and `queue.present(frame)`.
+- `MaterialComponent` owns a texture path and is clone-but-not-copy.
 - Texture rows use `Rgba8UnormSrgb`, a texture bind group, and a white default texture.
-- glTF test fixtures must use `f32` literals and correct bufferView byte offsets; earlier failures came from `f64` position arrays and misordered UV/index data.
-- `CUBES_SELECT=<id>`, `CUBES_TOOL=rotate|scale`, and `CUBES_MESH_ASSET=assets/model.gltf` are hidden debug environment shortcuts in the editor; upgrade to proper command flags if exposed to users.
+- The runtime camera currently moves a scene entity transform. It is free-fly, not a character
+  controller.
+- `gilrs` adds a Linux `pkg-config`/`libudev-dev` build requirement.
+- Input keyboard names are exact canonical identifiers; do not accept aliases such as `keyw` or
+  `Key W`.
+- Internal/dynamic render-scale fields are reserved until an offscreen scaled target exists.
+- Preserve old Pi benchmark evidence as historical; it predates the current environment, shadow, and
+  input code.
 
 ## Known gaps / do not claim as working
 
-- No second SBC tested.
-- No shadows, ambient occlusion, post-processing, advanced ray tracing, audio, particles, terrain, skeletal meshes, or animation editor.
-- No normal/ORM maps, texture compression, glTF skins, animation tracks, FBX, or formal import report UI.
-- No visual scripting, node editor, input mapping, reusable gameplay controllers, prefabs, navigation, UI authoring, or localization.
-- No standalone export/packaging, no `.deb`/`.AppImage`, no Windows/macOS builds.
-- No true drag-docking, beginner/advanced UI modes, gizmo snapping, multi-selection, or examples gallery.
-- Physics is only a simple dynamic floor solver.
-- Undo is snapshot-based, not command-based; MCP mutations do not yet enter the editor undo history.
+- No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, packaged build, or installer validation.
+- No physical gamepad, touch controller, gyroscope, or force-feedback gameplay verification.
+- No capsule/character controller, gravity, camera collision, world collision, or broad-phase
+  physics.
+- No input-map editor UI, capture-and-rebind workflow, or per-user binding overrides.
+- No script-facing transform, input, time, or world API.
+- No HDRI/IBL, local-light shadows, cascaded shadows, contact shadows, reflections, or post stack.
+- No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
+- No normal/ORM maps, texture compression, FBX, model editing, or animation interchange.
+- No Roblox or Blender export.
+- No standalone export/package workflow for Windows, Linux, macOS, or ARM64 Linux.
+- No applied internal/dynamic render scaling, output-resolution export, MSAA setting, target-FPS
+  controller, or configurable shadow-resolution path.
 
 ## Next coherent milestone
 
-**Milestone 3, first slice: reusable gameplay systems.**
+Continue **Milestone 3: reusable gameplay systems** with player movement and collision:
 
-Start with a real first-person controller and input mapping, then expose transform and input APIs to Lua so beginner templates can be built on the same public systems. Do not implement all of Milestone 3 at once; make a small tested increment and update `docs/STATUS.md`.
+1. Add a player/capsule component with gravity and ground detection.
+2. Add camera collision so the near plane does not clip through world geometry.
+3. Add input buffering for jump-like actions.
+4. Expose controller state and actions to scripts through a stable API.
+5. Verify a physical gamepad on real hardware and record the result honestly.
 
-Suggested order after that: animation workspace, native export, Roblox/Blender interchange, advanced rendering tiers, cross-platform packaging and fair Godot comparisons.
+Acceptance requires deterministic automated tests, a repeatable runtime scene, and a Windows manual
+pass with keyboard plus a physical controller when hardware is available.
 
 ## Immediate instruction
 
-Inspect the current workspace first, confirm Git status, then continue from Milestone 3 with a small working increment. Do not overwrite or discard existing functionality. Report exactly what changed, what passed, what failed, and what remains incomplete.
+Inspect `git status` and the latest two commits first. Do not overwrite or discard existing
+functionality. Continue from the next small Milestone 3 slice, validate the whole workspace, update
+the affected documentation, and create a stable local milestone commit. Report exactly what changed,
+what passed, what failed, and what remains incomplete. Do not push without explicit instruction.

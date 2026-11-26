@@ -1,0 +1,77 @@
+{
+  "adapter": {
+    "architecture": "x86_64",
+    "backend": "Vulkan",
+    "device": "0x2489",
+    "deviceType": "DiscreteGpu",
+    "driver": "NVIDIA",
+    "name": "NVIDIA GeForce RTX 3060 Ti",
+    "vendor": "0x10de"
+  },
+  "configuration": {
+    "backend": "Vulkan",
+    "frames": 300,
+    "height": 720,
+    "instances": 512,
+    "presentation": "offscreen; measured CPU encoding plus GPU completion",
+    "warmupFrames": 30,
+    "width": 1280
+  },
+  "hardware": {
+    "board": "Windows desktop (DESKTOP-4NDR99B)",
+    "cpu": {
+      "architecture": "x86_64",
+      "features": [],
+      "logicalCores": 12,
+      "model": "AMD Ryzen 5 5600 6-Core Processor              "
+    },
+    "graphics": {
+      "availableApis": [
+        "vulkan",
+        "direct3D12",
+        "openGl"
+      ],
+      "driver": "unknown",
+      "drmRenderNode": null,
+      "model": "NVIDIA GeForce RTX 3060 Ti",
+      "preferredApi": "vulkan",
+      "vendor": "NVIDIA Corporation",
+      "vramBytes": 8413773824,
+      "vulkanIcdPresent": false
+    },
+    "memory": {
+      "availableBytes": 8265089024,
+      "totalBytes": 17102790656
+    },
+    "os": "Windows 11 (26300)",
+    "recommendedQuality": "quality",
+    "storage": [
+      {
+        "availableBytes": 273311313920,
+        "mountPoint": "D:\\",
+        "name": "New Volume",
+        "totalBytes": 512092008448
+      },
+      {
+        "availableBytes": 409686798336,
+        "mountPoint": "C:\\",
+        "name": "Win-11",
+        "totalBytes": 1023007518720
+      }
+    ],
+    "thermal": {
+      "temperatureCelsius": null,
+      "throttlingDetected": false,
+      "warning": null
+    }
+  },
+  "results": {
+    "averageFrameMilliseconds": 0.31283600000000006,
+    "drawCalls": 5,
+    "instances": 512,
+    "p95FrameMilliseconds": 0.3264,
+    "shadowDrawCalls": 4,
+    "throughputFramesPerSecond": 3196.5630554028303,
+    "triangles": 50944
+  }
+}

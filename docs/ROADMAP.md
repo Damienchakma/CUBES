@@ -1,0 +1,91 @@
+# Roadmap
+
+This roadmap prioritizes a coherent, testable creation workflow over a long list of disconnected
+features. Items are moved only after implementation, validation, documentation, and a stable local
+milestone commit.
+
+## Milestone 3 — reusable gameplay systems (in progress)
+
+### Completed in the current increment
+
+- [x] Scene-owned world environment with procedural/solid/gradient sky.
+- [x] Environment inspector with ambient, exposure, tone mapping, and fog.
+- [x] Directional shadow map with fitted frustum and filtered comparison sampling.
+- [x] Edit/play renderer separation and explicit grid policy.
+- [x] Serializable action map with keyboard, mouse, gamepad, and analog bindings.
+- [x] Canonical keyboard names, duplicate/cross-action conflict detection, and aggregate edge/held
+  runtime state.
+- [x] First-person camera controller with camera-relative movement and mouse/gamepad look.
+- [x] Editor shadow switch, gesture-level environment undo, and project UI-scale refresh.
+
+### Next slice — player movement and collision
+
+- [ ] Add a player/capsule component with gravity and ground detection.
+- [ ] Add camera collision so the near plane does not clip through world geometry.
+- [ ] Add input buffering for jump-like actions.
+- [ ] Expose controller state and actions to scripts through a stable API.
+- [ ] Add a physical-gamepad verification checklist and capture results on real hardware.
+
+**Acceptance:** automated controller/physics tests, a repeatable runtime scene, and a Windows manual
+pass with keyboard plus a physical controller.
+
+## Milestone 4 — editing and authoring
+
+- [ ] Input Map editor: list actions/bindings, capture a replacement, show conflicts, reset defaults.
+- [ ] Per-user binding overrides separate from project defaults.
+- [ ] Material slots for normal, metallic-roughness, occlusion, and emissive maps.
+- [ ] Import report with mesh, material, texture, and unsupported-feature details.
+- [ ] Multi-selection, transform snapping, and multi-axis gizmos.
+- [ ] True draggable/dockable panels and saved editor layout.
+- [ ] Prefab/scene-instance workflow with deterministic IDs and overrides.
+- [ ] More templates: first-person, third-person, top-down, platformer, racing, puzzle, survival,
+  and exploration.
+
+## Milestone 5 — animation and live content
+
+- [ ] Animation clips, tracks, curves, and an editor timeline/dope sheet.
+- [ ] Skeletal mesh rendering and glTF animation import/playback.
+- [ ] Audio buses, 2D/3D sources, looping, variation, and beat synchronization.
+- [ ] Particle emitters and preview controls.
+- [ ] Terrain authoring and height/splat material workflow.
+- [ ] Navigation mesh authoring/querying.
+- [ ] UI authoring with anchors, safe areas, input focus, and responsive scaling.
+
+## Milestone 6 — rendering quality
+
+- [ ] Local point/spot lights and clustered or forward light limits.
+- [ ] HDRI/image-based lighting and reflection probes.
+- [ ] Cascaded shadows or a quality-tiered shadow strategy.
+- [ ] Contact shadows, SSAO, bloom, colour grading, anti-aliasing, and post-processing.
+- [ ] Texture compression and streaming budgets.
+- [ ] GPU timestamp profiling and dynamic resolution/quality controls.
+- [ ] Asset and draw-call budgets exposed in the editor.
+
+## Milestone 7 — export and interoperability
+
+- [ ] Deterministic project export and relaunch outside the source tree.
+- [ ] Packaged Windows desktop application.
+- [ ] Linux `.deb`/AppImage and ARM64 package, including a current Raspberry Pi validation.
+- [ ] macOS application bundle and notarization path.
+- [ ] Roblox interchange/assistant workflow.
+- [ ] Blender add-on/interchange workflow.
+- [ ] C++/Rust plugin SDK with a stable engine API.
+
+## Cross-cutting requirements
+
+Every milestone must preserve:
+
+- `project.vela.json`, `*.velascene`, `vela://` resources, `vela_*` tools, and `vela-*` crate names.
+- Optional/defaulted serialization for old projects and scenes.
+- Atomic writes, project sandboxing, and no secret-bearing generated files.
+- Cross-platform code without pretending that an unbuilt platform is supported.
+- Automated tests plus documented manual/hardware verification.
+- Honest [STATUS.md](STATUS.md), [BENCHMARKS.md](BENCHMARKS.md), and [CHANGELOG.md](CHANGELOG.md)
+  updates.
+
+## Deferred or intentionally excluded
+
+- A rewrite to a third-party engine framework.
+- Force-pushes or destructive Git history changes.
+- Shipping a feature name before the corresponding implementation and verification exist.
+- Treating a backgrounded runtime frame rate as a benchmark.

@@ -1,0 +1,92 @@
+# Changelog
+
+All notable CUBES changes are recorded here. The project is still `0.1.0-dev`; dates identify
+milestone validation rather than a stable release.
+
+## [Unreleased] — 2026-11-26
+
+### Added
+
+- Scene-owned `WorldEnvironment` with solid, gradient, and procedural sky modes.
+- Configurable ambient light, exposure, Linear/Reinhard/ACES tone mapping, and distance fog.
+- Fullscreen procedural environment render pass and shared environment shader uniforms.
+- Directional shadow mapping with a 1024×1024 depth map, transformed-bounds frustum fitting,
+  depth bias, and five-tap comparison filtering.
+- `LightComponent.cast_shadow` control for directional-light shadow rendering, exposed in the
+  editor's Object inspector.
+- Edit-mode-only grid policy and a play-mode renderer that uses the scene camera while hiding
+  editor overlays.
+- Object/World inspector split and undoable environment editing.
+- New `vela-input` crate with serializable actions, canonical keyboard names,
+  keyboard/mouse/gamepad bindings, aggregate edge/held state, mouse deltas, radial deadzones, and
+  conflict-aware validation/rebinding.
+- Optional `inputMap` project field with default bindings for legacy projects.
+- Fixed and first-person scene camera-controller modes with backward-compatible legacy defaults.
+- Runtime first-person movement, mouse look, gamepad look/movement, sprint, cursor confinement, and
+  focus-loss key clearing.
+- Cross-platform Windows/Linux hardware, GPU/VRAM, API, storage, and thermal probing through
+  `sysinfo` plus platform-specific detail paths.
+- `docs/TESTING.md`, `docs/ROADMAP.md`, and `docs/CHANGELOG.md`.
+
+### Changed
+
+- New projects now target the host OS/architecture instead of hardcoded `linux-arm64`.
+- Output resolution, window resolution, internal render scale, and UI scale are separate project
+  settings. New defaults are 1920×1080 output, 1280×720 window, and unit render/UI scales. Only
+  window dimensions and UI scale are applied by the current editor/runtime; the remaining fields
+  are reserved for future rendering/export work.
+- Runtime windows use project window dimensions; editor pixels-per-point include project UI scale
+  and refresh after opening or creating a project.
+- The renderer now uses an environment pass and optional shadow pass before the scene pass.
+- README and status documentation now identify Windows as the primary current development platform
+  and clearly label old Raspberry Pi results as historical.
+
+### Fixed
+
+- Windows path handling in `vela-assets` no longer assumes POSIX path separators.
+- Legacy scenes without an explicit environment preserve their camera clear-colour look until the
+  environment is edited.
+- Editor play mode no longer leaks the edit grid, gizmos, selection highlight, or editor panels
+  into the scene camera view.
+- First-run marker handling now works outside Windows.
+- The starter ground is smaller so the procedural environment is visible in the default viewport.
+- Button action edges are aggregated across bound controls, focus loss no longer emits a press and
+  release together, and duplicate/cross-action bindings are rejected during validation.
+- Legacy light and mesh components without `castShadow` now deserialize with shadows enabled.
+- Linux graphics probing now distinguishes Vulkan availability from the preferred API and reports
+  GPU vendor separately from driver-module metadata.
+- Per-mesh `cast_shadow` flags are respected by a separate shadow instance batch.
+
+### Verification
+
+- `cargo fmt --all -- --check` passed.
+- `cargo check --workspace --all-targets` passed.
+- `cargo test --workspace --no-fail-fast` passed with 59 tests.
+- `cargo clippy --workspace --all-targets -- -D warnings` passed.
+- Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
+  measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
+  `docs/benchmarks/windows-vulkan.json`.
+- Windowed runtime smoke selected the NVIDIA RTX 3060 Ti through Vulkan and logged scene draw
+  metrics.
+- Editor environment controls were visually checked on Windows. Shadow execution was exercised by
+  the benchmark, but shadow appearance was not separately visually inspected in this milestone.
+
+### Known limits
+
+- No physical gamepad was available for hardware verification.
+- First-person translation has no capsule, gravity, or world collision.
+- Input rebinding has an API but no editor UI.
+- Internal/dynamic render-scale and related output-quality project fields are reserved and not
+  applied by the current renderer.
+- Linux, macOS, Raspberry Pi, ARM64, OpenGL, and packaging remain unverified on the current tree.
+- See [STATUS.md](STATUS.md) for the full limitation list.
+
+## [0.1.0-dev] — Initial CUBES baseline
+
+### Added
+
+- Native Rust editor, runtime, CLI, MCP server, scripting, assets, ECS, renderer, and benchmark
+  workspace.
+- Project/scene formats, sandboxed path resolution, hierarchy, transform gizmos, undo/redo,
+  play-mode scene restoration, glTF geometry, and base-colour texture import.
+- Original Raspberry Pi 5 Vulkan baseline and historical benchmark evidence.

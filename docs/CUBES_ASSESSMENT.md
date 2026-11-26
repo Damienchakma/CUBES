@@ -1,75 +1,79 @@
 # CUBES product assessment
 
-This is a concise assessment of the existing implementation against the CUBES product directive,
-written before the next milestone work. It is intentionally honest.
+This assessment reflects the current Windows-verified tree on 2026-11-26. It intentionally separates
+working foundations from incomplete product features.
 
-## What already exists
+## What exists now
 
-- A real native Rust application stack: winit event loop, wgpu 30 renderer with verified Vulkan
-  adapter on the Pi 5, egui editor, standalone runtime, CLI, Lua scripting, asset checksum/copy,
-  compact ECS, and a secure rmcp stdio server.
-- A working scene format, project sandbox, atomic writes, hierarchy operations, transform/material
-  editing, play preview with scene restore, and a real 3D viewport.
-- Verified hardware probe, thermal warnings, offscreen GPU benchmark, desktop launcher, and docs.
-- `cargo test --workspace` passes with no compiler warnings.
+- A native Rust application stack: winit, wgpu 30, egui, standalone runtime, CLI, Lua, assets,
+  compact ECS, sandboxed MCP, and a repeatable GPU benchmark.
+- A serializable scene/project model with hierarchy, camera controller modes, scene-owned world
+  environment, legacy fallbacks, and atomic writes.
+- A real 3D editor with object picking, transform gizmos, undo/redo, an environment inspector,
+  asset workflow, profiler, and play-mode separation.
+- A renderer with procedural sky/environment, analytic ambient, directional lighting, one filtered
+  directional shadow map, instanced meshes, glTF geometry, and base-colour textures.
+- A reusable input layer with named actions, serializable bindings, canonical keyboard names,
+  conflict-aware validation/rebinding, aggregate edge/held state, radial deadzones, and
+  keyboard/mouse/gamepad state.
+- A first-person runtime controller with camera-relative movement, mouse/gamepad look, sprint, and
+  cursor lifecycle.
+- Automated coverage across core formats, input, scenes, renderer, editor state, runtime controller,
+  scripting, assets, ECS, platform policy, and MCP stdio integration.
 
-## Gaps against the full vision
+## Strongest foundations
 
-The product directive covers a general-purpose creation suite. The following are still absent:
-visual scripting, animation timeline/keyframes, skeletal meshes, model editing, audio, particles,
-navigation, UI authoring, shadows, post-processing, advanced lighting, advanced PBR maps, glTF
-animations, Roblox/Blender interchange, standalone export, gizmo snapping and
-multi-axis handles, true docking, templates beyond the starter scene, input mapping, C++/plugin SDK,
-and cross-platform packaging. These are planned or unsupported, not implemented. glTF mesh geometry
-and base-colour textures are now implemented.
+1. **Stable compatibility boundary.** Existing Vela project/scene files, MCP resource/tool names,
+   and crate names remain valid. New fields are defaulted instead of forced through a migration.
+2. **Testable state separation.** Project, scene, input, editor state, renderer context, and camera
+   controller logic can be exercised without requiring a window for every assertion.
+3. **Real graphics path.** The current renderer runs through wgpu/Vulkan and exercises environment,
+   scene, and shadow passes on a discrete GPU.
+4. **Honest platform boundary.** Windows is the current verified platform; the old Pi result is
+   clearly labelled historical rather than presented as a current benchmark.
 
-## Architectural blockers / risks
+## Largest product gaps
 
-1. **Resolution assumptions.** Project render settings exist but windowed apps currently size the
-   window from the manifest; internal render resolution and dynamic scaling are not separated from
-   output size.
-2. **ECS is not authoritative.** `vela-ecs` is tested but the editor/runtime scene graph is still
-   the live gameplay world. A larger gameplay system will need a clear ownership decision.
-3. **Asset pipeline is partial.** glTF geometry and base-colour textures reach the GPU, but normal/ORM
-   maps, skins, animations, and formal import reports are still missing.
-4. **No stable public gameplay API.** Lua currently exposes only `on_start`/`on_update`; agents and
-   users do not yet share a richer API surface.
-5. **Undo is snapshot-based, not command-based.** Editor undo/redo now works, but agent-authored
-   mutations still need to be routed through the same history before rollback is complete.
-6. **Desktop packaging is user-local.** There is no `.deb`, `.AppImage`, Windows, or macOS package.
+- No character capsule, gravity, camera collision, or general rigid-body contacts.
+- No editor input-map/rebinding UI or per-user binding overrides.
+- No stable script-facing transform/input/time/world API.
+- No animation workspace, skeletal rendering, audio, particles, terrain, navigation, or UI authoring.
+- No local lights, HDRI/IBL, cascades, post-processing, GPU timestamp profiling, or applied
+  internal/dynamic render scaling.
+- No complete material/import pipeline, model editing, or animation interchange.
+- No Roblox/Blender interchange, native export workflow, or packaged installers.
+- No current Linux/macOS/Pi/ARM64 validation for the environment/shadow/input milestone.
+- No physical gamepad verification.
 
-## Milestones completed so far
+## Architectural risks
 
-**Milestone 1: CUBES identity and first-contact editor experience.**
+1. **Two world models.** The serializable scene graph remains authoritative while `vela-ecs` exists
+   as a separate tested system. A gameplay migration needs an explicit ownership boundary.
+2. **Snapshot undo.** Editor undo is bounded scene snapshots. It is functional but does not scale to
+   large scenes or command-level collaboration.
+3. **Input data versus input UI.** The action map and conflict rules are stable, but users cannot yet
+   rebind safely in the editor.
+4. **Rendering tier is narrow.** One directional shadow map and analytic ambient are useful, but not a
+   scalable lighting solution.
+5. **Gameplay API is narrow.** Lua receives entity IDs and delta time but cannot yet consume the new
+   action/state or transform systems.
+6. **Platform confidence is asymmetric.** Cross-platform code paths exist, but only the current
+   Windows tree has complete build/test/run evidence.
 
-Completed: user-facing CUBES branding with Vela file/MCP/launcher compatibility, 3D cube logo,
-first-run welcome screen, viewport picking, Move/Rotate/Scale gizmos, undo/redo, Help/About dialogs,
-and matching docs.
+## Current milestone outcome
 
-**Milestone 2, first slice: real glTF mesh geometry.**
+The reusable gameplay-systems increment is real: the new `vela-input` crate, project-level action
+map, scene camera mode, and runtime first-person controller form a coherent vertical slice. It is
+not yet a complete player controller because collision, gravity, buffering, scripting access, and
+physical-gamepad verification remain.
 
-Completed: glTF 2.0 first-primitive loader, node-transform baking, GPU mesh upload, `MeshComponent.asset`
-support in the inspector and scene files, automatic mesh assignment on model import, and real
-rendering of an imported glTF pyramid in both editor and runtime.
+The smallest coherent next slice is **player movement and collision**, followed by an editor input
+map UI and a script-facing gameplay API. That order makes the new input and camera systems usable
+without expanding into unrelated editor subsystems.
 
-**Milestone 2, second slice: texture and material import.**
+## Recommendation
 
-Completed: UV-aware mesh format, texture sampling in the WGSL shader, GPU texture upload with
-project-relative keys, `MaterialComponent.base_color_texture` with serde default, Inspector texture
-field, external and embedded glTF base-colour image decoding, PNG persistence for embedded images,
-and a textured glTF pyramid verified in both editor and runtime on the Pi 5.
-
-Deferred from Milestone 2: normal/ORM maps, texture compression, skins, animation tracks, FBX, and a
-formal import report UI.
-
-## Smallest coherent next milestone
-
-**Milestone 3, first slice: reusable gameplay systems.** Start with a real first-person controller
-and input mapping, then expose transform and input APIs to Lua so beginner templates can be built on
-the same public systems.
-
-## Why this milestone next
-
-The asset pipeline now delivers visible geometry and materials. The next user-visible gap is a
-playable game loop with reusable controllers and scripting APIs, which does not require another
-renderer rewrite.
+Continue incrementally on Windows while preserving cross-platform abstractions. Do not broaden the
+feature list until the player loop has collision, the input map is editable in the editor, and the
+runtime API is exposed consistently to scripts. Re-establish a current Pi/Linux build and benchmark
+before claiming that the environment, shadow, or input milestone remains Raspberry Pi compatible.

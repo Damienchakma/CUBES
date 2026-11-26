@@ -3,20 +3,50 @@
 ## Method
 
 `vela-bench` creates deterministic instance matrices (LCG seed `0x9e3779b97f4a7c15`) across four
-primitive kinds, renders to an offscreen 1280×720 RGBA8 texture with depth, waits for GPU completion
-after every measured frame, and reports wall-clock CPU encoding plus GPU completion time. This is
-throughput under backpressure, not a vsynced presentation FPS and not a pure GPU timestamp query.
+primitive kinds and renders them to an offscreen 1280×720 RGBA8 target with depth. The current
+renderer path includes the procedural environment pass and a directional shadow pass.
+
+Each measured frame records CPU command encoding plus a `wgpu` device wait for GPU completion. The
+result is offscreen throughput under backpressure. It is **not** vsynced presentation FPS and not a
+pure GPU timestamp query.
 
 ```bash
 cargo run --release -p vela-bench -- \
   --width 1280 --height 720 --instances 512 \
   --frames 300 --warmup 30 --backend vulkan \
-  --output docs/benchmarks/pi5-vulkan.json
+  --output docs/benchmarks/local-vulkan.json
 ```
 
-## Measured result on the development Pi 5
+## Current Windows Vulkan result
 
-From [pi5-vulkan.json](benchmarks/pi5-vulkan.json):
+Run on 2026-11-26 from
+[windows-vulkan.json](benchmarks/windows-vulkan.json):
+
+| Metric | Value |
+|---|---:|
+| CPU | AMD Ryzen 5 5600, 6C/12T |
+| GPU | NVIDIA GeForce RTX 3060 Ti, 8 GiB |
+| API | Vulkan on NVIDIA driver 621.01 |
+| Resolution | 1280 × 720 |
+| Instances | 512 |
+| Measured frames | 300 after 30 warmup frames |
+| Average frame time | 0.3128 ms |
+| Throughput | 3196.56 FPS |
+| p95 frame time | 0.3264 ms |
+| Main draw calls | 5 |
+| Shadow draw calls | 4 |
+| Triangles | 50,944 |
+
+This is a high-throughput discrete-GPU result, not a frame-rate target for a real window. The
+benchmark uses back-to-back offscreen submission and does not include swap-chain presentation.
+
+The benchmark validates that the current environment, mesh, and shadow paths execute and complete on
+the selected adapter. It does not measure shadow quality, image quality, CPU gameplay cost, or
+sustained thermal behaviour.
+
+## Historical Raspberry Pi 5 result
+
+The original Pi-first baseline is retained in [pi5-vulkan.json](benchmarks/pi5-vulkan.json):
 
 | Metric | Value |
 |---|---:|
@@ -27,14 +57,25 @@ From [pi5-vulkan.json](benchmarks/pi5-vulkan.json):
 | Average frame time | 39.51 ms |
 | Throughput | 25.31 FPS |
 | p95 frame time | 78.05 ms |
-| Draw calls | 5 |
+| Main draw calls | 5 |
 | Triangles | 50,944 |
 | Thermal state at run | 82.1 °C, throttling detected |
 
-The thermal warning is part of the result. The run was not cooled or repeated until a colder number
-appeared. The p95 is far above the mean, so this is not a stable 25 FPS frame budget; sustained load
-should use a lower instance count or reduced resolution on this board.
+That run predates the current environment and shadow passes. It must not be presented as a current
+Pi result, a current shadow benchmark, or a stable 25 FPS frame budget. The high p95 and thermal
+warning were part of the original observation.
 
-Separately, the two-instance starter scene in the windowed runtime reported about 57–59 FPS over
-12-second runs. That observation is not a formal benchmark and is not substituted for the table
-above.
+## Runtime smoke observations
+
+A real windowed runtime smoke run on the current Windows machine selected the RTX 3060 Ti through
+Vulkan and logged 3 main draw calls, 2 shadow draw calls, 14 triangles, and 2 instances for the
+starter scene. Short smoke processes report variable frame rates; those values are not used as a
+benchmark or performance claim.
+
+## Reproducing responsibly
+
+- Record the exact adapter, driver/API, resolution, instance count, warmup, and measured frame count.
+- Keep the raw JSON beside the interpretation.
+- Do not replace a missing or unrun configuration with an estimate.
+- Do not compare a vsynced window FPS directly with the offscreen throughput metric.
+- Re-run a current Pi/Linux result before making current ARM64 or Raspberry Pi performance claims.

@@ -8,7 +8,8 @@ cargo run -p vela-cli -- new-project /tmp/vela-demo "CUBES Demo"
 cargo run -p vela-cli -- inspect-project /tmp/vela-demo
 ```
 
-The starter scene has a camera, a sun light, a blue cube with a physics body, and a ground plane.
+The starter scene has a first-person camera, a sun light, a blue cube with a physics body, and a
+ground plane. It also owns a procedural daylight environment.
 
 ## 2. Edit it
 
@@ -30,6 +31,9 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - Undo with Ctrl+Z or Edit > Undo. Redo with Ctrl+Y, Ctrl+Shift+Z, or Edit > Redo.
 - Use the Mesh dropdown to switch cube, sphere, plane, or cylinder.
 - Use the Material color picker and sliders to edit base color, metallic, and roughness.
+- Use the World inspector to edit the procedural sky, ambient light, exposure, tone mapping, and fog.
+- In the Light inspector, disable `Cast shadows` for a directional light when needed.
+- In the Camera inspector, choose Fixed or First person controller behaviour.
 - Use Add in the hierarchy to create an empty object, cube, plane, camera, or light.
 - Right-drag in the viewport to pan; drag to orbit; scroll to zoom. `F` focuses the selection and
   `Delete` removes it.
@@ -60,6 +64,22 @@ cargo run -p vela-runtime -- /tmp/vela-demo
 
 The runtime loads sorted `scripts/*.lua`, calls `on_start`, calls `on_update` for each entity, and
 logs measured FPS every two seconds. The physics cube falls and settles on the starter ground.
+
+For a camera using the **First person** controller mode:
+
+- `WASD` moves relative to camera yaw.
+- The mouse looks around; Arrow keys or the right stick provide an alternate look axis.
+- The left stick moves when a gamepad is connected.
+- `Shift` or gamepad East sprints.
+- `Space` or gamepad South is mapped to the `jump` action; character jumping is not implemented yet.
+- `E` or gamepad West is mapped to the `interact` action; no interaction system consumes it yet.
+- `Escape` or gamepad Start releases the cursor; click the viewport to confine it again.
+
+Bindings live under `inputMap` in `project.vela.json`. Older projects without that field receive the
+default map when opened. Keyboard bindings use exact canonical physical-key identifiers such as
+`KeyW`, `Digit1`, `F12`, `ArrowLeft`, and `ShiftLeft`; aliases are rejected when the project is
+loaded. The validation/rebinding API detects conflicts, but an editor rebinding UI is not available
+yet.
 
 ## 4. Import an asset
 

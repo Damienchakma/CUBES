@@ -1,60 +1,88 @@
 # CUBES
 
-CUBES is an original Rust 3D creation platform focused on the Raspberry Pi 5. It contains a real
-hardware-accelerated renderer, a visual editor with viewport picking and transform gizmos, a
-standalone runtime, an asset/scripting pipeline, a sandboxed MCP server, and a repeatable GPU
-benchmark.
+CUBES is an original native Rust 3D engine and creation environment. It includes a wgpu renderer,
+an egui editor, a standalone runtime, a reusable action-mapped input system, scene/project
+serialization, a Lua scripting hook, a sandboxed MCP server, and a repeatable GPU benchmark.
 
-Primary target: Raspberry Pi 5 Model B, Kali GNU/Linux aarch64, Vulkan through the Broadcom V3D
-driver, with OpenGL as a capability-detected fallback.
+> **Development status:** active and incomplete. The current milestone is verified on Windows 11
+> with Vulkan. Linux, macOS, Raspberry Pi, and ARM64 builds of the current tree have not been
+> revalidated. See [STATUS.md](docs/STATUS.md) before relying on a feature.
 
-![CUBES Editor on Raspberry Pi 5](docs/screenshots/cubes-gizmo.png)
+The primary development environment is now Windows. Raspberry Pi support remains a target, but the
+older Pi screenshots and benchmark in this repository are historical evidence and are not results
+from the current renderer/input milestone.
 
 ## Quick start
 
 ```bash
-. "$HOME/.cargo/env"
-
-# Create and inspect a project
-cargo run -p vela-cli -- new-project /tmp/my-game "My Game"
-cargo run -p vela-cli -- inspect-project /tmp/my-game
-
-# Inspect detected hardware and the selected graphics adapter
-cargo run -p vela-cli -- hardware --backend vulkan
-
-# Edit and play
-cargo run -p vela-editor -- --project /tmp/my-game
-cargo run -p vela-runtime -- /tmp/my-game
-
-# Or install a double-clickable desktop app entry and launch "CUBES Editor"
-desktop/install-desktop-app.sh
-
-# MCP stdio server (argument is the workspace root allowed for project access)
-cargo run -p vela-mcp -- "$PWD"
-
-# Repeatable offscreen GPU benchmark
-cargo run --release -p vela-bench -- --instances 512 --frames 300 --output docs/benchmarks/pi5-vulkan.json
+cargo run -p vela-cli -- new-project ./my-game "My Game"
+cargo run -p vela-cli -- inspect-project ./my-game
+cargo run -p vela-editor -- --project ./my-game
+cargo run -p vela-runtime -- ./my-game
 ```
+
+Probe the host and graphics adapter:
+
+```bash
+cargo run -p vela-cli -- hardware --backend vulkan
+```
+
+Run the repeatable offscreen benchmark:
+
+```bash
+cargo run --release -p vela-bench -- \
+  --backend vulkan --instances 512 --frames 300 --warmup 30 \
+  --output docs/benchmarks/local-vulkan.json
+```
+
+On Windows, Cargo is normally available after opening a new terminal. If it is not on `PATH`, use
+`& "$env:USERPROFILE\.cargo\bin\cargo.exe"` in PowerShell.
+
+## Editor and runtime
+
+The editor renders a scene-owned procedural world environment, supports Object and World
+inspectors, and separates edit mode from a minimal play view. The World inspector controls sky,
+ambient light, exposure, tone mapping, and fog; the Object inspector can disable shadows on a
+directional light. The runtime uses the scene camera and can drive a first-person camera through
+named actions:
+
+- `WASD` — move
+- Mouse — look
+- Arrow keys or right stick — look
+- Left stick — move
+- `Space` or gamepad South — `jump` action (mapped for future character movement; not yet consumed)
+- `Shift` or gamepad East — sprint
+- `E` or gamepad West — `interact` action (mapped but not yet consumed)
+- `Escape` or gamepad Start — release the cursor
+
+Bindings are stored in `project.vela.json` under `inputMap`; legacy projects receive the default map
+when opened. Keyboard bindings use exact canonical physical-key identifiers, and invalid or
+conflicting bindings are rejected when a project is loaded. A physical gamepad was not available
+during the current verification pass, so gamepad support is implemented and compiled but not
+hardware-verified.
 
 ## Workspace layout
 
-- `apps/vela-cli` — hardware probe, project creation, project inspection.
-- `apps/vela-editor` — winit/wgpu/egui editor with hierarchy, inspector, assets, console, profiler,
-  real 3D viewport, play preview, and project open/save.
-- `apps/vela-runtime` — standalone windowed player with scene camera, Lua hooks, simple dynamics,
-  and live FPS reporting.
+- `apps/vela-cli` — hardware probe, project creation, and project inspection.
+- `apps/vela-editor` — native editor with hierarchy, inspectors, assets, console, profiler, gizmos,
+  procedural environment controls, and play mode.
+- `apps/vela-runtime` — standalone player with scene camera, action-mapped first-person controls,
+  Lua hooks, simple dynamics, and live render metrics.
 - `crates/vela-core` — project format, atomic JSON writes, canonical sandbox checks.
-- `crates/vela-scene` — serializable scene graph and component schema.
+- `crates/vela-input` — serializable actions, canonical keyboard names, conflict checks, aggregate
+  edge/held state, keyboard/mouse/gamepad state, and radial analog deadzones.
+- `crates/vela-scene` — serializable scene graph, camera controller mode, and world environment.
 - `crates/vela-ecs` — compact type-specific ECS with generation reuse.
-- `crates/vela-platform` — CPU, memory, GPU, DRM, and thermal probe with quality policy.
-- `crates/vela-renderer` — wgpu adapter selection, instanced meshes, glTF geometry import, grid,
-  camera, PBR-style shader.
+- `crates/vela-platform` — cross-platform CPU, memory, GPU/VRAM, storage, and thermal probe.
+- `crates/vela-renderer` — wgpu adapter selection, environment/sky, directional shadows, instanced
+  meshes, glTF geometry import, textures, camera, and WGSL lighting.
 - `crates/vela-assets` — asset classification, checksum, and project-directory copy.
-- glTF/GLB geometry and base-colour textures are decoded by `vela-renderer` and uploaded to the GPU;
-  skins, animations, and advanced PBR maps are not yet used.
 - `crates/vela-scripting` — embedded Lua 5.4 runtime.
 - `crates/vela-mcp` — rmcp stdio server with tools, resources, prompts, and project sandboxing.
 - `benchmarks/vela-bench` — deterministic offscreen GPU throughput benchmark.
+
+glTF/GLB geometry and base-colour textures are decoded by `vela-renderer`. Skins, animation tracks,
+normal/ORM maps, and advanced PBR maps are not yet used.
 
 ## Project files
 
@@ -68,22 +96,29 @@ my-game/
   .vela/
 ```
 
+`render.uiScale` is applied to the editor immediately, including after opening or creating a
+project. Internal render scale, dynamic resolution, output resolution, MSAA, target FPS, and shadow
+resolution are serialized project fields reserved for future rendering/export work; the current
+editor and runtime do not apply them.
+
 ## Vela compatibility
 
 CUBES is a user-facing rename. Existing `project.vela.json`, `*.velascene`, `vela://` MCP resources,
-tool names, and the legacy `Vela Editor` desktop launcher continue to work. Internal Rust crate
-names remain unchanged to avoid breaking builds. No project migration is required.
+`vela_*` tools, `vela_*` Rust crate names, and legacy project files remain supported. The new
+`inputMap` project field is optional, so existing projects load without migration.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Dependencies](docs/DEPENDENCIES.md)
+- [Feature status](docs/STATUS.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Testing](docs/TESTING.md)
 - [Hardware verification](docs/HARDWARE.md)
+- [Benchmarks](docs/BENCHMARKS.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Dependencies](docs/DEPENDENCIES.md)
 - [Tutorial](docs/TUTORIAL.md)
 - [MCP interface](docs/MCP.md)
-- [Benchmarks](docs/BENCHMARKS.md)
-- [Feature status](docs/STATUS.md)
 - [Product assessment](docs/CUBES_ASSESSMENT.md)
-- [Handoff prompt](docs/HANDOFF_PROMPT.md)
 
 CUBES is in active development. Read [STATUS.md](docs/STATUS.md) before relying on a feature.
