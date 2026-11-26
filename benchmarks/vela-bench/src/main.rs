@@ -3,7 +3,8 @@ use glam::{Mat4, Quat, Vec3};
 use serde_json::json;
 use std::time::Instant;
 use vela_renderer::{
-    BackendPolicy, Camera, CameraProjection, GpuContext, RenderInstance, SceneRenderer,
+    BackendPolicy, Camera, CameraProjection, DirectionalLight, GpuContext, RenderInstance,
+    SceneRenderContext, SceneRenderer,
 };
 use vela_scene::PrimitiveKind;
 
@@ -109,6 +110,7 @@ fn main() -> Result<()> {
             "p95FrameMilliseconds": p95,
             "throughputFramesPerSecond": 1_000.0 / average,
             "drawCalls": metrics.draw_calls,
+            "shadowDrawCalls": metrics.shadow_draw_calls,
             "triangles": metrics.triangles,
             "instances": metrics.instances,
         }
@@ -168,6 +170,15 @@ fn render_frame(
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let context = SceneRenderContext {
+            directional_light: Some(DirectionalLight {
+                direction: Vec3::new(-0.4, -1.0, -0.3).normalize(),
+                color: [1.0, 0.93, 0.84],
+                intensity: 3.0,
+                cast_shadow: true,
+            }),
+            ..SceneRenderContext::default()
+        };
         renderer.render(
             &mut pass,
             &gpu.device,
@@ -175,9 +186,7 @@ fn render_frame(
             camera,
             aspect,
             instances,
-            Vec3::new(-0.4, -1.0, -0.3),
-            [1.0, 0.93, 0.84],
-            3.0,
+            &context,
         )
     };
     gpu.queue.submit([encoder.finish()]);
@@ -238,6 +247,7 @@ fn benchmark_instances(count: usize) -> Vec<RenderInstance> {
             metallic: 0.05,
             roughness: 0.5,
             emissive: 0.0,
+            cast_shadow: true,
         });
     }
     instances

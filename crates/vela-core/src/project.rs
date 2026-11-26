@@ -2,11 +2,12 @@ use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use vela_input::InputMap;
 
 pub const PROJECT_FILE: &str = "project.vela.json";
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
-/// On-disk project metadata. Unknown fields are retained by Serde defaults for forward compatibility.
+/// On-disk project metadata. Unknown fields are ignored for forward compatibility.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectManifest {
@@ -16,25 +17,41 @@ pub struct ProjectManifest {
     pub main_scene: PathBuf,
     pub target: String,
     pub render: RenderSettings,
+    /// Named input actions. Missing maps in legacy manifests receive the default bindings.
+    #[serde(default)]
+    pub input_map: InputMap,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct RenderSettings {
+    /// Output resolution used by exported games.
     pub width: u32,
     pub height: u32,
+    /// Editor/player window resolution, independent of the output resolution.
+    pub window_width: u32,
+    pub window_height: u32,
+    /// Reserved static internal render scale; not applied by the current editor or runtime.
+    pub internal_render_scale: f32,
+    /// UI scale, independent from the 3D render resolution.
+    pub ui_scale: f32,
     pub target_fps: u32,
     pub vsync: bool,
     pub msaa_samples: u32,
     pub shadow_resolution: u32,
+    /// Reserved dynamic resolution factor; not applied by the current editor or runtime.
     pub dynamic_resolution_scale: f32,
 }
 
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
-            width: 1280,
-            height: 720,
+            width: 1920,
+            height: 1080,
+            window_width: 1280,
+            window_height: 720,
+            internal_render_scale: 1.0,
+            ui_scale: 1.0,
             target_fps: 60,
             vsync: true,
             msaa_samples: 1,
@@ -177,8 +194,9 @@ impl Project {
             name: name.into(),
             version: "0.1.0".to_owned(),
             main_scene: PathBuf::from("scenes/main.velascene"),
-            target: "linux-arm64".to_owned(),
+            target: default_target(),
             render: RenderSettings::default(),
+            input_map: InputMap::default(),
         };
         write_json_atomic(&paths.manifest_path(), &manifest)?;
         Ok(Self { paths, manifest })
@@ -197,6 +215,10 @@ impl Project {
                 manifest.schema_version
             )));
         }
+        manifest
+            .input_map
+            .validate()
+            .map_err(|error| Error::InvalidManifest(error.to_string()))?;
         Ok(Self { paths, manifest })
     }
 
@@ -215,6 +237,17 @@ impl Project {
     pub fn save_manifest(&self) -> Result<()> {
         write_json_atomic(&self.paths.manifest_path(), &self.manifest)
     }
+}
+
+fn default_target() -> String {
+    let os = std::env::consts::OS;
+    let architecture = match std::env::consts::ARCH {
+        "x86_64" => "x86_64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        other => other,
+    };
+    format!("{os}-{architecture}")
 }
 
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
@@ -258,6 +291,82 @@ mod tests {
             project.paths().resolve_existing("../outside"),
             Err(Error::SandboxViolation(_))
         ));
+        fs::remove_dir_all(temporary).unwrap();
+    }
+
+    #[test]
+    fn new_projects_target_the_host_and_use_separate_render_sizes() {
+        let temporary = std::env::temp_dir().join(format!(
+            "vela-target-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = Project::create(&temporary, "Host Target").unwrap();
+        let expected = format!(
+            "{}-{}",
+            std::env::consts::OS,
+            match std::env::consts::ARCH {
+                "aarch64" => "arm64",
+                other => other,
+            }
+        );
+        assert_eq!(project.manifest().target, expected);
+        assert_eq!(project.manifest().render.width, 1920);
+        assert_eq!(project.manifest().render.height, 1080);
+        assert_eq!(project.manifest().render.window_width, 1280);
+        assert_eq!(project.manifest().render.window_height, 720);
+        assert!(project.manifest().input_map.action("move").is_some());
+        assert!(project.manifest().input_map.action("jump").is_some());
+        fs::remove_dir_all(temporary).unwrap();
+    }
+
+    #[test]
+    fn legacy_render_settings_receive_safe_defaults() {
+        let temporary = std::env::temp_dir().join(format!(
+            "vela-legacy-render-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&temporary).unwrap();
+        fs::write(
+            temporary.join(PROJECT_FILE),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "schemaVersion": 1,
+                "name": "Legacy",
+                "version": "0.1.0",
+                "mainScene": "scenes/main.velascene",
+                "target": "linux-arm64",
+                "render": {
+                    "width": 1280,
+                    "height": 720,
+                    "targetFps": 60,
+                    "vsync": true,
+                    "msaaSamples": 1,
+                    "shadowResolution": 1024,
+                    "dynamicResolutionScale": 1.0
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let project = Project::open(&temporary).unwrap();
+        assert_eq!(project.manifest().render.width, 1280);
+        assert_eq!(project.manifest().render.height, 720);
+        assert_eq!(project.manifest().render.window_width, 1280);
+        assert_eq!(project.manifest().render.window_height, 720);
+        assert_eq!(project.manifest().render.internal_render_scale, 1.0);
+        assert_eq!(project.manifest().render.ui_scale, 1.0);
+        assert_eq!(
+            project.manifest().input_map,
+            vela_input::InputMap::default()
+        );
         fs::remove_dir_all(temporary).unwrap();
     }
 }

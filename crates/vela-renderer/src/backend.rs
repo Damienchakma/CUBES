@@ -14,7 +14,7 @@ impl BackendPolicy {
         match self {
             Self::PreferVulkan => wgpu::Backends::VULKAN,
             Self::PreferOpenGl => wgpu::Backends::GL,
-            Self::AllHardware => wgpu::Backends::PRIMARY,
+            Self::AllHardware => wgpu::Backends::all(),
         }
     }
 }

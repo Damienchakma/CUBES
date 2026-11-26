@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use vela_core::{EntityId, Project};
 use vela_scene::{
     CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
-    PhysicsComponent, PrimitiveKind, Scene, Transform,
+    PhysicsComponent, PrimitiveKind, Scene, Transform, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,6 +13,13 @@ pub enum PlayMode {
     Editing,
     Playing,
     Paused,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InspectorTab {
+    #[default]
+    Object,
+    World,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,6 +139,7 @@ pub struct PerformanceStats {
     pub frames_per_second: f32,
     pub frame_time_milliseconds: f32,
     pub draw_calls: u32,
+    pub shadow_draw_calls: u32,
     pub triangles: u32,
     pub instances: u32,
 }
@@ -168,6 +176,7 @@ pub struct EditorState {
     pub scene: Scene,
     pub project: Option<Project>,
     pub selected: Option<EntityId>,
+    pub inspector_tab: InspectorTab,
     pub camera: EditorCamera,
     pub camera_target: Vec3,
     pub play_mode: PlayMode,
@@ -196,6 +205,8 @@ pub struct EditorState {
     pub transform_tool: TransformTool,
     pub undo_stack: Vec<Scene>,
     pub redo_stack: Vec<Scene>,
+    environment_edit_active: bool,
+    environment_edit_checkpointed: bool,
 }
 
 impl Default for EditorState {
@@ -226,6 +237,7 @@ impl Default for EditorState {
             scene,
             project: None,
             selected,
+            inspector_tab: InspectorTab::default(),
             camera: EditorCamera::Orbit {
                 yaw: 0.72,
                 pitch: 0.48,
@@ -258,6 +270,8 @@ impl Default for EditorState {
             transform_tool,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            environment_edit_active: false,
+            environment_edit_checkpointed: false,
         }
     }
 }
@@ -309,6 +323,8 @@ impl EditorState {
 
     fn restore_scene(&mut self, scene: Scene) {
         self.scene = scene;
+        self.environment_edit_active = false;
+        self.environment_edit_checkpointed = false;
         if self
             .selected
             .is_some_and(|id| !self.scene.entities.contains_key(&id))
@@ -452,6 +468,8 @@ impl EditorState {
         self.dirty = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.environment_edit_active = false;
+        self.environment_edit_checkpointed = false;
         self.log(LogLevel::Info, "Project opened");
         Ok(())
     }
@@ -470,6 +488,8 @@ impl EditorState {
         self.modal = EditorModal::None;
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.environment_edit_active = false;
+        self.environment_edit_checkpointed = false;
         self.log(LogLevel::Info, format!("Created project '{name}'"));
         Ok(())
     }
@@ -494,6 +514,53 @@ impl EditorState {
         self.dirty = false;
         self.log(LogLevel::Info, "Scene saved");
         Ok(())
+    }
+
+    /// Returns the environment shown by the viewport without converting legacy scenes.
+    pub fn environment_snapshot(&self) -> WorldEnvironment {
+        self.scene.effective_environment()
+    }
+
+    /// Whether the scene has an explicit environment or is using the legacy camera fallback.
+    pub fn uses_legacy_environment(&self) -> bool {
+        self.scene.environment.is_none()
+    }
+
+    /// Commits a discrete environment edit as one undoable operation.
+    pub fn set_environment(&mut self, environment: WorldEnvironment) {
+        self.update_environment(environment);
+        self.end_environment_edit();
+    }
+
+    /// Starts a continuous environment edit. The first changed value creates one undo checkpoint.
+    pub fn begin_environment_edit(&mut self) {
+        if !self.environment_edit_active {
+            self.environment_edit_active = true;
+            self.environment_edit_checkpointed = false;
+        }
+    }
+
+    /// Updates the environment, coalescing a continuous edit into one undo operation.
+    pub fn update_environment(&mut self, environment: WorldEnvironment) {
+        if self.scene.environment == Some(environment) {
+            return;
+        }
+        if self.environment_edit_active {
+            if !self.environment_edit_checkpointed {
+                self.checkpoint();
+                self.environment_edit_checkpointed = true;
+            }
+        } else {
+            self.checkpoint();
+        }
+        self.scene.environment = Some(environment);
+        self.dirty = true;
+    }
+
+    /// Ends a continuous environment edit so the next change starts a new undo operation.
+    pub fn end_environment_edit(&mut self) {
+        self.environment_edit_active = false;
+        self.environment_edit_checkpointed = false;
     }
 
     pub fn add_entity(&mut self, kind: NewEntityKind) -> EntityId {
@@ -931,10 +998,20 @@ fn ray_plane(origin: Vec3, direction: Vec3) -> Option<f32> {
 }
 
 fn welcome_marker_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(base.join("cubes").join("welcome-seen"))
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|base| base.join("cubes").join("welcome-seen"))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+        Some(base.join("cubes").join("welcome-seen"))
+    }
 }
 
 fn welcome_marker_exists() -> bool {
@@ -978,6 +1055,75 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_snapshot_does_not_convert_legacy_scenes() {
+        let mut state = EditorState::default();
+        state.scene.environment = None;
+
+        assert!(state.uses_legacy_environment());
+        assert_eq!(
+            state.environment_snapshot(),
+            state.scene.effective_environment()
+        );
+        assert!(state.scene.environment.is_none());
+    }
+
+    #[test]
+    fn explicit_environment_is_undoable() {
+        let mut state = EditorState::default();
+        state.scene.environment = None;
+        state.dirty = false;
+
+        state.set_environment(WorldEnvironment::default());
+
+        assert!(state.dirty);
+        assert!(!state.uses_legacy_environment());
+        assert!(state.can_undo());
+        assert!(state.undo());
+        assert!(state.uses_legacy_environment());
+    }
+
+    #[test]
+    fn continuous_environment_edits_create_one_undo_checkpoint() {
+        let mut state = EditorState::default();
+        state.scene.environment = None;
+        state.dirty = false;
+
+        let first = WorldEnvironment {
+            exposure: 1.25,
+            ..WorldEnvironment::default()
+        };
+        let second = WorldEnvironment {
+            exposure: 1.5,
+            ..first
+        };
+        state.begin_environment_edit();
+        state.update_environment(first);
+        state.update_environment(second);
+        state.end_environment_edit();
+
+        assert_eq!(state.undo_stack.len(), 1);
+        assert!(state.undo());
+        assert!(state.uses_legacy_environment());
+    }
+
+    #[test]
+    fn non_drag_environment_updates_are_still_undoable() {
+        let mut state = EditorState::default();
+        state.scene.environment = None;
+        state.dirty = false;
+
+        let environment = WorldEnvironment {
+            exposure: 1.25,
+            ..WorldEnvironment::default()
+        };
+        state.update_environment(environment);
+
+        assert!(state.can_undo());
+        assert!(state.undo());
+        assert!(state.uses_legacy_environment());
+    }
 
     #[test]
     fn stopping_play_restores_the_edited_scene() {

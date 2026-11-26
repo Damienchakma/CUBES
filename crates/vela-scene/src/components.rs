@@ -99,12 +99,17 @@ impl Transform {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeshComponent {
     pub asset: Option<String>,
     pub primitive: PrimitiveKind,
     pub visible: bool,
+    #[serde(default = "default_true")]
     pub cast_shadow: bool,
 }
 
@@ -160,6 +165,9 @@ pub struct CameraComponent {
     pub near: f32,
     pub far: f32,
     pub clear_color: [f32; 4],
+    /// Runtime movement behavior. Legacy camera components remain fixed cameras.
+    #[serde(default)]
+    pub controller: CameraControllerMode,
 }
 
 impl Default for CameraComponent {
@@ -170,8 +178,17 @@ impl Default for CameraComponent {
             near: 0.05,
             far: 500.0,
             clear_color: [0.035, 0.047, 0.065, 1.0],
+            controller: CameraControllerMode::Fixed,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CameraControllerMode {
+    #[default]
+    Fixed,
+    FirstPerson,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -189,6 +206,7 @@ pub struct LightComponent {
     pub color: [f32; 3],
     pub intensity: f32,
     pub range: f32,
+    #[serde(default = "default_true")]
     pub cast_shadow: bool,
 }
 
@@ -199,7 +217,7 @@ impl Default for LightComponent {
             color: [1.0, 0.92, 0.82],
             intensity: 3.0,
             range: 20.0,
-            cast_shadow: false,
+            cast_shadow: true,
         }
     }
 }
@@ -292,5 +310,26 @@ mod tests {
         let mesh = MeshComponent::default();
         assert!(mesh.visible);
         assert!(mesh.cast_shadow);
+    }
+
+    #[test]
+    fn legacy_shadow_flags_default_to_enabled() {
+        let mut mesh = serde_json::to_value(MeshComponent::default()).unwrap();
+        mesh.as_object_mut().unwrap().remove("castShadow");
+        let mesh: MeshComponent = serde_json::from_value(mesh).unwrap();
+        assert!(mesh.cast_shadow);
+
+        let mut light = serde_json::to_value(LightComponent::default()).unwrap();
+        light.as_object_mut().unwrap().remove("castShadow");
+        let light: LightComponent = serde_json::from_value(light).unwrap();
+        assert!(light.cast_shadow);
+    }
+
+    #[test]
+    fn legacy_camera_components_default_to_fixed_control() {
+        let mut value = serde_json::to_value(CameraComponent::default()).unwrap();
+        value.as_object_mut().unwrap().remove("controller");
+        let camera: CameraComponent = serde_json::from_value(value).unwrap();
+        assert_eq!(camera.controller, CameraControllerMode::Fixed);
     }
 }

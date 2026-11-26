@@ -1,4 +1,5 @@
-use crate::components::{Component, ComponentKind, Transform};
+use crate::components::{CameraComponent, Component, ComponentKind, Transform};
+use crate::environment::WorldEnvironment;
 use glam::Mat4;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -23,6 +24,8 @@ pub struct Scene {
     pub name: String,
     pub entities: BTreeMap<EntityId, EntityRecord>,
     pub next_entity_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<WorldEnvironment>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +47,7 @@ impl Default for Scene {
             name: "Main Scene".to_owned(),
             entities: BTreeMap::new(),
             next_entity_id: 1,
+            environment: Some(WorldEnvironment::default()),
         }
     }
 }
@@ -64,7 +68,10 @@ impl Scene {
             );
             entity.components.insert(
                 ComponentKind::Camera,
-                Component::Camera(crate::components::CameraComponent::default()),
+                Component::Camera(crate::components::CameraComponent {
+                    controller: crate::components::CameraControllerMode::FirstPerson,
+                    ..crate::components::CameraComponent::default()
+                }),
             );
         }
 
@@ -74,6 +81,10 @@ impl Scene {
                 ComponentKind::Transform,
                 Component::Transform(Transform {
                     translation: glam::Vec3::new(4.0, 8.0, 3.0),
+                    rotation: glam::Quat::from_rotation_arc(
+                        glam::Vec3::NEG_Z,
+                        glam::Vec3::new(-4.0, -8.0, -3.0).normalize(),
+                    ),
                     ..Transform::default()
                 }),
             );
@@ -111,7 +122,7 @@ impl Scene {
                 ComponentKind::Transform,
                 Component::Transform(Transform {
                     translation: glam::Vec3::new(0.0, -1.0, 0.0),
-                    scale: glam::Vec3::new(8.0, 0.1, 8.0),
+                    scale: glam::Vec3::new(4.0, 0.1, 4.0),
                     ..Transform::default()
                 }),
             );
@@ -135,6 +146,37 @@ impl Scene {
         }
 
         scene
+    }
+
+    /// Returns the authored environment, or the legacy camera-background fallback for old scenes.
+    pub fn effective_environment(&self) -> WorldEnvironment {
+        self.environment.unwrap_or_else(|| {
+            let background = self
+                .entities
+                .values()
+                .find_map(
+                    |entity| match entity.components.get(&ComponentKind::Camera) {
+                        Some(Component::Camera(camera)) => Some(camera.clear_color),
+                        _ => None,
+                    },
+                )
+                .unwrap_or(CameraComponent::default().clear_color);
+            WorldEnvironment::legacy(background)
+        })
+    }
+
+    /// Converts a legacy scene to an explicit environment while preserving its current look.
+    pub fn ensure_environment(&mut self) -> WorldEnvironment {
+        if self.environment.is_none() {
+            let fallback = self.effective_environment();
+            self.environment = Some(fallback);
+        }
+        self.environment.expect("environment was created")
+    }
+
+    pub fn environment_mut(&mut self) -> &mut WorldEnvironment {
+        self.ensure_environment();
+        self.environment.as_mut().expect("environment was created")
     }
 
     pub fn create_entity(&mut self, name: impl Into<String>) -> EntityId {
@@ -238,10 +280,10 @@ impl Scene {
         if !self.entities.contains_key(&id) {
             return Err(SceneError::MissingEntity(id));
         }
-        if let Some(parent) = parent {
-            if parent == id || self.is_descendant(parent, id) {
-                return Err(SceneError::HierarchyCycle { child: id, parent });
-            }
+        if let Some(parent) = parent
+            && (parent == id || self.is_descendant(parent, id))
+        {
+            return Err(SceneError::HierarchyCycle { child: id, parent });
         }
         self.entity_mut(id)?.parent = parent;
         Ok(())
@@ -319,5 +361,48 @@ mod tests {
         let child = scene.create_entity_with_parent("Child", parent).unwrap();
         scene.delete_entity(parent).unwrap();
         assert!(scene.entity(child).is_err());
+    }
+
+    #[test]
+    fn starter_scene_persists_a_default_environment() {
+        let scene = Scene::starter_scene();
+        assert!(scene.environment.is_some());
+        let camera = scene
+            .entities
+            .values()
+            .find_map(
+                |entity| match entity.components.get(&ComponentKind::Camera) {
+                    Some(Component::Camera(camera)) => Some(*camera),
+                    _ => None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            camera.controller,
+            crate::components::CameraControllerMode::FirstPerson
+        );
+        let json = serde_json::to_string(&scene).unwrap();
+        assert!(json.contains("\"environment\""));
+        let loaded: Scene = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.environment, scene.environment);
+    }
+
+    #[test]
+    fn legacy_scene_uses_camera_background_until_environment_is_edited() {
+        let mut legacy = Scene::starter_scene();
+        legacy.environment = None;
+        let json = serde_json::to_string(&legacy).unwrap();
+        assert!(!json.contains("\"environment\""));
+
+        let mut loaded: Scene = serde_json::from_str(&json).unwrap();
+        assert!(loaded.environment.is_none());
+        let effective = loaded.effective_environment();
+        assert_eq!(
+            effective.sky.solid_color,
+            CameraComponent::default().clear_color[..3]
+        );
+        let ensured = loaded.ensure_environment();
+        assert_eq!(ensured.sky.solid_color, effective.sky.solid_color);
+        assert!(loaded.environment.is_some());
     }
 }

@@ -322,12 +322,13 @@ impl ServerHandler for VelaMcpServer {
             "vela://status" => serde_json::to_string_pretty(&json!({
                 "engine": "CUBES",
                 "status": "development",
-                "implemented": ["editor", "hardware probe", "scene format", "reasoned renderer", "Lua runtime", "asset checksums", "MCP stdio server"],
-                "notVerified": ["multi-SBC compatibility", "production export", "full physics"],
+                "implemented": ["editor", "hardware probe", "scene format", "world environment", "directional shadows", "action-mapped input", "first-person camera", "Lua runtime", "asset checksums", "MCP stdio server"],
+                "notVerified": ["current Linux/macOS/Pi builds", "physical gamepad", "player collision", "production export"],
             }))
             .map_err(json_error)?,
             "vela://schema/project" => serde_json::to_string_pretty(&json!({
                 "manifest": "project.vela.json",
+                "manifestInputField": "inputMap (optional; defaults are used for legacy projects)",
                 "scene": "scenes/main.velascene",
                 "directories": ["assets", "scripts", "builds", ".vela"],
             }))

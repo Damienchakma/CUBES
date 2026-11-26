@@ -56,4 +56,26 @@ impl Camera {
         };
         projection * view
     }
+
+    pub fn inverse_view_projection(&self, aspect_ratio: f32) -> Mat4 {
+        self.view_projection(aspect_ratio).inverse()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inverse_view_projection_round_trips_a_world_point() {
+        let camera = Camera {
+            position: Vec3::new(3.0, 2.0, 5.0),
+            target: Vec3::ZERO,
+            ..Camera::default()
+        };
+        let point = Vec3::new(1.0, 0.5, -2.0);
+        let clip = camera.view_projection(16.0 / 9.0) * point.extend(1.0);
+        let reconstructed = camera.inverse_view_projection(16.0 / 9.0) * clip;
+        assert!((reconstructed.truncate() / reconstructed.w - point).length() < 0.0001);
+    }
 }

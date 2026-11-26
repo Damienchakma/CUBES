@@ -1,22 +1,31 @@
+mod controller;
+
 use anyhow::{Context, Result, anyhow};
-use glam::Vec3;
+use controller::{FirstPersonController, world_to_local_transform};
+use gilrs::{Axis as GilrsAxis, Button as GilrsButton, EventType as GilrsEvent, GamepadId, Gilrs};
+use glam::{Vec2, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use vela_core::{EntityId, Project};
+use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton};
 use vela_renderer::{
-    BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, RenderInstance,
-    RenderMetrics, SceneRenderer, load_gltf_mesh, write_rgba_png,
+    BackendPolicy, Camera, GpuContext, ImportedTexture, RenderInstance, RenderMetrics,
+    SceneRenderContext, SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
 };
 use vela_scene::{
-    BodyType, ColliderShape, Component, ComponentKind, MaterialComponent, Scene, Transform,
+    BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, MaterialComponent,
+    Scene,
 };
 use vela_scripting::ScriptRuntime;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{
+    DeviceEvent, ElementState, KeyEvent, MouseButton as WinitMouseButton, WindowEvent,
+};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{Window, WindowId};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 struct RuntimeApplication {
     session: Option<RuntimeSession>,
@@ -60,22 +69,33 @@ impl ApplicationHandler for RuntimeApplication {
         let redraw = matches!(event, WindowEvent::RedrawRequested);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if size.width > 0 && size.height > 0 {
-                    session.surface_config.width = size.width;
-                    session.surface_config.height = size.height;
-                    session
-                        .surface
-                        .configure(&session.gpu.device, &session.surface_config);
-                    let (texture, view) = create_depth_texture(
-                        &session.gpu.device,
-                        size.width,
-                        size.height,
-                        session.depth_format,
-                    );
-                    session.depth_texture = texture;
-                    session.depth_view = view;
-                }
+            WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
+                session.surface_config.width = size.width;
+                session.surface_config.height = size.height;
+                session
+                    .surface
+                    .configure(&session.gpu.device, &session.surface_config);
+                let (texture, view) = create_depth_texture(
+                    &session.gpu.device,
+                    size.width,
+                    size.height,
+                    session.depth_format,
+                );
+                session.depth_texture = texture;
+                session.depth_view = view;
+            }
+            WindowEvent::KeyboardInput { event, .. } => session.handle_keyboard(&event),
+            WindowEvent::MouseInput { state, button, .. } => {
+                session.handle_mouse_button(state, button);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                session
+                    .input
+                    .set_mouse_position(Vec2::new(position.x as f32, position.y as f32));
+            }
+            WindowEvent::Focused(false) => {
+                session.input.clear_held();
+                session.release_cursor();
             }
             _ => {}
         }
@@ -83,6 +103,24 @@ impl ApplicationHandler for RuntimeApplication {
             log::error!("runtime draw failed: {error:#}");
             self.error = Some(error);
             event_loop.exit();
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: winit::event::DeviceId,
+        event: DeviceEvent,
+    ) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if let DeviceEvent::MouseMotion { delta } = event
+            && session.cursor_grabbed
+        {
+            session
+                .input
+                .add_mouse_delta(Vec2::new(delta.0 as f32, delta.1 as f32));
         }
     }
 
@@ -105,6 +143,11 @@ struct RuntimeSession {
     project: Project,
     scene: Scene,
     scripts: ScriptRuntime,
+    input_map: InputMap,
+    input: InputState,
+    gamepad: Option<GamepadBackend>,
+    camera_controller: Option<(EntityId, FirstPersonController)>,
+    cursor_grabbed: bool,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
     last_report: Instant,
@@ -117,6 +160,7 @@ impl RuntimeSession {
     async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
         let root = project_path.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let project = Project::open(&root).context("project could not be opened")?;
+        let input_map = project.manifest().input_map.clone();
         let scene_path = project
             .paths()
             .resolve_existing(&project.manifest().main_scene)
@@ -128,8 +172,8 @@ impl RuntimeSession {
         let attributes = Window::default_attributes()
             .with_title(format!("{} - CUBES", project.manifest().name))
             .with_inner_size(winit::dpi::LogicalSize::new(
-                project.manifest().render.width.max(320),
-                project.manifest().render.height.max(240),
+                project.manifest().render.window_width.max(320),
+                project.manifest().render.window_height.max(240),
             ));
         let window = Arc::new(
             event_loop
@@ -137,7 +181,7 @@ impl RuntimeSession {
                 .context("runtime window could not be created")?,
         );
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
+        descriptor.backends = wgpu::Backends::all();
         descriptor.display = Some(Box::new(event_loop.owned_display_handle()));
         let instance = wgpu::Instance::new(descriptor);
         let surface = instance
@@ -191,9 +235,16 @@ impl RuntimeSession {
             depth_format,
         );
         let renderer = SceneRenderer::new(&gpu.device, &gpu.queue, format, depth_format);
+        let gamepad = match GamepadBackend::new() {
+            Ok(gamepad) => Some(gamepad),
+            Err(error) => {
+                log::warn!("gamepad support is unavailable: {error}");
+                None
+            }
+        };
 
         log::info!("runtime graphics adapter: {}", gpu.report);
-        Ok(Self {
+        let mut session = Self {
             window,
             surface,
             gpu,
@@ -205,13 +256,136 @@ impl RuntimeSession {
             project,
             scene,
             scripts,
+            input_map,
+            input: InputState::default(),
+            gamepad,
+            camera_controller: None,
+            cursor_grabbed: false,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
             last_report: Instant::now(),
             report_frames: 0,
             report_metrics: RenderMetrics::default(),
             loaded_assets: HashSet::new(),
-        })
+        };
+        if has_first_person_camera(&session.scene) {
+            session.grab_cursor();
+        }
+        Ok(session)
+    }
+
+    fn handle_keyboard(&mut self, event: &KeyEvent) {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return;
+        };
+        let key = physical_key(code);
+        match event.state {
+            ElementState::Pressed => self.input.press_key(key),
+            ElementState::Released => self.input.release_key(&key),
+        }
+    }
+
+    fn handle_mouse_button(&mut self, state: ElementState, button: WinitMouseButton) {
+        let Some(button) = mouse_button(button) else {
+            return;
+        };
+        let pressed = state == ElementState::Pressed;
+        self.input.set_mouse_button(button, pressed);
+        if pressed && button == MouseButton::Left && !self.cursor_grabbed {
+            self.grab_cursor();
+        }
+    }
+
+    fn grab_cursor(&mut self) {
+        if !has_first_person_camera(&self.scene) {
+            return;
+        }
+        let result = self
+            .window
+            .set_cursor_grab(CursorGrabMode::Confined)
+            .or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Locked));
+        match result {
+            Ok(()) => {
+                self.window.set_cursor_visible(false);
+                self.cursor_grabbed = true;
+            }
+            Err(error) => log::warn!("cursor could not be confined or locked: {error}"),
+        }
+    }
+
+    fn release_cursor(&mut self) {
+        let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+        self.window.set_cursor_visible(true);
+        self.cursor_grabbed = false;
+    }
+
+    fn poll_gamepads(&mut self) {
+        if let Some(gamepad) = self.gamepad.as_mut() {
+            gamepad.poll(&mut self.input);
+        }
+    }
+
+    fn update_first_person_camera(&mut self, delta: f32) {
+        let Some((id, world)) = self.scene.entities.values().find_map(|entity| {
+            let Some(Component::Camera(camera)) = entity.components.get(&ComponentKind::Camera)
+            else {
+                return None;
+            };
+            if camera.controller != CameraControllerMode::FirstPerson {
+                return None;
+            }
+            let world = self.scene.world_transform(entity.id).ok()?;
+            Some((entity.id, world))
+        }) else {
+            self.camera_controller = None;
+            return;
+        };
+        let (_, rotation, translation) = world.to_scale_rotation_translation();
+
+        let mut controller = match self.camera_controller {
+            Some((controller_id, controller)) if controller_id == id => controller,
+            _ => FirstPersonController::from_rotation(rotation),
+        };
+        let look = self.input.action_axis(&self.input_map, "look");
+        let mouse_look = self.input.action_delta(&self.input_map, "mouse_look");
+        controller.apply_look(
+            Vec3::new(look.x, look.y, 0.0) * (1.8 * delta)
+                + Vec3::new(mouse_look.x, mouse_look.y, 0.0),
+        );
+
+        let movement = self.input.action_axis(&self.input_map, "move");
+        let movement = if movement.length_squared() > 1.0 {
+            movement.normalize()
+        } else {
+            movement
+        };
+        let sprinting = self.input.action_held(&self.input_map, "sprint");
+        let speed = if sprinting { 7.0 } else { 4.0 };
+        let world_translation =
+            translation + controller.movement_direction(movement) * (speed * delta);
+        let world_rotation = controller.rotation();
+        let parent = self.scene.entity(id).ok().and_then(|entity| entity.parent);
+        let parent_world = match parent {
+            Some(parent) => match self.scene.world_transform(parent) {
+                Ok(world) => Some(world),
+                Err(_) => return,
+            },
+            None => None,
+        };
+        let (local_translation, local_rotation) = match parent_world {
+            Some(parent_world) => {
+                world_to_local_transform(parent_world, world_translation, world_rotation)
+            }
+            None => (world_translation, world_rotation),
+        };
+
+        if let Ok(Component::Transform(transform)) =
+            self.scene.component_mut(id, ComponentKind::Transform)
+        {
+            transform.translation = local_translation;
+            transform.rotation = local_rotation;
+        }
+        self.camera_controller = Some((id, controller));
     }
 
     fn draw(&mut self) -> Result<()> {
@@ -272,7 +446,7 @@ impl RuntimeSession {
             });
             self.load_asset_meshes();
             let instances = self.render_instances();
-            let (direction, color, intensity) = self.primary_light();
+            let context = SceneRenderContext::from_scene(&self.scene, false);
             self.renderer.render(
                 &mut pass,
                 &self.gpu.device,
@@ -280,9 +454,7 @@ impl RuntimeSession {
                 &camera,
                 self.surface_config.width as f32 / self.surface_config.height as f32,
                 &instances,
-                direction,
-                color,
-                intensity,
+                &context,
             )
         };
         self.gpu.queue.submit([encoder.finish()]);
@@ -294,8 +466,9 @@ impl RuntimeSession {
         if report_elapsed >= 2.0 {
             let fps = self.report_frames as f32 / report_elapsed;
             log::info!(
-                "runtime: {fps:.1} FPS, {} draw calls, {} triangles, {} instances",
+                "runtime: {fps:.1} FPS, {} draw calls, {} shadow draw calls, {} triangles, {} instances",
                 self.report_metrics.draw_calls,
+                self.report_metrics.shadow_draw_calls,
                 self.report_metrics.triangles,
                 self.report_metrics.instances
             );
@@ -306,6 +479,12 @@ impl RuntimeSession {
     }
 
     fn step(&mut self, delta: f32) {
+        self.poll_gamepads();
+        if self.input.action_pressed(&self.input_map, "cancel") {
+            self.release_cursor();
+        }
+        self.update_first_person_camera(delta);
+
         if self.scripts.has_function("on_update") {
             for id in self.scene.entities.keys().copied().collect::<Vec<_>>() {
                 if let Err(error) = self.scripts.call_update(id, delta) {
@@ -365,30 +544,11 @@ impl RuntimeSession {
                 }
             }
         }
+        self.input.advance_frame();
     }
 
     fn camera(&self) -> Camera {
-        for entity in self.scene.entities.values() {
-            let Some(Component::Camera(camera)) = entity.components.get(&ComponentKind::Camera)
-            else {
-                continue;
-            };
-            let transform = match entity.components.get(&ComponentKind::Transform) {
-                Some(Component::Transform(transform)) => *transform,
-                _ => Transform::default(),
-            };
-            let forward = transform.rotation * Vec3::NEG_Z;
-            return Camera {
-                position: transform.translation,
-                target: transform.translation + forward,
-                projection: CameraProjection::Perspective {
-                    vertical_fov_degrees: camera.vertical_fov_degrees,
-                },
-                near: camera.near,
-                far: camera.far,
-            };
-        }
-        Camera::default()
+        scene_camera(&self.scene).unwrap_or_default()
     }
 
     fn clear_color(&self) -> wgpu::Color {
@@ -404,23 +564,6 @@ impl RuntimeSession {
             }
         }
         wgpu::Color::BLACK
-    }
-
-    fn primary_light(&self) -> (Vec3, [f32; 3], f32) {
-        for entity in self.scene.entities.values() {
-            if let Some(Component::Light(light)) = entity.components.get(&ComponentKind::Light) {
-                let translation = match entity.components.get(&ComponentKind::Transform) {
-                    Some(Component::Transform(transform)) => transform.translation,
-                    _ => Vec3::new(4.0, 8.0, 3.0),
-                };
-                return (
-                    -translation.normalize_or_zero(),
-                    light.color,
-                    light.intensity,
-                );
-            }
-        }
-        (Vec3::new(-0.4, -1.0, -0.3), [1.0, 0.92, 0.82], 3.0)
     }
 
     fn load_asset_meshes(&mut self) {
@@ -520,10 +663,125 @@ impl RuntimeSession {
                 metallic: material.metallic,
                 roughness: material.roughness,
                 emissive: material.emissive[0],
+                cast_shadow: mesh.cast_shadow,
             });
         }
         instances
     }
+}
+
+struct GamepadBackend {
+    gilrs: Gilrs,
+    active: Option<GamepadId>,
+}
+
+impl GamepadBackend {
+    fn new() -> std::result::Result<Self, Box<gilrs::Error>> {
+        let gilrs = Gilrs::new().map_err(Box::new)?;
+        let active = gilrs.gamepads().next().map(|(id, _)| id);
+        Ok(Self { gilrs, active })
+    }
+
+    fn poll(&mut self, input: &mut InputState) {
+        while let Some(event) = self.gilrs.next_event() {
+            match event.event {
+                GilrsEvent::Connected if self.active.is_none() => {
+                    self.active = Some(event.id);
+                }
+                GilrsEvent::Disconnected if self.active == Some(event.id) => {
+                    input.clear_gamepad();
+                    self.active = self.first_connected();
+                }
+                GilrsEvent::ButtonPressed(button, _)
+                    if self.active == Some(event.id)
+                        && let Some(button) = gamepad_button(button) =>
+                {
+                    input.set_gamepad_button(button, true);
+                }
+                GilrsEvent::ButtonReleased(button, _)
+                    if self.active == Some(event.id)
+                        && let Some(button) = gamepad_button(button) =>
+                {
+                    input.set_gamepad_button(button, false);
+                }
+                GilrsEvent::ButtonChanged(button, value, _)
+                    if self.active == Some(event.id)
+                        && let Some(button) = gamepad_button(button) =>
+                {
+                    input.set_gamepad_button(button, value > 0.0);
+                }
+                GilrsEvent::AxisChanged(axis, value, _)
+                    if self.active == Some(event.id)
+                        && let Some(axis) = gamepad_axis(axis) =>
+                {
+                    input.set_gamepad_axis(axis, value);
+                }
+                _ => {}
+            }
+        }
+        self.gilrs.inc();
+    }
+
+    fn first_connected(&self) -> Option<GamepadId> {
+        self.gilrs.gamepads().next().map(|(id, _)| id)
+    }
+}
+
+fn gamepad_button(button: GilrsButton) -> Option<GamepadButton> {
+    match button {
+        GilrsButton::South => Some(GamepadButton::South),
+        GilrsButton::East => Some(GamepadButton::East),
+        GilrsButton::West => Some(GamepadButton::West),
+        GilrsButton::North => Some(GamepadButton::North),
+        GilrsButton::LeftTrigger => Some(GamepadButton::LeftShoulder),
+        GilrsButton::RightTrigger => Some(GamepadButton::RightShoulder),
+        GilrsButton::LeftTrigger2 => Some(GamepadButton::LeftTrigger),
+        GilrsButton::RightTrigger2 => Some(GamepadButton::RightTrigger),
+        GilrsButton::Select => Some(GamepadButton::Select),
+        GilrsButton::Start => Some(GamepadButton::Start),
+        GilrsButton::LeftThumb => Some(GamepadButton::LeftThumb),
+        GilrsButton::RightThumb => Some(GamepadButton::RightThumb),
+        GilrsButton::DPadUp => Some(GamepadButton::DPadUp),
+        GilrsButton::DPadDown => Some(GamepadButton::DPadDown),
+        GilrsButton::DPadLeft => Some(GamepadButton::DPadLeft),
+        GilrsButton::DPadRight => Some(GamepadButton::DPadRight),
+        _ => None,
+    }
+}
+
+fn gamepad_axis(axis: GilrsAxis) -> Option<GamepadAxis> {
+    match axis {
+        GilrsAxis::LeftStickX => Some(GamepadAxis::LeftX),
+        GilrsAxis::LeftStickY => Some(GamepadAxis::LeftY),
+        GilrsAxis::RightStickX => Some(GamepadAxis::RightX),
+        GilrsAxis::RightStickY => Some(GamepadAxis::RightY),
+        _ => None,
+    }
+}
+
+fn physical_key(code: KeyCode) -> KeyboardKey {
+    KeyboardKey::new(format!("{code:?}"))
+}
+
+fn mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
+    match button {
+        WinitMouseButton::Left => Some(MouseButton::Left),
+        WinitMouseButton::Right => Some(MouseButton::Right),
+        WinitMouseButton::Middle => Some(MouseButton::Middle),
+        WinitMouseButton::Back => Some(MouseButton::Back),
+        WinitMouseButton::Forward => Some(MouseButton::Forward),
+        _ => None,
+    }
+}
+
+fn has_first_person_camera(scene: &Scene) -> bool {
+    scene.entities.values().any(|entity| {
+        matches!(
+            entity.components.get(&ComponentKind::Camera),
+            Some(Component::Camera(camera))
+                if camera.controller == CameraControllerMode::FirstPerson
+        )
+    })
 }
 
 fn load_scripts(project: &Project) -> Result<ScriptRuntime> {
@@ -609,4 +867,64 @@ fn main() -> Result<()> {
         return Err(error);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vela_input::{AxisBinding, Binding, ButtonBinding};
+
+    #[test]
+    fn physical_key_names_use_canonical_engine_identifiers() {
+        for (code, name) in [
+            (KeyCode::KeyZ, "KeyZ"),
+            (KeyCode::Digit7, "Digit7"),
+            (KeyCode::F12, "F12"),
+            (KeyCode::NumpadEnter, "NumpadEnter"),
+            (KeyCode::ShiftRight, "ShiftRight"),
+        ] {
+            let key = physical_key(code);
+            assert_eq!(key.as_str(), name);
+            assert!(key.is_canonical());
+        }
+    }
+
+    #[test]
+    fn physical_key_names_match_the_default_input_map() {
+        let map = InputMap::default();
+        let mut bound_names = HashSet::new();
+        for action in &map.actions {
+            for binding in &action.bindings {
+                match binding {
+                    Binding::Button(ButtonBinding::Keyboard(key)) => {
+                        bound_names.insert(key.as_str().to_owned());
+                    }
+                    Binding::Axis(AxisBinding::Keyboard { key, .. }) => {
+                        bound_names.insert(key.as_str().to_owned());
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let expected = [
+            (KeyCode::KeyW, "KeyW"),
+            (KeyCode::KeyS, "KeyS"),
+            (KeyCode::KeyD, "KeyD"),
+            (KeyCode::KeyA, "KeyA"),
+            (KeyCode::ArrowLeft, "ArrowLeft"),
+            (KeyCode::ArrowRight, "ArrowRight"),
+            (KeyCode::ArrowUp, "ArrowUp"),
+            (KeyCode::ArrowDown, "ArrowDown"),
+            (KeyCode::Space, "Space"),
+            (KeyCode::ShiftLeft, "ShiftLeft"),
+            (KeyCode::KeyE, "KeyE"),
+            (KeyCode::Escape, "Escape"),
+        ];
+        for (code, name) in expected {
+            assert_eq!(physical_key(code).as_str(), name);
+            assert!(bound_names.contains(name));
+        }
+        assert_eq!(bound_names.len(), expected.len());
+    }
 }

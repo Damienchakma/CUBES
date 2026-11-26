@@ -1,6 +1,6 @@
 use crate::state::{
-    EditorModal, EditorState, GizmoAxis, GizmoDrag, LogLevel, NewEntityKind, PlayMode,
-    TransformSnapshot, TransformTool,
+    EditorModal, EditorState, GizmoAxis, GizmoDrag, InspectorTab, LogLevel, NewEntityKind,
+    PlayMode, TransformSnapshot, TransformTool,
 };
 use egui::{
     Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Theme, Ui,
@@ -8,7 +8,10 @@ use egui::{
 };
 use glam::{Vec3, Vec4Swizzles};
 use vela_renderer::{Camera, CameraProjection};
-use vela_scene::{ComponentKind, LightType, PrimitiveKind};
+use vela_scene::{
+    CameraControllerMode, ComponentKind, LightType, PrimitiveKind, SkyMode, ToneMappingMode,
+    WorldEnvironment,
+};
 
 const ACCENT: Color32 = Color32::from_rgb(70, 202, 214);
 const ACCENT_DARK: Color32 = Color32::from_rgb(38, 112, 124);
@@ -18,16 +21,20 @@ const ERROR: Color32 = Color32::from_rgb(244, 91, 103);
 pub fn show(root: &mut Ui, state: &mut EditorState) {
     let context = root.ctx().clone();
     apply_theme(&context, state.dark_theme);
-    top_bar(root, state);
-    hierarchy_panel(root, state);
-    inspector_panel(root, state);
-    bottom_panel(root, state);
-    viewport_panel(root, state);
-    project_modal(&context, state);
-    welcome_window(&context, state);
-    template_window(&context, state);
-    help_window(&context, state);
-    about_window(&context, state);
+    if state.play_mode == PlayMode::Editing {
+        top_bar(root, state);
+        hierarchy_panel(root, state);
+        inspector_panel(root, state);
+        bottom_panel(root, state);
+        viewport_panel(root, state);
+        project_modal(&context, state);
+        welcome_window(&context, state);
+        template_window(&context, state);
+        help_window(&context, state);
+        about_window(&context, state);
+    } else {
+        play_mode_viewport(root, state);
+    }
 }
 
 fn apply_theme(context: &Context, dark: bool) {
@@ -77,10 +84,10 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                         state.modal = EditorModal::OpenProject;
                         ui.close();
                     }
-                    if ui.button("Save scene").clicked() {
-                        if let Err(error) = state.save_scene() {
-                            state.log(LogLevel::Error, error.to_string());
-                        }
+                    if ui.button("Save scene").clicked()
+                        && let Err(error) = state.save_scene()
+                    {
+                        state.log(LogLevel::Error, error.to_string());
                     }
                     ui.separator();
                     if ui.button("Close editor").clicked() {
@@ -255,20 +262,18 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                         if ui
                             .small_button(if row.visible { "V" } else { "-" })
                             .clicked()
+                            && let Some(entity) = state.scene.entities.get_mut(&row.id)
                         {
-                            if let Some(entity) = state.scene.entities.get_mut(&row.id) {
-                                entity.visible = !entity.visible;
-                                state.dirty = true;
-                            }
+                            entity.visible = !entity.visible;
+                            state.dirty = true;
                         }
                         if ui
                             .small_button(if row.locked { "L" } else { "-" })
                             .clicked()
+                            && let Some(entity) = state.scene.entities.get_mut(&row.id)
                         {
-                            if let Some(entity) = state.scene.entities.get_mut(&row.id) {
-                                entity.locked = !entity.locked;
-                                state.dirty = true;
-                            }
+                            entity.locked = !entity.locked;
+                            state.dirty = true;
                         }
                     });
                 }
@@ -335,247 +340,439 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState) {
         .default_size(320.0)
         .frame(Frame::new())
         .show(root, |ui| {
-            ui.strong("Inspector");
-            ui.separator();
-            let Some(mut snapshot) = state.inspector_snapshot() else {
-                ui.centered_and_justified(|ui| {
-                    ui.label("Select an object to inspect it");
-                });
-                return;
-            };
-
-            ui.label("Entity");
-            let mut flags_changed = false;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(snapshot.id.to_string()).weak());
-                flags_changed |= ui.checkbox(&mut snapshot.visible, "Visible").changed();
-                flags_changed |= ui.checkbox(&mut snapshot.locked, "Locked").changed();
+                if ui
+                    .selectable_label(state.inspector_tab == InspectorTab::Object, "Object")
+                    .clicked()
+                {
+                    state.inspector_tab = InspectorTab::Object;
+                }
+                if ui
+                    .selectable_label(state.inspector_tab == InspectorTab::World, "World")
+                    .clicked()
+                {
+                    state.inspector_tab = InspectorTab::World;
+                }
             });
-            if flags_changed {
-                state.set_entity_flags(snapshot.visible, snapshot.locked);
-            }
-            if ui.text_edit_singleline(&mut snapshot.name).changed() {
-                state.set_entity_name(snapshot.name.clone());
-            }
-
             ui.separator();
-            ui.label("Transform");
-            let mut transform_changed = false;
-            let mut transform_drag_started = false;
-            let (changed, drag_started) =
-                vector3_editor(ui, "Position", &mut snapshot.transform.translation);
-            transform_changed |= changed;
-            transform_drag_started |= drag_started;
-            let (changed, drag_started) =
-                vector3_editor(ui, "Rotation °", &mut snapshot.transform.rotation_degrees);
-            transform_changed |= changed;
-            transform_drag_started |= drag_started;
-            let (changed, drag_started) =
-                vector3_editor(ui, "Scale", &mut snapshot.transform.scale);
-            transform_changed |= changed;
-            transform_drag_started |= drag_started;
-            if transform_drag_started {
-                state.checkpoint();
+            match state.inspector_tab {
+                InspectorTab::Object => object_inspector(ui, state),
+                InspectorTab::World => world_inspector(ui, state),
             }
-            if transform_changed {
-                state.apply_transform(snapshot.transform);
-            }
-
-            if let Some(mut mesh) = snapshot.mesh.clone() {
-                ui.separator();
-                ui.label("Mesh");
-                let mut mesh_changed = false;
-                egui::ComboBox::from_id_salt("mesh-primitive")
-                    .selected_text(format!("{:?}", mesh.primitive))
-                    .show_ui(ui, |ui| {
-                        for primitive in [
-                            PrimitiveKind::Cube,
-                            PrimitiveKind::Sphere,
-                            PrimitiveKind::Plane,
-                            PrimitiveKind::Cylinder,
-                        ] {
-                            if ui
-                                .selectable_label(
-                                    mesh.primitive == primitive,
-                                    format!("{primitive:?}"),
-                                )
-                                .clicked()
-                            {
-                                mesh.primitive = primitive;
-                                mesh_changed = true;
-                            }
-                        }
-                    });
-                ui.horizontal(|ui| {
-                    ui.label("Asset");
-                    let asset = mesh.asset.get_or_insert_with(String::new);
-                    mesh_changed |= ui.text_edit_singleline(asset).changed();
-                });
-                if mesh.asset.as_deref() == Some("") {
-                    mesh.asset = None;
-                }
-                if mesh_changed {
-                    state.set_mesh(mesh);
-                }
-            }
-
-            if let Some(mut material) = snapshot.material {
-                ui.separator();
-                ui.label("Material");
-                ui.horizontal(|ui| {
-                    ui.label("Base");
-                    let mut color = Color32::from_rgba_unmultiplied(
-                        (material.base_color[0] * 255.0) as u8,
-                        (material.base_color[1] * 255.0) as u8,
-                        (material.base_color[2] * 255.0) as u8,
-                        (material.base_color[3] * 255.0) as u8,
-                    );
-                    if ui.color_edit_button_srgba(&mut color).changed() {
-                        let color = color.to_srgba_unmultiplied();
-                        material.base_color = [
-                            color[0] as f32 / 255.0,
-                            color[1] as f32 / 255.0,
-                            color[2] as f32 / 255.0,
-                            color[3] as f32 / 255.0,
-                        ];
-                        state.set_material(material.clone());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Metallic");
-                    if ui
-                        .add(egui::Slider::new(&mut material.metallic, 0.0..=1.0).show_value(true))
-                        .changed()
-                    {
-                        state.set_material(material.clone());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Roughness");
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut material.roughness, 0.04..=1.0).show_value(true),
-                        )
-                        .changed()
-                    {
-                        state.set_material(material.clone());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Texture");
-                    let mut texture = material.base_color_texture.clone().unwrap_or_default();
-                    if ui.text_edit_singleline(&mut texture).changed() {
-                        material.base_color_texture = if texture.is_empty() {
-                            None
-                        } else {
-                            Some(texture)
-                        };
-                        state.set_material(material.clone());
-                    }
-                });
-            }
-
-            if let Some(mut light) = snapshot.light {
-                ui.separator();
-                ui.label("Light");
-                egui::ComboBox::from_id_salt("light-type")
-                    .selected_text(format!("{:?}", light.light_type))
-                    .show_ui(ui, |ui| {
-                        for light_type in
-                            [LightType::Directional, LightType::Point, LightType::Spot]
-                        {
-                            if ui
-                                .selectable_label(
-                                    light.light_type == light_type,
-                                    format!("{light_type:?}"),
-                                )
-                                .clicked()
-                            {
-                                light.light_type = light_type;
-                                state.set_light(light);
-                            }
-                        }
-                    });
-                if ui
-                    .add(egui::Slider::new(&mut light.intensity, 0.0..=20.0).show_value(true))
-                    .changed()
-                {
-                    state.set_light(light);
-                }
-            }
-
-            if let Some(mut camera) = snapshot.camera {
-                ui.separator();
-                ui.label("Camera");
-                if ui
-                    .add(
-                        egui::Slider::new(&mut camera.vertical_fov_degrees, 20.0..=120.0)
-                            .show_value(true),
-                    )
-                    .changed()
-                {
-                    state.set_camera(camera);
-                }
-            }
-
-            if let Some(mut physics) = snapshot.physics {
-                ui.separator();
-                ui.label("Physics");
-                ui.label(format!("Body: {:?}", physics.body_type));
-                if ui
-                    .add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
-                    .changed()
-                {
-                    state.set_physics(physics);
-                }
-                if ui
-                    .add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
-                    .changed()
-                {
-                    state.set_physics(physics);
-                }
-                if ui
-                    .add(egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true))
-                    .changed()
-                {
-                    state.set_physics(physics);
-                }
-                if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
-                    state.set_physics(physics);
-                }
-            }
-
-            ui.separator();
-            ui.label("Components");
-            for kind in snapshot.component_kinds.clone() {
-                ui.horizontal(|ui| {
-                    ui.label(kind.as_str());
-                    if kind != ComponentKind::Transform && ui.small_button("X").clicked() {
-                        state.remove_component(kind);
-                    }
-                });
-            }
-            ui.horizontal(|ui| {
-                ui.label("Add");
-                egui::ComboBox::from_id_salt("add-component")
-                    .selected_text("Component")
-                    .show_ui(ui, |ui| {
-                        for kind in [
-                            ComponentKind::Mesh,
-                            ComponentKind::Material,
-                            ComponentKind::Camera,
-                            ComponentKind::Light,
-                            ComponentKind::Physics,
-                            ComponentKind::Script,
-                            ComponentKind::AudioSource,
-                        ] {
-                            if ui.selectable_label(false, kind.as_str()).clicked() {
-                                state.add_component(kind);
-                            }
-                        }
-                    });
-            });
         });
+}
+
+fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
+    let Some(mut snapshot) = state.inspector_snapshot() else {
+        ui.centered_and_justified(|ui| {
+            ui.label("Select an object to inspect it");
+        });
+        return;
+    };
+
+    ui.label("Entity");
+    let mut flags_changed = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(snapshot.id.to_string()).weak());
+        flags_changed |= ui.checkbox(&mut snapshot.visible, "Visible").changed();
+        flags_changed |= ui.checkbox(&mut snapshot.locked, "Locked").changed();
+    });
+    if flags_changed {
+        state.set_entity_flags(snapshot.visible, snapshot.locked);
+    }
+    if ui.text_edit_singleline(&mut snapshot.name).changed() {
+        state.set_entity_name(snapshot.name.clone());
+    }
+
+    ui.separator();
+    ui.label("Transform");
+    let mut transform_changed = false;
+    let mut transform_drag_started = false;
+    let (changed, drag_started) =
+        vector3_editor(ui, "Position", &mut snapshot.transform.translation);
+    transform_changed |= changed;
+    transform_drag_started |= drag_started;
+    let (changed, drag_started) =
+        vector3_editor(ui, "Rotation °", &mut snapshot.transform.rotation_degrees);
+    transform_changed |= changed;
+    transform_drag_started |= drag_started;
+    let (changed, drag_started) = vector3_editor(ui, "Scale", &mut snapshot.transform.scale);
+    transform_changed |= changed;
+    transform_drag_started |= drag_started;
+    if transform_drag_started {
+        state.checkpoint();
+    }
+    if transform_changed {
+        state.apply_transform(snapshot.transform);
+    }
+
+    if let Some(mut mesh) = snapshot.mesh.clone() {
+        ui.separator();
+        ui.label("Mesh");
+        let mut mesh_changed = false;
+        egui::ComboBox::from_id_salt("mesh-primitive")
+            .selected_text(format!("{:?}", mesh.primitive))
+            .show_ui(ui, |ui| {
+                for primitive in [
+                    PrimitiveKind::Cube,
+                    PrimitiveKind::Sphere,
+                    PrimitiveKind::Plane,
+                    PrimitiveKind::Cylinder,
+                ] {
+                    if ui
+                        .selectable_label(mesh.primitive == primitive, format!("{primitive:?}"))
+                        .clicked()
+                    {
+                        mesh.primitive = primitive;
+                        mesh_changed = true;
+                    }
+                }
+            });
+        ui.horizontal(|ui| {
+            ui.label("Asset");
+            let asset = mesh.asset.get_or_insert_with(String::new);
+            mesh_changed |= ui.text_edit_singleline(asset).changed();
+        });
+        if mesh.asset.as_deref() == Some("") {
+            mesh.asset = None;
+        }
+        if mesh_changed {
+            state.set_mesh(mesh);
+        }
+    }
+
+    if let Some(mut material) = snapshot.material {
+        ui.separator();
+        ui.label("Material");
+        ui.horizontal(|ui| {
+            ui.label("Base");
+            let mut color = Color32::from_rgba_unmultiplied(
+                (material.base_color[0] * 255.0) as u8,
+                (material.base_color[1] * 255.0) as u8,
+                (material.base_color[2] * 255.0) as u8,
+                (material.base_color[3] * 255.0) as u8,
+            );
+            if ui.color_edit_button_srgba(&mut color).changed() {
+                let color = color.to_srgba_unmultiplied();
+                material.base_color = [
+                    color[0] as f32 / 255.0,
+                    color[1] as f32 / 255.0,
+                    color[2] as f32 / 255.0,
+                    color[3] as f32 / 255.0,
+                ];
+                state.set_material(material.clone());
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Metallic");
+            if ui
+                .add(egui::Slider::new(&mut material.metallic, 0.0..=1.0).show_value(true))
+                .changed()
+            {
+                state.set_material(material.clone());
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Roughness");
+            if ui
+                .add(egui::Slider::new(&mut material.roughness, 0.04..=1.0).show_value(true))
+                .changed()
+            {
+                state.set_material(material.clone());
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Texture");
+            let mut texture = material.base_color_texture.clone().unwrap_or_default();
+            if ui.text_edit_singleline(&mut texture).changed() {
+                material.base_color_texture = if texture.is_empty() {
+                    None
+                } else {
+                    Some(texture)
+                };
+                state.set_material(material.clone());
+            }
+        });
+    }
+
+    if let Some(mut light) = snapshot.light {
+        ui.separator();
+        ui.label("Light");
+        egui::ComboBox::from_id_salt("light-type")
+            .selected_text(format!("{:?}", light.light_type))
+            .show_ui(ui, |ui| {
+                for light_type in [LightType::Directional, LightType::Point, LightType::Spot] {
+                    if ui
+                        .selectable_label(light.light_type == light_type, format!("{light_type:?}"))
+                        .clicked()
+                    {
+                        light.light_type = light_type;
+                        state.set_light(light);
+                    }
+                }
+            });
+        if ui
+            .add(egui::Slider::new(&mut light.intensity, 0.0..=20.0).show_value(true))
+            .changed()
+        {
+            state.set_light(light);
+        }
+        if light.light_type == LightType::Directional
+            && ui
+                .checkbox(&mut light.cast_shadow, "Cast shadows")
+                .changed()
+        {
+            state.set_light(light);
+        }
+    }
+
+    if let Some(mut camera) = snapshot.camera {
+        ui.separator();
+        ui.label("Camera");
+        egui::ComboBox::from_id_salt("camera-controller")
+            .selected_text(match camera.controller {
+                CameraControllerMode::Fixed => "Fixed",
+                CameraControllerMode::FirstPerson => "First person",
+            })
+            .show_ui(ui, |ui| {
+                for (mode, label) in [
+                    (CameraControllerMode::Fixed, "Fixed"),
+                    (CameraControllerMode::FirstPerson, "First person"),
+                ] {
+                    if ui
+                        .selectable_label(camera.controller == mode, label)
+                        .clicked()
+                    {
+                        camera.controller = mode;
+                        state.set_camera(camera);
+                    }
+                }
+            });
+        if ui
+            .add(egui::Slider::new(&mut camera.vertical_fov_degrees, 20.0..=120.0).show_value(true))
+            .changed()
+        {
+            state.set_camera(camera);
+        }
+    }
+
+    if let Some(mut physics) = snapshot.physics {
+        ui.separator();
+        ui.label("Physics");
+        ui.label(format!("Body: {:?}", physics.body_type));
+        if ui
+            .add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
+            .changed()
+        {
+            state.set_physics(physics);
+        }
+        if ui
+            .add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
+            .changed()
+        {
+            state.set_physics(physics);
+        }
+        if ui
+            .add(egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true))
+            .changed()
+        {
+            state.set_physics(physics);
+        }
+        if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
+            state.set_physics(physics);
+        }
+    }
+
+    ui.separator();
+    ui.label("Components");
+    for kind in snapshot.component_kinds.clone() {
+        ui.horizontal(|ui| {
+            ui.label(kind.as_str());
+            if kind != ComponentKind::Transform && ui.small_button("X").clicked() {
+                state.remove_component(kind);
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        ui.label("Add");
+        egui::ComboBox::from_id_salt("add-component")
+            .selected_text("Component")
+            .show_ui(ui, |ui| {
+                for kind in [
+                    ComponentKind::Mesh,
+                    ComponentKind::Material,
+                    ComponentKind::Camera,
+                    ComponentKind::Light,
+                    ComponentKind::Physics,
+                    ComponentKind::Script,
+                    ComponentKind::AudioSource,
+                ] {
+                    if ui.selectable_label(false, kind.as_str()).clicked() {
+                        state.add_component(kind);
+                    }
+                }
+            });
+    });
+}
+
+fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
+    let mut environment = state.environment_snapshot();
+    let mut discrete_changed = false;
+    let mut continuous_changed = false;
+    let mut gesture_started = false;
+    let mut gesture_stopped = false;
+
+    if state.uses_legacy_environment() {
+        ui.label(
+            RichText::new("Legacy compatibility sky")
+                .color(WARNING)
+                .small(),
+        );
+        ui.label(
+            RichText::new("Edit this environment to create an explicit scene-owned world.")
+                .weak()
+                .small(),
+        );
+        ui.separator();
+    }
+
+    ui.label("Sky");
+    egui::ComboBox::from_id_salt("world-sky-mode")
+        .selected_text(format!("{:?}", environment.sky.mode))
+        .show_ui(ui, |ui| {
+            for mode in [SkyMode::Solid, SkyMode::Gradient, SkyMode::Procedural] {
+                if ui
+                    .selectable_label(environment.sky.mode == mode, format!("{mode:?}"))
+                    .clicked()
+                {
+                    environment.sky.mode = mode;
+                    discrete_changed = true;
+                }
+            }
+        });
+
+    if environment.sky.mode == SkyMode::Solid {
+        let (changed, started, stopped) =
+            color_editor(ui, "Colour", &mut environment.sky.solid_color);
+        continuous_changed |= changed;
+        gesture_started |= started;
+        gesture_stopped |= stopped;
+    } else {
+        let (changed, started, stopped) =
+            color_editor(ui, "Zenith", &mut environment.sky.top_color);
+        continuous_changed |= changed;
+        gesture_started |= started;
+        gesture_stopped |= stopped;
+        let (changed, started, stopped) =
+            color_editor(ui, "Horizon", &mut environment.sky.horizon_color);
+        continuous_changed |= changed;
+        gesture_started |= started;
+        gesture_stopped |= stopped;
+        let (changed, started, stopped) =
+            color_editor(ui, "Ground", &mut environment.sky.bottom_color);
+        continuous_changed |= changed;
+        gesture_started |= started;
+        gesture_stopped |= stopped;
+    }
+
+    let response = ui.add(
+        egui::Slider::new(&mut environment.sky.sun_disc_intensity, 0.0..=20.0).show_value(true),
+    );
+    continuous_changed |= response.changed();
+    gesture_started |= response.drag_started();
+    gesture_stopped |= response.drag_stopped();
+
+    ui.separator();
+    ui.label("Ambient");
+    let (changed, started, stopped) = color_editor(ui, "Colour", &mut environment.ambient_color);
+    continuous_changed |= changed;
+    gesture_started |= started;
+    gesture_stopped |= stopped;
+    let response =
+        ui.add(egui::Slider::new(&mut environment.ambient_intensity, 0.0..=2.0).show_value(true));
+    continuous_changed |= response.changed();
+    gesture_started |= response.drag_started();
+    gesture_stopped |= response.drag_stopped();
+
+    ui.separator();
+    ui.label("Image");
+    let response =
+        ui.add(egui::Slider::new(&mut environment.exposure, 0.05..=4.0).show_value(true));
+    continuous_changed |= response.changed();
+    gesture_started |= response.drag_started();
+    gesture_stopped |= response.drag_stopped();
+    egui::ComboBox::from_id_salt("world-tone-mapping")
+        .selected_text(format!("{:?}", environment.tone_mapping))
+        .show_ui(ui, |ui| {
+            for mode in [
+                ToneMappingMode::Linear,
+                ToneMappingMode::Reinhard,
+                ToneMappingMode::Aces,
+            ] {
+                if ui
+                    .selectable_label(environment.tone_mapping == mode, format!("{mode:?}"))
+                    .clicked()
+                {
+                    environment.tone_mapping = mode;
+                    discrete_changed = true;
+                }
+            }
+        });
+
+    ui.separator();
+    ui.label("Fog");
+    let (changed, started, stopped) = color_editor(ui, "Colour", &mut environment.fog_color);
+    continuous_changed |= changed;
+    gesture_started |= started;
+    gesture_stopped |= stopped;
+    let response =
+        ui.add(egui::Slider::new(&mut environment.fog_density, 0.0..=0.1).show_value(true));
+    continuous_changed |= response.changed();
+    gesture_started |= response.drag_started();
+    gesture_stopped |= response.drag_stopped();
+
+    ui.separator();
+    if ui.button("Reset to daylight").clicked() {
+        environment = WorldEnvironment::default();
+        discrete_changed = true;
+    }
+
+    if gesture_started {
+        state.begin_environment_edit();
+    }
+    if discrete_changed {
+        state.set_environment(environment);
+    } else if continuous_changed {
+        state.update_environment(environment);
+    }
+    if gesture_stopped {
+        state.end_environment_edit();
+    }
+}
+
+fn color_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool, bool) {
+    let mut changed = false;
+    let mut drag_started = false;
+    let mut drag_stopped = false;
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let mut color = Color32::from_rgb(
+            (value[0].clamp(0.0, 1.0) * 255.0) as u8,
+            (value[1].clamp(0.0, 1.0) * 255.0) as u8,
+            (value[2].clamp(0.0, 1.0) * 255.0) as u8,
+        );
+        let response = ui.color_edit_button_srgba(&mut color);
+        changed = response.changed();
+        drag_started = response.drag_started();
+        drag_stopped = response.drag_stopped();
+        if changed {
+            let color = color.to_srgba_unmultiplied();
+            value[0] = color[0] as f32 / 255.0;
+            value[1] = color[1] as f32 / 255.0;
+            value[2] = color[2] as f32 / 255.0;
+        }
+    });
+    (changed, drag_started, drag_stopped)
 }
 
 fn vector3_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool) {
@@ -717,6 +914,9 @@ fn profiler(ui: &mut Ui, state: &EditorState) {
             ui.strong("Draw calls");
             ui.label(stats.draw_calls.to_string());
             ui.end_row();
+            ui.strong("Shadow draw calls");
+            ui.label(stats.shadow_draw_calls.to_string());
+            ui.end_row();
             ui.strong("Triangles");
             ui.label(stats.triangles.to_string());
             ui.end_row();
@@ -726,6 +926,51 @@ fn profiler(ui: &mut Ui, state: &EditorState) {
             ui.strong("Graphics adapter");
             ui.label(state.graphics_backend.clone());
             ui.end_row();
+        });
+}
+
+fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
+    egui::CentralPanel::no_frame().show(root, |ui| {
+        state.viewport_rect = ui.available_rect_before_wrap();
+    });
+
+    egui::Area::new(egui::Id::unique("play-mode-controls"))
+        .fixed_pos(egui::pos2(12.0, 12.0))
+        .order(egui::Order::Middle)
+        .show(root, |ui| {
+            Frame::new()
+                .fill(ui.visuals().window_fill)
+                .stroke(ui.visuals().window_stroke())
+                .corner_radius(6.0)
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(match state.play_mode {
+                                PlayMode::Playing => "Playing",
+                                PlayMode::Paused => "Paused",
+                                PlayMode::Editing => "Editing",
+                            })
+                            .strong(),
+                        );
+                        if ui
+                            .button(match state.play_mode {
+                                PlayMode::Playing => "Pause",
+                                PlayMode::Paused => "Resume",
+                                PlayMode::Editing => "Play",
+                            })
+                            .clicked()
+                        {
+                            state.set_play_mode(match state.play_mode {
+                                PlayMode::Playing => PlayMode::Paused,
+                                _ => PlayMode::Playing,
+                            });
+                        }
+                        if ui.button("Stop").clicked() {
+                            state.set_play_mode(PlayMode::Editing);
+                        }
+                    });
+                });
         });
 }
 

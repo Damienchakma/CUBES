@@ -1,8 +1,18 @@
 struct Globals {
     view_projection: mat4x4<f32>,
+    inverse_view_projection: mat4x4<f32>,
+    light_view_projection: mat4x4<f32>,
     camera_position: vec4<f32>,
     light_direction: vec4<f32>,
     light_color: vec4<f32>,
+    ambient_color: vec4<f32>,
+    sky_solid_color: vec4<f32>,
+    sky_top_color: vec4<f32>,
+    sky_horizon_color: vec4<f32>,
+    sky_bottom_color: vec4<f32>,
+    environment_params: vec4<f32>,
+    render_params: vec4<f32>,
+    fog_color: vec4<f32>,
 };
 
 struct VertexInput {
@@ -29,6 +39,8 @@ struct VertexOutput {
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(1) var base_color_sampler: sampler;
+@group(2) @binding(0) var shadow_map: texture_depth_2d;
+@group(2) @binding(1) var shadow_sampler: sampler_comparison;
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
@@ -62,35 +74,118 @@ fn geometry_schlick(normal_dot_view: f32, roughness: f32) -> f32 {
     return normal_dot_view / max(normal_dot_view * (1.0 - k) + k, 0.0001);
 }
 
+fn shadow_visibility(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if (globals.render_params.y < 0.5) {
+        return 1.0;
+    }
+    let biased_position = world_position + normal * 0.025;
+    let light_clip = globals.light_view_projection * vec4<f32>(biased_position, 1.0);
+    if (light_clip.w <= 0.0) {
+        return 1.0;
+    }
+    let light_ndc = light_clip.xyz / light_clip.w;
+    if (any(light_ndc.xy < vec2<f32>(-1.0)) || any(light_ndc.xy > vec2<f32>(1.0))) {
+        return 1.0;
+    }
+    if (light_ndc.z <= 0.0 || light_ndc.z >= 1.0) {
+        return 1.0;
+    }
+
+    let uv = light_ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+    let reference_depth = light_ndc.z - globals.render_params.w;
+    let texel = globals.render_params.z;
+    var visibility = textureSampleCompareLevel(shadow_map, shadow_sampler, uv, reference_depth);
+    visibility = visibility + textureSampleCompareLevel(
+        shadow_map,
+        shadow_sampler,
+        uv + vec2<f32>(-texel, -texel),
+        reference_depth,
+    );
+    visibility = visibility + textureSampleCompareLevel(
+        shadow_map,
+        shadow_sampler,
+        uv + vec2<f32>(texel, texel),
+        reference_depth,
+    );
+    visibility = visibility + textureSampleCompareLevel(
+        shadow_map,
+        shadow_sampler,
+        uv + vec2<f32>(-texel, texel),
+        reference_depth,
+    );
+    visibility = visibility + textureSampleCompareLevel(
+        shadow_map,
+        shadow_sampler,
+        uv + vec2<f32>(texel, -texel),
+        reference_depth,
+    );
+    return visibility / 5.0;
+}
+
+fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
+    let exposed = max(color * globals.environment_params.x, vec3<f32>(0.0));
+    let mode = globals.render_params.x;
+    if (mode < 0.5) {
+        return clamp(exposed, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    if (mode < 1.5) {
+        return exposed / (vec3<f32>(1.0) + exposed);
+    }
+    let a = 2.51;
+    let b = 0.03;
+    let c = 2.43;
+    let d = 0.59;
+    let e = 0.14;
+    return clamp(
+        (exposed * (a * exposed + vec3<f32>(b))) / (exposed * (c * exposed + vec3<f32>(d)) + vec3<f32>(e)),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+}
+
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let normal = normalize(input.normal);
     let view_direction = normalize(globals.camera_position.xyz - input.world_position);
-    let light_direction = normalize(-globals.light_direction.xyz);
-    let halfway = normalize(view_direction + light_direction);
-    let normal_dot_light = max(dot(normal, light_direction), 0.0);
-    let normal_dot_view = max(dot(normal, view_direction), 0.0);
-
     let metallic = clamp(input.material.x, 0.0, 1.0);
     let roughness = clamp(input.material.y, 0.04, 1.0);
     let texel = textureSample(base_color_texture, base_color_sampler, input.uv);
     let base_color = input.base_color.rgb * texel.rgb;
     let f0 = mix(vec3<f32>(0.04), base_color, metallic);
-    let distribution = distribution_ggx(normal, halfway, roughness);
-    let geometry = geometry_schlick(normal_dot_view, roughness)
-        * geometry_schlick(normal_dot_light, roughness);
-    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(halfway, view_direction), 0.0), 5.0);
-    let specular = distribution * geometry * fresnel
-        / max(4.0 * normal_dot_view * normal_dot_light, 0.001);
-    let diffuse = (vec3<f32>(1.0) - fresnel)
-        * (1.0 - metallic)
-        * base_color
-        / 3.14159265;
-    let direct = (diffuse + specular) * globals.light_color.rgb * normal_dot_light;
 
-    let ambient = base_color * 0.16;
+    let light_length = length(globals.light_direction.xyz);
+    let has_light = step(0.0001, light_length)
+        * step(0.0001, max(globals.light_color.r, max(globals.light_color.g, globals.light_color.b)));
+    var direct = vec3<f32>(0.0);
+    if (has_light > 0.5) {
+        let light_direction = normalize(-globals.light_direction.xyz);
+        let halfway = normalize(view_direction + light_direction);
+        let normal_dot_light = max(dot(normal, light_direction), 0.0);
+        let normal_dot_view = max(dot(normal, view_direction), 0.0);
+        let distribution = distribution_ggx(normal, halfway, roughness);
+        let geometry = geometry_schlick(normal_dot_view, roughness)
+            * geometry_schlick(normal_dot_light, roughness);
+        let fresnel = f0 + (vec3<f32>(1.0) - f0)
+            * pow(1.0 - max(dot(halfway, view_direction), 0.0), 5.0);
+        let specular = distribution * geometry * fresnel
+            / max(4.0 * normal_dot_view * normal_dot_light, 0.001);
+        let diffuse = (vec3<f32>(1.0) - fresnel)
+            * (1.0 - metallic)
+            * base_color
+            / 3.14159265;
+        let visibility = shadow_visibility(input.world_position, normal);
+        direct = (diffuse + specular) * globals.light_color.rgb * normal_dot_light * visibility;
+    }
+
+    let ambient = base_color * globals.ambient_color.rgb;
     let emissive = base_color * max(input.material.z, 0.0);
-    let mapped = ambient + direct + emissive;
-    let gamma = pow(max(mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    var mapped = ambient + direct + emissive;
+
+    let distance_to_camera = length(globals.camera_position.xyz - input.world_position);
+    let fog_amount = 1.0 - exp(-max(globals.environment_params.w, 0.0) * distance_to_camera);
+    mapped = mix(mapped, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
+
+    let tone_mapped = apply_tone_mapping(mapped);
+    let gamma = pow(max(tone_mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     return vec4<f32>(gamma, input.base_color.a * texel.a);
 }

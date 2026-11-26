@@ -91,6 +91,7 @@ pub fn import_asset_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn import_copies_asset_and_preserves_checksum() {
@@ -109,8 +110,8 @@ mod tests {
         let asset = import_asset_into(&source, &root.join("assets")).unwrap();
         assert_eq!(asset.kind, AssetKind::Script);
         assert_eq!(
-            asset.imported_path,
-            root.join("assets/level.lua").display().to_string()
+            PathBuf::from(asset.imported_path),
+            root.join("assets").join("level.lua")
         );
         assert_eq!(
             import_asset(&root.join("assets/level.lua"))

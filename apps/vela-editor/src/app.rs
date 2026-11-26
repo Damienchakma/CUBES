@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, RenderInstance,
-    RenderMetrics, SceneRenderer, load_gltf_mesh, write_rgba_png,
+    RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
 };
 use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -105,7 +105,7 @@ impl EditorApp {
 
         let display_handle = event_loop.owned_display_handle();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
+        descriptor.backends = wgpu::Backends::all();
         descriptor.display = Some(Box::new(display_handle));
         let instance = wgpu::Instance::new(descriptor);
         let surface = instance
@@ -176,11 +176,18 @@ impl EditorApp {
         );
 
         let mut state = EditorState::default();
-        if let Some(path) = project_path {
-            if let Err(error) = state.open_project(&path) {
-                state.log(crate::state::LogLevel::Error, error.to_string());
-            }
+        if let Some(path) = project_path
+            && let Err(error) = state.open_project(&path)
+        {
+            state.log(crate::state::LogLevel::Error, error.to_string());
         }
+        let ui_scale = state
+            .project
+            .as_ref()
+            .map(|project| project.manifest().render.ui_scale)
+            .unwrap_or(1.0);
+        egui_context
+            .set_pixels_per_point(ui_pixels_per_point(window.scale_factor() as f32, ui_scale));
         state.graphics_backend = gpu.report.to_string();
         state.log(
             crate::state::LogLevel::Info,
@@ -229,11 +236,11 @@ impl EditorApp {
             WindowEvent::KeyboardInput { event, .. }
                 if event.state.is_pressed() && !event.repeat =>
             {
-                if event.logical_key == Key::Named(winit::keyboard::NamedKey::Save) {
-                    if let Err(error) = self.state.save_scene() {
-                        self.state
-                            .log(crate::state::LogLevel::Error, error.to_string());
-                    }
+                if event.logical_key == Key::Named(winit::keyboard::NamedKey::Save)
+                    && let Err(error) = self.state.save_scene()
+                {
+                    self.state
+                        .log(crate::state::LogLevel::Error, error.to_string());
                 }
             }
             _ => {}
@@ -252,6 +259,16 @@ impl EditorApp {
         }
 
         self.update_play_preview();
+        let ui_scale = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.manifest().render.ui_scale)
+            .unwrap_or(1.0);
+        let pixels_per_point = ui_pixels_per_point(self.window.scale_factor() as f32, ui_scale);
+        if (self.egui_context.pixels_per_point() - pixels_per_point).abs() > f32::EPSILON {
+            self.egui_context.set_pixels_per_point(pixels_per_point);
+        }
         let raw_input = self.egui_state.take_egui_input(&self.window);
         let output = {
             let EditorApp {
@@ -288,7 +305,7 @@ impl EditorApp {
             });
 
         let viewport = self.state.viewport_rect;
-        let pixels_per_point = self.window.scale_factor() as f32;
+        let pixels_per_point = self.egui_context.pixels_per_point();
         let viewport_pixels = viewport * pixels_per_point;
         let surface_width = self.surface_config.width as f32;
         let surface_height = self.surface_config.height as f32;
@@ -332,9 +349,14 @@ impl EditorApp {
             if width > 0.0 && height > 0.0 {
                 scene_pass.set_viewport(x, y, width, height, 0.0, 1.0);
                 scene_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
-                let camera = self.editor_camera();
+                let editing = self.state.play_mode == PlayMode::Editing;
+                let camera = if editing {
+                    self.editor_camera()
+                } else {
+                    scene_camera(&self.state.scene).unwrap_or_else(|| self.editor_camera())
+                };
                 let aspect = width / height;
-                let (light_direction, light_color, light_intensity) = self.primary_light();
+                let context = SceneRenderContext::from_scene(&self.state.scene, editing);
                 self.load_asset_meshes();
                 let instances = self.render_instances();
                 self.metrics = self.scene_renderer.render(
@@ -344,9 +366,7 @@ impl EditorApp {
                     &camera,
                     aspect,
                     &instances,
-                    light_direction,
-                    light_color,
-                    light_intensity,
+                    &context,
                 );
             }
         }
@@ -413,6 +433,7 @@ impl EditorApp {
             },
             frame_time_milliseconds: frame_time,
             draw_calls: self.metrics.draw_calls,
+            shadow_draw_calls: self.metrics.shadow_draw_calls,
             triangles: self.metrics.triangles,
             instances: self.metrics.instances,
         };
@@ -432,23 +453,6 @@ impl EditorApp {
             near: 0.05,
             far: 500.0,
         }
-    }
-
-    fn primary_light(&self) -> (glam::Vec3, [f32; 3], f32) {
-        for entity in self.state.scene.entities.values() {
-            if let Some(Component::Light(light)) = entity.components.get(&ComponentKind::Light) {
-                let translation = match entity.components.get(&ComponentKind::Transform) {
-                    Some(Component::Transform(transform)) => transform.translation,
-                    _ => glam::Vec3::new(4.0, 8.0, 3.0),
-                };
-                return (
-                    -translation.normalize_or_zero(),
-                    light.color,
-                    light.intensity,
-                );
-            }
-        }
-        (glam::Vec3::new(-0.4, -1.0, -0.3), [1.0, 0.92, 0.82], 3.0)
     }
 
     fn load_asset_meshes(&mut self) {
@@ -531,7 +535,8 @@ impl EditorApp {
                 Some(Component::Material(material)) => material.clone(),
                 _ => MaterialComponent::default(),
             };
-            let selected = self.state.selected == Some(entity.id);
+            let selected =
+                self.state.play_mode == PlayMode::Editing && self.state.selected == Some(entity.id);
             instances.push(RenderInstance {
                 primitive: mesh.primitive,
                 asset: mesh.asset.clone(),
@@ -550,6 +555,7 @@ impl EditorApp {
                 metallic: material.metallic,
                 roughness: material.roughness,
                 emissive: if selected { 0.18 } else { 0.0 },
+                cast_shadow: mesh.cast_shadow,
             });
         }
         instances
@@ -577,6 +583,15 @@ impl EditorApp {
             transform.translation.x = transform.translation.x.rem_euclid(8.0) - 4.0;
         }
     }
+}
+
+fn ui_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
+    let ui_scale = if ui_scale.is_finite() {
+        ui_scale.clamp(0.5, 3.0)
+    } else {
+        1.0
+    };
+    scale_factor * ui_scale
 }
 
 fn texture_key(root: &Path, texture: &ImportedTexture) -> String {
@@ -613,4 +628,16 @@ fn create_depth_texture(
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     (texture, view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_scale_combines_with_the_window_scale_factor_safely() {
+        assert_eq!(ui_pixels_per_point(1.5, 2.0), 3.0);
+        assert_eq!(ui_pixels_per_point(1.0, 0.25), 0.5);
+        assert_eq!(ui_pixels_per_point(1.0, f32::NAN), 1.0);
+    }
 }

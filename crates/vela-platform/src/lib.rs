@@ -1,8 +1,11 @@
 //! Hardware discovery and thermal safety policy.
 
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -12,6 +15,8 @@ pub enum GraphicsApi {
     Vulkan,
     OpenGlEs,
     OpenGl,
+    Direct3D12,
+    Metal,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -44,9 +49,13 @@ pub struct MemoryInfo {
 pub struct GraphicsInfo {
     pub model: String,
     pub driver: String,
+    #[serde(default)]
+    pub vendor: String,
     pub preferred_api: GraphicsApi,
+    pub available_apis: Vec<GraphicsApi>,
     pub vulkan_icd_present: bool,
     pub drm_render_node: Option<PathBuf>,
+    pub vram_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -59,12 +68,22 @@ pub struct ThermalInfo {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub name: String,
+    pub mount_point: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HardwareReport {
     pub board: String,
     pub os: String,
     pub cpu: CpuInfo,
     pub memory: MemoryInfo,
     pub graphics: GraphicsInfo,
+    pub storage: Vec<StorageInfo>,
     pub thermal: ThermalInfo,
     pub recommended_quality: QualityPreset,
 }
@@ -79,29 +98,32 @@ pub enum ProbeError {
     },
     #[error("required system file is missing: {0}")]
     MissingFile(PathBuf),
+    #[error("system information probe failed: {0}")]
+    Other(String),
 }
 
 pub fn probe() -> Result<HardwareReport, ProbeError> {
-    let board = read_trimmed(Path::new("/proc/device-tree/model"))
-        .unwrap_or_else(|| "Unknown SBC".to_owned());
+    let board = probe_board();
     let cpu = probe_cpu()?;
     let memory = probe_memory()?;
     let graphics = probe_graphics();
+    let storage = probe_storage();
     let thermal = probe_thermal()?;
     let recommended_quality = recommend_quality(&board, &memory);
 
     Ok(HardwareReport {
         board,
-        os: read_trimmed(Path::new("/etc/os-release"))
-            .unwrap_or_else(|| "Unknown Linux distribution".to_owned()),
+        os: probe_os(),
         cpu,
         memory,
         graphics,
+        storage,
         thermal,
         recommended_quality,
     })
 }
 
+#[cfg(target_os = "linux")]
 fn probe_cpu() -> Result<CpuInfo, ProbeError> {
     let cpuinfo = fs::read_to_string("/proc/cpuinfo").map_err(|source| ProbeError::Io {
         path: PathBuf::from("/proc/cpuinfo"),
@@ -148,6 +170,7 @@ fn probe_cpu() -> Result<CpuInfo, ProbeError> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn probe_memory() -> Result<MemoryInfo, ProbeError> {
     let meminfo = fs::read_to_string("/proc/meminfo").map_err(|source| ProbeError::Io {
         path: PathBuf::from("/proc/meminfo"),
@@ -179,10 +202,15 @@ fn probe_memory() -> Result<MemoryInfo, ProbeError> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn probe_graphics() -> GraphicsInfo {
     let model = read_trimmed(Path::new("/proc/device-tree/gpu/companion_name"))
         .or_else(|| read_trimmed(Path::new("/sys/class/drm/card0/device/product_name")))
         .unwrap_or_else(|| "Integrated GPU".to_owned());
+    let vendor = sysinfo::Gpus::new_with_refreshed_list()
+        .ok()
+        .and_then(|gpus| gpus.iter().find_map(|gpu| gpu.vendor().map(str::to_owned)))
+        .unwrap_or_else(|| "unknown".to_owned());
     let driver = if Path::new("/sys/module/v3d").exists() {
         "vc4/v3d"
     } else if Path::new("/sys/module/panfrost").exists() {
@@ -202,11 +230,7 @@ fn probe_graphics() -> GraphicsInfo {
             .any(|entry| {
                 entry.is_ok_and(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
             });
-    let preferred_api = if vulkan_icd_present {
-        GraphicsApi::Vulkan
-    } else {
-        GraphicsApi::OpenGlEs
-    };
+    let (preferred_api, available_apis) = linux_graphics_apis(vulkan_icd_present);
     let drm_render_node = fs::read_dir("/dev/dri")
         .ok()
         .into_iter()
@@ -217,12 +241,27 @@ fn probe_graphics() -> GraphicsInfo {
     GraphicsInfo {
         model,
         driver: driver.to_owned(),
+        vendor,
         preferred_api,
+        available_apis,
         vulkan_icd_present,
         drm_render_node,
+        vram_bytes: None,
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn linux_graphics_apis(vulkan_icd_present: bool) -> (GraphicsApi, Vec<GraphicsApi>) {
+    let available_apis = if vulkan_icd_present {
+        vec![GraphicsApi::Vulkan, GraphicsApi::OpenGlEs]
+    } else {
+        vec![GraphicsApi::OpenGlEs]
+    };
+    let preferred_api = available_apis[0];
+    (preferred_api, available_apis)
+}
+
+#[cfg(target_os = "linux")]
 fn probe_thermal() -> Result<ThermalInfo, ProbeError> {
     let mut temperature_celsius = None;
     let mut throttling_detected = false;
@@ -314,6 +353,160 @@ fn probe_thermal() -> Result<ThermalInfo, ProbeError> {
     })
 }
 
+#[cfg(not(target_os = "linux"))]
+fn probe_board() -> String {
+    let platform = match std::env::consts::OS {
+        "windows" => "Windows desktop",
+        "macos" => "macOS desktop",
+        other => other,
+    };
+    sysinfo::System::host_name()
+        .map(|name| format!("{platform} ({name})"))
+        .unwrap_or_else(|_| platform.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn probe_board() -> String {
+    read_trimmed(Path::new("/proc/device-tree/model"))
+        .unwrap_or_else(|| "Unknown Linux system".to_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_os() -> String {
+    let name = sysinfo::System::name().unwrap_or_else(|_| "Unknown OS".to_owned());
+    let version = sysinfo::System::os_version().unwrap_or_else(|_| "unknown version".to_owned());
+    format!("{name} {version}")
+}
+
+#[cfg(target_os = "linux")]
+fn probe_os() -> String {
+    read_trimmed(Path::new("/etc/os-release"))
+        .unwrap_or_else(|| "Unknown Linux distribution".to_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_cpu() -> Result<CpuInfo, ProbeError> {
+    let system =
+        sysinfo::System::new_all().map_err(|error| ProbeError::Other(error.to_string()))?;
+    let processors = system.cpus();
+    let model = processors
+        .first()
+        .map(|cpu| cpu.brand().to_owned())
+        .filter(|model| !model.trim().is_empty())
+        .unwrap_or_else(|| "Unknown CPU".to_owned());
+    Ok(CpuInfo {
+        architecture: sysinfo::System::cpu_arch(),
+        model,
+        logical_cores: processors.len(),
+        features: Vec::new(),
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_memory() -> Result<MemoryInfo, ProbeError> {
+    let system =
+        sysinfo::System::new_all().map_err(|error| ProbeError::Other(error.to_string()))?;
+    Ok(MemoryInfo {
+        total_bytes: system.total_memory(),
+        available_bytes: system.available_memory(),
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_graphics() -> GraphicsInfo {
+    let gpus = sysinfo::Gpus::new_with_refreshed_list()
+        .unwrap_or_else(|_| sysinfo::Gpus::new().expect("empty GPU list"));
+    let gpu = gpus
+        .iter()
+        .max_by_key(|gpu| gpu.total_memory().unwrap_or_default());
+    let model = gpu
+        .and_then(|gpu| gpu.model())
+        .unwrap_or("Unknown GPU")
+        .to_owned();
+    let vendor = gpu
+        .and_then(|gpu| gpu.vendor())
+        .unwrap_or("unknown")
+        .to_owned();
+    let vram_bytes = gpu.and_then(|gpu| gpu.total_memory());
+
+    let mut available_apis = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        if windows_library_exists("vulkan-1.dll") {
+            available_apis.push(GraphicsApi::Vulkan);
+        }
+        if windows_library_exists("d3d12.dll") {
+            available_apis.push(GraphicsApi::Direct3D12);
+        }
+        if windows_library_exists("opengl32.dll") {
+            available_apis.push(GraphicsApi::OpenGl);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        available_apis.push(GraphicsApi::Metal);
+        available_apis.push(GraphicsApi::OpenGl);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        available_apis.push(GraphicsApi::OpenGl);
+    }
+
+    let preferred_api = available_apis
+        .iter()
+        .copied()
+        .find(|api| {
+            matches!(
+                api,
+                GraphicsApi::Vulkan | GraphicsApi::Direct3D12 | GraphicsApi::Metal
+            )
+        })
+        .unwrap_or(GraphicsApi::OpenGl);
+    GraphicsInfo {
+        model,
+        driver: "unknown".to_owned(),
+        vendor,
+        preferred_api,
+        available_apis,
+        vulkan_icd_present: false,
+        drm_render_node: None,
+        vram_bytes,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_library_exists(name: &str) -> bool {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .map(|root| root.join("System32").join(name).is_file())
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_thermal() -> Result<ThermalInfo, ProbeError> {
+    Ok(ThermalInfo {
+        temperature_celsius: None,
+        throttling_detected: false,
+        warning: None,
+    })
+}
+
+fn probe_storage() -> Vec<StorageInfo> {
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
+    disks
+        .iter()
+        .filter(|disk| disk.total_space() > 0)
+        .map(|disk| StorageInfo {
+            name: disk.name().to_string_lossy().into_owned(),
+            mount_point: disk.mount_point().to_string_lossy().into_owned(),
+            total_bytes: disk.total_space(),
+            available_bytes: disk.available_space(),
+        })
+        .collect()
+}
+
 fn recommend_quality(board: &str, memory: &MemoryInfo) -> QualityPreset {
     let board = board.to_ascii_lowercase();
     if board.contains("raspberry pi 5") || board.contains("compute module 5") {
@@ -325,6 +518,7 @@ fn recommend_quality(board: &str, memory: &MemoryInfo) -> QualityPreset {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn read_trimmed(path: &Path) -> Option<String> {
     fs::read_to_string(path)
         .ok()
@@ -334,6 +528,20 @@ fn read_trimmed(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_graphics_apis_match_vulkan_availability() {
+        let (preferred_api, available_apis) = linux_graphics_apis(false);
+        assert_eq!(preferred_api, GraphicsApi::OpenGlEs);
+        assert_eq!(available_apis, vec![GraphicsApi::OpenGlEs]);
+
+        let (preferred_api, available_apis) = linux_graphics_apis(true);
+        assert_eq!(preferred_api, GraphicsApi::Vulkan);
+        assert_eq!(
+            available_apis,
+            vec![GraphicsApi::Vulkan, GraphicsApi::OpenGlEs]
+        );
+    }
 
     #[test]
     fn quality_policy_distinguishes_pi5() {
