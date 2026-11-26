@@ -26,6 +26,10 @@ milestone validation rather than a stable release.
   focus-loss key clearing.
 - Cross-platform Windows/Linux hardware, GPU/VRAM, API, storage, and thermal probing through
   `sysinfo` plus platform-specific detail paths.
+- Renderer-aligned viewport picking with inverse-view-projection rays, projected-hull near-miss
+  tolerance, and imported-mesh vertex bounds.
+- Click-versus-drag viewport gesture tracking that selects on release and preserves camera/gizmo
+  drags.
 - `docs/TESTING.md`, `docs/ROADMAP.md`, and `docs/CHANGELOG.md`.
 
 ### Changed
@@ -40,6 +44,10 @@ milestone validation rather than a stable release.
 - The renderer now uses an environment pass and optional shadow pass before the scene pass.
 - README and status documentation now identify Windows as the primary current development platform
   and clearly label old Raspberry Pi results as historical.
+- The editor, picker, and gizmos now share one renderer-compatible editor camera instead of
+  duplicating projection constants.
+- Viewport wheel input now uses egui's smooth scroll delta; zoom changes orbit distance
+  proportionally instead of treating the no-input zoom factor as a scroll notch.
 
 ### Fixed
 
@@ -56,12 +64,18 @@ milestone validation rather than a stable release.
 - Linux graphics probing now distinguishes Vulkan availability from the preferred API and reports
   GPU vendor separately from driver-module metadata.
 - Per-mesh `cast_shadow` flags are respected by a separate shadow instance batch.
+- Viewport clicks no longer select from a stale pre-press ray, and camera movement starts only after
+  the pointer crosses the drag threshold.
+- A near miss now prefers the nearby object over large background geometry, while empty-space
+  clicks still clear the selection.
+- Imported glTF meshes use their loaded vertex bounds for viewport picking, and switching project
+  roots invalidates the editor's loaded-asset cache.
 
 ### Verification
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 59 tests.
+- `cargo test --workspace --no-fail-fast` passed with 68 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -70,10 +84,16 @@ milestone validation rather than a stable release.
   metrics.
 - Editor environment controls were visually checked on Windows. Shadow execution was exercised by
   the benchmark, but shadow appearance was not separately visually inspected in this milestone.
+- Viewport selection was manually checked on Windows: near-miss selection, empty-space clearing,
+  orbit without selection, hierarchy selection, gizmo dragging, and right-drag panning all
+  behaved as intended. Wheel-zoom direction and magnitude are unit-tested; synthetic wheel events
+  did not reach winit and are not presented as physical manual evidence.
 
 ### Known limits
 
 - No physical gamepad was available for hardware verification.
+- No physical mouse-wheel event was manually confirmed in the viewport-selection milestone; zoom
+  mapping has deterministic coverage.
 - First-person translation has no capsule, gravity, or world collision.
 - Input rebinding has an API but no editor UI.
 - Internal/dynamic render-scale and related output-quality project fields are reserved and not

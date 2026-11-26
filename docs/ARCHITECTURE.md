@@ -85,6 +85,12 @@ Editor state is plain Rust in `state.rs` so it can be tested without a window. I
 selection, undo/redo snapshots, the play-mode backup, viewport metrics, and project state. UI code
 reads snapshots and writes back only after a real widget change.
 
+Viewport picking uses the same `Camera::view_projection`/`inverse_view_projection` path as the
+renderer. Exact primitive/imported-mesh bounds are intersected first; an 8 px projected-hull
+fallback prevents small near misses from selecting large background geometry. The editor tracks
+the press origin and a 4 px drag threshold so selection occurs on a click release without
+reclassifying camera or gizmo drags as selections.
+
 The Object inspector edits scene components, including the directional-light shadow switch. The World
 inspector edits the scene-owned environment. Discrete environment changes participate in undo/redo;
 continuous slider and colour gestures checkpoint once, while keyboard-style changes remain

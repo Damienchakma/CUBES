@@ -23,8 +23,9 @@ From a terminal:
 cargo run -p vela-editor -- --project /tmp/vela-demo
 ```
 
-- Click an entity in the left hierarchy or click an object in the viewport to select it. The selected
-  mesh is highlighted and its data appears in the Inspector.
+- Click an entity in the left hierarchy or click an object in the viewport to select it. Small
+  near misses are accepted, empty space clears the selection, and dragging the camera does not
+  change the selection. The selected mesh is highlighted and its data appears in the Inspector.
 - Use Move, Rotate, or Scale in the top bar. Drag the red X, green Y, or blue Z gizmo arrow or ring
   in the viewport to transform the selection. Drag position/rotation/scale values in the Inspector
   for precise numbers.

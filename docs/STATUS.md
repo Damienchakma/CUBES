@@ -17,15 +17,24 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 59 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 68 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windowed runtime smoke | Pass; RTX 3060 Ti selected and scene draw metrics logged |
 | Editor environment controls | Implemented and visually checked on Windows |
+| Editor viewport selection | Renderer-aligned picking, near-miss tolerance, imported bounds, and click/drag checks |
 | Shadow appearance | Pipeline exercised; no separate visual inspection in this milestone |
 
 The benchmark and runtime numbers are documented in [BENCHMARKS.md](BENCHMARKS.md). A backgrounded
 runtime FPS value is not treated as a performance benchmark.
+
+The viewport-selection increment was manually exercised in the Windows editor: an approximately
+5 px near miss selected the nearby cube rather than the ground, empty space left the object
+deselected, an orbit drag did not change the selection, hierarchy selection still worked, gizmo
+dragging moved the cube
+and updated the transform inspector, and right-drag panning changed the view. Wheel-zoom direction
+and magnitude are unit-tested; synthetic Windows wheel events were not accepted by winit, so a
+physical wheel event is not claimed as manually verified in this milestone.
 
 ## Verified on the current Windows tree
 
@@ -38,6 +47,8 @@ runtime FPS value is not treated as a performance benchmark.
 | Backward-compatible project loading | Missing `inputMap` and legacy render fields receive defaults |
 | Project UI scale | Editor applies `render.uiScale` at startup and refreshes it after project open/create |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
+| Editor viewport selection | Shared renderer camera and inverse projection; 8 px projected-hull tolerance; imported-mesh vertex bounds; click-versus-drag release handling |
+| Empty-space selection | Clicking empty viewport space clears the current selection |
 | Scene-owned world environment | Solid, gradient, and procedural sky; ambient, exposure, tone mapping, and fog |
 | Legacy environment fallback | Old scenes preserve camera clear colour until the environment is edited |
 | Procedural environment render pass | Fullscreen WGSL pass; editor controls and runtime integration |

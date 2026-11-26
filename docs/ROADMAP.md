@@ -17,6 +17,10 @@ milestone commit.
   runtime state.
 - [x] First-person camera controller with camera-relative movement and mouse/gamepad look.
 - [x] Editor shadow switch, gesture-level environment undo, and project UI-scale refresh.
+- [x] Renderer-aligned viewport picking with near-miss tolerance, imported-mesh bounds, and
+  click-versus-drag handling.
+- [x] Windows manual selection pass covering empty space, hierarchy selection, gizmo dragging,
+  orbit, and pan; wheel-zoom math remains automated-only evidence.
 
 ### Next slice — player movement and collision
 

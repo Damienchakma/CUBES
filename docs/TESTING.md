@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-26:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (59 tests)
+cargo test --workspace --no-fail-fast                           PASS (68 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
@@ -36,7 +36,7 @@ rustc --version
 | Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene |
 | Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
 | Platform unit tests | `crates/vela-platform/src/lib.rs` | Quality policy for detected hardware classes |
-| Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Picking, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore |
+| Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore |
 | Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
 | Scripting test | `crates/vela-scripting/src/lib.rs` | Lua lifecycle hooks |
 | MCP integration test | `crates/vela-mcp/tests/stdio.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection |
@@ -70,13 +70,27 @@ These checks complement, rather than replace, automated coverage.
 2. Change `render.uiScale` in the manifest, reopen the project, and confirm the editor UI scale
    refreshes without restarting the application.
 3. Change Object and World inspector values; confirm the viewport updates.
-4. Edit sky/ambient/exposure/tone mapping/fog; confirm one gesture creates one undo entry and undo
+4. Click the visible centre of an object and then click a few pixels from its rendered silhouette;
+   confirm the same nearby object is selected rather than the ground behind it.
+5. Click empty viewport space and confirm the current selection is cleared.
+6. Press and drag in the viewport; confirm the camera orbits but the selection does not change.
+7. Select the same object from the hierarchy and drag a coloured gizmo axis; confirm the object moves
+   and the transform inspector updates.
+8. Right-drag and scroll in the viewport; confirm pan and zoom respond without changing selection.
+9. Edit sky/ambient/exposure/tone mapping/fog; confirm one gesture creates one undo entry and undo
    and redo restore the environment.
-5. Toggle the directional light's `Cast shadows` option and confirm the shadow pass changes.
-6. Move/rotate/scale an entity and verify the scene remains dirty until saved.
-7. Enter play mode; confirm editor panels, grid, gizmos, and selection highlighting disappear and the
-   scene camera is used.
-8. Stop play mode and confirm the edited scene is restored.
+10. Toggle the directional light's `Cast shadows` option and confirm the shadow pass changes.
+11. Move/rotate/scale an entity and verify the scene remains dirty until saved.
+12. Enter play mode; confirm editor panels, grid, gizmos, and selection highlighting disappear and the
+    scene camera is used.
+13. Stop play mode and confirm the edited scene is restored.
+
+Current selection-pass evidence on Windows: an approximately 5 px near miss selected the cube,
+empty space left it deselected, an orbit drag produced 136,379 changed viewport pixels but zero
+Inspector pixels, hierarchy selection produced 41,537 Inspector pixels, gizmo dragging changed the transform field
+and nearby viewport pixels, and right-drag panning changed 75,917 viewport pixels. A synthetic
+Windows wheel event did not reach winit, so wheel zoom is covered by deterministic tests rather
+than counted as physical manual evidence.
 
 ### Runtime and input
 

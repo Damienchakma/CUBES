@@ -41,9 +41,8 @@ placeholder claims.
 
 - Repository: `C:\Users\damie\CUBES`
 - Branch: `main`
-- Base commit before this milestone: `aa16f3d` (`Update full handoff prompt with current CUBES state`)
-- Current code milestone: `ffee816f918291fea7f134ccd4a63c967ff3ee9c` (`Add world lighting,
-  shadows, and action-mapped gameplay systems`)
+- Base commit before this milestone: `56c9b13` (`Document current validation and platform limits`)
+- Current code milestone: `e9e6010` (`Fix editor viewport selection and camera zoom`)
 - Current documentation/evidence milestone: the commit containing this file; inspect it with
   `git log -2`.
 - Rust validation toolchain: stable Rust `1.100.0`; workspace minimum is Rust `1.95`.
@@ -99,7 +98,13 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 - Native resizable editor with hierarchy, Object/World inspectors, asset browser, console, profiler,
   and viewport.
 - Scene creation/open/save, hierarchy search, add/duplicate/delete/focus, visibility/lock toggles,
-  local-space picking, and Move/Rotate/Scale gizmos.
+  and Move/Rotate/Scale gizmos.
+- Viewport selection uses a shared renderer-compatible camera, inverse-view-projection rays, an
+  8 px projected-hull near-miss tolerance, and imported glTF vertex bounds. A 4 px gesture
+  threshold separates click selection from orbit/gizmo drags; empty space clears selection.
+- Viewport wheel input uses egui's smooth scroll delta and changes orbit distance
+  proportionally. Zoom direction/magnitude is unit-tested; physical wheel input was not manually
+  confirmed in this milestone.
 - Bounded snapshot undo/redo, including discrete environment edits, gesture-level continuous
   slider/colour edits, and keyboard-style environment changes.
 - Scene-owned world environment controls: solid/gradient/procedural sky, ambient, exposure, tone
@@ -172,8 +177,9 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **59 tests**, including runtime regressions for
-canonical physical-key names and editor regressions for gesture-level environment undo.
+The current baseline passed all four commands with **68 tests**, including editor regressions
+for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
+clearing, click/drag discrimination, and wheel-zoom direction.
 
 A current Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames:
 
@@ -193,9 +199,23 @@ The editor environment controls were visually checked on Windows. The shadow pip
 by the benchmark and runtime, but shadow appearance was not separately visually inspected in this
 milestone.
 
+The viewport-selection increment was manually exercised in the final Windows editor build: an
+approximately 5 px near miss selected the cube rather than the ground; empty space did not select
+the cube; an orbit drag changed 136,379 viewport pixels but zero Inspector pixels; hierarchy
+selection changed 41,537
+Inspector pixels; gizmo dragging changed the transform field and nearby viewport pixels; and
+right-drag panning changed 75,917 viewport pixels. Synthetic Windows wheel events did not reach
+winit, so physical wheel input is not claimed.
+
 ## Important technical gotchas
 
 - Keep egui's `default_fonts` feature or text renders as tofu boxes.
+- Egui `InputState::zoom_delta()` is a multiplicative factor whose idle value is `1.0`; plain wheel
+  zoom must consume `smooth_scroll_delta()` instead.
+- Viewport picking must keep using the renderer's inverse view projection. Do not reintroduce a
+  separately maintained FOV/ray calculation.
+- Viewport selection uses a 4 px drag threshold and selects on release; camera/gizmo drags must not
+  mutate the selected entity.
 - `MeshComponent::default()` must keep `visible = true`.
 - Plane geometry must remain wound counter-clockwise from above.
 - Editor/runtime must keep winit `ApplicationHandler`/`ActiveEventLoop` and select a surface-compatible
@@ -216,6 +236,8 @@ milestone.
 
 - No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, packaged build, or installer validation.
 - No physical gamepad, touch controller, gyroscope, or force-feedback gameplay verification.
+- No physical mouse-wheel event was manually confirmed after the viewport zoom-input correction;
+  deterministic zoom tests pass.
 - No capsule/character controller, gravity, camera collision, world collision, or broad-phase
   physics.
 - No input-map editor UI, capture-and-rebind workflow, or per-user binding overrides.
