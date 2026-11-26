@@ -1,13 +1,14 @@
 use crate::state::{EditorState, PlayMode};
 use crate::ui;
 use anyhow::{Context, Result, anyhow};
+use glam::Vec3;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use vela_renderer::{
-    BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, RenderInstance,
-    RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
+    BackendPolicy, GpuContext, ImportedTexture, RenderInstance, RenderMetrics, SceneRenderContext,
+    SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
 };
 use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -89,6 +90,7 @@ pub struct EditorApp {
     last_frame: Instant,
     metrics: RenderMetrics,
     loaded_assets: HashSet<String>,
+    loaded_project_root: Option<PathBuf>,
 }
 
 impl EditorApp {
@@ -210,6 +212,7 @@ impl EditorApp {
             last_frame: Instant::now(),
             metrics: RenderMetrics::default(),
             loaded_assets: HashSet::new(),
+            loaded_project_root: None,
         })
     }
 
@@ -351,9 +354,9 @@ impl EditorApp {
                 scene_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
                 let editing = self.state.play_mode == PlayMode::Editing;
                 let camera = if editing {
-                    self.editor_camera()
+                    self.state.editor_camera()
                 } else {
-                    scene_camera(&self.state.scene).unwrap_or_else(|| self.editor_camera())
+                    scene_camera(&self.state.scene).unwrap_or_else(|| self.state.editor_camera())
                 };
                 let aspect = width / height;
                 let context = SceneRenderContext::from_scene(&self.state.scene, editing);
@@ -443,23 +446,15 @@ impl EditorApp {
         Ok(())
     }
 
-    fn editor_camera(&self) -> Camera {
-        Camera {
-            position: self.state.camera.position(self.state.camera_target),
-            target: self.state.camera_target,
-            projection: CameraProjection::Perspective {
-                vertical_fov_degrees: 60.0,
-            },
-            near: 0.05,
-            far: 500.0,
-        }
-    }
-
     fn load_asset_meshes(&mut self) {
         let Some(project) = self.state.project.as_ref() else {
             return;
         };
         let root = project.paths().root().to_path_buf();
+        if self.loaded_project_root.as_ref() != Some(&root) {
+            self.loaded_assets.clear();
+            self.loaded_project_root = Some(root.clone());
+        }
         let requested = self
             .state
             .scene
@@ -483,6 +478,13 @@ impl EditorApp {
                 let imported = load_gltf_mesh(&path)?;
                 self.scene_renderer
                     .load_asset_mesh(&self.gpu.device, &asset, &imported.data);
+                let mut bounds_min = Vec3::splat(f32::INFINITY);
+                let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
+                for vertex in &imported.data.vertices {
+                    bounds_min = bounds_min.min(Vec3::from_array(vertex.position));
+                    bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
+                }
+                self.state.set_asset_bounds(&asset, bounds_min, bounds_max);
                 if let Some(texture) = imported.texture {
                     let key = texture_key(&root, &texture);
                     if let Some(parent) = Path::new(&key).parent() {

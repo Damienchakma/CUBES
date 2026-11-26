@@ -1,11 +1,38 @@
 use anyhow::{Context, Result, bail};
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vela_core::{EntityId, Project};
+use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
     PhysicsComponent, PrimitiveKind, Scene, Transform, WorldEnvironment,
 };
+
+const EDITOR_VERTICAL_FOV_DEGREES: f32 = 60.0;
+const VIEWPORT_PICK_TOLERANCE_PIXELS: f32 = 8.0;
+const VIEWPORT_DRAG_THRESHOLD_PIXELS: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug)]
+struct LocalBounds {
+    min: Vec3,
+    max: Vec3,
+}
+
+impl LocalBounds {
+    fn primitive(kind: PrimitiveKind) -> Self {
+        match kind {
+            PrimitiveKind::Plane => Self {
+                min: Vec3::new(-1.0, 0.0, -1.0),
+                max: Vec3::new(1.0, 0.0, 1.0),
+            },
+            PrimitiveKind::Cube | PrimitiveKind::Sphere | PrimitiveKind::Cylinder => Self {
+                min: Vec3::splat(-1.0),
+                max: Vec3::splat(1.0),
+            },
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlayMode {
@@ -98,6 +125,14 @@ impl EditorCamera {
         *yaw += delta_yaw;
         *pitch = (*pitch + delta_pitch).clamp(-1.45, 1.45);
         *distance = (*distance + delta_distance).clamp(0.5, 100.0);
+    }
+
+    pub fn zoom(&mut self, delta: f32) {
+        let scale = (1.0 + delta * 0.15).clamp(0.5, 2.0);
+        let current_distance = match self {
+            Self::Orbit { distance, .. } => *distance,
+        };
+        self.orbit(0.0, 0.0, current_distance * (scale - 1.0));
     }
 
     pub fn position(&self, target: Vec3) -> Vec3 {
@@ -205,6 +240,10 @@ pub struct EditorState {
     pub transform_tool: TransformTool,
     pub undo_stack: Vec<Scene>,
     pub redo_stack: Vec<Scene>,
+    asset_bounds: HashMap<String, LocalBounds>,
+    viewport_press_origin: Option<egui::Pos2>,
+    viewport_last_pointer: Option<egui::Pos2>,
+    viewport_dragging: bool,
     environment_edit_active: bool,
     environment_edit_checkpointed: bool,
 }
@@ -270,6 +309,10 @@ impl Default for EditorState {
             transform_tool,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            asset_bounds: HashMap::new(),
+            viewport_press_origin: None,
+            viewport_last_pointer: None,
+            viewport_dragging: false,
             environment_edit_active: false,
             environment_edit_checkpointed: false,
         }
@@ -364,23 +407,70 @@ impl EditorState {
         self.modal_name = "CUBES Game".to_owned();
     }
 
-    pub fn pick_entity(&mut self, pointer: egui::Pos2, viewport: egui::Rect) -> Option<EntityId> {
-        if viewport.width() <= 0.0 || viewport.height() <= 0.0 {
-            return None;
+    pub fn editor_camera(&self) -> Camera {
+        Camera {
+            position: self.camera.position(self.camera_target),
+            target: self.camera_target,
+            projection: CameraProjection::Perspective {
+                vertical_fov_degrees: EDITOR_VERTICAL_FOV_DEGREES,
+            },
+            near: 0.05,
+            far: 500.0,
         }
-        let ndc_x = (pointer.x - viewport.min.x) / viewport.width() * 2.0 - 1.0;
-        let ndc_y = 1.0 - (pointer.y - viewport.min.y) / viewport.height() * 2.0;
-        let origin = self.camera.position(self.camera_target);
-        let forward = (self.camera_target - origin).normalize_or_zero();
-        let right = forward.cross(Vec3::Y).normalize_or_zero();
-        let up = right.cross(forward).normalize_or_zero();
-        let aspect = viewport.width() / viewport.height();
-        let tan_half_fov = (60.0_f32.to_radians() * 0.5).tan();
-        let direction =
-            (forward + right * ndc_x * aspect * tan_half_fov + up * ndc_y * tan_half_fov)
-                .normalize_or_zero();
+    }
 
-        let mut nearest: Option<(f32, EntityId)> = None;
+    pub fn begin_viewport_press(&mut self, pointer: egui::Pos2) {
+        self.viewport_press_origin = Some(pointer);
+        self.viewport_last_pointer = Some(pointer);
+        self.viewport_dragging = false;
+    }
+
+    pub fn viewport_press_active(&self) -> bool {
+        self.viewport_press_origin.is_some()
+    }
+
+    pub fn viewport_pointer(&self) -> Option<egui::Pos2> {
+        self.viewport_last_pointer
+    }
+
+    pub fn viewport_dragging(&self) -> bool {
+        self.viewport_dragging
+    }
+
+    pub fn update_viewport_pointer(&mut self, pointer: egui::Pos2) -> bool {
+        let Some(origin) = self.viewport_press_origin else {
+            return false;
+        };
+        if pointer.distance(origin) > VIEWPORT_DRAG_THRESHOLD_PIXELS {
+            self.viewport_dragging = true;
+        }
+        self.viewport_last_pointer = Some(pointer);
+        self.viewport_dragging
+    }
+
+    pub fn finish_viewport_press(&mut self) -> Option<(egui::Pos2, bool)> {
+        let origin = self.viewport_press_origin.take()?;
+        let dragging = self.viewport_dragging;
+        self.viewport_last_pointer = None;
+        self.viewport_dragging = false;
+        Some((origin, dragging))
+    }
+
+    pub fn set_asset_bounds(&mut self, asset: &str, min: Vec3, max: Vec3) {
+        self.asset_bounds.insert(
+            asset.to_owned(),
+            LocalBounds {
+                min: min.min(max),
+                max: min.max(max),
+            },
+        );
+    }
+
+    pub fn pick_entity(&mut self, pointer: egui::Pos2, viewport: egui::Rect) -> Option<EntityId> {
+        let camera = self.editor_camera();
+        let (origin, direction) = pointer_ray(&camera, pointer, viewport)?;
+        let mut nearest: Option<(f32, u8, EntityId)> = None;
+
         for entity in self.scene.entities.values() {
             if !entity.visible {
                 continue;
@@ -394,24 +484,53 @@ impl EditorState {
             let Ok(world) = self.scene.world_transform(entity.id) else {
                 continue;
             };
+
+            let asset_bounds = mesh
+                .asset
+                .as_deref()
+                .and_then(|asset| self.asset_bounds.get(asset).copied());
+            let bounds = asset_bounds.unwrap_or_else(|| LocalBounds::primitive(mesh.primitive));
             let inverse = world.inverse();
             let local_origin = inverse.transform_point3(origin);
             let local_end = inverse.transform_point3(origin + direction);
             let local_direction = (local_end - local_origin).normalize_or_zero();
-            let local_distance = if mesh.primitive == PrimitiveKind::Plane {
-                ray_plane(local_origin, local_direction)
+            let exact_distance = if asset_bounds.is_none() && mesh.primitive == PrimitiveKind::Plane
+            {
+                ray_plane(local_origin, local_direction, bounds)
             } else {
-                ray_box(local_origin, local_direction)
+                ray_box(local_origin, local_direction, bounds)
             };
-            if let Some(distance) = local_distance {
+
+            let (distance, rank) = if let Some(distance) = exact_distance {
                 let hit = world.transform_point3(local_origin + local_direction * distance);
-                let world_distance = (hit - origin).length();
-                if nearest.is_none_or(|(current, _)| world_distance < current) {
-                    nearest = Some((world_distance, entity.id));
+                ((hit - origin).length(), 0)
+            } else if asset_bounds.is_some() || mesh.primitive != PrimitiveKind::Plane {
+                let Some(screen_distance) =
+                    projected_hull_distance(&world, bounds, &camera, viewport, pointer)
+                else {
+                    continue;
+                };
+                if screen_distance > VIEWPORT_PICK_TOLERANCE_PIXELS {
+                    continue;
                 }
+                let center = world.transform_point3((bounds.min + bounds.max) * 0.5);
+                let distance = (center - origin).dot(direction);
+                if distance <= 0.0 {
+                    continue;
+                }
+                (distance, 1)
+            } else {
+                continue;
+            };
+
+            if nearest.is_none_or(|(current_distance, current_rank, _)| {
+                distance < current_distance || (distance == current_distance && rank < current_rank)
+            }) {
+                nearest = Some((distance, rank, entity.id));
             }
         }
-        self.selected = nearest.map(|(_, id)| id);
+
+        self.selected = nearest.map(|(_, _, id)| id);
         self.selected
     }
 
@@ -468,6 +587,10 @@ impl EditorState {
         self.dirty = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.asset_bounds.clear();
+        self.viewport_press_origin = None;
+        self.viewport_last_pointer = None;
+        self.viewport_dragging = false;
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
         self.log(LogLevel::Info, "Project opened");
@@ -488,6 +611,10 @@ impl EditorState {
         self.modal = EditorModal::None;
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.asset_bounds.clear();
+        self.viewport_press_origin = None;
+        self.viewport_last_pointer = None;
+        self.viewport_dragging = false;
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
         self.log(LogLevel::Info, format!("Created project '{name}'"));
@@ -962,20 +1089,41 @@ pub enum NewEntityKind {
     Light,
 }
 
-fn ray_box(origin: Vec3, direction: Vec3) -> Option<f32> {
+fn pointer_ray(camera: &Camera, pointer: egui::Pos2, viewport: egui::Rect) -> Option<(Vec3, Vec3)> {
+    if viewport.width() <= 0.0 || viewport.height() <= 0.0 {
+        return None;
+    }
+    let ndc_x = (pointer.x - viewport.min.x) / viewport.width() * 2.0 - 1.0;
+    let ndc_y = 1.0 - (pointer.y - viewport.min.y) / viewport.height() * 2.0;
+    let aspect = viewport.width() / viewport.height();
+    let inverse = camera.inverse_view_projection(aspect);
+    let near = inverse * Vec4::new(ndc_x, ndc_y, 0.0, 1.0);
+    let far = inverse * Vec4::new(ndc_x, ndc_y, 1.0, 1.0);
+    if near.w.abs() <= f32::EPSILON || far.w.abs() <= f32::EPSILON {
+        return None;
+    }
+    let near = near.truncate() / near.w;
+    let far = far.truncate() / far.w;
+    let direction = (far - near).normalize_or_zero();
+    (direction != Vec3::ZERO).then_some((camera.position, direction))
+}
+
+fn ray_box(origin: Vec3, direction: Vec3, bounds: LocalBounds) -> Option<f32> {
     let origin = origin.to_array();
     let direction = direction.to_array();
+    let min = bounds.min.to_array();
+    let max = bounds.max.to_array();
     let mut near = f32::NEG_INFINITY;
     let mut far = f32::INFINITY;
     for axis in 0..3 {
         if direction[axis].abs() < f32::EPSILON {
-            if origin[axis].abs() > 1.0 {
+            if origin[axis] < min[axis] || origin[axis] > max[axis] {
                 return None;
             }
             continue;
         }
-        let first = (-1.0 - origin[axis]) / direction[axis];
-        let second = (1.0 - origin[axis]) / direction[axis];
+        let first = (min[axis] - origin[axis]) / direction[axis];
+        let second = (max[axis] - origin[axis]) / direction[axis];
         near = near.max(first.min(second));
         far = far.min(first.max(second));
         if near > far {
@@ -985,7 +1133,7 @@ fn ray_box(origin: Vec3, direction: Vec3) -> Option<f32> {
     Some(if near >= 0.0 { near } else { far.max(0.0) })
 }
 
-fn ray_plane(origin: Vec3, direction: Vec3) -> Option<f32> {
+fn ray_plane(origin: Vec3, direction: Vec3, bounds: LocalBounds) -> Option<f32> {
     if direction.y.abs() < f32::EPSILON {
         return None;
     }
@@ -994,7 +1142,132 @@ fn ray_plane(origin: Vec3, direction: Vec3) -> Option<f32> {
         return None;
     }
     let point = origin + direction * distance;
-    (point.x.abs() <= 1.0 && point.z.abs() <= 1.0).then_some(distance)
+    (point.x >= bounds.min.x
+        && point.x <= bounds.max.x
+        && point.z >= bounds.min.z
+        && point.z <= bounds.max.z)
+        .then_some(distance)
+}
+
+fn projected_hull_distance(
+    world: &Mat4,
+    bounds: LocalBounds,
+    camera: &Camera,
+    viewport: egui::Rect,
+    pointer: egui::Pos2,
+) -> Option<f32> {
+    let hull = projected_hull(world, bounds, camera, viewport)?;
+    Some(point_polygon_distance(pointer, &hull))
+}
+
+fn projected_hull(
+    world: &Mat4,
+    bounds: LocalBounds,
+    camera: &Camera,
+    viewport: egui::Rect,
+) -> Option<Vec<egui::Pos2>> {
+    if viewport.width() <= 0.0 || viewport.height() <= 0.0 {
+        return None;
+    }
+    let view_projection = camera.view_projection(viewport.width() / viewport.height());
+    let mut points = Vec::with_capacity(8);
+    for x in [bounds.min.x, bounds.max.x] {
+        for y in [bounds.min.y, bounds.max.y] {
+            for z in [bounds.min.z, bounds.max.z] {
+                let world_point = world.transform_point3(Vec3::new(x, y, z));
+                let clip = view_projection * world_point.extend(1.0);
+                if clip.w <= 0.0 {
+                    return None;
+                }
+                let ndc = clip.truncate() / clip.w;
+                points.push(egui::Pos2::new(
+                    viewport.min.x + (ndc.x + 1.0) * 0.5 * viewport.width(),
+                    viewport.min.y + (1.0 - ndc.y) * 0.5 * viewport.height(),
+                ));
+            }
+        }
+    }
+    Some(convex_hull(points))
+}
+
+fn convex_hull(mut points: Vec<egui::Pos2>) -> Vec<egui::Pos2> {
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then_with(|| a.y.total_cmp(&b.y)));
+    points.dedup_by(|a, b| (a.x - b.x).abs() < 0.001 && (a.y - b.y).abs() < 0.001);
+
+    if points.len() <= 2 {
+        return points;
+    }
+
+    let mut lower = Vec::with_capacity(points.len());
+    for point in points.iter().copied() {
+        while lower.len() >= 2
+            && cross(lower[lower.len() - 2], lower[lower.len() - 1], point) <= 0.0
+        {
+            lower.pop();
+        }
+        lower.push(point);
+    }
+
+    let mut upper = Vec::with_capacity(points.len());
+    for point in points.iter().rev().copied() {
+        while upper.len() >= 2
+            && cross(upper[upper.len() - 2], upper[upper.len() - 1], point) <= 0.0
+        {
+            upper.pop();
+        }
+        upper.push(point);
+    }
+
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+fn cross(a: egui::Pos2, b: egui::Pos2, c: egui::Pos2) -> f32 {
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+fn point_polygon_distance(point: egui::Pos2, polygon: &[egui::Pos2]) -> f32 {
+    match polygon.len() {
+        0 => return f32::INFINITY,
+        1 => return point.distance(polygon[0]),
+        2 => return distance_to_segment(point, polygon[0], polygon[1]),
+        _ => {}
+    }
+
+    let mut all_positive = true;
+    let mut all_negative = true;
+    for index in 0..polygon.len() {
+        let a = polygon[index];
+        let b = polygon[(index + 1) % polygon.len()];
+        let value = cross(a, b, point);
+        all_positive &= value >= -0.001;
+        all_negative &= value <= 0.001;
+    }
+    if all_positive || all_negative {
+        return 0.0;
+    }
+
+    polygon
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(index, a)| {
+            let b = polygon[(index + 1) % polygon.len()];
+            distance_to_segment(point, a, b)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+fn distance_to_segment(point: egui::Pos2, start: egui::Pos2, end: egui::Pos2) -> f32 {
+    let segment = end - start;
+    let length_squared = segment.length_sq();
+    if length_squared <= 0.0 {
+        return point.distance(start);
+    }
+    let t = ((point - start).dot(segment) / length_squared).clamp(0.0, 1.0);
+    point.distance(start + segment * t)
 }
 
 fn welcome_marker_path() -> Option<PathBuf> {
@@ -1148,10 +1421,115 @@ mod tests {
     }
 
     #[test]
+    fn wheel_zoom_changes_the_orbit_distance_in_the_expected_direction() {
+        let mut camera = EditorCamera::default();
+        let EditorCamera::Orbit { distance, .. } = camera;
+        let before = distance;
+        camera.zoom(-1.0);
+        let EditorCamera::Orbit { distance, .. } = camera;
+        assert!(distance < before);
+        let zoomed_in = distance;
+        camera.zoom(1.0);
+        let EditorCamera::Orbit { distance, .. } = camera;
+        assert!(distance > zoomed_in);
+    }
+
+    #[test]
     fn clicking_viewport_center_selects_an_object() {
         let mut state = EditorState::default();
         let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         assert!(state.pick_entity(viewport.center(), viewport).is_some());
+    }
+
+    #[test]
+    fn picking_uses_the_renderer_projection_for_off_center_objects() {
+        let mut state = EditorState::default();
+        let viewport =
+            egui::Rect::from_min_size(egui::Pos2::new(270.0, 42.0), egui::vec2(690.0, 578.0));
+        let cube = selected_cube(&state);
+        state.scene.entity_mut(cube).unwrap().components.insert(
+            ComponentKind::Transform,
+            Component::Transform(Transform {
+                translation: Vec3::new(2.5, 0.25, -1.0),
+                ..Transform::default()
+            }),
+        );
+        let screen = project_world_point(&state, Vec3::new(2.5, 0.25, -1.0), viewport);
+
+        assert!(screen.distance(viewport.center()) > 20.0);
+        assert_eq!(state.pick_entity(screen, viewport), Some(cube));
+    }
+
+    #[test]
+    fn a_small_near_miss_selects_the_near_object_instead_of_the_ground() {
+        let mut state = EditorState::default();
+        let viewport =
+            egui::Rect::from_min_size(egui::Pos2::new(270.0, 42.0), egui::vec2(690.0, 578.0));
+        let cube = selected_cube(&state);
+        let world = state.scene.world_transform(cube).unwrap();
+        let hull = projected_hull(
+            &world,
+            LocalBounds::primitive(PrimitiveKind::Cube),
+            &state.editor_camera(),
+            viewport,
+        )
+        .unwrap();
+        let click = point_outside_hull(&hull, 4.0);
+
+        assert!(point_polygon_distance(click, &hull) > 0.0);
+        assert_eq!(state.pick_entity(click, viewport), Some(cube));
+    }
+
+    #[test]
+    fn clicking_empty_space_clears_the_viewport_selection() {
+        let mut state = EditorState::default();
+        let viewport =
+            egui::Rect::from_min_size(egui::Pos2::new(270.0, 42.0), egui::vec2(690.0, 578.0));
+        state.selected = Some(selected_cube(&state));
+
+        assert_eq!(state.pick_entity(viewport.left_top(), viewport), None);
+        assert_eq!(state.selected, None);
+    }
+
+    #[test]
+    fn imported_asset_bounds_are_used_for_viewport_picking() {
+        let mut state = EditorState::default();
+        let viewport =
+            egui::Rect::from_min_size(egui::Pos2::new(270.0, 42.0), egui::vec2(690.0, 578.0));
+        let cube = selected_cube(&state);
+        if let Ok(Component::Mesh(mesh)) = state.scene.component_mut(cube, ComponentKind::Mesh) {
+            mesh.asset = Some("assets/offset.glb".to_owned());
+        }
+        state.set_asset_bounds(
+            "assets/offset.glb",
+            Vec3::new(8.0, 0.0, 8.0),
+            Vec3::new(10.0, 2.0, 10.0),
+        );
+        let screen = project_world_point(&state, Vec3::new(9.0, 1.0, 9.0), viewport);
+
+        assert_eq!(state.pick_entity(screen, viewport), Some(cube));
+    }
+
+    #[test]
+    fn viewport_press_tracks_the_original_click_position() {
+        let mut state = EditorState::default();
+        let press = egui::Pos2::new(12.0, 34.0);
+
+        state.begin_viewport_press(press);
+        assert!(state.viewport_press_active());
+        assert_eq!(state.finish_viewport_press(), Some((press, false)));
+        assert!(!state.viewport_press_active());
+    }
+
+    #[test]
+    fn viewport_pointer_motion_crosses_the_drag_threshold() {
+        let mut state = EditorState::default();
+        let press = egui::Pos2::new(12.0, 34.0);
+
+        state.begin_viewport_press(press);
+        assert!(!state.update_viewport_pointer(press + egui::vec2(3.0, 0.0)));
+        assert!(state.update_viewport_pointer(press + egui::vec2(5.0, 0.0)));
+        assert_eq!(state.finish_viewport_press(), Some((press, true)));
     }
 
     fn selected_cube(state: &EditorState) -> EntityId {
@@ -1169,6 +1547,38 @@ mod tests {
             })
             .map(|entity| entity.id)
             .unwrap()
+    }
+
+    fn project_world_point(state: &EditorState, point: Vec3, viewport: egui::Rect) -> egui::Pos2 {
+        let camera = state.editor_camera();
+        let clip = camera.view_projection(viewport.width() / viewport.height()) * point.extend(1.0);
+        let ndc = clip.truncate() / clip.w;
+        egui::Pos2::new(
+            viewport.min.x + (ndc.x + 1.0) * 0.5 * viewport.width(),
+            viewport.min.y + (1.0 - ndc.y) * 0.5 * viewport.height(),
+        )
+    }
+
+    fn point_outside_hull(hull: &[egui::Pos2], distance: f32) -> egui::Pos2 {
+        let edge_index = (0..hull.len())
+            .max_by(|&a, &b| {
+                let a_length = (hull[(a + 1) % hull.len()] - hull[a]).length_sq();
+                let b_length = (hull[(b + 1) % hull.len()] - hull[b]).length_sq();
+                a_length.total_cmp(&b_length)
+            })
+            .unwrap_or(0);
+        let start = hull[edge_index];
+        let end = hull[(edge_index + 1) % hull.len()];
+        let segment = end - start;
+        let midpoint = start + segment * 0.5;
+        let normal = egui::Vec2::new(-segment.y, segment.x).normalized();
+        let positive = midpoint + normal * distance;
+        let negative = midpoint - normal * distance;
+        if point_polygon_distance(positive, hull) > point_polygon_distance(negative, hull) {
+            positive
+        } else {
+            negative
+        }
     }
 
     #[test]

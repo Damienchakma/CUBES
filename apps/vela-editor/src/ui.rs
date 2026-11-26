@@ -7,7 +7,7 @@ use egui::{
     vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
-use vela_renderer::{Camera, CameraProjection};
+use vela_renderer::Camera;
 use vela_scene::{
     CameraControllerMode, ComponentKind, LightType, PrimitiveKind, SkyMode, ToneMappingMode,
     WorldEnvironment,
@@ -980,18 +980,19 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         state.viewport_rect = rect;
 
         let context = ui.ctx().clone();
-        let camera = editor_camera(state);
+        let camera = state.editor_camera();
         let aspect = rect.width() / rect.height().max(1.0);
-        let pointer = context.input(|input| input.pointer.hover_pos());
+        let pointer = context.input(|input| input.pointer.latest_pos());
         let pointer_in_viewport = pointer.is_some_and(|position| rect.contains(position));
-        if !context.egui_wants_pointer_input()
-            && (pointer_in_viewport || state.gizmo_drag.is_some())
+        if state.viewport_press_active()
+            || state.gizmo_drag.is_some()
+            || (!context.egui_wants_pointer_input() && pointer_in_viewport)
         {
             let (delta, zoom, pan, primary_pressed, primary_released, primary_down, panning) =
                 context.input(|input| {
                     (
                         input.pointer.delta(),
-                        input.zoom_delta(),
+                        input.smooth_scroll_delta().y,
                         input.pointer.delta(),
                         input.pointer.button_pressed(PointerButton::Primary),
                         input.pointer.button_released(PointerButton::Primary),
@@ -999,9 +1000,12 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                         input.pointer.secondary_down(),
                     )
                 });
-            let pointer = pointer.unwrap_or_default();
+            let pointer = pointer
+                .or_else(|| state.viewport_pointer())
+                .unwrap_or_default();
 
             if primary_pressed && state.gizmo_drag.is_none() {
+                state.begin_viewport_press(pointer);
                 if let Some(axis) = gizmo_handle_near(state, &camera, rect, aspect, pointer) {
                     state.checkpoint();
                     state.gizmo_axis = Some(axis);
@@ -1017,13 +1021,19 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                         ),
                         start_pointer: pointer,
                     });
-                } else {
-                    state.pick_entity(pointer, rect);
                 }
             }
+            if primary_down || primary_released {
+                state.update_viewport_pointer(pointer);
+            }
             if primary_released {
+                let gizmo_was_active = state.gizmo_drag.is_some();
+                let press = state.finish_viewport_press();
                 state.gizmo_axis = None;
                 state.gizmo_drag = None;
+                if let Some(press_origin) = viewport_selection_target(press, gizmo_was_active) {
+                    state.pick_entity(press_origin, rect);
+                }
             }
 
             if let Some(drag) = state.gizmo_drag {
@@ -1050,13 +1060,13 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     }
                 }
             } else {
-                if primary_down && !panning {
+                if primary_down && !panning && state.viewport_dragging() {
                     state
                         .camera
                         .orbit(delta.x * 0.008, delta.y * 0.008, -delta.y * 0.01);
                 }
                 if zoom.abs() > 0.001 {
-                    state.camera.orbit(0.0, 0.0, (1.0 - zoom) * 2.0);
+                    state.camera.zoom(zoom);
                 }
                 if panning {
                     state.camera_target.x -= pan.x * 0.02;
@@ -1165,18 +1175,6 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
     });
 }
 
-fn editor_camera(state: &EditorState) -> Camera {
-    Camera {
-        position: state.camera.position(state.camera_target),
-        target: state.camera_target,
-        projection: CameraProjection::Perspective {
-            vertical_fov_degrees: 60.0,
-        },
-        near: 0.05,
-        far: 500.0,
-    }
-}
-
 fn world_to_screen(point: Vec3, camera: &Camera, rect: Rect, aspect: f32) -> Option<Pos2> {
     let clip = camera.view_projection(aspect) * point.extend(1.0);
     if clip.w <= 0.0 {
@@ -1248,6 +1246,13 @@ fn distance_to_segment(point: Pos2, start: Pos2, end: Pos2) -> f32 {
     }
     let t = ((point - start).dot(segment) / length_squared).clamp(0.0, 1.0);
     point.distance(start + segment * t)
+}
+
+fn viewport_selection_target(press: Option<(Pos2, bool)>, gizmo_was_active: bool) -> Option<Pos2> {
+    if gizmo_was_active {
+        return None;
+    }
+    press.and_then(|(origin, dragging)| (!dragging).then_some(origin))
 }
 
 fn welcome_window(context: &Context, state: &mut EditorState) {
@@ -1419,4 +1424,25 @@ fn project_modal(context: &Context, state: &mut EditorState) {
                 }
             });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn viewport_click_uses_the_press_origin() {
+        let origin = Pos2::new(24.0, 36.0);
+        assert_eq!(
+            viewport_selection_target(Some((origin, false)), false),
+            Some(origin)
+        );
+    }
+
+    #[test]
+    fn viewport_drag_and_gizmo_clicks_do_not_change_selection() {
+        let origin = Pos2::new(24.0, 36.0);
+        assert_eq!(viewport_selection_target(Some((origin, true)), false), None);
+        assert_eq!(viewport_selection_target(Some((origin, false)), true), None);
+    }
 }
