@@ -14,6 +14,17 @@ from the current renderer/input milestone.
 
 ## Quick start
 
+On Windows, install a clickable desktop app with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop/install-desktop-app.ps1
+```
+
+This creates a **CUBES Editor** shortcut on the Desktop and Start menu. To open a project directly,
+run the installer with `-ProjectPath C:\path\to\project`.
+
+For development builds:
+
 ```bash
 cargo run -p vela-cli -- new-project ./my-game "My Game"
 cargo run -p vela-cli -- inspect-project ./my-game

@@ -1,7 +1,28 @@
 # CUBES desktop launcher
 
-CUBES Editor is a native desktop application. This folder adds double-clickable launchers for XFCE
-and other freedesktop-compatible desktops, plus the cube visual identity.
+CUBES Editor is a native desktop application. This folder adds double-clickable launchers for
+Windows and freedesktop-compatible Linux desktops, plus the cube visual identity.
+
+## Windows
+
+Install or refresh the desktop app from PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop/install-desktop-app.ps1
+```
+
+The installer builds the release editor, installs it under
+`%LOCALAPPDATA%\Programs\CUBES`, and creates **CUBES Editor** shortcuts on the Windows Desktop and
+Start menu. The shortcut opens the editor welcome screen; use **File > Open project...** to open a
+CUBES project. Pass a project path to install a shortcut that opens it directly:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop/install-desktop-app.ps1 -ProjectPath C:\Games\MyGame
+```
+
+Use `-SkipBuild` to reinstall from an existing `target\release\vela-editor.exe` without rebuilding.
+
+## Linux
 
 Install or refresh with:
 
@@ -23,4 +44,5 @@ a project from a terminal:
 ```
 
 The launcher points at `target/debug/vela-editor`. Rerun `cargo build -p vela-editor` after code
-changes; no reinstall is needed.
+changes; no reinstall is needed. The Windows installer uses the release build and embeds the CUBES
+icon in the executable.

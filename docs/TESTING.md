@@ -2,7 +2,7 @@
 
 ## Current result
 
-The current tree was validated on Windows 11 x86_64 on 2026-11-26:
+The current tree was validated on Windows 11 x86_64 on 2026-11-27:
 
 ```text
 cargo fmt --all -- --check                                      PASS
@@ -13,7 +13,8 @@ cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
 
 The Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames. A
-windowed runtime smoke run selected the RTX 3060 Ti and logged scene draw metrics.
+windowed runtime smoke run selected the RTX 3060 Ti and logged scene draw metrics. The Windows
+desktop installer was also run successfully; its Desktop shortcut opened a responsive editor.
 
 ## Prerequisites
 
@@ -37,6 +38,7 @@ rustc --version
 | Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
 | Platform unit tests | `crates/vela-platform/src/lib.rs` | Quality policy for detected hardware classes |
 | Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore |
+| Desktop installer | `desktop/install-desktop-app.ps1` | Release build, per-user install, Desktop/Start-menu shortcuts |
 | Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
 | Scripting test | `crates/vela-scripting/src/lib.rs` | Lua lifecycle hooks |
 | MCP integration test | `crates/vela-mcp/tests/stdio.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection |
@@ -66,24 +68,30 @@ These checks complement, rather than replace, automated coverage.
 
 ### Editor
 
-1. Open/create a project and confirm the scene hierarchy, inspector, assets, console, and profiler.
-2. Change `render.uiScale` in the manifest, reopen the project, and confirm the editor UI scale
+1. Run `desktop/install-desktop-app.ps1`, launch **CUBES Editor** from the Desktop shortcut, and
+   confirm the welcome screen opens without a console window.
+2. Open/create a project and confirm the scene hierarchy, inspector, assets, console, and profiler.
+3. Change `render.uiScale` in the manifest, reopen the project, and confirm the editor UI scale
    refreshes without restarting the application.
-3. Change Object and World inspector values; confirm the viewport updates.
-4. Click the visible centre of an object and then click a few pixels from its rendered silhouette;
+4. Change Object and World inspector values; confirm the viewport updates.
+5. Click the visible centre of an object and then click a few pixels from its rendered silhouette;
    confirm the same nearby object is selected rather than the ground behind it.
-5. Click empty viewport space and confirm the current selection is cleared.
-6. Press and drag in the viewport; confirm the camera orbits but the selection does not change.
-7. Select the same object from the hierarchy and drag a coloured gizmo axis; confirm the object moves
+6. Click empty viewport space and confirm the current selection is cleared.
+7. Press and drag in the viewport; confirm the camera orbits but the selection does not change.
+8. Select the same object from the hierarchy and drag a coloured gizmo axis; confirm the object moves
    and the transform inspector updates.
-8. Right-drag and scroll in the viewport; confirm pan and zoom respond without changing selection.
-9. Edit sky/ambient/exposure/tone mapping/fog; confirm one gesture creates one undo entry and undo
-   and redo restore the environment.
-10. Toggle the directional light's `Cast shadows` option and confirm the shadow pass changes.
-11. Move/rotate/scale an entity and verify the scene remains dirty until saved.
-12. Enter play mode; confirm editor panels, grid, gizmos, and selection highlighting disappear and the
+9. Right-drag and scroll in the viewport; confirm pan and zoom respond without changing selection.
+10. Edit sky/ambient/exposure/tone mapping/fog; confirm one gesture creates one undo entry and undo
+    and redo restore the environment.
+11. Toggle the directional light's `Cast shadows` option and confirm the shadow pass changes.
+12. Move/rotate/scale an entity and verify the scene remains dirty until saved.
+13. Enter play mode; confirm editor panels, grid, gizmos, and selection highlighting disappear and the
     scene camera is used.
-13. Stop play mode and confirm the edited scene is restored.
+14. Stop play mode and confirm the edited scene is restored.
+
+Current desktop-app evidence on Windows: the release editor installed at
+`%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,
+and the Desktop shortcut launched a responsive `CUBES Editor` window without a console window.
 
 Current selection-pass evidence on Windows: an approximately 5 px near miss selected the cube,
 empty space left it deselected, an orbit drag produced 136,379 changed viewport pixels but zero
@@ -112,7 +120,7 @@ than counted as physical manual evidence.
 
 | Platform | Current build | Current run | Current automated tests | Notes |
 |---|---|---|---|---|
-| Windows 11 x86_64 | Yes | Editor/runtime/benchmark | Yes | Vulkan, RTX 3060 Ti |
+| Windows 11 x86_64 | Yes | Editor/runtime/benchmark/desktop shortcut | Yes | Vulkan, RTX 3060 Ti |
 | Linux x86_64 | Not run | Not run | Not run | Code paths exist; current tree unverified |
 | Linux aarch64 / Raspberry Pi 5 | Not run | Not run | Not run | Historical baseline only; current Gilrs/shadow/environment code unverified |
 | macOS | Not run | Not run | Not run | winit/wgpu code is portable in intent; no claim |

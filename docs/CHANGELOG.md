@@ -3,10 +3,12 @@
 All notable CUBES changes are recorded here. The project is still `0.1.0-dev`; dates identify
 milestone validation rather than a stable release.
 
-## [Unreleased] — 2026-11-26
+## [Unreleased] — 2026-11-27
 
 ### Added
 
+- Windows desktop installer for the CUBES Editor with an embedded application icon and
+  Desktop/Start-menu shortcuts.
 - Scene-owned `WorldEnvironment` with solid, gradient, and procedural sky modes.
 - Configurable ambient light, exposure, Linear/Reinhard/ACES tone mapping, and distance fog.
 - Fullscreen procedural environment render pass and shared environment shader uniforms.
@@ -84,6 +86,9 @@ milestone validation rather than a stable release.
   metrics.
 - Editor environment controls were visually checked on Windows. Shadow execution was exercised by
   the benchmark, but shadow appearance was not separately visually inspected in this milestone.
+- Windows desktop installation was manually checked: the release editor installed under the
+  per-user Programs directory, the Desktop shortcut opened a responsive `CUBES Editor` window, and
+  the executable was using the Windows GUI subsystem.
 - Viewport selection was manually checked on Windows: near-miss selection, empty-space clearing,
   orbit without selection, hierarchy selection, gizmo dragging, and right-drag panning all
   behaved as intended. Wheel-zoom direction and magnitude are unit-tested; synthetic wheel events
@@ -91,6 +96,7 @@ milestone validation rather than a stable release.
 
 ### Known limits
 
+- The Windows desktop app is an unsigned local installer, not a signed or store-ready package.
 - No physical gamepad was available for hardware verification.
 - No physical mouse-wheel event was manually confirmed in the viewport-selection milestone; zoom
   mapping has deterministic coverage.

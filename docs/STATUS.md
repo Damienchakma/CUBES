@@ -1,6 +1,6 @@
 # CUBES feature status
 
-Last current-tree validation: **2026-11-26 on Windows 11 x86_64**.
+Last current-tree validation: **2026-11-27 on Windows 11 x86_64**.
 
 Status labels:
 
@@ -20,6 +20,7 @@ Status labels:
 | `cargo test --workspace --no-fail-fast` | Pass, 68 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
+| Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
 | Windowed runtime smoke | Pass; RTX 3060 Ti selected and scene draw metrics logged |
 | Editor environment controls | Implemented and visually checked on Windows |
 | Editor viewport selection | Renderer-aligned picking, near-miss tolerance, imported bounds, and click/drag checks |
@@ -41,6 +42,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Feature | Evidence / limit |
 |---|---|
 | Native editor and runtime startup | winit/wgpu applications launch on Windows with Vulkan |
+| Windows desktop app | Release editor with embedded CUBES icon; installer creates Desktop and Start-menu shortcuts; Desktop shortcut launch verified |
 | Cross-platform hardware probe | `sysinfo` plus platform-specific Windows/Linux paths; separate GPU vendor/driver metadata; unit-tested API policy |
 | Project creation, opening, inspection, and atomic writes | Core/CLI tests and live project open |
 | Project path sandbox | Traversal and symlink-escape checks in `vela-core` |
@@ -88,7 +90,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Asset pipeline | glTF geometry/base colour only; skins, animation, normal/ORM maps, and import reports absent |
 | Scripting | Lua hooks only; transform/input/world APIs are not exposed yet |
 | MCP mutations | Scene creation exists; component/material mutation and editor-history integration remain |
-| Output/export | Runtime exists; no packaged executable/export workflow yet |
+| Output/export | Runtime exists; Windows desktop editor shortcut/install path exists, but no signed installer or game-export workflow |
 | Render-scale project fields | Internal/dynamic scale, output resolution, MSAA, target FPS, and shadow-resolution fields are reserved and not applied by the current renderer |
 | Raspberry Pi support | Linux evdev paths remain, and Gilrs adds a `libudev` build requirement; current tree was not rebuilt on Pi/ARM64 |
 | macOS support | Code is intended to be portable, but no current build or run was performed |
@@ -123,6 +125,6 @@ environment, shadow, or input code.
 - No audio device, particle system, terrain system, skeletal animation, or UI authoring runtime.
 - No normal/ORM maps, texture compression, FBX, model editing, or animation interchange.
 - No Roblox or Blender export.
-- No packaged Windows/Linux/macOS application, installer, or signed release.
+- No signed Windows installer or packaged Linux/macOS application/release.
 - No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, or non-Vulkan verification result.
 - No GPU timestamp profiling result is claimed.

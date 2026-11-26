@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+build = "build.rs"
 
 [[bin]]
 name = "vela-editor"
@@ -24,3 +25,6 @@ vela-assets.workspace = true
 vela-core.workspace = true
 vela-renderer.workspace = true
 vela-scene.workspace = true
+
+[build-dependencies]
+winresource = "0.1.34"

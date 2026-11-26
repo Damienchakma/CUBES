@@ -8,6 +8,7 @@ milestone commit.
 
 ### Completed in the current increment
 
+- [x] Windows desktop app installer with Desktop and Start-menu shortcuts.
 - [x] Scene-owned world environment with procedural/solid/gradient sky.
 - [x] Environment inspector with ambient, exposure, tone mapping, and fog.
 - [x] Directional shadow map with fitted frustum and filtered comparison sampling.
@@ -68,7 +69,7 @@ pass with keyboard plus a physical controller.
 ## Milestone 7 — export and interoperability
 
 - [ ] Deterministic project export and relaunch outside the source tree.
-- [ ] Packaged Windows desktop application.
+- [x] Packaged Windows desktop application shortcut/install path (unsigned local installer).
 - [ ] Linux `.deb`/AppImage and ARM64 package, including a current Raspberry Pi validation.
 - [ ] macOS application bundle and notarization path.
 - [ ] Roblox interchange/assistant workflow.

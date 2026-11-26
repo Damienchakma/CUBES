@@ -17,6 +17,7 @@ Pinned workspace versions. `Cargo.lock` records the exact resolved graph.
 | `sha2` | 0.10.9 | Asset checksum |
 | `pollster` | 1.0.3 | Blocking on async GPU initialization in desktop apps |
 | `tokio` | 1.48+ | MCP stdio async runtime |
+| `winresource` | 0.1.34 | Windows editor icon and executable metadata |
 | `anyhow`, `thiserror` | 1.0, 2.0 | Error handling |
 
 `egui` enables `default_fonts`; without it the original Pi build showed tofu boxes for every label.

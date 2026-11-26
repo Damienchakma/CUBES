@@ -16,7 +16,7 @@ crates, but they share the same scene, project, renderer, and input formats.
 | `vela-assets` | Asset classification, checksum, and project-local copy |
 | `vela-scripting` | Lua 5.4 runtime and current lifecycle hooks |
 | `vela-mcp` | Sandboxed stdio MCP server, tools, resources, and prompts |
-| `vela-editor` | Native editor application and testable editor state |
+| `vela-editor` | Native editor application, Windows desktop resources, and testable editor state |
 | `vela-runtime` | Standalone player, input bridge, first-person camera, Lua and physics loop |
 | `vela-bench` | Deterministic offscreen renderer benchmark |
 
@@ -102,6 +102,10 @@ there is no offscreen scaled render target or dynamic-resolution controller yet.
 
 Play mode snapshots the edited scene, hides editor panels/gizmos/selection highlighting and the
 grid, and renders through the scene camera. Stopping play restores the edited scene.
+
+On Windows, `desktop/install-desktop-app.ps1` builds the release editor, copies it into the
+per-user Programs directory, and creates Desktop/Start-menu shortcuts. The editor build embeds the
+CUBES icon and release executables use the Windows GUI subsystem.
 
 ## Runtime and input
 
