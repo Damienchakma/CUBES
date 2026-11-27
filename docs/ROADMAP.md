@@ -53,7 +53,8 @@ pass with keyboard plus a physical controller.
 
 ## Milestone 4 — editing and authoring
 
-- [ ] Input Map editor: list actions/bindings, capture a replacement, show conflicts, reset defaults.
+- [x] Input Map editor: list actions/bindings, capture a replacement, show conflicts, reset defaults,
+  and save the project manifest atomically.
 - [ ] Per-user binding overrides separate from project defaults.
 - [ ] Material slots for normal, metallic-roughness, occlusion, and emissive maps.
 - [ ] Import report with mesh, material, texture, and unsupported-feature details.

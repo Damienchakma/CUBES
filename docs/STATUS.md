@@ -17,7 +17,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 86 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 88 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
@@ -52,6 +52,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Editor asset import | Supported drops copy into `assets/`, models become entities, duplicates get unique names, unsupported files are reported |
 | Backward-compatible project loading | Missing `inputMap` and legacy render fields receive defaults |
 | Editor UI scale | Project `render.uiScale` and per-user editor UI scale are combined and applied at startup/every frame |
+| Input map editor | Editor Settings → Input Map captures physical keys, edits mouse/gamepad bindings, detects conflicts, and saves the project `inputMap` |
 | Editor status bar | Project, modified state, mode, current tool, selection, adapter, and FPS are always visible when enabled |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
 | Editor viewport selection | Shared renderer camera and inverse projection; 8 px projected-hull tolerance; imported-mesh vertex bounds; click-versus-drag release handling |
@@ -84,7 +85,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | First-person movement | Free-fly camera translation; no character capsule, gravity, or world collision |
 | Mouse look | Relative desktop mouse motion only; no touch or gyro input |
 | Gamepad support | Gilrs backend is wired and initializes on the test PC, but no physical controller was exercised |
-| Rebinding | Conflict-aware API exists; no editor rebinding UI or per-user gameplay binding overrides yet |
+| Rebinding | Project input map editor is implemented; per-user gameplay binding overrides are not yet available |
 | Environment | Procedural sky and analytic lighting only; no HDRI, local lights, reflections, or baking |
 | Shadows | One directional light, one 1024×1024 map, no cascades, contact shadows, or translucent receivers |
 | Tone mapping | Linear, Reinhard, and ACES fits; no colour grading or post-processing stack |
@@ -118,7 +119,7 @@ environment, shadow, or input code.
 
 1. Character movement and camera collision, followed by broader physics contacts.
 2. Permission-aware AI assistant integration on top of connected MCP servers.
-3. Editor input map/rebinding UI and persistent user overrides.
+3. Per-user gameplay binding overrides layered over the project input map.
 4. Script-facing transform, input, time, and world APIs.
 5. Animation workspace and skeletal/glTF animation playback.
 6. UI authoring, audio, particles, terrain, and navigation.

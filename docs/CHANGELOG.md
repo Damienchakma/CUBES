@@ -13,8 +13,10 @@ milestone validation rather than a stable release.
   stored secret values; available from the toolbar MCP button and Editor Settings → AI & MCP.
 - Real MCP client sessions: background stdio process launch, MCP initialize, tool/resource/prompt
   discovery, status display, reconnect, and bounded graceful shutdown.
-- Editor Settings window with searchable Appearance, Interface, and Project pages plus Apply/Cancel
-  and reset-to-defaults.
+- Editor Settings window with searchable Appearance, Interface, Project, Input Map, and AI & MCP pages
+  plus Apply/Cancel and reset-to-defaults.
+- Input Map editor with physical-key capture, mouse/gamepad binding editors, deadzone/sensitivity
+  controls, conflict reporting, reset-to-defaults, and atomic project manifest save.
 - Persisted theme, editor UI scale, panel visibility, status-bar visibility, autosave, and recent
   projects; File → Open recent and a live status bar are now functional.
 - Windows desktop installer for the CUBES Editor with an embedded application icon and
@@ -94,7 +96,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 86 tests.
+- `cargo test --workspace --no-fail-fast` passed with 88 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -114,8 +116,8 @@ milestone validation rather than a stable release.
   tests. Synthetic Windows drag gestures did not reach winit's OLE drop target here, so Explorer-to-editor
   drops are not claimed as physically verified in this milestone.
 - The rebuilt Windows editor was launched with a real project; File → Editor settings opened the new
-  settings window with its category list and controls rendered, and the AI & MCP page rendered its
-  registry form. Apply/Cancel, persistence, autosave gating, and recent-project recording are covered
+  settings window with its category list and controls rendered, the AI & MCP page rendered its
+  registry form, and the Input Map page rendered the project's actions and bindings. Apply/Cancel, persistence, autosave gating, and recent-project recording are covered
   by deterministic tests.
 - MCP client lifecycle is verified by an integration test that spawns the real `vela-mcp` binary,
   completes initialize, discovers tools/resources/prompts, and disconnects; automated UI clicking of
@@ -132,10 +134,11 @@ milestone validation rather than a stable release.
   UI.
 - No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
   coverage, and `.gltf` external dependencies still need separate imports.
-- Editor preferences are per-user only; there is no project settings editor, input-map UI, MCP
-  connection manager, layout persistence, or backup-count policy yet.
+- Editor preferences are per-user only; there is no full project settings editor, editor layout
+  persistence, or backup-count policy yet. Per-user gameplay binding overrides are also absent.
 - First-person translation has no capsule, gravity, or world collision.
-- Input rebinding has an API but no editor UI.
+- Input rebinding captures physical keyboard keys and edits stored mouse/gamepad bindings; live
+  gamepad capture was not hardware-verified.
 - Internal/dynamic render-scale and related output-quality project fields are reserved and not
   applied by the current renderer.
 - Linux, macOS, Raspberry Pi, ARM64, OpenGL, and packaging remain unverified on the current tree.

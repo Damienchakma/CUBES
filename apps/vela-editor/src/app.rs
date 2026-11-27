@@ -15,7 +15,7 @@ use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
-use winit::keyboard::Key;
+use winit::keyboard::{Key, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 pub struct EditorApplication {
@@ -249,6 +249,13 @@ impl EditorApp {
             WindowEvent::KeyboardInput { event, .. }
                 if event.state.is_pressed() && !event.repeat =>
             {
+                if self.state.input_capture {
+                    if let PhysicalKey::Code(code) = event.physical_key {
+                        self.state
+                            .capture_input_key(vela_input::KeyboardKey::new(format!("{code:?}")));
+                    }
+                    return;
+                }
                 if event.logical_key == Key::Named(winit::keyboard::NamedKey::Save)
                     && let Err(error) = self.state.save_scene()
                 {

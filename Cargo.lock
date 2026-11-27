@@ -3730,6 +3730,7 @@ dependencies = [
  "tokio",
  "vela-assets",
  "vela-core",
+ "vela-input",
  "vela-mcp",
  "vela-renderer",
  "vela-scene",

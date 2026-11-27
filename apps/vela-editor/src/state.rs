@@ -3,6 +3,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vela_core::{EditorPreferences, EntityId, McpServerConfig, Project};
+use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
@@ -56,6 +57,7 @@ pub enum SettingsTab {
     Appearance,
     Interface,
     Project,
+    Input,
     Mcp,
 }
 
@@ -239,6 +241,11 @@ pub struct EditorState {
     pub mcp_connect_request: Option<String>,
     pub mcp_disconnect_request: Option<String>,
     pub mcp_log: Vec<String>,
+    pub input_map_draft: Option<InputMap>,
+    pub input_action_index: usize,
+    pub input_binding_index: usize,
+    pub input_capture: bool,
+    pub input_validation: Option<String>,
     pub asset_search: String,
     pub asset_import_path: String,
     pub logs: Vec<LogEntry>,
@@ -324,6 +331,11 @@ impl Default for EditorState {
             mcp_connect_request: None,
             mcp_disconnect_request: None,
             mcp_log: Vec::new(),
+            input_map_draft: None,
+            input_action_index: 0,
+            input_binding_index: 0,
+            input_capture: false,
+            input_validation: None,
             asset_search: String::new(),
             asset_import_path: String::new(),
             logs: Vec::new(),
@@ -375,6 +387,46 @@ impl EditorState {
         }
     }
 
+    pub fn capture_input_key(&mut self, key: KeyboardKey) {
+        let Some(map) = self.input_map_draft.as_mut() else {
+            return;
+        };
+        let Some(action_name) = map
+            .actions
+            .get(self.input_action_index)
+            .map(|action| action.name.clone())
+        else {
+            return;
+        };
+        let Some(existing) = map
+            .actions
+            .get(self.input_action_index)
+            .and_then(|action| action.bindings.get(self.input_binding_index))
+        else {
+            return;
+        };
+        let binding = match existing {
+            Binding::Button(ButtonBinding::Keyboard(_)) => {
+                Binding::Button(ButtonBinding::Keyboard(key))
+            }
+            Binding::Axis(AxisBinding::Keyboard { direction, .. }) => {
+                Binding::Axis(AxisBinding::Keyboard {
+                    key,
+                    direction: *direction,
+                })
+            }
+            _ => {
+                self.input_validation =
+                    Some("Only keyboard bindings can be captured with a key".to_owned());
+                self.input_capture = false;
+                return;
+            }
+        };
+        let result = map.rebind(&action_name, self.input_binding_index, binding);
+        self.input_validation = result.err().map(|error| error.to_string());
+        self.input_capture = false;
+    }
+
     fn apply_preferences(&mut self, mut preferences: EditorPreferences, save: bool) -> bool {
         preferences.validate();
         self.dark_theme = preferences.dark_theme;
@@ -404,6 +456,14 @@ impl EditorState {
         self.mcp_arguments_text.clear();
         self.mcp_environment_text.clear();
         self.mcp_validation = None;
+        self.input_map_draft = self
+            .project
+            .as_ref()
+            .map(|project| project.manifest().input_map.clone());
+        self.input_action_index = 0;
+        self.input_binding_index = 0;
+        self.input_capture = false;
+        self.input_validation = None;
     }
 
     pub fn cancel_settings(&mut self) {
@@ -414,9 +474,35 @@ impl EditorState {
         let Some(draft) = self.settings_draft.take() else {
             return;
         };
-        if self.apply_preferences(draft, true) {
-            self.log(LogLevel::Info, "Editor preferences saved");
+        if !self.apply_preferences(draft, true) {
+            return;
         }
+        let Some(input_map) = self.input_map_draft.clone() else {
+            return;
+        };
+        if let Err(error) = input_map.validate() {
+            self.input_validation = Some(error.to_string());
+            self.log(LogLevel::Error, format!("Input map was not saved: {error}"));
+            return;
+        }
+        let Some(project) = self.project.as_mut() else {
+            self.log(
+                LogLevel::Warning,
+                "Input map changes require an open project; editor preferences were saved",
+            );
+            return;
+        };
+        if project.manifest().input_map != input_map {
+            project.manifest_mut().input_map = input_map;
+            if let Err(error) = project.save_manifest() {
+                self.log(
+                    LogLevel::Error,
+                    format!("Input map could not be saved: {error:#}"),
+                );
+                return;
+            }
+        }
+        self.log(LogLevel::Info, "Editor preferences and input map saved");
     }
 
     pub fn reset_settings_draft(&mut self) {
@@ -2124,6 +2210,52 @@ mod tests {
             project_path.canonicalize().unwrap()
         );
         state.save_preferences_if_dirty();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn input_capture_rebinds_and_rejects_conflicts() {
+        let mut state = EditorState {
+            input_map_draft: Some(InputMap::default()),
+            input_action_index: 3,
+            input_binding_index: 0,
+            ..EditorState::default()
+        };
+        state.capture_input_key(KeyboardKey::new("KeyQ"));
+        assert!(state.input_validation.is_none());
+
+        state.input_action_index = 4;
+        state.input_binding_index = 0;
+        state.capture_input_key(KeyboardKey::new("KeyQ"));
+        assert!(state.input_validation.is_some());
+    }
+
+    #[test]
+    fn applying_settings_saves_the_project_input_map() {
+        let root = drop_test_root("input-map");
+        let project_path = root.join("game");
+        let preferences_path = root.join("editor-preferences.json");
+        let mut state = EditorState {
+            preferences_path,
+            ..EditorState::default()
+        };
+        state.create_project(&project_path, "Input").unwrap();
+        state.open_settings();
+        let actions = &mut state.input_map_draft.as_mut().unwrap().actions;
+        let jump = actions
+            .iter_mut()
+            .find(|action| action.name == "jump")
+            .unwrap();
+        jump.bindings[0] = Binding::Button(ButtonBinding::Keyboard(KeyboardKey::new("KeyJ")));
+
+        state.apply_settings();
+
+        let project = Project::open(&project_path).unwrap();
+        let jump = project.manifest().input_map.action("jump").unwrap();
+        assert_eq!(
+            jump.bindings[0],
+            Binding::Button(ButtonBinding::Keyboard(KeyboardKey::new("KeyJ")))
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

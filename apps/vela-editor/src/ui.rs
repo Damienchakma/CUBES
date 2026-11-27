@@ -8,6 +8,10 @@ use egui::{
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::path::PathBuf;
+use vela_input::{
+    AxisBinding, AxisTarget, Binding, ButtonBinding, GamepadAxis, GamepadButton, InputMap,
+    MouseAxis, MouseButton,
+};
 use vela_renderer::Camera;
 use vela_scene::{
     CameraControllerMode, ComponentKind, LightType, PrimitiveKind, SkyMode, ToneMappingMode,
@@ -1378,6 +1382,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                         (SettingsTab::Appearance, "Appearance"),
                         (SettingsTab::Interface, "Interface"),
                         (SettingsTab::Project, "Project"),
+                        (SettingsTab::Input, "Input Map"),
                         (SettingsTab::Mcp, "AI & MCP"),
                     ] {
                         if ui.selectable_label(tab == value, label).clicked() {
@@ -1392,6 +1397,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                         SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
                         SettingsTab::Interface => interface_settings(ui, &mut draft, &search),
                         SettingsTab::Project => project_settings(ui, state, &mut draft, &search),
+                        SettingsTab::Input => input_settings(ui, state, &search),
                         SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
                     }
                 });
@@ -1552,6 +1558,295 @@ fn project_settings(
                 }
             }
         });
+}
+
+fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
+    let Some(mut map) = state.input_map_draft.take() else {
+        ui.label(RichText::new("Open a project to edit its input map.").weak());
+        return;
+    };
+
+    ui.label(
+        RichText::new(
+            "Input actions are project data. Changes are validated for conflicts and saved with \
+             Apply; Capture uses the next physical key press.",
+        )
+        .weak()
+        .small(),
+    );
+    if state.input_capture {
+        ui.label(RichText::new("Press a key now...").color(WARNING).strong());
+        if ui.button("Cancel capture").clicked() {
+            state.input_capture = false;
+        }
+    }
+    if let Some(error) = &state.input_validation {
+        ui.label(RichText::new(error).color(ERROR));
+    }
+
+    let mut reset = false;
+    ui.horizontal_top(|ui| {
+        ui.set_width(150.0);
+        egui::ScrollArea::vertical()
+            .max_height(280.0)
+            .show(ui, |ui| {
+                for (index, action) in map.actions.iter().enumerate() {
+                    if !setting_visible(query, &[&action.name, "input", "action"]) {
+                        continue;
+                    }
+                    if ui
+                        .selectable_label(state.input_action_index == index, &action.name)
+                        .clicked()
+                    {
+                        state.input_action_index = index;
+                        state.input_binding_index = 0;
+                        state.input_validation = None;
+                        state.input_capture = false;
+                    }
+                }
+            });
+        ui.separator();
+        ui.vertical(|ui| {
+            ui.set_width(300.0);
+            let action_index = state
+                .input_action_index
+                .min(map.actions.len().saturating_sub(1));
+            let Some(action) = map.actions.get_mut(action_index) else {
+                ui.label("No actions");
+                return;
+            };
+            ui.label(format!("Action: {}", action.name));
+            ui.label(format!("Kind: {:?}", action.kind));
+            ui.horizontal(|ui| {
+                ui.label("Deadzone");
+                ui.add(egui::Slider::new(&mut action.deadzone, 0.0..=1.0));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Sensitivity");
+                ui.add(egui::Slider::new(&mut action.sensitivity, 0.01..=8.0));
+            });
+            ui.separator();
+            ui.label("Bindings");
+            let binding_index = state
+                .input_binding_index
+                .min(action.bindings.len().saturating_sub(1));
+            for (index, binding) in action.bindings.iter().enumerate() {
+                if ui
+                    .selectable_label(binding_index == index, binding_label(binding))
+                    .clicked()
+                {
+                    state.input_binding_index = index;
+                    state.input_capture = false;
+                }
+            }
+            let selected_binding = action.bindings.get(binding_index).cloned();
+            let action_name = action.name.clone();
+            ui.horizontal(|ui| {
+                if ui.button("Capture key").clicked() {
+                    state.input_capture = true;
+                    state.input_validation = None;
+                }
+                if ui.button("Remove binding").clicked() {
+                    let result = map.remove_binding(&action_name, binding_index);
+                    state.input_validation = result.err().map(|error| error.to_string());
+                    state.input_binding_index = state.input_binding_index.saturating_sub(1);
+                }
+                if ui.button("Reset defaults").clicked() {
+                    reset = true;
+                }
+            });
+            if let Some(binding) = selected_binding {
+                input_binding_editor(ui, &mut map, state, &binding);
+            }
+        });
+    });
+    if reset {
+        map = InputMap::default();
+        state.input_action_index = 0;
+        state.input_binding_index = 0;
+        state.input_validation = None;
+        state.input_capture = false;
+    }
+    state.input_map_draft = Some(map);
+}
+
+fn binding_label(binding: &Binding) -> String {
+    match binding {
+        Binding::Button(ButtonBinding::Keyboard(key)) => format!("Key: {key}"),
+        Binding::Button(ButtonBinding::Mouse(button)) => format!("Mouse: {button:?}"),
+        Binding::Button(ButtonBinding::Gamepad(button)) => format!("Pad: {button:?}"),
+        Binding::Axis(AxisBinding::Keyboard { key, direction }) => {
+            format!("Axis key: {key} {direction:?}")
+        }
+        Binding::Axis(AxisBinding::Gamepad {
+            axis,
+            target,
+            invert,
+            scale,
+        }) => {
+            format!("Pad axis: {axis:?} {target:?} invert={invert} scale={scale}")
+        }
+        Binding::Delta(vela_input::DeltaBinding::Mouse {
+            axis,
+            target,
+            invert,
+            scale,
+        }) => {
+            format!("Mouse delta: {axis:?} {target:?} invert={invert} scale={scale}")
+        }
+    }
+}
+
+fn input_binding_editor(
+    ui: &mut Ui,
+    map: &mut InputMap,
+    state: &mut EditorState,
+    binding: &Binding,
+) {
+    let action_index = state.input_action_index;
+    let binding_index = state.input_binding_index;
+    let mut replace = |candidate: Binding| {
+        let Some(action) = map.actions.get(action_index) else {
+            return;
+        };
+        let name = action.name.clone();
+        let result = map.rebind(&name, binding_index, candidate);
+        state.input_validation = result.err().map(|error| error.to_string());
+    };
+    match binding {
+        Binding::Button(ButtonBinding::Keyboard(_)) => {
+            ui.label("Keyboard button — use Capture key");
+        }
+        Binding::Axis(AxisBinding::Keyboard { direction, .. }) => {
+            ui.label(format!("Keyboard axis — use Capture key ({direction:?})"));
+        }
+        Binding::Button(ButtonBinding::Mouse(_)) => {
+            egui::ComboBox::from_id_salt("input-mouse-button")
+                .selected_text(binding_label(binding))
+                .show_ui(ui, |ui| {
+                    for button in [
+                        MouseButton::Left,
+                        MouseButton::Right,
+                        MouseButton::Middle,
+                        MouseButton::Back,
+                        MouseButton::Forward,
+                    ] {
+                        let candidate = Binding::Button(ButtonBinding::Mouse(button));
+                        if ui
+                            .selectable_label(binding == &candidate, format!("{button:?}"))
+                            .clicked()
+                        {
+                            replace(candidate);
+                        }
+                    }
+                });
+        }
+        Binding::Button(ButtonBinding::Gamepad(_)) => {
+            egui::ComboBox::from_id_salt("input-gamepad-button")
+                .selected_text(binding_label(binding))
+                .show_ui(ui, |ui| {
+                    for button in [
+                        GamepadButton::South,
+                        GamepadButton::East,
+                        GamepadButton::West,
+                        GamepadButton::North,
+                        GamepadButton::LeftShoulder,
+                        GamepadButton::RightShoulder,
+                        GamepadButton::Start,
+                        GamepadButton::Select,
+                    ] {
+                        let candidate = Binding::Button(ButtonBinding::Gamepad(button));
+                        if ui
+                            .selectable_label(binding == &candidate, format!("{button:?}"))
+                            .clicked()
+                        {
+                            replace(candidate);
+                        }
+                    }
+                });
+        }
+        Binding::Axis(AxisBinding::Gamepad {
+            axis,
+            target,
+            invert,
+            scale,
+        }) => {
+            let mut axis = *axis;
+            let mut target = *target;
+            let mut invert = *invert;
+            let mut scale = *scale;
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("input-gamepad-axis")
+                    .selected_text(format!("{axis:?}"))
+                    .show_ui(ui, |ui| {
+                        for option in [
+                            GamepadAxis::LeftX,
+                            GamepadAxis::LeftY,
+                            GamepadAxis::RightX,
+                            GamepadAxis::RightY,
+                        ] {
+                            ui.selectable_value(&mut axis, option, format!("{option:?}"));
+                        }
+                    });
+                egui::ComboBox::from_id_salt("input-axis-target")
+                    .selected_text(format!("{target:?}"))
+                    .show_ui(ui, |ui| {
+                        for option in [AxisTarget::X, AxisTarget::Y] {
+                            ui.selectable_value(&mut target, option, format!("{option:?}"));
+                        }
+                    });
+                ui.checkbox(&mut invert, "Invert");
+                ui.add(egui::DragValue::new(&mut scale).range(0.01..=8.0));
+            });
+            let candidate = Binding::Axis(AxisBinding::Gamepad {
+                axis,
+                target,
+                invert,
+                scale,
+            });
+            if binding != &candidate && ui.button("Apply binding").clicked() {
+                replace(candidate);
+            }
+        }
+        Binding::Delta(vela_input::DeltaBinding::Mouse {
+            axis,
+            target,
+            invert,
+            scale,
+        }) => {
+            let mut axis = *axis;
+            let mut target = *target;
+            let mut invert = *invert;
+            let mut scale = *scale;
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("input-mouse-axis")
+                    .selected_text(format!("{axis:?}"))
+                    .show_ui(ui, |ui| {
+                        for option in [MouseAxis::Horizontal, MouseAxis::Vertical] {
+                            ui.selectable_value(&mut axis, option, format!("{option:?}"));
+                        }
+                    });
+                egui::ComboBox::from_id_salt("input-delta-target")
+                    .selected_text(format!("{target:?}"))
+                    .show_ui(ui, |ui| {
+                        for option in [AxisTarget::X, AxisTarget::Y] {
+                            ui.selectable_value(&mut target, option, format!("{option:?}"));
+                        }
+                    });
+                ui.checkbox(&mut invert, "Invert");
+                ui.add(egui::DragValue::new(&mut scale).range(0.001..=1.0));
+            });
+            let candidate = Binding::Delta(vela_input::DeltaBinding::Mouse {
+                axis,
+                target,
+                invert,
+                scale,
+            });
+            if binding != &candidate && ui.button("Apply binding").clicked() {
+                replace(candidate);
+            }
+        }
+    }
 }
 
 fn mcp_settings(

@@ -117,8 +117,8 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 - Play mode restores the edited scene when stopped. Saving is disabled during play.
 - Versioned per-user editor preferences under `%LOCALAPPDATA%\cubes\editor-preferences.json` (or the
   XDG/HOME equivalent), with atomic writes, validated ranges, future-schema fallback, Apply/Cancel,
-  dark theme, editor UI scale, panel visibility, autosave, recent projects, and a validated MCP
-  registry. MCP entries require trust before enabling and store only environment variable names.
+  dark theme, editor UI scale, panel visibility, autosave, recent projects, a validated MCP
+  registry, and a project input-map editor with physical-key capture/conflict validation. MCP entries require trust before enabling and store only environment variable names.
   Real stdio sessions perform initialize, capability discovery, status reporting, and bounded
   graceful shutdown on a background thread.
 - Live FPS, frame time, draw calls, triangles, instances, adapter information, and a status bar.
@@ -184,7 +184,7 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **86 tests**, including editor regressions
+The current baseline passed all four commands with **88 tests**, including editor regressions
 for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
 clearing, click/drag discrimination, wheel-zoom direction, and native file-drop import.
 
@@ -256,7 +256,7 @@ OLE drop target here, so physical drag-and-drop is not claimed.
   deterministic zoom tests pass.
 - No capsule/character controller, gravity, camera collision, world collision, or broad-phase
   physics.
-- No input-map editor UI, capture-and-rebind workflow, or per-user gameplay binding overrides.
+- No per-user gameplay binding overrides layered over the project input map.
 - No live AI assistant or tool invocation UI; connected MCP servers expose real capability names.
   No project settings editor, editor layout persistence, or backup-count policy.
 - No script-facing transform, input, time, or world API.
@@ -270,16 +270,15 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 
 ## Next coherent milestone
 
-Continue **Milestone 4: editing and authoring** with permission-aware AI assistance:
+Continue **Milestone 4: editing and authoring** with per-user input overrides and layout persistence:
 
-1. Add an extensible assistant panel that can use connected MCP tools only after explicit user
-   approval.
-2. Show tool arguments, resource reads, and prompt requests before execution; log outcomes safely.
-3. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
-4. Keep secrets out of logs and project files; do not add provider-specific model code to the core.
+1. Add per-user binding overrides layered over project `inputMap`, with validation and reset.
+2. Add dockable panel layout persistence and a reset-layout command.
+3. Add permission-aware AI assistance on top of connected MCP tools with explicit user approval.
+4. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
 
-Acceptance requires deterministic permission/security tests, a Windows manual assistant pass, and
-honest documentation of supported transports and unverified platforms.
+Acceptance requires deterministic override/layout/security tests, a Windows manual pass, and honest
+documentation of supported transports and unverified platforms.
 
 ## Immediate instruction
 
