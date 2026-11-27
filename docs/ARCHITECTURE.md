@@ -100,9 +100,13 @@ The editor multiplies the active project's `render.uiScale` by the per-user edit
 each egui frame, so opening or creating a project refreshes UI scale without a restart.
 `vela_core::EditorPreferences` is a versioned, defaulted JSON document under the user config
 directory. It is written atomically, never stored in a project, and owns theme, UI scale, panel
-visibility, status-bar visibility, autosave, and a bounded recent-project list. The settings window
-edits a draft copy and only persists it on Apply; Cancel discards it. Internal/dynamic render-scale
-fields are reserved: there is no offscreen scaled render target or dynamic-resolution controller yet.
+visibility, status-bar visibility, autosave, a bounded recent-project list, and a bounded MCP server
+registry. MCP entries store a name, stdio command/arguments, optional absolute working directory,
+and allowed environment variable **names only**; secret values are never persisted. A server must be
+trusted before it can be enabled. The settings window edits a draft copy and only persists it on
+Apply; Cancel discards it. MCP connection lifecycle and capability inspection are not implemented.
+Internal/dynamic render-scale fields are reserved: there is no offscreen scaled render target or
+dynamic-resolution controller yet.
 
 Play mode snapshots the edited scene, hides editor panels/gizmos/selection highlighting and the
 grid, and renders through the scene camera. Stopping play restores the edited scene.

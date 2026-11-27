@@ -117,7 +117,8 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 - Play mode restores the edited scene when stopped. Saving is disabled during play.
 - Versioned per-user editor preferences under `%LOCALAPPDATA%\cubes\editor-preferences.json` (or the
   XDG/HOME equivalent), with atomic writes, validated ranges, future-schema fallback, Apply/Cancel,
-  dark theme, editor UI scale, panel visibility, autosave, and recent projects.
+  dark theme, editor UI scale, panel visibility, autosave, recent projects, and a validated MCP
+  registry. MCP entries require trust before enabling and store only environment variable names.
 - Live FPS, frame time, draw calls, triangles, instances, adapter information, and a status bar.
 
 ### Runtime and input
@@ -181,7 +182,7 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **81 tests**, including editor regressions
+The current baseline passed all four commands with **82 tests**, including editor regressions
 for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
 clearing, click/drag discrimination, wheel-zoom direction, and native file-drop import.
 
@@ -251,8 +252,9 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 - No capsule/character controller, gravity, camera collision, world collision, or broad-phase
   physics.
 - No input-map editor UI, capture-and-rebind workflow, or per-user gameplay binding overrides.
-- No MCP connection manager, project settings editor, editor layout persistence, or backup-count
-  policy.
+- No MCP connection lifecycle, capability inspection, or live AI assistant; only a validated
+  per-user server registry exists. No project settings editor, editor layout persistence, or
+  backup-count policy.
 - No script-facing transform, input, time, or world API.
 - No HDRI/IBL, local-light shadows, cascaded shadows, contact shadows, reflections, or post stack.
 - No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
@@ -264,15 +266,16 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 
 ## Next coherent milestone
 
-Continue **Milestone 4: editing and authoring** with the MCP connection manager:
+Continue **Milestone 4: editing and authoring** with MCP connection lifecycle:
 
-1. Add a per-user MCP server registry with validated add/edit/remove/enable/disable.
-2. Implement real lifecycle/status for a supported transport, including safe shutdown and errors.
-3. Add capability inspection and explicit trust/permission controls; never store secrets in projects.
+1. Implement real stdio lifecycle/status on top of the validated registry, including safe shutdown
+   and process error reporting.
+2. Add capability inspection for tools/resources/prompts with explicit permission controls.
+3. Keep secrets out of process arguments/logs and honour the configured environment variable names.
 4. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
 
-Acceptance requires deterministic config/lifecycle/security tests, a Windows manual connection pass,
-and honest documentation of supported transports and unverified platforms.
+Acceptance requires deterministic lifecycle/security tests, a Windows manual connection pass, and
+honest documentation of supported transports and unverified platforms.
 
 ## Immediate instruction
 

@@ -9,6 +9,8 @@ milestone validation rather than a stable release.
 
 - Versioned per-user editor preferences with atomic JSON writes, safe defaults, validation, and
   future-schema fallback.
+- Per-user MCP server registry with validated stdio configuration, explicit trust gating, and no
+  stored secret values; available from the toolbar MCP button and Editor Settings → AI & MCP.
 - Editor Settings window with searchable Appearance, Interface, and Project pages plus Apply/Cancel
   and reset-to-defaults.
 - Persisted theme, editor UI scale, panel visibility, status-bar visibility, autosave, and recent
@@ -90,7 +92,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 81 tests.
+- `cargo test --workspace --no-fail-fast` passed with 82 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -119,6 +121,8 @@ milestone validation rather than a stable release.
 - No physical gamepad was available for hardware verification.
 - No physical mouse-wheel event was manually confirmed in the viewport-selection milestone; zoom
   mapping has deterministic coverage.
+- MCP configuration is not a live connection: connection lifecycle, capability inspection, and
+  "Test connection" are deliberately unavailable in this milestone.
 - No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
   coverage, and `.gltf` external dependencies still need separate imports.
 - Editor preferences are per-user only; there is no project settings editor, input-map UI, MCP

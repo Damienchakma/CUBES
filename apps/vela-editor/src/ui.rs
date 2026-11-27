@@ -215,6 +215,14 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .button("MCP")
+                        .on_hover_text("Configure AI/MCP servers")
+                        .clicked()
+                    {
+                        state.open_settings();
+                        state.settings_tab = SettingsTab::Mcp;
+                    }
                     if ui.button("Stop").on_hover_text("Stop play mode").clicked() {
                         state.set_play_mode(PlayMode::Editing);
                     }
@@ -1370,6 +1378,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                         (SettingsTab::Appearance, "Appearance"),
                         (SettingsTab::Interface, "Interface"),
                         (SettingsTab::Project, "Project"),
+                        (SettingsTab::Mcp, "AI & MCP"),
                     ] {
                         if ui.selectable_label(tab == value, label).clicked() {
                             tab = value;
@@ -1383,6 +1392,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                         SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
                         SettingsTab::Interface => interface_settings(ui, &mut draft, &search),
                         SettingsTab::Project => project_settings(ui, state, &mut draft, &search),
+                        SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
                     }
                 });
             });
@@ -1542,6 +1552,165 @@ fn project_settings(
                 }
             }
         });
+}
+
+fn mcp_settings(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    draft: &mut vela_core::EditorPreferences,
+    query: &str,
+) {
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(
+                    "Server configuration is per-user. Values are never written to project files; \
+                 only environment variable names are stored.",
+                )
+                .weak()
+                .small(),
+            );
+            ui.label(
+                RichText::new(
+                    "Connection lifecycle and capability inspection are not implemented yet; this \
+                 page manages validated, trusted server configuration.",
+                )
+                .color(WARNING)
+                .small(),
+            );
+
+            let mut selected = None;
+            for server in &draft.mcp_servers {
+                if !setting_visible(
+                    query,
+                    &[
+                        &server.name,
+                        server.transport.as_str(),
+                        &server.command,
+                        "mcp",
+                        "server",
+                    ],
+                ) {
+                    continue;
+                }
+                let status = if !server.enabled {
+                    "disabled"
+                } else if !server.trusted {
+                    "untrusted"
+                } else {
+                    "configured"
+                };
+                let label = format!("{} — {} ({status})", server.name, server.transport.as_str());
+                if ui
+                    .selectable_label(state.mcp_editor.id == server.id, label)
+                    .clicked()
+                {
+                    selected = Some(server.id.clone());
+                }
+            }
+            if let Some(id) = selected {
+                let server = draft
+                    .mcp_servers
+                    .iter()
+                    .find(|server| server.id == id)
+                    .cloned()
+                    .unwrap();
+                state.mcp_editor = server;
+                state.mcp_editor_new = false;
+                state.mcp_arguments_text = state.mcp_editor.arguments.join("\n");
+                state.mcp_environment_text = state.mcp_editor.environment_keys.join("\n");
+                state.mcp_validation = None;
+            }
+
+            ui.horizontal(|ui| {
+                if ui.button("New server").clicked() {
+                    state.mcp_editor = vela_core::McpServerConfig::default();
+                    state.mcp_editor_new = true;
+                    state.mcp_arguments_text.clear();
+                    state.mcp_environment_text.clear();
+                    state.mcp_validation = None;
+                }
+                if !state.mcp_editor_new && ui.button("Remove selected").clicked() {
+                    let id = state.mcp_editor.id.clone();
+                    draft.remove_mcp_server(&id);
+                    state.mcp_editor = vela_core::McpServerConfig::default();
+                    state.mcp_editor_new = true;
+                    state.mcp_arguments_text.clear();
+                    state.mcp_environment_text.clear();
+                }
+                ui.add_enabled(false, egui::Button::new("Test connection"))
+                    .on_hover_text("Connection lifecycle is not implemented in this milestone.");
+            });
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                ui.text_edit_singleline(&mut state.mcp_editor.name);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Transport");
+                ui.label(state.mcp_editor.transport.as_str())
+                    .on_hover_text("Only stdio is supported by the current CUBES MCP server.");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Command");
+                ui.text_edit_singleline(&mut state.mcp_editor.command);
+            });
+            ui.label("Arguments (one per line)");
+            ui.add(
+                egui::TextEdit::multiline(&mut state.mcp_arguments_text)
+                    .desired_rows(3)
+                    .code_editor(),
+            );
+            ui.label("Environment variable names (one per line; values are never stored)");
+            ui.add(
+                egui::TextEdit::multiline(&mut state.mcp_environment_text)
+                    .desired_rows(2)
+                    .code_editor(),
+            );
+            ui.horizontal(|ui| {
+                ui.label("Working directory");
+                ui.text_edit_singleline(&mut state.mcp_editor.working_directory);
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut state.mcp_editor.trusted, "I trust this server")
+                    .on_hover_text("Required before a server can be enabled.");
+                ui.checkbox(&mut state.mcp_editor.enabled, "Enabled")
+                    .on_hover_text("Configuration is loaded only after pressing Apply.");
+            });
+            if let Some(error) = &state.mcp_validation {
+                ui.label(RichText::new(error).color(ERROR));
+            }
+            if ui.button("Save server configuration").clicked() {
+                state.mcp_editor.arguments = parse_text_lines(&state.mcp_arguments_text);
+                state.mcp_editor.environment_keys = parse_text_lines(&state.mcp_environment_text);
+                let result = if state.mcp_editor_new {
+                    draft.add_mcp_server(state.mcp_editor.clone()).map(|_| ())
+                } else {
+                    draft.update_mcp_server(state.mcp_editor.clone())
+                };
+                match result {
+                    Ok(()) => {
+                        state.mcp_editor = vela_core::McpServerConfig::default();
+                        state.mcp_editor_new = true;
+                        state.mcp_arguments_text.clear();
+                        state.mcp_environment_text.clear();
+                        state.mcp_validation = None;
+                    }
+                    Err(error) => state.mcp_validation = Some(error),
+                }
+            }
+        });
+}
+
+fn parse_text_lines(value: &str) -> Vec<String> {
+    value
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn welcome_window(context: &Context, state: &mut EditorState) {

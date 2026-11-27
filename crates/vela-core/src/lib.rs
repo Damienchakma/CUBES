@@ -9,5 +9,5 @@ pub mod project;
 pub use error::{Error, Result};
 pub use ids::{AssetId, EntityId, SceneId};
 pub use math::{Degrees, Radians};
-pub use preferences::EditorPreferences;
+pub use preferences::{EditorPreferences, McpServerConfig, McpTransport};
 pub use project::{Project, ProjectManifest, ProjectPaths, RenderSettings};

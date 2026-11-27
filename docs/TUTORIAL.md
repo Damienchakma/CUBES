@@ -38,8 +38,10 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - Use Add in the hierarchy to create an empty object, cube, plane, camera, or light.
 - Right-drag in the viewport to pan; drag to orbit; scroll to zoom. `F` focuses the selection and
   `Delete` removes it.
-- File → Editor settings opens searchable Appearance, Interface, and Project preferences. Changes
-  take effect after Apply; Cancel discards them. The status bar shows the current project, modified
+- File → Editor settings opens searchable Appearance, Interface, Project, and AI & MCP preferences.
+  Changes take effect after Apply; Cancel discards them. AI & MCP can add, edit, remove, enable, and
+  trust stdio server configurations, but it does not launch or connect to servers yet. Only environment
+  variable names are stored, never their values. The status bar shows the current project, modified
   state, mode, tool, selection, graphics adapter, and FPS.
 - The bottom tabs show Assets, Console, and Profiler. The profiler reports actual FPS, frame time,
   draw calls, triangles, instances, and graphics adapter.

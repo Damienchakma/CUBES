@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use vela_core::{EditorPreferences, EntityId, Project};
+use vela_core::{EditorPreferences, EntityId, McpServerConfig, Project};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
@@ -55,6 +55,7 @@ pub enum SettingsTab {
     Appearance,
     Interface,
     Project,
+    Mcp,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -227,6 +228,11 @@ pub struct EditorState {
     pub settings_search: String,
     pub settings_tab: SettingsTab,
     pub settings_draft: Option<EditorPreferences>,
+    pub mcp_editor: McpServerConfig,
+    pub mcp_editor_new: bool,
+    pub mcp_arguments_text: String,
+    pub mcp_environment_text: String,
+    pub mcp_validation: Option<String>,
     pub asset_search: String,
     pub asset_import_path: String,
     pub logs: Vec<LogEntry>,
@@ -302,6 +308,11 @@ impl Default for EditorState {
             settings_search: String::new(),
             settings_tab: SettingsTab::default(),
             settings_draft: None,
+            mcp_editor: McpServerConfig::default(),
+            mcp_editor_new: true,
+            mcp_arguments_text: String::new(),
+            mcp_environment_text: String::new(),
+            mcp_validation: None,
             asset_search: String::new(),
             asset_import_path: String::new(),
             logs: Vec::new(),
@@ -343,7 +354,9 @@ impl Default for EditorState {
 impl EditorState {
     pub fn load_preferences(&mut self) {
         match EditorPreferences::load_from(&self.preferences_path) {
-            Ok(preferences) => self.apply_preferences(preferences, false),
+            Ok(preferences) => {
+                self.apply_preferences(preferences, false);
+            }
             Err(error) => self.log(
                 LogLevel::Warning,
                 format!("Editor preferences could not be loaded: {error:#}"),
@@ -351,7 +364,7 @@ impl EditorState {
         }
     }
 
-    fn apply_preferences(&mut self, mut preferences: EditorPreferences, save: bool) {
+    fn apply_preferences(&mut self, mut preferences: EditorPreferences, save: bool) -> bool {
         preferences.validate();
         self.dark_theme = preferences.dark_theme;
         self.preferences = preferences;
@@ -360,7 +373,9 @@ impl EditorState {
                 LogLevel::Error,
                 format!("Editor preferences could not be saved: {error:#}"),
             );
+            return false;
         }
+        true
     }
 
     pub fn toggle_dark_theme(&mut self) {
@@ -373,6 +388,11 @@ impl EditorState {
         self.settings_draft = Some(self.preferences.clone());
         self.settings_search.clear();
         self.settings_tab = SettingsTab::default();
+        self.mcp_editor = McpServerConfig::default();
+        self.mcp_editor_new = true;
+        self.mcp_arguments_text.clear();
+        self.mcp_environment_text.clear();
+        self.mcp_validation = None;
     }
 
     pub fn cancel_settings(&mut self) {
@@ -383,8 +403,9 @@ impl EditorState {
         let Some(draft) = self.settings_draft.take() else {
             return;
         };
-        self.apply_preferences(draft, true);
-        self.log(LogLevel::Info, "Editor preferences saved");
+        if self.apply_preferences(draft, true) {
+            self.log(LogLevel::Info, "Editor preferences saved");
+        }
     }
 
     pub fn reset_settings_draft(&mut self) {

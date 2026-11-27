@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-27:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (81 tests)
+cargo test --workspace --no-fail-fast                           PASS (82 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
@@ -32,7 +32,7 @@ rustc --version
 
 | Layer | Location | Coverage |
 |---|---|---|
-| Core unit tests | `crates/vela-core/src/project.rs`, `crates/vela-core/src/preferences.rs` | Project creation, defaults, legacy manifests, sandbox paths, versioned editor preferences, atomic writes, validation, recent-project bounds |
+| Core unit tests | `crates/vela-core/src/project.rs`, `crates/vela-core/src/preferences.rs` | Project creation, defaults, legacy manifests, sandbox paths, versioned editor preferences, atomic writes, validation, recent-project bounds, MCP registry validation/trust/persistence |
 | Input unit tests | `crates/vela-input/src/lib.rs` | Serialization, canonical keyboard names, aggregate edge/held state, axis/deadzone, mouse delta, validation/rebind conflicts |
 | Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene |
 | Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
@@ -95,6 +95,9 @@ These checks complement, rather than replace, automated coverage.
 16. Open File → Editor settings; change theme, UI scale, panel visibility, and autosave; confirm
     Apply persists them across an editor restart and Cancel discards a draft. Open a project and
     confirm File → Open recent lists it.
+17. Open the toolbar MCP button or Editor Settings → AI & MCP; add a stdio server, confirm trust is
+    required before enabling, remove it, then Apply. Leave "Test connection" disabled because the
+    connection lifecycle is not implemented.
 
 Current desktop-app evidence on Windows: the release editor installed at
 `%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,
