@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use vela_core::{EditorPreferences, EntityId, McpServerConfig, Project};
+use vela_core::{EditorPreferences, EntityId, McpServerConfig, Project, RenderSettings};
 use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
@@ -191,6 +191,22 @@ pub struct PerformanceStats {
     pub instances: u32,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct GraphicsStatus {
+    pub adapter: String,
+    /// Backend policy used when this editor process started.
+    pub requested_backend: String,
+    /// Backend requested by the currently open project; applies after restart.
+    pub project_backend: String,
+    pub backend: String,
+    pub driver: String,
+    pub driver_info: String,
+    pub device_type: String,
+    pub discovered_backends: Vec<String>,
+    pub hardware_tier: String,
+    pub is_software: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TransformSnapshot {
     pub translation: [f32; 3],
@@ -231,6 +247,7 @@ pub struct EditorState {
     pub settings_search: String,
     pub settings_tab: SettingsTab,
     pub settings_draft: Option<EditorPreferences>,
+    pub render_draft: Option<RenderSettings>,
     pub mcp_editor: McpServerConfig,
     pub mcp_editor_new: bool,
     pub mcp_arguments_text: String,
@@ -259,7 +276,7 @@ pub struct EditorState {
     pub show_profiler: bool,
     pub viewport_rect: egui::Rect,
     pub performance: PerformanceStats,
-    pub graphics_backend: String,
+    pub graphics: GraphicsStatus,
     pub play_backup: Option<Scene>,
     pub show_welcome: bool,
     pub show_help: bool,
@@ -321,6 +338,7 @@ impl Default for EditorState {
             settings_search: String::new(),
             settings_tab: SettingsTab::default(),
             settings_draft: None,
+            render_draft: None,
             mcp_editor: McpServerConfig::default(),
             mcp_editor_new: true,
             mcp_arguments_text: String::new(),
@@ -349,7 +367,7 @@ impl Default for EditorState {
             show_profiler: false,
             viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)),
             performance: PerformanceStats::default(),
-            graphics_backend: String::new(),
+            graphics: GraphicsStatus::default(),
             play_backup: None,
             show_welcome: !welcome_marker_exists(),
             show_help: false,
@@ -453,6 +471,11 @@ impl EditorState {
         self.show_templates = false;
         self.show_about = false;
         self.settings_draft = Some(self.preferences.clone());
+        self.render_draft = self.project.as_ref().map(|project| {
+            let mut render = project.manifest().render.clone();
+            render.apply_preset();
+            render
+        });
         self.settings_search.clear();
         self.settings_tab = SettingsTab::default();
         self.mcp_editor = McpServerConfig::default();
@@ -472,6 +495,7 @@ impl EditorState {
 
     pub fn cancel_settings(&mut self) {
         self.settings_draft = None;
+        self.render_draft = None;
     }
 
     pub fn apply_settings(&mut self) {
@@ -486,30 +510,54 @@ impl EditorState {
         let Some(draft) = self.settings_draft.take() else {
             return;
         };
-        if !self.apply_preferences(draft, true) {
+        if !self.apply_preferences(draft.clone(), true) {
+            self.settings_draft = Some(draft);
             return;
         }
-        let Some(input_map) = input_map else {
+        let render = self.render_draft.clone();
+        if input_map.is_none() && render.is_none() {
+            self.log(LogLevel::Info, "Editor preferences saved");
             return;
-        };
+        }
         let Some(project) = self.project.as_mut() else {
             self.log(
                 LogLevel::Warning,
-                "Input map changes require an open project; editor preferences were saved",
+                "Project graphics and input map changes require an open project; editor preferences were saved",
             );
             return;
         };
-        if project.manifest().input_map != input_map {
+        let original_input_map = project.manifest().input_map.clone();
+        let original_render = project.manifest().render.clone();
+        let mut changed = false;
+        if let Some(input_map) = input_map
+            && project.manifest().input_map != input_map
+        {
             project.manifest_mut().input_map = input_map;
-            if let Err(error) = project.save_manifest() {
-                self.log(
-                    LogLevel::Error,
-                    format!("Input map could not be saved: {error:#}"),
-                );
-                return;
+            changed = true;
+        }
+        if let Some(mut render) = render {
+            render.validate();
+            if project.manifest().render != render {
+                project.manifest_mut().render = render;
+                changed = true;
             }
         }
-        self.log(LogLevel::Info, "Editor preferences and input map saved");
+        if changed && let Err(error) = project.save_manifest() {
+            project.manifest_mut().input_map = original_input_map;
+            project.manifest_mut().render = original_render;
+            self.settings_draft = Some(draft);
+            self.log(
+                LogLevel::Error,
+                format!("Project settings could not be saved: {error:#}"),
+            );
+            return;
+        }
+        self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
+        self.render_draft = None;
+        self.log(
+            LogLevel::Info,
+            "Editor preferences and project settings saved; restart to apply graphics changes",
+        );
     }
 
     pub fn reset_settings_draft(&mut self) {
@@ -525,12 +573,13 @@ impl EditorState {
         if !self.preferences_dirty {
             return;
         }
-        self.preferences_dirty = false;
         if let Err(error) = self.preferences.save_to(&self.preferences_path) {
             self.log(
                 LogLevel::Error,
                 format!("Editor preferences could not be saved: {error:#}"),
             );
+        } else {
+            self.preferences_dirty = false;
         }
     }
 
@@ -813,6 +862,7 @@ impl EditorState {
             .resolve_existing(&project.manifest().main_scene)
             .context("main scene is missing")?;
         let scene = Scene::load(scene_path).context("main scene could not be loaded")?;
+        self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
         self.scene = scene;
         self.selected = None;
@@ -837,6 +887,7 @@ impl EditorState {
             .resolve_for_write(&project.manifest().main_scene)
             .context("main scene path is outside the project")?;
         Scene::starter_scene().save(&scene_path)?;
+        self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
         self.scene = Scene::starter_scene();
         self.selected = None;
@@ -2262,6 +2313,101 @@ mod tests {
         assert_eq!(
             jump.bindings[0],
             Binding::Button(ButtonBinding::Keyboard(KeyboardKey::new("KeyJ")))
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn applying_settings_saves_project_graphics() {
+        let root = drop_test_root("graphics-settings");
+        let project_path = root.join("game");
+        let preferences_path = root.join("editor-preferences.json");
+        let mut state = EditorState {
+            preferences_path,
+            ..EditorState::default()
+        };
+        state.create_project(&project_path, "Graphics").unwrap();
+        assert_eq!(state.graphics.project_backend, "auto");
+        state.open_settings();
+        let render = state.render_draft.as_mut().unwrap();
+        render.backend = vela_core::GraphicsBackend::Software;
+        render.preset = vela_core::GraphicsPreset::Legacy;
+        render.apply_preset();
+
+        state.apply_settings();
+
+        let project = Project::open(&project_path).unwrap();
+        assert_eq!(
+            project.manifest().render.backend,
+            vela_core::GraphicsBackend::Software
+        );
+        assert_eq!(
+            project.manifest().render.preset,
+            vela_core::GraphicsPreset::Legacy
+        );
+        assert!(!project.manifest().render.shadows_enabled);
+        assert_eq!(project.manifest().render.shadow_resolution, 512);
+        assert_eq!(state.graphics.project_backend, "software");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn failed_project_graphics_save_keeps_the_draft_and_rolls_back() {
+        let root = drop_test_root("graphics-settings-failure");
+        let project_path = root.join("game");
+        let mut state = EditorState {
+            preferences_path: root.join("editor-preferences.json"),
+            ..EditorState::default()
+        };
+        state.create_project(&project_path, "Graphics").unwrap();
+        state.open_settings();
+        state.render_draft.as_mut().unwrap().backend = vela_core::GraphicsBackend::Software;
+        std::fs::create_dir(project_path.join("project.vela.tmp")).unwrap();
+
+        state.apply_settings();
+
+        let project = Project::open(&project_path).unwrap();
+        assert_eq!(
+            project.manifest().render.backend,
+            vela_core::GraphicsBackend::Auto
+        );
+        assert_eq!(
+            state.project.as_ref().unwrap().manifest().render.backend,
+            vela_core::GraphicsBackend::Auto
+        );
+        assert!(state.settings_draft.is_some());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn external_manifest_changes_block_stale_editor_saves() {
+        let root = drop_test_root("graphics-settings-external-change");
+        let project_path = root.join("game");
+        let mut state = EditorState {
+            preferences_path: root.join("editor-preferences.json"),
+            ..EditorState::default()
+        };
+        state.create_project(&project_path, "Graphics").unwrap();
+        state.open_settings();
+        state.render_draft.as_mut().unwrap().backend = vela_core::GraphicsBackend::Software;
+
+        let manifest_path = project_path.join("project.vela.json");
+        let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+        std::fs::write(
+            &manifest_path,
+            manifest.replace("\"name\": \"Graphics\"", "\"name\": \"External edit\""),
+        )
+        .unwrap();
+
+        state.apply_settings();
+
+        assert!(state.settings_draft.is_some());
+        assert_eq!(state.graphics.project_backend, "auto");
+        let project = Project::open(&project_path).unwrap();
+        assert_eq!(project.manifest().name, "External edit");
+        assert_eq!(
+            project.manifest().render.backend,
+            vela_core::GraphicsBackend::Auto
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

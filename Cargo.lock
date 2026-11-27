@@ -3732,6 +3732,7 @@ dependencies = [
  "vela-core",
  "vela-input",
  "vela-mcp",
+ "vela-platform",
  "vela-renderer",
  "vela-scene",
  "wgpu",
@@ -3783,6 +3784,7 @@ dependencies = [
  "log",
  "serde",
  "thiserror 2.0.21",
+ "vela-core",
  "vela-scene",
  "wgpu",
 ]

@@ -8,7 +8,6 @@ use vela_scene::{PrimitiveKind, SkyMode, ToneMappingMode};
 use wgpu::util::DeviceExt;
 
 const GRID_SIZE: i32 = 10;
-const SHADOW_MAP_SIZE: u32 = 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -100,6 +99,7 @@ pub struct SceneRenderer {
     textures: HashMap<String, wgpu::Texture>,
     _shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
+    shadow_map_size: u32,
     shadow_bind_group: wgpu::BindGroup,
     globals_buffer: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
@@ -117,7 +117,9 @@ impl SceneRenderer {
         queue: &wgpu::Queue,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        shadow_map_size: u32,
     ) -> Self {
+        let shadow_map_size = shadow_map_size.clamp(256, 4_096);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-scene-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/scene.wgsl").into()),
@@ -262,8 +264,8 @@ impl SceneRenderer {
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vela-directional-shadow-map"),
             size: wgpu::Extent3d {
-                width: SHADOW_MAP_SIZE,
-                height: SHADOW_MAP_SIZE,
+                width: shadow_map_size,
+                height: shadow_map_size,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -517,6 +519,7 @@ impl SceneRenderer {
             textures: HashMap::new(),
             _shadow_texture: shadow_texture,
             shadow_view,
+            shadow_map_size,
             shadow_bind_group,
             globals_buffer,
             instance_buffer,
@@ -609,12 +612,13 @@ impl SceneRenderer {
                 ]
             })
             .unwrap_or([0.0; 3]);
-        let shadows_requested = light.is_some_and(|light| {
-            light.cast_shadow
-                && light.intensity > 0.0
-                && light.color.iter().any(|component| *component > 0.0)
-                && light_direction != Vec3::ZERO
-        });
+        let shadows_requested = context.shadows_enabled
+            && light.is_some_and(|light| {
+                light.cast_shadow
+                    && light.intensity > 0.0
+                    && light.color.iter().any(|component| *component > 0.0)
+                    && light_direction != Vec3::ZERO
+            });
 
         let mut grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
         let mut shadow_grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
@@ -639,7 +643,7 @@ impl SceneRenderer {
                     0.0,
                 ],
             };
-            if instance.cast_shadow {
+            if shadows_requested && instance.cast_shadow {
                 self.expand_instance_bounds(&key.mesh, instance.model, &mut bounds);
                 shadow_grouped.entry(key.clone()).or_default().push(vertex);
             }
@@ -712,7 +716,7 @@ impl SceneRenderer {
             render_params: [
                 tone_mapping,
                 f32::from(shadows_enabled),
-                1.0 / SHADOW_MAP_SIZE as f32,
+                1.0 / self.shadow_map_size as f32,
                 0.0015,
             ],
             fog_color: [

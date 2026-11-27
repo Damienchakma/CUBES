@@ -17,9 +17,13 @@ cargo run --release -p vela-bench -- \
   --output docs/benchmarks/local-vulkan.json
 ```
 
+The benchmark backend is explicit and strict. `--backend auto` can select Vulkan, Direct3D 12,
+Metal, or OpenGL, but refuses a CPU adapter; `--backend software` is the separate opt-in fallback
+and its result must be labelled software.
+
 ## Current Windows Vulkan result
 
-Run on 2026-11-26 from
+Run on 2026-11-28 from
 [windows-vulkan.json](benchmarks/windows-vulkan.json):
 
 | Metric | Value |
@@ -30,9 +34,9 @@ Run on 2026-11-26 from
 | Resolution | 1280 × 720 |
 | Instances | 512 |
 | Measured frames | 300 after 30 warmup frames |
-| Average frame time | 0.3128 ms |
-| Throughput | 3196.56 FPS |
-| p95 frame time | 0.3264 ms |
+| Average frame time | 0.3810 ms |
+| Throughput | 2624.83 FPS |
+| p95 frame time | 0.7891 ms |
 | Main draw calls | 5 |
 | Shadow draw calls | 4 |
 | Triangles | 50,944 |
@@ -41,7 +45,7 @@ This is a high-throughput discrete-GPU result, not a frame-rate target for a rea
 benchmark uses back-to-back offscreen submission and does not include swap-chain presentation. A
 live Godot 4.7.2 Compatibility run on the same machine selected OpenGL 3.3, which shows the
 reference engine can choose a legacy-style API there; it is not evidence that current CUBES/wgpu
-works on the i3-M370 target.
+works on the requested i3 M370 / i3-370M-era target.
 
 The benchmark validates that the current environment, mesh, and shadow paths execute and complete on
 the selected adapter. It does not measure shadow quality, image quality, CPU gameplay cost, or

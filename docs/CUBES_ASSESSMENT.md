@@ -1,7 +1,7 @@
 # CUBES product assessment
 
-This assessment reflects the current Windows-verified tree on 2026-11-26. It intentionally separates
-working foundations from incomplete product features.
+This assessment reflects the current Windows-verified tree on 2026-11-28. It separates working
+foundations from incomplete product features and does not treat roadmap items as shipped behavior.
 
 ## What exists now
 
@@ -10,14 +10,17 @@ working foundations from incomplete product features.
 - A serializable scene/project model with hierarchy, camera controller modes, scene-owned world
   environment, legacy fallbacks, and atomic writes.
 - A real 3D editor with object picking, transform gizmos, undo/redo, an environment inspector,
-  asset workflow, profiler, and play-mode separation.
+  asset workflow, profiler, a project Input Map editor, and a shared visual design system.
 - A renderer with procedural sky/environment, analytic ambient, directional lighting, one filtered
-  directional shadow map, instanced meshes, glTF geometry, and base-colour textures.
-- A reusable input layer with named actions, serializable bindings, canonical keyboard names,
+  configurable shadow map, instanced meshes, glTF geometry, and base-colour textures.
+- A reusable input layer with named actions, serializable bindings, canonical physical keys,
   conflict-aware validation/rebinding, aggregate edge/held state, radial deadzones, and
   keyboard/mouse/gamepad state.
 - A first-person runtime controller with camera-relative movement, mouse/gamepad look, sprint, and
   cursor lifecycle.
+- Capability-driven graphics: Tier A–D classification, explicit backend policies, adapter/driver/
+  limit reporting, startup quality-preset macros, a runtime frame limiter, VSync selection, and
+  labelled explicit software rendering. The tier recommendation is advisory.
 - Automated coverage across core formats, input, scenes, renderer, editor state, runtime controller,
   scripting, assets, ECS, platform policy, and MCP stdio integration.
 
@@ -28,22 +31,29 @@ working foundations from incomplete product features.
 2. **Testable state separation.** Project, scene, input, editor state, renderer context, and camera
    controller logic can be exercised without requiring a window for every assertion.
 3. **Real graphics path.** The current renderer runs through wgpu/Vulkan and exercises environment,
-   scene, and shadow passes on a discrete GPU.
-4. **Honest platform boundary.** Windows is the current verified platform; the old Pi result is
+   scene, and shadow passes on a discrete GPU. Adapter discovery, backend policy, and an explicit
+   WARP software path were also exercised.
+4. **Credible editor foundation.** The hierarchy, inspectors, viewport, assets, console, profiler,
+   settings, Input Map, and MCP surfaces perform real work and share one visual language.
+5. **Honest platform boundary.** Windows is the current verified platform; the old Pi result is
    clearly labelled historical rather than presented as a current benchmark.
 
 ## Largest product gaps
 
 - No character capsule, gravity, camera collision, or general rigid-body contacts.
-- No editor input-map/rebinding UI or per-user binding overrides.
 - No stable script-facing transform/input/time/world API.
-- No animation workspace, skeletal rendering, audio, particles, terrain, navigation, or UI authoring.
-- No local lights, HDRI/IBL, cascades, post-processing, GPU timestamp profiling, or applied
-  internal/dynamic render scaling.
-- No complete material/import pipeline, model editing, or animation interchange.
-- No Roblox/Blender interchange, native export workflow, or packaged installers.
-- No current Linux/macOS/Pi/ARM64 validation for the environment/shadow/input milestone.
+- No script editor, animation workspace, skeletal rendering, audio, particles, terrain,
+  navigation, or game UI authoring.
+- No local lights, HDRI/IBL, cascades, post-processing, GPU timestamp profiling, applied
+  internal/dynamic render scaling, MSAA, or texture compression.
+- No complete import-record/material pipeline, model editing, or animation interchange.
+- No Roblox/Blender interchange, deterministic game export, or signed/packaged release installers.
+- No generated full-text license bundle for all resolved transitive crates in release packaging.
+- No current Linux/macOS/Pi/ARM64 validation for the environment/shadow/input/graphics milestone.
 - No physical gamepad verification.
+- No central editor command registry, command palette, saved dock layout, multi-selection, rename,
+  or reparenting workflow.
+- No real separate editor/runtime play session or structured debugger.
 
 ## Architectural risks
 
@@ -51,29 +61,38 @@ working foundations from incomplete product features.
    as a separate tested system. A gameplay migration needs an explicit ownership boundary.
 2. **Snapshot undo.** Editor undo is bounded scene snapshots. It is functional but does not scale to
    large scenes or command-level collaboration.
-3. **Input data versus input UI.** The action map and conflict rules are stable, but users cannot yet
-   rebind safely in the editor.
+3. **Hand-written inspector.** The current Object/World panels work, but search, revert, generic
+   multi-object editing, and plugin-owned properties need typed descriptors.
 4. **Rendering tier is narrow.** One directional shadow map and analytic ambient are useful, but not a
    scalable lighting solution.
-5. **Gameplay API is narrow.** Lua receives entity IDs and delta time but cannot yet consume the new
+5. **Gameplay API is narrow.** Lua receives entity IDs and delta time but cannot yet consume the
    action/state or transform systems.
 6. **Platform confidence is asymmetric.** Cross-platform code paths exist, but only the current
    Windows tree has complete build/test/run evidence.
+7. **Legacy renderer uncertainty.** wgpu's desktop GL path requires OpenGL 3.3+. A confirmed
+   OpenGL 2.1-only target would require a separate renderer, not a settings change.
 
 ## Current milestone outcome
 
-The reusable gameplay-systems increment is real: the new `vela-input` crate, project-level action
-map, scene camera mode, and runtime first-person controller form a coherent vertical slice. It is
-not yet a complete player controller because collision, gravity, buffering, scripting access, and
-physical-gamepad verification remain.
+The capability-driven graphics increment is real and narrow: CUBES now measures CPU/RAM capability,
+selects a native backend under an explicit policy, refuses to hide CPU rendering, reports the
+selected adapter, and applies real shadow/FPS/VSync settings. Named quality presets are startup
+macros; the detected hardware tier is advisory and does not rewrite projects. This does **not**
+establish native support for the requested i3 M370 / i3-370M-era machine.
 
-The smallest coherent next slice is **player movement and collision**, followed by an editor input
-map UI and a script-facing gameplay API. That order makes the new input and camera systems usable
-without expanding into unrelated editor subsystems.
+The editor reference increment is also real: CUBES has a cohesive visual system, a working Input Map
+editor, and a researched path toward commands, saved layouts, and generic properties. It does not
+yet have a command registry, saved fixed layout, multi-selection, or true docking.
 
-## Recommendation
+## Recommended next sequence
 
-Continue incrementally on Windows while preserving cross-platform abstractions. Do not broaden the
-feature list until the player loop has collision, the input map is editable in the editor, and the
-runtime API is exposed consistently to scripts. Re-establish a current Pi/Linux build and benchmark
-before claiming that the environment, shadow, or input milestone remains Raspberry Pi compatible.
+1. central command registry, searchable command palette, and versioned fixed-dock layout;
+2. hierarchy multi-selection, rename, and validated reparenting;
+3. a real editor/runtime play session with structured diagnostics;
+4. character capsule, gravity, ground detection, camera collision, and script APIs;
+5. formal import records and deterministic export;
+6. measured legacy-hardware compatibility, adding a separate renderer only if the exact target
+   proves incompatible with wgpu.
+
+Re-establish a current Pi/Linux build and benchmark before claiming that the environment, shadow,
+input, or graphics milestone remains Raspberry Pi compatible.

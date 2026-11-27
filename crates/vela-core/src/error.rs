@@ -11,6 +11,8 @@ pub enum Error {
     },
     #[error("invalid project manifest: {0}")]
     InvalidManifest(String),
+    #[error("project manifest changed on disk since it was opened: {0}")]
+    ManifestChanged(PathBuf),
     #[error("project already exists: {0}")]
     ProjectExists(PathBuf),
     #[error("path escapes the project sandbox: {0}")]

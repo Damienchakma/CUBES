@@ -2,19 +2,22 @@
 
 ## Current result
 
-The current tree was validated on Windows 11 x86_64 on 2026-11-27:
+The current tree was validated on Windows 11 x86_64 on 2026-11-28:
 
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (90 tests)
+cargo test --workspace --no-fail-fast                           PASS (103 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
 
 The Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames. A
 windowed runtime smoke run selected the RTX 3060 Ti and logged scene draw metrics. The Windows
-desktop installer was also run successfully; its Desktop shortcut opened a responsive editor.
+desktop installer was also run successfully; its Desktop shortcut opened a responsive editor. An
+explicit-software project launched both editor and runtime through Microsoft Basic Render
+Driver/D3D12; the runtime reported its software adapter, disabled shadow draws, and a ~29.7 FPS
+frame-rate report under a 30 FPS project cap. That smoke value is not a benchmark.
 
 ## Prerequisites
 
@@ -32,15 +35,15 @@ rustc --version
 
 | Layer | Location | Coverage |
 |---|---|---|
-| Core unit tests | `crates/vela-core/src/project.rs`, `crates/vela-core/src/preferences.rs` | Project creation, defaults, legacy manifests, sandbox paths, versioned editor preferences, atomic writes, validation, recent-project bounds, MCP registry validation/trust/persistence |
+| Core unit tests | `crates/vela-core/src/project.rs`, `crates/vela-core/src/preferences.rs` | Project creation, defaults, legacy manifests, sandbox paths, typed graphics defaults/startup presets, extension-field preservation, external-change refusal, versioned editor preferences, atomic writes, validation, recent-project bounds, MCP registry validation/trust/persistence |
 | Input unit tests | `crates/vela-input/src/lib.rs` | Serialization, canonical keyboard names, aggregate edge/held state, axis/deadzone, mouse delta, validation/rebind conflicts |
-| Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene |
-| Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
-| Platform unit tests | `crates/vela-platform/src/lib.rs` | Quality policy for detected hardware classes |
-| Editor state and design tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs`, `apps/vela-editor/src/design.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project, settings Apply/Cancel/reset, invalid input-map Apply keeps the draft open, recent projects, autosave gating, input-map capture/conflict/persistence, semantic design colours |
+| Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene, future-schema rejection, extension-field preservation |
+| Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds, backend-policy parsing/mapping, native/software rejection |
+| Platform unit tests | `crates/vela-platform/src/lib.rs` | Capability-based Tier A–D classification, quality policy, and missing Linux thermal-root fallback |
+| Editor state and design tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs`, `apps/vela-editor/src/design.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project, settings Apply/Cancel/reset, invalid input-map Apply keeps the draft open, project graphics persistence/failed-save rollback/external-change refusal, recent projects, autosave gating, input-map capture/conflict/persistence, semantic design colours |
 | Asset test | `crates/vela-assets/src/lib.rs` | Import copy, checksum, and collision-safe duplicate naming |
 | Desktop installer | `desktop/install-desktop-app.ps1` | Release build, per-user install, Desktop/Start-menu shortcuts |
-| Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
+| Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, canonical physical-key names, target-FPS interval, and VSync presentation fallback |
 | Scripting test | `crates/vela-scripting/src/lib.rs` | Lua lifecycle hooks |
 | MCP tests | `crates/vela-mcp/tests/stdio.rs`, `crates/vela-mcp/tests/client_lifecycle.rs`, `crates/vela-mcp/src/client.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection, client connect/capability/disconnect, spawn failure, trust gating |
 | ECS tests | `crates/vela-ecs/src/lib.rs` | Sparse lookup, generation reuse, component round trip |
@@ -103,6 +106,11 @@ These checks complement, rather than replace, automated coverage.
 19. Confirm the redesigned shell uses one visual language: consistent toolbar buttons, panel
     headings, tabs, search fields, empty states, and status pills. Open each settings page and the
     Input Map page; confirm no clipping, overlap, or egui ID-collision warnings.
+20. Open Editor Settings → Project → Graphics; confirm the selected adapter, active startup
+    policy, project backend, driver, discovered APIs, and advisory hardware tier are visible.
+    Change backend/quality/shadow settings, Apply, and confirm `project.vela.json` contains the typed
+    values. Restart and confirm the project backend is active; software mode must be visibly
+    labelled.
 
 Current desktop-app evidence on Windows: the release editor installed at
 `%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,
@@ -141,13 +149,16 @@ tests but no physical-drop claim.
 
 1. Confirm the procedural sky, horizon, sun, ambient response, fog, and tone mapping in the editor.
 2. Enable/disable `cast_shadow` on a directional light and inspect receivers from multiple angles.
-3. Run the benchmark and save raw JSON before interpreting it.
+3. Run `vela-cli hardware --backend auto`, `opengl`, `d3d12`, and `software`; confirm each report
+   identifies the requested backend, actual adapter/backend, and software status without claiming
+   that adapter discovery is a rendering benchmark.
+4. Run the benchmark and save raw JSON before interpreting it.
 
 ## Platform matrix
 
 | Platform | Current build | Current run | Current automated tests | Notes |
 |---|---|---|---|---|
-| Windows 11 x86_64 | Yes | Editor/runtime/benchmark/desktop shortcut | Yes | Vulkan, RTX 3060 Ti |
+| Windows 11 x86_64 | Yes | Editor/runtime/benchmark/desktop shortcut; Vulkan/OpenGL/D3D12/software adapter probes | Yes | Vulkan render verified; other APIs discovery-only |
 | Linux x86_64 | Not run | Not run | Not run | Code paths exist; current tree unverified |
 | Linux aarch64 / Raspberry Pi 5 | Not run | Not run | Not run | Historical baseline only; current Gilrs/shadow/environment code unverified |
 | macOS | Not run | Not run | Not run | winit/wgpu code is portable in intent; no claim |

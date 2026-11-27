@@ -1,9 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use vela_core::GraphicsBackend;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BackendPolicy {
+    /// Use a native hardware adapter. Software adapters are reported but never selected silently.
     #[default]
+    Auto,
+    Vulkan,
+    OpenGl,
+    Direct3D12,
+    Metal,
+    /// Explicitly allow a CPU/software adapter such as WARP, llvmpipe, or lavapipe.
+    Software,
+    /// Backwards-compatible aliases retained for existing internal callers.
     PreferVulkan,
     PreferOpenGl,
     AllHardware,
@@ -12,9 +22,66 @@ pub enum BackendPolicy {
 impl BackendPolicy {
     pub fn backends(self) -> wgpu::Backends {
         match self {
-            Self::PreferVulkan => wgpu::Backends::VULKAN,
-            Self::PreferOpenGl => wgpu::Backends::GL,
-            Self::AllHardware => wgpu::Backends::all(),
+            Self::Auto | Self::AllHardware => {
+                wgpu::Backends::VULKAN
+                    | wgpu::Backends::METAL
+                    | wgpu::Backends::DX12
+                    | wgpu::Backends::GL
+            }
+            Self::Vulkan | Self::PreferVulkan => wgpu::Backends::VULKAN,
+            Self::OpenGl | Self::PreferOpenGl => wgpu::Backends::GL,
+            Self::Direct3D12 => wgpu::Backends::DX12,
+            Self::Metal => wgpu::Backends::METAL,
+            Self::Software => {
+                wgpu::Backends::VULKAN
+                    | wgpu::Backends::METAL
+                    | wgpu::Backends::DX12
+                    | wgpu::Backends::GL
+            }
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" | "all" => Some(Self::Auto),
+            "vulkan" | "vk" => Some(Self::Vulkan),
+            "gl" | "opengl" => Some(Self::OpenGl),
+            "d3d12" | "dx12" => Some(Self::Direct3D12),
+            "metal" | "mtl" => Some(Self::Metal),
+            "software" | "cpu" => Some(Self::Software),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto | Self::AllHardware => "auto",
+            Self::Vulkan | Self::PreferVulkan => "vulkan",
+            Self::OpenGl | Self::PreferOpenGl => "opengl",
+            Self::Direct3D12 => "d3d12",
+            Self::Metal => "metal",
+            Self::Software => "software",
+        }
+    }
+
+    fn requests_software(self) -> bool {
+        matches!(self, Self::Software)
+    }
+
+    fn rejects_software(self) -> bool {
+        !matches!(self, Self::Software)
+    }
+}
+
+impl From<GraphicsBackend> for BackendPolicy {
+    fn from(value: GraphicsBackend) -> Self {
+        match value {
+            GraphicsBackend::Auto => Self::Auto,
+            GraphicsBackend::Vulkan => Self::Vulkan,
+            GraphicsBackend::OpenGl => Self::OpenGl,
+            GraphicsBackend::Direct3D12 => Self::Direct3D12,
+            GraphicsBackend::Metal => Self::Metal,
+            GraphicsBackend::Software => Self::Software,
         }
     }
 }
@@ -27,8 +94,10 @@ pub struct AdapterReport {
     pub architecture: String,
     pub device: String,
     pub driver: String,
+    pub driver_info: String,
     pub backend: String,
     pub device_type: String,
+    pub is_software: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -39,7 +108,13 @@ pub struct GraphicsCapabilities {
     pub max_uniform_buffer_binding_size: u64,
     pub max_storage_buffer_binding_size: u64,
     pub max_vertex_buffers: u32,
-    pub supports_timestamp_query: bool,
+    /// Adapter capability; the current device does not enable optional timestamp queries.
+    pub adapter_supports_timestamp_query: bool,
+    /// Backends for which wgpu exposed at least one adapter during initialization.
+    pub discovered_backends: Vec<String>,
+    pub adapter_count: u32,
+    pub features: String,
+    pub downlevel_flags: String,
 }
 
 pub struct GpuContext {
@@ -53,10 +128,24 @@ pub struct GpuContext {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RendererError {
-    #[error("no compatible hardware adapter was found")]
-    NoAdapter,
-    #[error("adapter request failed: {0}")]
-    Adapter(#[from] wgpu::RequestAdapterError),
+    #[error("no compatible adapter was found for {requested}; discovered backends: {discovered}")]
+    NoAdapter {
+        requested: String,
+        discovered: String,
+    },
+    #[error("adapter request failed for {requested}; discovered backends: {discovered}: {source}")]
+    Adapter {
+        requested: String,
+        discovered: String,
+        #[source]
+        source: wgpu::RequestAdapterError,
+    },
+    #[error(
+        "the selected {selected} adapter is software-only; select the explicit software backend to allow it"
+    )]
+    SoftwareNotAllowed { selected: String },
+    #[error("the selected {selected} backend is not allowed by the {requested} policy")]
+    BackendMismatch { selected: String, requested: String },
     #[error("device request failed: {0}")]
     Device(#[from] wgpu::RequestDeviceError),
     #[error("surface creation failed: {0}")]
@@ -88,38 +177,83 @@ impl GpuContext {
 
     pub async fn from_instance_for_surface(
         instance: wgpu::Instance,
-        _policy: BackendPolicy,
+        policy: BackendPolicy,
         compatible_surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self, RendererError> {
+        let adapters = instance.enumerate_adapters(policy.backends()).await;
+        let mut discovered_backends = adapters
+            .iter()
+            .map(|adapter| adapter.get_info().backend.to_str().to_owned())
+            .collect::<Vec<_>>();
+        discovered_backends.sort();
+        discovered_backends.dedup();
+        let adapter_count = adapters.len() as u32;
+
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface,
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
+                force_fallback_adapter: policy.requests_software(),
+                apply_limit_buckets: true,
             })
-            .await?;
+            .await
+            .map_err(|source| RendererError::Adapter {
+                requested: policy.as_str().to_owned(),
+                discovered: if discovered_backends.is_empty() {
+                    "none".to_owned()
+                } else {
+                    discovered_backends.join(", ")
+                },
+                source,
+            })?;
+
+        let info = adapter.get_info();
+        let selected_backend = info.backend.to_str().to_owned();
+        if !policy
+            .backends()
+            .intersects(wgpu::Backends::from(info.backend))
+        {
+            return Err(RendererError::BackendMismatch {
+                selected: selected_backend,
+                requested: policy.as_str().to_owned(),
+            });
+        }
+        let is_software = info.device_type == wgpu::DeviceType::Cpu;
+        if policy.rejects_software() && is_software {
+            return Err(RendererError::SoftwareNotAllowed {
+                selected: info.name,
+            });
+        }
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("vela-device"),
                 required_features: wgpu::Features::empty(),
                 required_limits: adapter.limits(),
-                memory_hints: wgpu::MemoryHints::Performance,
+                memory_hints: if is_software {
+                    wgpu::MemoryHints::MemoryUsage
+                } else {
+                    wgpu::MemoryHints::Performance
+                },
                 ..Default::default()
             })
             .await?;
 
-        let info = adapter.get_info();
         let limits = adapter.limits();
         let report = AdapterReport {
             name: info.name,
             vendor: format!("0x{:04x}", info.vendor),
             architecture: std::env::consts::ARCH.to_owned(),
-            device: format!("0x{:04x}", info.device),
+            device: if info.device == 0 {
+                "unknown".to_owned()
+            } else {
+                format!("0x{:04x}", info.device)
+            },
             driver: info.driver,
-            backend: format!("{:?}", info.backend),
+            driver_info: info.driver_info,
+            backend: selected_backend,
             device_type: format!("{:?}", info.device_type),
+            is_software,
         };
         let capabilities = GraphicsCapabilities {
             max_texture_dimension_2d: limits.max_texture_dimension_2d,
@@ -127,7 +261,13 @@ impl GpuContext {
             max_uniform_buffer_binding_size: limits.max_uniform_buffer_binding_size,
             max_storage_buffer_binding_size: limits.max_storage_buffer_binding_size,
             max_vertex_buffers: limits.max_vertex_buffers,
-            supports_timestamp_query: adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+            adapter_supports_timestamp_query: adapter
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY),
+            discovered_backends,
+            adapter_count,
+            features: format!("{:?}", adapter.features()),
+            downlevel_flags: format!("{:?}", adapter.get_downlevel_capabilities()),
         };
 
         Ok(Self {
@@ -152,5 +292,48 @@ impl fmt::Display for AdapterReport {
             "{} ({}, {})",
             self.name, self.backend, self.device_type
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_policy_parsing_and_project_mapping_are_explicit() {
+        assert_eq!(BackendPolicy::parse("auto"), Some(BackendPolicy::Auto));
+        assert_eq!(BackendPolicy::parse("gl"), Some(BackendPolicy::OpenGl));
+        assert_eq!(
+            BackendPolicy::parse("d3d12"),
+            Some(BackendPolicy::Direct3D12)
+        );
+        assert_eq!(
+            BackendPolicy::parse("software"),
+            Some(BackendPolicy::Software)
+        );
+        assert_eq!(BackendPolicy::parse("unknown"), None);
+        assert_eq!(
+            BackendPolicy::from(GraphicsBackend::OpenGl),
+            BackendPolicy::OpenGl
+        );
+    }
+
+    #[test]
+    fn auto_policy_excludes_browser_webgpu_and_explicit_software() {
+        assert!(BackendPolicy::Auto.backends().contains(wgpu::Backends::GL));
+        assert!(
+            BackendPolicy::Auto
+                .backends()
+                .contains(wgpu::Backends::DX12)
+        );
+        assert!(
+            !BackendPolicy::Auto
+                .backends()
+                .contains(wgpu::Backends::BROWSER_WEBGPU)
+        );
+        assert_eq!(BackendPolicy::OpenGl.backends(), wgpu::Backends::GL);
+        assert!(BackendPolicy::Auto.rejects_software());
+        assert!(BackendPolicy::Vulkan.rejects_software());
+        assert!(!BackendPolicy::Software.rejects_software());
     }
 }

@@ -4,7 +4,7 @@ This roadmap prioritizes a coherent, testable creation workflow over a long list
 features. Items are moved only after implementation, validation, documentation, and a stable local
 milestone commit.
 
-## Milestone A/B — reference study and editor redesign (current)
+## Milestone A/B — reference study and editor redesign (completed)
 
 - [x] Obtain official Godot 4.7.2-stable release/source outside CUBES and verify the checksum/tag.
 - [x] Run the real Godot editor, inspect the 3D workspace, and study relevant source architecture.
@@ -21,6 +21,28 @@ milestone commit.
 
 **Acceptance:** live Windows screenshots, focused tests, full workspace validation, and honest
 documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
+
+## Milestone C — capability-driven graphics (current)
+
+- [x] Classify hardware Tier A–D from physical/logical CPU capability and installed memory
+  without model-name matching.
+- [x] Add explicit `auto`, Vulkan, OpenGL, Direct3D 12, Metal, and software backend policies.
+- [x] Refuse silent software selection in automatic mode and label explicit software rendering.
+- [x] Report selected/driver/backend/device type, discovered APIs, limits, and features.
+- [x] Add backward-compatible project graphics fields: backend, quality preset, renderer-wide
+  shadows, shadow resolution, target FPS, and VSync.
+- [x] Apply backend selection and shadow enable/resolution in the editor/runtime; apply target FPS
+  and VSync in the standalone runtime.
+- [x] Treat named quality presets as startup macros and keep the detected hardware-tier
+  recommendation advisory.
+- [x] Probe Vulkan, OpenGL, Direct3D 12, and explicit WARP software adapters on the current Windows PC.
+- [ ] Add an offscaled internal render target so `internalRenderScale` is real.
+- [ ] Add multisampled scene targets so `msaaSamples` is real.
+- [ ] Probe the exact legacy Intel machine and record driver/API/OS evidence.
+- [ ] Benchmark a representative scene and the 60 FPS objective on that machine.
+
+**Acceptance:** deterministic tests, real Windows adapter probes, graceful backend errors, honest
+documentation. Native OpenGL 2.1 support is not promised by the current wgpu renderer.
 
 ## Milestone 3 — reusable gameplay systems (in progress)
 

@@ -64,9 +64,11 @@ physical keys, mouse, gamepad, deadzone, sensitivity, conflict validation, and r
 MCP registry is also per-user and stores environment variable names only, never secret values.
 
 Remaining settings gaps: font size, workspace, layout, viewport navigation, logging, performance
-overlay, backend selection, output/internal resolution, VSync/frame cap, shadow/texture quality,
-filtering, anti-aliasing, post-processing, physics, scripting, audio, runtime, export, and platform
-configuration. These should be added only when the corresponding system consumes them.
+overlay, output/internal resolution, texture filtering/compression, anti-aliasing, post-processing,
+physics, scripting, audio, export presets, and platform configuration. Backend selection,
+renderer-wide shadows, and shadow-map size are applied in the editor/runtime; VSync and frame cap
+are applied in the standalone runtime. Further settings should be added only when the corresponding
+system consumes them.
 
 ## Project workflow comparison
 
@@ -94,9 +96,11 @@ defensible Rust-native design and should not be replaced by a Godot-style server
 CUBES actually gains multiple renderer implementations.
 
 The important lesson is the compatibility contract: detect features, choose a compatible backend,
-show the chosen backend, explain unavailable effects, and fail gracefully. CUBES reports the
-graphics adapter in the status bar/profiler but does not yet expose a documented hardware tier,
-backend selection, or graceful feature degradation.
+show the chosen backend, explain unavailable effects, and fail gracefully. CUBES now derives a
+CPU/RAM hardware tier, exposes explicit backend policies, rejects silent CPU-adapter selection,
+reports adapter/driver/limit facts, offers conservative startup quality-preset macros, and labels
+explicit software rendering. The tier recommendation is advisory. The exact legacy Intel target
+remains unverified.
 
 ## Runtime comparison
 
@@ -153,7 +157,7 @@ Legend: **P0** next blocker, **P1** high, **P2** medium, **P3** later.
 | Structured debugger/profiler | Yes | Console/counters only | No capture history or remote inspection | P2 |
 | Export standalone game | Yes | No | No presets/dependency resolver/package | P0 |
 | MCP/untrusted external tools | N/A | Yes, sandboxed | CUBES-specific strength; keep permission-aware | P1 |
-| Legacy hardware compatibility | Yes, Compatibility renderer | Unverified | Needs detection, backend policy, graceful fallback | P0 |
+| Legacy hardware compatibility | Yes, Compatibility renderer | Tiering, backend policy, graceful errors, and labelled software fallback exist | Exact i3-370M-era machine remains unverified; wgpu needs OpenGL 3.3+ | P0 |
 | Atomic project writes and sandboxing | Yes, via project settings | Yes | Preserve | — |
 | Separate editor/runtime binaries | Yes | Yes | Preserve | — |
 

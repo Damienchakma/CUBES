@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use vela_core::{EntityId, project::write_json_atomic};
 
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityRecord {
@@ -26,6 +28,9 @@ pub struct Scene {
     pub next_entity_id: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<WorldEnvironment>,
+    /// Extension fields written by other tools are retained when CUBES saves the scene.
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +39,8 @@ pub enum SceneError {
     MissingEntity(EntityId),
     #[error("parenting {child} to {parent} would create a hierarchy cycle")]
     HierarchyCycle { child: EntityId, parent: EntityId },
+    #[error("scene schema version {found} is newer than supported version {supported}")]
+    UnsupportedSchemaVersion { found: u32, supported: u32 },
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
@@ -43,11 +50,12 @@ pub enum SceneError {
 impl Default for Scene {
     fn default() -> Self {
         Self {
-            schema_version: 1,
+            schema_version: CURRENT_SCHEMA_VERSION,
             name: "Main Scene".to_owned(),
             entities: BTreeMap::new(),
             next_entity_id: 1,
             environment: Some(WorldEnvironment::default()),
+            extensions: BTreeMap::new(),
         }
     }
 }
@@ -335,7 +343,14 @@ impl Scene {
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SceneError> {
         let bytes = std::fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        let scene: Self = serde_json::from_slice(&bytes)?;
+        if scene.schema_version > CURRENT_SCHEMA_VERSION {
+            return Err(SceneError::UnsupportedSchemaVersion {
+                found: scene.schema_version,
+                supported: CURRENT_SCHEMA_VERSION,
+            });
+        }
+        Ok(scene)
     }
 }
 
@@ -385,6 +400,61 @@ mod tests {
         assert!(json.contains("\"environment\""));
         let loaded: Scene = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.environment, scene.environment);
+    }
+
+    #[test]
+    fn future_scene_versions_are_rejected_without_modifying_the_file() {
+        let path = std::env::temp_dir().join(format!(
+            "vela-future-scene-{}-{}.velascene",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let bytes = serde_json::to_vec_pretty(&serde_json::json!({
+            "schemaVersion": CURRENT_SCHEMA_VERSION + 1,
+            "name": "Future",
+            "entities": {},
+            "nextEntityId": 1
+        }))
+        .unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+
+        assert!(matches!(
+            Scene::load(&path),
+            Err(SceneError::UnsupportedSchemaVersion { .. })
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn scene_extensions_are_preserved_on_save() {
+        let path = std::env::temp_dir().join(format!(
+            "vela-scene-extension-{}-{}.velascene",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let bytes = serde_json::to_vec_pretty(&serde_json::json!({
+            "schemaVersion": CURRENT_SCHEMA_VERSION,
+            "name": "Extended",
+            "entities": {},
+            "nextEntityId": 1,
+            "extension": { "enabled": true }
+        }))
+        .unwrap();
+        std::fs::write(&path, bytes).unwrap();
+
+        let scene = Scene::load(&path).unwrap();
+        scene.save(&path).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["extension"]["enabled"], true);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

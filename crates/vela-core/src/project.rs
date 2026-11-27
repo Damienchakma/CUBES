@@ -1,5 +1,6 @@
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use vela_input::InputMap;
@@ -7,7 +8,7 @@ use vela_input::InputMap;
 pub const PROJECT_FILE: &str = "project.vela.json";
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
-/// On-disk project metadata. Unknown fields are ignored for forward compatibility.
+/// On-disk project metadata. Unknown fields are preserved for forward compatibility.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectManifest {
@@ -20,11 +21,74 @@ pub struct ProjectManifest {
     /// Named input actions. Missing maps in legacy manifests receive the default bindings.
     #[serde(default)]
     pub input_map: InputMap,
+    /// Extension fields written by other tools are retained when CUBES saves the manifest.
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphicsBackend {
+    /// Prefer a native hardware adapter, then report an actionable error if none exists.
+    #[default]
+    Auto,
+    Vulkan,
+    #[serde(rename = "opengl")]
+    OpenGl,
+    #[serde(rename = "d3d12")]
+    Direct3D12,
+    Metal,
+    /// Explicitly allow a CPU/software adapter. This is never selected silently.
+    Software,
+}
+
+impl GraphicsBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Vulkan => "vulkan",
+            Self::OpenGl => "opengl",
+            Self::Direct3D12 => "d3d12",
+            Self::Metal => "metal",
+            Self::Software => "software",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphicsPreset {
+    /// Reduced renderer cost for explicitly selected legacy hardware.
+    Legacy,
+    Low,
+    #[default]
+    Balanced,
+    High,
+    Ultra,
+    /// Keep the individual project values unchanged.
+    Custom,
+}
+
+impl GraphicsPreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Legacy => "legacy",
+            Self::Low => "low",
+            Self::Balanced => "balanced",
+            Self::High => "high",
+            Self::Ultra => "ultra",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RenderSettings {
+    /// Graphics API selection used by the editor and standalone runtime.
+    pub backend: GraphicsBackend,
+    /// Quality preset used when explicitly applying project graphics settings.
+    pub preset: GraphicsPreset,
     /// Output resolution used by exported games.
     pub width: u32,
     pub height: u32,
@@ -38,14 +102,21 @@ pub struct RenderSettings {
     pub target_fps: u32,
     pub vsync: bool,
     pub msaa_samples: u32,
+    /// Renderer-wide shadow toggle. Scene lights still choose whether they cast shadows.
+    pub shadows_enabled: bool,
     pub shadow_resolution: u32,
     /// Reserved dynamic resolution factor; not applied by the current editor or runtime.
     pub dynamic_resolution_scale: f32,
+    /// Extension fields written by other tools are retained when CUBES saves the manifest.
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
+            backend: GraphicsBackend::default(),
+            preset: GraphicsPreset::default(),
             width: 1920,
             height: 1080,
             window_width: 1280,
@@ -55,10 +126,92 @@ impl Default for RenderSettings {
             target_fps: 60,
             vsync: true,
             msaa_samples: 1,
+            shadows_enabled: true,
             shadow_resolution: 1024,
             dynamic_resolution_scale: 1.0,
+            extensions: BTreeMap::new(),
         }
     }
+}
+
+impl RenderSettings {
+    /// Applies concrete renderer values for a named quality preset.
+    ///
+    /// Individual values remain editable afterwards; choosing `Custom` preserves them.
+    pub fn apply_preset(&mut self) {
+        match self.preset {
+            GraphicsPreset::Legacy => {
+                self.shadows_enabled = false;
+                self.shadow_resolution = 512;
+                self.msaa_samples = 1;
+                self.target_fps = 60;
+                self.vsync = true;
+            }
+            GraphicsPreset::Low => {
+                self.shadows_enabled = true;
+                self.shadow_resolution = 512;
+                self.msaa_samples = 1;
+                self.target_fps = 60;
+                self.vsync = true;
+            }
+            GraphicsPreset::Balanced => {
+                self.shadows_enabled = true;
+                self.shadow_resolution = 1024;
+                self.msaa_samples = 1;
+                self.target_fps = 60;
+                self.vsync = true;
+            }
+            GraphicsPreset::High => {
+                self.shadows_enabled = true;
+                self.shadow_resolution = 2048;
+                self.msaa_samples = 1;
+                self.target_fps = 60;
+                self.vsync = true;
+            }
+            GraphicsPreset::Ultra => {
+                self.shadows_enabled = true;
+                self.shadow_resolution = 4096;
+                self.msaa_samples = 1;
+                self.target_fps = 120;
+                self.vsync = true;
+            }
+            GraphicsPreset::Custom => {}
+        }
+        self.validate();
+    }
+
+    /// Returns the concrete renderer values represented by this preset.
+    ///
+    /// Named presets are startup macros. `Custom` keeps the stored individual values.
+    pub fn effective_values(&self) -> Self {
+        let mut settings = self.clone();
+        settings.apply_preset();
+        settings
+    }
+
+    /// Clamps hand-edited values to ranges the current renderer can honour.
+    pub fn validate(&mut self) {
+        self.width = self.width.clamp(1, 16_384);
+        self.height = self.height.clamp(1, 16_384);
+        self.window_width = self.window_width.clamp(320, 7_680);
+        self.window_height = self.window_height.clamp(240, 4_320);
+        self.internal_render_scale = finite_scale(self.internal_render_scale, 1.0);
+        self.internal_render_scale = self.internal_render_scale.clamp(0.25, 2.0);
+        self.ui_scale = finite_scale(self.ui_scale, 1.0).clamp(0.5, 3.0);
+        self.target_fps = self.target_fps.min(240);
+        self.msaa_samples = match self.msaa_samples {
+            2 => 2,
+            4 => 4,
+            _ => 1,
+        };
+        self.shadow_resolution = self.shadow_resolution.clamp(256, 4_096);
+        self.dynamic_resolution_scale =
+            finite_scale(self.dynamic_resolution_scale, 1.0).clamp(0.25, 2.0);
+    }
+}
+
+fn finite_scale(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() { value } else { fallback }
 }
 
 /// Canonical project paths and sandbox checks.
@@ -161,6 +314,7 @@ fn validate_relative(path: &Path) -> Result<()> {
 pub struct Project {
     paths: ProjectPaths,
     manifest: ProjectManifest,
+    manifest_snapshot: Vec<u8>,
 }
 
 impl Project {
@@ -197,9 +351,18 @@ impl Project {
             target: default_target(),
             render: RenderSettings::default(),
             input_map: InputMap::default(),
+            extensions: BTreeMap::new(),
         };
         write_json_atomic(&paths.manifest_path(), &manifest)?;
-        Ok(Self { paths, manifest })
+        let manifest_snapshot = fs::read(paths.manifest_path()).map_err(|source| Error::Io {
+            path: paths.manifest_path(),
+            source,
+        })?;
+        Ok(Self {
+            paths,
+            manifest,
+            manifest_snapshot,
+        })
     }
 
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -208,7 +371,7 @@ impl Project {
             path: paths.manifest_path(),
             source,
         })?;
-        let manifest: ProjectManifest = serde_json::from_slice(&bytes)?;
+        let mut manifest: ProjectManifest = serde_json::from_slice(&bytes)?;
         if manifest.schema_version > CURRENT_SCHEMA_VERSION {
             return Err(Error::InvalidManifest(format!(
                 "schema version {} is newer than supported version {CURRENT_SCHEMA_VERSION}",
@@ -219,7 +382,12 @@ impl Project {
             .input_map
             .validate()
             .map_err(|error| Error::InvalidManifest(error.to_string()))?;
-        Ok(Self { paths, manifest })
+        manifest.render.validate();
+        Ok(Self {
+            paths,
+            manifest,
+            manifest_snapshot: bytes,
+        })
     }
 
     pub fn paths(&self) -> &ProjectPaths {
@@ -234,8 +402,21 @@ impl Project {
         &mut self.manifest
     }
 
-    pub fn save_manifest(&self) -> Result<()> {
-        write_json_atomic(&self.paths.manifest_path(), &self.manifest)
+    pub fn save_manifest(&mut self) -> Result<()> {
+        let path = self.paths.manifest_path();
+        let current = fs::read(&path).map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if current != self.manifest_snapshot {
+            return Err(Error::ManifestChanged(path));
+        }
+        write_json_atomic(&path, &self.manifest)?;
+        self.manifest_snapshot = fs::read(&path).map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?;
+        Ok(())
     }
 }
 
@@ -363,10 +544,86 @@ mod tests {
         assert_eq!(project.manifest().render.window_height, 720);
         assert_eq!(project.manifest().render.internal_render_scale, 1.0);
         assert_eq!(project.manifest().render.ui_scale, 1.0);
+        assert_eq!(project.manifest().render.backend, GraphicsBackend::Auto);
+        assert_eq!(project.manifest().render.preset, GraphicsPreset::Balanced);
+        assert!(project.manifest().render.shadows_enabled);
         assert_eq!(
             project.manifest().input_map,
             vela_input::InputMap::default()
         );
         fs::remove_dir_all(temporary).unwrap();
+    }
+
+    #[test]
+    fn manifest_extensions_are_preserved_and_external_changes_are_refused() {
+        let temporary = std::env::temp_dir().join(format!(
+            "vela-manifest-extension-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = Project::create(&temporary, "Extensions").unwrap();
+        let manifest_path = project.paths().manifest_path();
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        value["extension"] = serde_json::json!({ "enabled": true });
+        value["render"]["futureOption"] = serde_json::json!("keep-me");
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+
+        let mut project = Project::open(&temporary).unwrap();
+        project.manifest_mut().name = "Updated".to_owned();
+        project.save_manifest().unwrap();
+
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        assert_eq!(value["extension"]["enabled"], true);
+        assert_eq!(value["render"]["futureOption"], "keep-me");
+
+        value["name"] = serde_json::json!("External edit");
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+        project.manifest_mut().name = "Stale editor edit".to_owned();
+        assert!(matches!(
+            project.save_manifest(),
+            Err(Error::ManifestChanged(_))
+        ));
+        let value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        assert_eq!(value["name"], "External edit");
+        fs::remove_dir_all(temporary).unwrap();
+    }
+
+    #[test]
+    fn quality_presets_change_concrete_renderer_values() {
+        let mut settings = RenderSettings {
+            preset: GraphicsPreset::Legacy,
+            ..RenderSettings::default()
+        };
+        settings.apply_preset();
+        assert!(!settings.shadows_enabled);
+        assert_eq!(settings.shadow_resolution, 512);
+        assert_eq!(settings.target_fps, 60);
+
+        settings.preset = GraphicsPreset::Low;
+        settings.apply_preset();
+        assert!(settings.shadows_enabled);
+        assert_eq!(settings.shadow_resolution, 512);
+
+        settings.preset = GraphicsPreset::Balanced;
+        settings.apply_preset();
+        assert_eq!(settings.shadow_resolution, 1024);
+
+        settings.preset = GraphicsPreset::Ultra;
+        settings.apply_preset();
+        assert!(settings.shadows_enabled);
+        assert_eq!(settings.shadow_resolution, 4096);
+        assert_eq!(settings.target_fps, 120);
+
+        settings.preset = GraphicsPreset::Legacy;
+        settings.shadow_resolution = 2048;
+        let effective = settings.effective_values();
+        assert!(!effective.shadows_enabled);
+        assert_eq!(effective.shadow_resolution, 512);
     }
 }

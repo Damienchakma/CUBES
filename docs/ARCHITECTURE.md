@@ -25,7 +25,8 @@ crates, but they share the same scene, project, renderer, and input formats.
 1. `vela-core::Project` opens `project.vela.json`, validates the schema, validates the optional input
    map, canonicalizes the project root, and resolves project-relative paths.
 2. `vela-scene::Scene` loads `scenes/main.velascene` into entities and components. New scenes own a
-   `WorldEnvironment`; old scenes can omit it and receive a legacy camera-colour fallback.
+   `WorldEnvironment`; old scenes can omit it and receive a legacy camera-colour fallback. Scene
+   files newer than the supported schema are rejected, and unknown extension fields are preserved.
 3. The editor or runtime walks entities, computes world transforms, and creates renderer
    `RenderInstance` values grouped by primitive, mesh asset, and texture.
 4. `SceneRenderContext::from_scene` extracts the effective environment, the first first-person
@@ -37,10 +38,14 @@ The project format remains Vela-compatible. `project.vela.json`, `*.velascene`, 
 
 ## Renderer
 
-The renderer owns one wgpu device/queue and surface-compatible adapter policy. Windowed applications
-request an adapter compatible with the actual surface and allow all wgpu backends, including Metal
-and Direct3D 12 where the host supports them. The current Windows verification selected Vulkan;
-the available backends were not individually benchmarked.
+The renderer owns one wgpu device/queue and an explicit, surface-compatible backend policy.
+Project settings map to `auto`, Vulkan, OpenGL, Direct3D 12, Metal, or explicit software mode.
+`Auto` considers native Vulkan/D3D12/Metal/OpenGL adapters, and every non-software policy refuses
+to select a CPU adapter; explicit software mode uses wgpu's fallback adapter and is labelled
+throughout the UI and CLI. The context enumerates the backends that exposed adapters, records adapter/driver/limit/
+feature details, applies limit buckets, and uses memory-usage allocation hints for software devices.
+The current Windows verification selected Vulkan; OpenGL, Direct3D 12, and explicit WARP software
+adapter discovery were also exercised, but only Vulkan has a windowed performance result.
 
 ### Environment pass
 
@@ -57,14 +62,16 @@ is not a skybox mesh and does not claim HDRI support.
 
 ### Shadow pass
 
-A directional light with `cast_shadow = true` creates a 1024×1024 depth texture. The renderer:
+A directional light with `cast_shadow = true` creates a project-configured depth texture (256–4096
+pixels per side; 1024 by default). The renderer:
 
 1. computes transformed bounds for shadow-casting meshes only;
 2. fits an orthographic light matrix around those bounds;
 3. renders depth-only geometry from a separate shadow instance batch;
 4. samples the depth map with bias and five-tap comparison filtering.
 
-Both the light-level `cast_shadow` switch and each mesh's `cast_shadow` flag are respected.
+The renderer-wide shadow switch, the light-level `cast_shadow` switch, and each mesh's
+`cast_shadow` flag are respected.
 
 The current implementation supports one directional shadow caster. Cascades, local-light shadows,
 soft-shadow parameters, and shadow casters other than meshes are not implemented.
@@ -110,7 +117,12 @@ each egui frame, so opening or creating a project refreshes UI scale without a r
 `vela_core::EditorPreferences` is a versioned, defaulted JSON document under the user config
 directory. It is written atomically, never stored in a project, and owns theme, UI scale, panel
 visibility, status-bar visibility, autosave, a bounded recent-project list, and a bounded MCP server
-registry. MCP entries store a name, stdio command/arguments, optional absolute working directory,
+registry. Project graphics settings remain in `project.vela.json`: backend, quality preset,
+renderer-wide shadow switch, shadow-map size, target FPS, and VSync are edited through a validated
+project draft and written with the same atomic manifest path. Unknown manifest/render fields are
+preserved on save, and a manifest changed by another tool since it was opened causes the stale editor
+save to be refused instead of overwriting that change. MCP entries store a name, stdio
+command/arguments, optional absolute working directory,
 and allowed environment variable **names only**; secret values are never persisted. A server must be
 trusted before it can be enabled. The settings window edits a draft copy and only persists it on
 Apply; Cancel discards it. The Input Map page edits a draft of the project's `inputMap`, captures
@@ -119,8 +131,11 @@ Apply. `vela_mcp::McpSession` runs a real stdio MCP client on a dedicated thread
 with a current-thread Tokio runtime, forwards only the allowed environment variable values, performs
 initialize and capability discovery, reports status/capability events to the editor, and closes with
 a bounded timeout on disconnect or editor shutdown.
-Internal/dynamic render-scale fields are reserved: there is no offscreen scaled render target or
-dynamic-resolution controller yet.
+Internal/dynamic render-scale and MSAA fields are reserved: there is no offscreen scaled render
+target, dynamic-resolution controller, or multisampled scene target yet. Backend selection, shadow
+resolution, and renderer-wide shadow enablement are applied by the editor and standalone runtime.
+Target FPS and VSync are runtime-only today; the editor uses FIFO presentation and has no editor
+frame cap. Backend and shadow-resource changes take effect on the next editor/runtime start.
 
 Play mode snapshots the edited scene, hides editor panels/gizmos/selection highlighting and the
 grid, and renders through the scene camera. Stopping play restores the edited scene.
@@ -133,7 +148,12 @@ CUBES icon and release executables use the Windows GUI subsystem.
 
 `apps/vela-runtime` opens the project directly, loads the main scene and sorted Lua scripts, and
 renders on the project window size. It updates scripts and simple dynamic-body physics before
-drawing.
+drawing. The project backend selects the initial wgpu adapter policy, `targetFps` limits redraw
+requests (0 means unlimited), `vsync` selects the presentation mode, and the project graphics
+preset is expanded at startup into concrete shadow/FPS/VSync values (or `custom` keeps the stored
+values); the configured shadow texture remains allocated while
+the renderer exists so the bind group and pipeline layout remain stable. Hardware tier detection is
+advisory and does not automatically rewrite project settings.
 
 `vela-input` separates gameplay from physical controls:
 
@@ -189,5 +209,7 @@ are not implemented.
 - The editor now has shared visual components, but no true docking, saved layouts, command registry,
   icon set, or multiple workspaces.
 - First-person translation has no collision/capsule layer.
-- The renderer has one directional shadow map and analytic ambient, not a full lighting solution.
+- The renderer has one configurable directional shadow map and analytic ambient, not a full
+  lighting solution. wgpu 30 requires OpenGL 3.3+; a native OpenGL 2.1 path would require a
+  separate renderer, while explicit software mode remains a labelled fallback.
 - Export, audio, animation, and UI authoring do not yet share a stable gameplay API.

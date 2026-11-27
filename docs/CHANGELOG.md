@@ -3,10 +3,23 @@
 All notable CUBES changes are recorded here. The project is still `0.1.0-dev`; dates identify
 milestone validation rather than a stable release.
 
-## [Unreleased] — 2026-11-27
+## [Unreleased] — 2026-11-28
 
 ### Added
 
+- Typed project graphics backend and quality-preset settings with legacy-safe defaults, validation,
+  and concrete Legacy/Low/Balanced/High/Ultra/Custom renderer values.
+- Capability-based hardware Tier A–D classification using physical CPU cores when available and
+  installed memory, plus an advisory recommended quality policy.
+- Explicit `auto`, Vulkan, OpenGL, Direct3D 12, Metal, and software graphics policies with adapter,
+  driver, device-type, discovered-API, limit, feature, and downlevel reporting.
+- Editor Project Settings page for backend, quality preset, renderer-wide shadows, shadow-map
+  resolution, target FPS, and VSync, with atomic project-manifest persistence.
+- Standalone-runtime target-FPS redraw limiting, VSync presentation selection, project backend
+  selection, and project shadow settings.
+- Combined hardware/graphics JSON output from `vela-cli hardware`, including the requested backend.
+- Pinned Godot research, feature matrix, compatibility boundary, product identity, upstream-code
+  tracking, and third-party notice documents under `docs/`.
 - Official Godot 4.7.2-stable reference study with source/architectural comparison, live editor
   inspection, and an honest CUBES feature matrix in `docs/GODOT_COMPARISON.md`.
 - Reusable CUBES editor design system with shared tokens, typography, panels, sections, fields,
@@ -31,8 +44,8 @@ milestone validation rather than a stable release.
 - Scene-owned `WorldEnvironment` with solid, gradient, and procedural sky modes.
 - Configurable ambient light, exposure, Linear/Reinhard/ACES tone mapping, and distance fog.
 - Fullscreen procedural environment render pass and shared environment shader uniforms.
-- Directional shadow mapping with a 1024×1024 depth map, transformed-bounds frustum fitting,
-  depth bias, and five-tap comparison filtering.
+- Directional shadow mapping with a configurable 256–4096 px depth map, transformed-bounds frustum
+  fitting, depth bias, and five-tap comparison filtering.
 - `LightComponent.cast_shadow` control for directional-light shadow rendering, exposed in the
   editor's Object inspector.
 - Edit-mode-only grid policy and a play-mode renderer that uses the scene camera while hiding
@@ -59,9 +72,12 @@ milestone validation rather than a stable release.
 
 - New projects now target the host OS/architecture instead of hardcoded `linux-arm64`.
 - Output resolution, window resolution, internal render scale, and UI scale are separate project
-  settings. New defaults are 1920×1080 output, 1280×720 window, and unit render/UI scales. Only
-  window dimensions and UI scale are applied by the current editor/runtime; the remaining fields
-  are reserved for future rendering/export work.
+  settings. New defaults are 1920×1080 output, 1280×720 window, and unit render/UI scales.
+  Window dimensions and UI scale are applied by the current editor/runtime. Backend, renderer-wide
+  shadows, and shadow resolution are applied as well; target FPS and VSync are
+  standalone-runtime-only. Named quality presets are startup macros (`custom` keeps stored values),
+  and the detected hardware tier is advisory. Internal/dynamic scale, output resolution, and MSAA
+  remain reserved.
 - Runtime windows use project window dimensions; editor pixels-per-point include project UI scale
   and refresh after opening or creating a project.
 - The renderer now uses an environment pass and optional shadow pass before the scene pass.
@@ -78,6 +94,33 @@ milestone validation rather than a stable release.
 
 ### Fixed
 
+- The renderer previously ignored the requested backend policy during adapter selection. Project,
+  editor, runtime, CLI, and benchmark paths now enforce their explicit API mask.
+- Every non-software backend policy now rejects a CPU adapter instead of allowing a strict Vulkan,
+  OpenGL, or Direct3D 12 request to silently select software rendering.
+- Hardware classification now prefers physical core count over logical thread count, so a
+  dual-core/4-thread legacy CPU is not promoted solely by SMT. Four physical cores with 16 GiB
+  RAM now classify as mainstream rather than low-end.
+- A missing Linux thermal directory now means unknown thermal data instead of aborting the complete
+  hardware report.
+- VSync-off now uses wgpu's `AutoNoVsync` fallback chain instead of requiring `Immediate`, which is
+  unsupported on some valid surface backends.
+- Disabled renderer-wide shadows now skip shadow-batch grouping, bounds expansion, and buffer
+  uploads instead of only suppressing the depth draw.
+- A failed project-settings manifest write now rolls back the in-memory values and keeps the
+  settings draft open.
+- The benchmark's default render context no longer disables its directional shadow pass; the
+  refreshed Vulkan artifact records four shadow draw calls.
+- Named quality presets now expand to concrete values when the editor/runtime starts, including
+  when a preset was edited directly in the project file. Hardware tier remains advisory.
+- Unknown manifest/render/scene extension fields are preserved, externally changed manifests block
+  stale editor saves, and newer scene schema versions are rejected without modifying the file.
+- Windows release startup failures now open a native error dialog instead of disappearing behind
+  the GUI-subsystem process.
+- An explicitly requested editor project that cannot be opened now fails startup instead of
+  silently continuing with a blank Auto-backend editor.
+- `vela-cli hardware` still prints its partial JSON report but now exits non-zero when the
+  hardware probe fails.
 - Cramped and overlapping settings/Input Map layout: fixed-width nested columns were replaced with
   computed responsive columns, and duplicate egui ScrollArea IDs no longer produce red layout
   warnings in a live run.
@@ -106,13 +149,17 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 90 tests.
+- `cargo test --workspace --no-fail-fast` passed with 98 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
-  measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
+  measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in
   `docs/benchmarks/windows-vulkan.json`.
 - Windowed runtime smoke selected the NVIDIA RTX 3060 Ti through Vulkan and logged scene draw
   metrics.
+- Current Windows adapter probes succeeded for `auto` (Vulkan), OpenGL, Direct3D 12, and explicit
+  software (Microsoft Basic Render Driver through D3D12). The software editor/runtime smoke stayed
+  running and reported about 29.7 FPS under a 30 FPS project cap with shadows disabled; this is a
+  smoke result, not a benchmark.
 - Editor environment controls were visually checked on Windows. Shadow execution was exercised by
   the benchmark, but shadow appearance was not separately visually inspected in this milestone.
 - Windows desktop installation was manually checked: the release editor installed under the

@@ -98,6 +98,20 @@ pub struct EditorApp {
 
 impl EditorApp {
     pub async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
+        let mut state = EditorState::default();
+        state.load_preferences();
+        if let Some(path) = project_path {
+            state.open_project(&path).with_context(|| {
+                format!("requested project could not be opened: {}", path.display())
+            })?;
+        }
+        let project_render = state
+            .project
+            .as_ref()
+            .map(|project| project.manifest().render.effective_values())
+            .unwrap_or_default();
+        let backend_policy: BackendPolicy = project_render.backend.into();
+
         let attributes = Window::default_attributes()
             .with_title("CUBES Editor")
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
@@ -110,19 +124,15 @@ impl EditorApp {
 
         let display_handle = event_loop.owned_display_handle();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::all();
+        descriptor.backends = backend_policy.backends();
         descriptor.display = Some(Box::new(display_handle));
         let instance = wgpu::Instance::new(descriptor);
         let surface = instance
             .create_surface(Arc::clone(&window))
             .context("wgpu surface could not be created")?;
-        let gpu = GpuContext::from_instance_for_surface(
-            instance,
-            BackendPolicy::AllHardware,
-            Some(&surface),
-        )
-        .await
-        .context("hardware-accelerated graphics adapter could not be opened")?;
+        let gpu = GpuContext::from_instance_for_surface(instance, backend_policy, Some(&surface))
+            .await
+            .context("graphics adapter could not be opened")?;
 
         let size = window.inner_size();
         let capabilities = surface.get_capabilities(&gpu.adapter);
@@ -159,7 +169,14 @@ impl EditorApp {
             size.height.max(1),
             depth_format,
         );
-        let scene_renderer = SceneRenderer::new(&gpu.device, &gpu.queue, format, depth_format);
+        let shadow_resolution = project_render.shadow_resolution;
+        let scene_renderer = SceneRenderer::new(
+            &gpu.device,
+            &gpu.queue,
+            format,
+            depth_format,
+            shadow_resolution,
+        );
 
         let egui_context = egui::Context::default();
         let egui_state = egui_winit::State::new(
@@ -180,26 +197,40 @@ impl EditorApp {
             },
         );
 
-        let mut state = EditorState::default();
-        state.load_preferences();
-        if let Some(path) = project_path
-            && let Err(error) = state.open_project(&path)
-        {
-            state.log(crate::state::LogLevel::Error, error.to_string());
-        }
-        let ui_scale = state
-            .project
-            .as_ref()
-            .map(|project| project.manifest().render.ui_scale)
-            .unwrap_or(1.0)
-            * state.preferences.ui_scale;
+        let ui_scale = project_render.ui_scale * state.preferences.ui_scale;
         egui_context
             .set_pixels_per_point(ui_pixels_per_point(window.scale_factor() as f32, ui_scale));
-        state.graphics_backend = gpu.report.to_string();
+        state.graphics.adapter = gpu.report.name.clone();
+        state.graphics.requested_backend = backend_policy.as_str().to_owned();
+        state.graphics.backend = gpu.report.backend.clone();
+        state.graphics.driver = gpu.report.driver.clone();
+        state.graphics.driver_info = gpu.report.driver_info.clone();
+        state.graphics.device_type = gpu.report.device_type.clone();
+        state.graphics.discovered_backends = gpu.capabilities.discovered_backends.clone();
+        state.graphics.is_software = gpu.report.is_software;
+        match vela_platform::probe() {
+            Ok(hardware) => {
+                state.graphics.hardware_tier = hardware.tier.as_str().to_owned();
+            }
+            Err(error) => state.log(
+                crate::state::LogLevel::Warning,
+                format!("Hardware tier could not be detected: {error:#}"),
+            ),
+        }
         state.log(
             crate::state::LogLevel::Info,
-            format!("Graphics adapter: {}", gpu.report),
+            format!(
+                "Graphics adapter: {} (requested backend: {})",
+                gpu.report,
+                backend_policy.as_str()
+            ),
         );
+        if gpu.report.is_software {
+            state.log(
+                crate::state::LogLevel::Warning,
+                "Software rendering is active; performance will be substantially lower",
+            );
+        }
 
         Ok(Self {
             window,
@@ -381,7 +412,13 @@ impl EditorApp {
                     scene_camera(&self.state.scene).unwrap_or_else(|| self.state.editor_camera())
                 };
                 let aspect = width / height;
-                let context = SceneRenderContext::from_scene(&self.state.scene, editing);
+                let mut context = SceneRenderContext::from_scene(&self.state.scene, editing);
+                context.shadows_enabled = self
+                    .state
+                    .project
+                    .as_ref()
+                    .map(|project| project.manifest().render.effective_values().shadows_enabled)
+                    .unwrap_or(true);
                 self.load_asset_meshes();
                 let instances = self.render_instances();
                 self.metrics = self.scene_renderer.render(

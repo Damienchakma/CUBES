@@ -1,6 +1,6 @@
 # CUBES feature status
 
-Last current-tree validation: **2026-11-27 on Windows 11 x86_64**.
+Last current-tree validation: **2026-11-28 on Windows 11 x86_64**.
 
 Status labels:
 
@@ -17,16 +17,19 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 90 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 103 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
 | Windowed runtime smoke | Pass; RTX 3060 Ti selected and scene draw metrics logged |
+| Windowed software fallback | Pass; editor/runtime launched through Microsoft Basic Render Driver/D3D12, software was labelled, and the 30 FPS project cap produced a ~29.7 FPS runtime report with shadows disabled; not a performance benchmark |
 | Editor environment controls | Implemented and visually checked on Windows |
 | Editor viewport selection | Renderer-aligned picking, near-miss tolerance, imported bounds, and click/drag checks |
 | Native editor file import | Winit `DroppedFile` to project-local asset copy and model scene instance; synthetic Windows drag gestures did not reach winit, so no physical-drop claim |
 | Per-user editor preferences | Versioned atomic JSON settings with Apply/Cancel, validated ranges, theme/UI scale, panel visibility, autosave, and recent projects |
 | MCP client lifecycle | Real stdio initialize/capability discovery/graceful shutdown with trust gating, status, and no stored secrets; verified by integration test against the CUBES MCP binary |
+| Hardware capability report | CPU/RAM-based Tier A–D classification plus wgpu adapter/backend/driver/limit reporting; auto, OpenGL, Direct3D 12, and explicit WARP probes run on the current PC |
+| Project graphics settings | Backend, startup quality-preset macro, renderer-wide shadows, shadow resolution, target FPS, and VSync persist atomically; backend/shadow-map resource changes apply on restart, while target FPS/VSync affect the standalone runtime only |
 | Godot reference study | Official 4.7.2-stable binary/source obtained outside CUBES, editor run and source inspected; findings in `docs/GODOT_COMPARISON.md` |
 | Editor design system | Shared tokens/components in `apps/vela-editor/src/design.rs`; live Windows screenshots confirm cohesive toolbar, panels, settings, and Input Map layout |
 | Shadow appearance | Pipeline exercised; no separate visual inspection in this milestone |
@@ -46,13 +49,17 @@ physical wheel event is not claimed as manually verified in this milestone.
 
 | Feature | Evidence / limit |
 |---|---|
-| Native editor and runtime startup | winit/wgpu applications launch on Windows with Vulkan |
+| Native editor and runtime startup | winit/wgpu applications launch on Windows with Vulkan; explicit WARP software launch also verified |
 | Windows desktop app | Release editor with embedded CUBES icon; installer creates Desktop and Start-menu shortcuts; Desktop shortcut launch verified |
 | Cross-platform hardware probe | `sysinfo` plus platform-specific Windows/Linux paths; separate GPU vendor/driver metadata; unit-tested API policy |
-| Project creation, opening, inspection, and atomic writes | Core/CLI tests and live project open |
+| Hardware tiers | Physical CPU cores (logical fallback) and installed memory classify Tier A–D without model-name matching; the current machine reports Tier C. The recommendation is advisory and does not rewrite projects |
+| Explicit graphics backend | Project/CLI `auto`, Vulkan, OpenGL, D3D12, Metal, and software policies; every non-software policy refuses silent CPU selection |
+| Adapter capability report | Selected adapter/backend/driver/device type, discovered backends, limits, features, and software status are reported |
+| Runtime graphics quality | Named quality presets expand at startup (or `custom` keeps stored values); renderer-wide shadows, shadow-map size, target-FPS limiter, and VSync are applied by the standalone runtime |
+| Project creation, opening, inspection, and atomic writes | Core/CLI tests and live project open; unknown manifest/render fields are preserved, and stale saves are refused if the manifest changed externally |
 | Project path sandbox | Traversal and symlink-escape checks in `vela-core` |
 | Editor asset import | Supported drops copy into `assets/`, models become entities, duplicates get unique names, unsupported files are reported |
-| Backward-compatible project loading | Missing `inputMap` and legacy render fields receive defaults |
+| Backward-compatible project loading | Missing `inputMap` and legacy render fields receive defaults; newer scene schema versions are rejected |
 | Editor UI scale | Project `render.uiScale` and per-user editor UI scale are combined and applied at startup/every frame |
 | Input map editor | Editor Settings → Input Map captures physical keys, edits mouse/gamepad bindings, detects conflicts, and saves the project `inputMap`; page now uses responsive columns and explicit egui IDs |
 | Editor visual language | Consistent graphite/cyan tokens, shared panel headers, tabs, buttons, fields, empty states, and status pills; verified in a live Windows build |
@@ -63,7 +70,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Scene-owned world environment | Solid, gradient, and procedural sky; ambient, exposure, tone mapping, and fog |
 | Legacy environment fallback | Old scenes preserve camera clear colour until the environment is edited |
 | Procedural environment render pass | Fullscreen WGSL pass; editor controls and runtime integration |
-| Directional shadow pass | 1024×1024 depth map, fitted orthographic frustum, depth bias, five-tap PCF |
+| Directional shadow pass | Configurable 256–4096 px depth map, fitted orthographic frustum, depth bias, five-tap PCF |
 | Shadow opt-out | Editor `LightComponent.cast_shadow` switch and per-mesh shadow flags control the shadow draw |
 | Edit/play visual separation | Grid and editor overlays are edit-mode-only; play mode uses the scene camera |
 | Camera projection/transform extraction | Scene adapter unit tests and editor/runtime rendering |
@@ -90,7 +97,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Gamepad support | Gilrs backend is wired and initializes on the test PC, but no physical controller was exercised |
 | Rebinding | Project input map editor is implemented; per-user gameplay binding overrides are not yet available |
 | Environment | Procedural sky and analytic lighting only; no HDRI, local lights, reflections, or baking |
-| Shadows | One directional light, one 1024×1024 map, no cascades, contact shadows, or translucent receivers |
+| Shadows | One directional light, one configurable 256–4096 px map, no cascades, contact shadows, or translucent receivers |
 | Tone mapping | Linear, Reinhard, and ACES fits; no colour grading or post-processing stack |
 | Physics | Dynamic bodies, gravity, floor collision, friction, and restitution; no broad-phase or body-to-body contacts |
 | Materials | Base colour, metallic, roughness, emissive, and one base-colour texture |
@@ -104,7 +111,8 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Scripting | Lua hooks only; transform/input/world APIs are not exposed yet |
 | MCP mutations | Scene creation exists; component/material mutation and editor-history integration remain |
 | Output/export | Runtime exists; Windows desktop editor shortcut/install path exists, but no signed installer or game-export workflow |
-| Render-scale project fields | Internal/dynamic scale, output resolution, MSAA, target FPS, and shadow-resolution fields are reserved and not applied by the current renderer |
+| Render-scale project fields | Internal/dynamic scale, output resolution, and MSAA remain reserved and are not applied; backend and shadow enable/resolution are applied in the editor/runtime; target FPS and VSync are runtime-only. Named presets are startup macros and the hardware tier is advisory |
+| Legacy graphics compatibility | wgpu 30 requires OpenGL 3.3+. OpenGL adapter discovery works on the RTX 3060 Ti, but no target-compatible legacy Intel context or windowed OpenGL performance run is verified |
 | Raspberry Pi support | Linux evdev paths remain, and Gilrs adds a `libudev` build requirement; current tree was not rebuilt on Pi/ARM64 |
 | macOS support | Code is intended to be portable, but no current build or run was performed |
 
@@ -140,8 +148,9 @@ environment, shadow, or input code.
 - No normal/ORM maps, texture compression, OBJ rendering, model editing, or animation interchange.
 - No Roblox or Blender export.
 - No signed Windows installer or packaged Linux/macOS application/release.
-- No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, or non-Vulkan verification result.
-- No i3-M370/legacy Intel integrated graphics detection, backend selection, graceful fallback, or
-  60 FPS result has been measured. Hardware tiers are defined in `docs/HARDWARE.md` but Tier A is
-  not claimed as verified.
+- No current Linux, macOS, Raspberry Pi, ARM64, windowed OpenGL/D3D12, or non-Vulkan rendering
+  verification result. Adapter discovery alone is not a rendering/performance result.
+- Capability classification, explicit backend selection, graceful startup errors, and labelled
+  software fallback exist, but no i3-M370/i3-370M legacy Intel integrated-graphics build, launch,
+  compatibility, or 60 FPS result has been measured. Tier A is not claimed as verified.
 - No GPU timestamp profiling result is claimed.

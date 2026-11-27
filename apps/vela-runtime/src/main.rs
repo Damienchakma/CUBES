@@ -7,8 +7,8 @@ use glam::{Vec2, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
-use vela_core::{EntityId, Project};
+use std::time::{Duration, Instant};
+use vela_core::{EntityId, Project, RenderSettings};
 use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, RenderInstance, RenderMetrics,
@@ -125,8 +125,8 @@ impl ApplicationHandler for RuntimeApplication {
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(session) = &self.session {
-            session.window.request_redraw();
+        if let Some(session) = &mut self.session {
+            session.request_redraw();
         }
     }
 }
@@ -141,6 +141,7 @@ struct RuntimeSession {
     depth_format: wgpu::TextureFormat,
     renderer: SceneRenderer,
     project: Project,
+    render: RenderSettings,
     scene: Scene,
     scripts: ScriptRuntime,
     input_map: InputMap,
@@ -150,6 +151,8 @@ struct RuntimeSession {
     cursor_grabbed: bool,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
+    frame_interval: Duration,
+    last_frame_request: Instant,
     last_report: Instant,
     report_frames: u32,
     report_metrics: RenderMetrics,
@@ -160,6 +163,7 @@ impl RuntimeSession {
     async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
         let root = project_path.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let project = Project::open(&root).context("project could not be opened")?;
+        let render = project.manifest().render.effective_values();
         let input_map = project.manifest().input_map.clone();
         let scene_path = project
             .paths()
@@ -172,28 +176,25 @@ impl RuntimeSession {
         let attributes = Window::default_attributes()
             .with_title(format!("{} - CUBES", project.manifest().name))
             .with_inner_size(winit::dpi::LogicalSize::new(
-                project.manifest().render.window_width.max(320),
-                project.manifest().render.window_height.max(240),
+                render.window_width.max(320),
+                render.window_height.max(240),
             ));
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
                 .context("runtime window could not be created")?,
         );
+        let backend_policy: BackendPolicy = render.backend.into();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::all();
+        descriptor.backends = backend_policy.backends();
         descriptor.display = Some(Box::new(event_loop.owned_display_handle()));
         let instance = wgpu::Instance::new(descriptor);
         let surface = instance
             .create_surface(Arc::clone(&window))
             .context("wgpu surface could not be created")?;
-        let gpu = GpuContext::from_instance_for_surface(
-            instance,
-            BackendPolicy::AllHardware,
-            Some(&surface),
-        )
-        .await
-        .context("hardware-accelerated graphics adapter could not be opened")?;
+        let gpu = GpuContext::from_instance_for_surface(instance, backend_policy, Some(&surface))
+            .await
+            .context("graphics adapter could not be opened")?;
 
         let size = window.inner_size();
         let capabilities = surface.get_capabilities(&gpu.adapter);
@@ -218,11 +219,7 @@ impl RuntimeSession {
             .ok_or_else(|| anyhow!("selected adapter is not compatible with the surface"))?;
         surface_config.format = format;
         surface_config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        surface_config.present_mode = if project.manifest().render.vsync {
-            wgpu::PresentMode::Fifo
-        } else {
-            wgpu::PresentMode::Immediate
-        };
+        surface_config.present_mode = presentation_mode(render.vsync);
         surface_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
         surface_config.view_formats = vec![format];
         surface.configure(&gpu.device, &surface_config);
@@ -234,7 +231,13 @@ impl RuntimeSession {
             size.height.max(1),
             depth_format,
         );
-        let renderer = SceneRenderer::new(&gpu.device, &gpu.queue, format, depth_format);
+        let renderer = SceneRenderer::new(
+            &gpu.device,
+            &gpu.queue,
+            format,
+            depth_format,
+            render.shadow_resolution,
+        );
         let gamepad = match GamepadBackend::new() {
             Ok(gamepad) => Some(gamepad),
             Err(error) => {
@@ -243,7 +246,15 @@ impl RuntimeSession {
             }
         };
 
-        log::info!("runtime graphics adapter: {}", gpu.report);
+        log::info!(
+            "runtime graphics adapter: {} (requested backend: {})",
+            gpu.report,
+            backend_policy.as_str()
+        );
+        if gpu.report.is_software {
+            log::warn!("software rendering is active; performance will be substantially lower");
+        }
+        let frame_interval = frame_interval(render.target_fps);
         let mut session = Self {
             window,
             surface,
@@ -254,6 +265,7 @@ impl RuntimeSession {
             depth_format,
             renderer,
             project,
+            render,
             scene,
             scripts,
             input_map,
@@ -263,6 +275,8 @@ impl RuntimeSession {
             cursor_grabbed: false,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
+            frame_interval,
+            last_frame_request: Instant::now(),
             last_report: Instant::now(),
             report_frames: 0,
             report_metrics: RenderMetrics::default(),
@@ -272,6 +286,18 @@ impl RuntimeSession {
             session.grab_cursor();
         }
         Ok(session)
+    }
+
+    fn request_redraw(&mut self) {
+        let now = Instant::now();
+        if !self.frame_interval.is_zero() {
+            let elapsed = now.duration_since(self.last_frame_request);
+            if let Some(remaining) = self.frame_interval.checked_sub(elapsed) {
+                std::thread::sleep(remaining);
+            }
+        }
+        self.last_frame_request = Instant::now();
+        self.window.request_redraw();
     }
 
     fn handle_keyboard(&mut self, event: &KeyEvent) {
@@ -446,7 +472,8 @@ impl RuntimeSession {
             });
             self.load_asset_meshes();
             let instances = self.render_instances();
-            let context = SceneRenderContext::from_scene(&self.scene, false);
+            let mut context = SceneRenderContext::from_scene(&self.scene, false);
+            context.shadows_enabled = self.render.shadows_enabled;
             self.renderer.render(
                 &mut pass,
                 &self.gpu.device,
@@ -759,6 +786,22 @@ fn gamepad_axis(axis: GilrsAxis) -> Option<GamepadAxis> {
     }
 }
 
+fn presentation_mode(vsync: bool) -> wgpu::PresentMode {
+    if vsync {
+        wgpu::PresentMode::Fifo
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
+}
+
+fn frame_interval(target_fps: u32) -> Duration {
+    if target_fps == 0 {
+        Duration::ZERO
+    } else {
+        Duration::from_secs_f64(1.0 / f64::from(target_fps))
+    }
+}
+
 fn physical_key(code: KeyCode) -> KeyboardKey {
     KeyboardKey::new(format!("{code:?}"))
 }
@@ -873,6 +916,19 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use vela_input::{AxisBinding, Binding, ButtonBinding};
+
+    #[test]
+    fn vsync_off_uses_wgpu_fallback_presentation_mode() {
+        assert_eq!(presentation_mode(true), wgpu::PresentMode::Fifo);
+        assert_eq!(presentation_mode(false), wgpu::PresentMode::AutoNoVsync);
+    }
+
+    #[test]
+    fn target_fps_produces_a_frame_interval() {
+        assert!(frame_interval(0).is_zero());
+        assert!((frame_interval(60).as_secs_f64() - 1.0 / 60.0).abs() < 1e-9);
+        assert!((frame_interval(120).as_secs_f64() - 1.0 / 120.0).abs() < 1e-9);
+    }
 
     #[test]
     fn physical_key_names_use_canonical_engine_identifiers() {

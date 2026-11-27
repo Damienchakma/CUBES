@@ -1,10 +1,12 @@
 {
   "adapter": {
     "architecture": "x86_64",
-    "backend": "Vulkan",
+    "backend": "vulkan",
     "device": "0x2489",
     "deviceType": "DiscreteGpu",
     "driver": "NVIDIA",
+    "driverInfo": "621.01",
+    "isSoftware": false,
     "name": "NVIDIA GeForce RTX 3060 Ti",
     "vendor": "0x10de"
   },
@@ -23,7 +25,8 @@
       "architecture": "x86_64",
       "features": [],
       "logicalCores": 12,
-      "model": "AMD Ryzen 5 5600 6-Core Processor              "
+      "model": "AMD Ryzen 5 5600 6-Core Processor              ",
+      "physicalCores": 6
     },
     "graphics": {
       "availableApis": [
@@ -40,20 +43,20 @@
       "vulkanIcdPresent": false
     },
     "memory": {
-      "availableBytes": 8265089024,
+      "availableBytes": 6804885504,
       "totalBytes": 17102790656
     },
     "os": "Windows 11 (26300)",
-    "recommendedQuality": "quality",
+    "recommendedQuality": "balanced",
     "storage": [
       {
-        "availableBytes": 273311313920,
+        "availableBytes": 261966061568,
         "mountPoint": "D:\\",
         "name": "New Volume",
         "totalBytes": 512092008448
       },
       {
-        "availableBytes": 409686798336,
+        "availableBytes": 397106216960,
         "mountPoint": "C:\\",
         "name": "Win-11",
         "totalBytes": 1023007518720
@@ -63,15 +66,16 @@
       "temperatureCelsius": null,
       "throttlingDetected": false,
       "warning": null
-    }
+    },
+    "tier": "mainstream"
   },
   "results": {
-    "averageFrameMilliseconds": 0.31283600000000006,
+    "averageFrameMilliseconds": 0.3809773333333332,
     "drawCalls": 5,
     "instances": 512,
-    "p95FrameMilliseconds": 0.3264,
+    "p95FrameMilliseconds": 0.7891,
     "shadowDrawCalls": 4,
-    "throughputFramesPerSecond": 3196.5630554028303,
+    "throughputFramesPerSecond": 2624.8280737611694,
     "triangles": 50944
   }
 }

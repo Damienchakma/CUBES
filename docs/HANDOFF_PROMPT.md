@@ -1,16 +1,15 @@
 # Full CUBES handoff prompt
 
-Copy everything below the divider into another AI session. This is the current state as of
-2026-11-26.
+Copy everything below the divider into another AI session. Inspect the repository before acting;
+this file is a concise snapshot, not a substitute for source and `git log`.
 
 ---
 
-You are continuing an existing native Rust 3D engine project called **CUBES** at
+You are continuing an original native Rust 3D engine project called **CUBES** at
 `C:\Users\damie\CUBES`. Do not restart it, discard working code, replace the architecture
-unnecessarily, or stop at a proposal. Inspect the workspace, preserve working systems, and implement
-improvements incrementally. Keep changes minimal but complete, compile and test continuously, and
-never claim a feature works unless it was actually run or tested. Update `docs/STATUS.md` honestly
-whenever feature status changes.
+unnecessarily, or stop at a proposal. Implement improvements incrementally, compile and test
+continuously, and never claim a feature works unless it was actually run or tested. Update
+`docs/STATUS.md` honestly whenever feature status changes.
 
 A "ponytail" senior-dev style is requested: smallest complete change, no unnecessary abstraction,
 no features nobody asked for. The user prefers clear, concise progress and dislikes fake or
@@ -18,12 +17,12 @@ placeholder claims.
 
 ## Hard rules
 
-- Primary development target is now **Windows 11 x86_64**. Raspberry Pi support remains a target,
-  but current-tree Linux/ARM64 validation is required before claiming it.
+- Primary development target is Windows 11 x86_64. Raspberry Pi support remains a target, but a
+  current-tree Linux/ARM64 validation is required before claiming it.
 - Preserve the Vela-compatible surface: `project.vela.json`, `*.velascene`, `vela://` resources,
-  `vela_*` MCP tools, `vela_*` Rust crate names, and legacy project files.
-- New serialized fields must remain optional or defaulted so old projects and scenes load without a
-  migration.
+  `vela_*` MCP tools, `vela-*` Rust crate names, and legacy project files.
+- New serialized fields must remain optional or defaulted so old projects and scenes load without
+  a migration.
 - Do not fabricate benchmark results, platform support, hardware support, or visual verification.
   A backgrounded runtime FPS value is not a benchmark.
 - Keep project writes atomic, keep MCP project access sandboxed, and do not commit secrets or
@@ -41,18 +40,19 @@ placeholder claims.
 
 - Repository: `C:\Users\damie\CUBES`
 - Branch: `main`
-- Base commit before this milestone: `56c9b13` (`Document current validation and platform limits`)
-- Current code milestone: `e9e6010` (`Fix editor viewport selection and camera zoom`)
-- Current documentation/evidence milestone: the commit containing this file; inspect it with
-  `git log -2`.
+- Inspect `git status` and `git log -3`; the capability-driven graphics work may be an uncommitted
+  milestone when this prompt is read.
 - Rust validation toolchain: stable Rust `1.100.0`; workspace minimum is Rust `1.95`.
 - Cargo is not on the default shell `PATH` in this environment. In PowerShell use:
   `& "$env:USERPROFILE\.cargo\bin\cargo.exe" ...`
 - Current machine: Windows 11 Pro build 26300 x86_64, AMD Ryzen 5 5600 (6C/12T), about 16 GiB
   RAM, NVIDIA GeForce RTX 3060 Ti 8 GiB.
 - Current graphics evidence: Vulkan 1.4 on NVIDIA driver `621.01`; wgpu selected adapter
-  `NVIDIA GeForce RTX 3060 Ti`, vendor `0x10de`, device `0x2489`, Vulkan, discrete GPU. The portable
-  probe reports vendor `NVIDIA Corporation` and an unknown Windows driver version.
+  `NVIDIA GeForce RTX 3060 Ti`, vendor `0x10de`, device `0x2489`, Vulkan, discrete GPU.
+- OpenGL and explicit WARP software adapter discovery were exercised on this machine. Only Vulkan
+  has a current windowed render/performance result.
+- The requested Intel i3 M370 / commonly named i3-370M-era machine is unavailable. Do not claim
+  compatibility or 60 FPS for it.
 - Temporary smoke projects used during validation:
   `C:\Users\damie\AppData\Local\Temp\opencode\cubes-runtime-shadow-smoke` and
   `C:\Users\damie\AppData\Local\Temp\opencode\cubes-input-project-1795661202`.
@@ -66,11 +66,13 @@ placeholder claims.
   - `*.velascene`
   - `vela://` MCP resource URIs
   - `vela_*` MCP tool names
-  - `vela_*` Rust crate names
+  - `vela-*` Rust crate names
   - legacy project files
 - The original CUBES identity and legacy Vela launcher assets remain in the repository.
-- Windows is the current primary development environment. Keep Raspberry Pi buildable, but label
-  the old Pi run as historical until the current tree is rebuilt and run there.
+- Godot 4.7.2-stable is a pinned UX/architecture reference only. No Godot source or substantial
+  asset was copied into CUBES.
+- Read `docs/CUBES_PRODUCT_IDENTITY.md` and `docs/GODOT_COMPATIBILITY.md` before changing product
+  boundaries.
 
 ## Workspace overview
 
@@ -82,14 +84,16 @@ placeholder claims.
 - `crates/vela-input` — serializable actions/bindings and runtime device state.
 - `crates/vela-scene` — serializable scene graph, camera controller mode, world environment.
 - `crates/vela-ecs` — compact dense ECS with generation reuse; tested but not the authoritative world.
-- `crates/vela-platform` — portable hardware, API, GPU/VRAM, storage, and thermal probe.
-- `crates/vela-renderer` — wgpu adapter, camera, environment, shadows, instanced meshes, glTF, textures.
+- `crates/vela-platform` — portable hardware, API, GPU/VRAM, storage, thermal, and Tier A–D report.
+- `crates/vela-renderer` — wgpu adapter policy, camera, environment, shadows, instanced meshes,
+  glTF, and textures.
 - `crates/vela-assets` — asset classification, checksum, and project-local copy.
-- `crates/vela-scripting` — embedded Lua 5.4 with `on_start`/`on_update` hooks.
+- `crates/vela-scripting` — embedded Lua 5.4 runtime.
 - `crates/vela-mcp` — rmcp 3.11 stdio server with sandboxed tools/resources/prompts.
 
 Major dependency versions are recorded in `Cargo.toml` and `docs/DEPENDENCIES.md`; `Cargo.lock` is the
-resolved source of truth. Important current additions are `gilrs 0.11.2` and `sysinfo 0.40.4`.
+resolved source of truth. License/provenance details are in `docs/THIRD_PARTY_NOTICES.md` and
+`docs/UPSTREAM_CODE_TRACKING.md`.
 
 ## Implemented and tested on the current Windows tree
 
@@ -118,23 +122,24 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 - Versioned per-user editor preferences under `%LOCALAPPDATA%\cubes\editor-preferences.json` (or the
   XDG/HOME equivalent), with atomic writes, validated ranges, future-schema fallback, Apply/Cancel,
   dark theme, editor UI scale, panel visibility, autosave, recent projects, a validated MCP
-  registry, and a project input-map editor with physical-key capture/conflict validation. MCP entries require trust before enabling and store only environment variable names.
-  Real stdio sessions perform initialize, capability discovery, status reporting, and bounded
-  graceful shutdown on a background thread.
-- Live FPS, frame time, draw calls, triangles, instances, adapter information, and a status bar.
+  registry, and a project input-map editor with physical-key capture/conflict validation.
+- MCP entries require trust before enabling and store only environment variable names. Real stdio
+  sessions perform initialize, capability discovery, status reporting, and bounded graceful
+  shutdown on a background thread.
+- Live FPS, frame time, draw calls, triangles, instances, adapter/backend information, and a status
+  bar.
 - `apps/vela-editor/src/design.rs` provides shared design tokens/components; the shell, hierarchy,
-  inspector, bottom panel, settings window, and Input Map page use them. Settings uses a computed
-  sidebar/content layout, and Input Map uses computed action/detail columns with explicit egui
-  `id_salt` values. Live Windows captures confirm no clipping or overlap.
-- Official Godot 4.7.2-stable binary/source were obtained outside CUBES and inspected; see
-  `docs/GODOT_COMPARISON.md`.
+  inspector, bottom panel, settings window, and Input Map page use them.
+- Official Godot 4.7.2-stable binary/source were obtained outside CUBES and inspected. See
+  `docs/GODOT_RESEARCH.md`, `docs/GODOT_FEATURE_MATRIX.md`, and
+  `docs/GODOT_COMPATIBILITY.md`.
 
 ### Runtime and input
 
 - Opens a project and loads `scenes/main.velascene`; uses the scene camera and environment.
 - Loads sorted `scripts/*.lua`, calls `on_start`, then `on_update(entity, delta)`.
 - Existing simple dynamic-body physics remains in place.
-- New `vela-input` crate provides serializable named button, axis, and delta actions, canonical
+- `vela-input` crate provides serializable named button, axis, and delta actions, canonical
   physical-key names, keyboard/mouse/gamepad/analog bindings, duplicate and cross-action conflict
   detection, aggregate edge/held state, mouse deltas, and radial deadzones with range rescaling.
 - Optional project `inputMap`; legacy projects receive the default map without migration.
@@ -146,17 +151,29 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 - Gamepad events use `gilrs`; no physical controller was available, so controller hardware behaviour
   is not claimed.
 
-### Renderer and world environment
+### Renderer, graphics policy, and world environment
 
-- Surface-compatible wgpu adapter selection with all wgpu backends requested. Current Windows
-  evidence is Vulkan on the RTX 3060 Ti; other backends were not benchmarked.
+- Surface-compatible wgpu adapter selection driven by explicit `auto`, Vulkan, OpenGL, Direct3D 12,
+  Metal, or software policy. Non-software policies reject a CPU adapter; explicit software mode is
+  labelled.
+- Adapter report includes selected backend, driver information, device type, discovered native APIs,
+  limits, adapter features, and downlevel capabilities.
+- Physical CPU cores (logical fallback) and installed memory classify hardware Tier A–D. A hardware
+  tier is separate from the selected rendering path and its recommendation is advisory.
+- Project graphics fields include backend, quality preset, renderer-wide shadows, shadow-map
+  resolution, target FPS, and VSync. Legacy manifests receive safe defaults.
+- Quality presets are startup macros that expand to concrete renderer values. Manual edits in the
+  editor become `custom`, which keeps the stored individual values.
+- Standalone runtime applies the project backend, VSync mode, target-FPS redraw interval (0 means
+  unlimited), shadow switch, and configured shadow-map size.
 - Scene-owned `WorldEnvironment` serialized as optional `Scene.environment`; legacy scenes fall back
   to camera clear colour and the old ambient behaviour until explicitly edited.
 - Fullscreen solid/gradient/procedural sky pass with a procedural sun disc.
 - Shared environment uniforms drive scene ambient, fog, exposure, Linear/Reinhard/ACES tone
   mapping, and gamma.
-- One directional shadow caster using a 1024×1024 depth map, transformed-bounds orthographic fit,
-  depth bias, five-tap comparison filtering, a light-level switch, and per-mesh shadow flags.
+- One directional shadow caster using a configurable 256–4096 px depth map, transformed-bounds
+  orthographic fit, depth bias, five-tap comparison filtering, a light-level switch, and per-mesh
+  shadow flags.
 - Instanced renderer groups draws by mesh and texture key. Draw metrics include main and shadow
   calls.
 - Existing glTF geometry and base-colour texture import remains supported.
@@ -165,6 +182,8 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 
 - Portable CPU, memory, GPU/VRAM, storage, and API probing with `sysinfo`, plus Windows OS/CPU/
   storage detail and Linux `/proc`, `/sys`, DRM, Vulkan ICD, GPU vendor/driver, and thermal paths.
+- `vela-cli hardware` emits one JSON document containing host capability data, requested backend,
+  adapter report, and graphics capabilities.
 - `vela-mcp` exposes tools, resources, and prompts over stdio, with canonical project-root sandboxing
   and no shell/code-execution tool.
 
@@ -172,14 +191,19 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 
 - `ProjectManifest.inputMap` is optional/defaulted.
 - `Scene.environment` is optional/defaulted.
-- Missing legacy render settings receive safe defaults.
+- Missing legacy render settings receive safe defaults, including the new backend/preset/shadow
+  fields.
+- Unknown manifest/render/scene extension fields are preserved. A manifest changed externally since
+  it was opened causes the stale editor save to be refused.
+- Scene files newer than the supported schema version are rejected without modification.
 - `CameraControllerMode` is serde-compatible; old camera components deserialize as `Fixed`.
 - `LightComponent.cast_shadow` and `MeshComponent.cast_shadow` default to enabled for old scenes.
-- Internal/dynamic render-scale and related output-quality project fields are reserved; only
-  window dimensions and UI scale are currently applied.
+- Internal/dynamic render-scale, output-resolution, and MSAA fields are reserved. Backend,
+  renderer-wide shadows, and shadow resolution are applied in the editor/runtime; target FPS and
+  VSync are standalone-runtime-only.
 - Do not rename the Vela project/scene formats or MCP resource/tool prefixes.
 
-## Validation evidence
+## Validation commands
 
 Run from `C:\Users\damie\CUBES`:
 
@@ -190,108 +214,62 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **88 tests**, including editor regressions
-for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
-clearing, click/drag discrimination, wheel-zoom direction, and native file-drop import.
+The last fully recorded baseline before the capability-driven graphics slice passed all four
+commands. Re-run and record the new result before committing.
 
-A current Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames:
+Useful focused probes:
 
-- Average frame time: `0.3128 ms`
-- p95 frame time: `0.3264 ms`
-- Offscreen throughput: `3196.56 FPS`
-- Main draws: `5`
-- Shadow draws: `4`
-- Triangles: `50,944`
-- Raw evidence: `docs/benchmarks/windows-vulkan.json`
-
-A real windowed runtime smoke run selected the RTX 3060 Ti through Vulkan and logged scene draw
-metrics. The editor also opened a smoke project and remained alive with a real surface. The settings
-and AI & MCP pages rendered in a live Windows editor run; automated pointer clicks did not reliably
-target the Connect button, so the exact gesture remains unverified even though the client lifecycle
-has a real integration test. Frame rates reported by short smoke processes are not performance
-results and must not be published as such.
-
-The editor environment controls were visually checked on Windows. The shadow pipeline was exercised
-by the benchmark and runtime, but shadow appearance was not separately visually inspected in this
-milestone.
-
-The viewport-selection increment was manually exercised in the final Windows editor build: an
-approximately 5 px near miss selected the cube rather than the ground; empty space did not select
-the cube; an orbit drag changed 136,379 viewport pixels but zero Inspector pixels; hierarchy
-selection changed 41,537
-Inspector pixels; gizmo dragging changed the transform field and nearby viewport pixels; and
-right-drag panning changed 75,917 viewport pixels. Synthetic Windows wheel events did not reach
-winit, so physical wheel input is not claimed. Native file drops are wired through Winit's
-`DroppedFile` event and tested at editor-state level; synthetic Explorer drags did not reach winit's
-OLE drop target here, so physical drag-and-drop is not claimed.
-
-## Important technical gotchas
-
-- Keep egui's `default_fonts` feature or text renders as tofu boxes.
-- Egui `InputState::zoom_delta()` is a multiplicative factor whose idle value is `1.0`; plain wheel
-  zoom must consume `smooth_scroll_delta()` instead.
-- Viewport picking must keep using the renderer's inverse view projection. Do not reintroduce a
-  separately maintained FOV/ray calculation.
-- Viewport selection uses a 4 px drag threshold and selects on release; camera/gizmo drags must not
-  mutate the selected entity.
-- Editor file drops must go through `EditorState::drop_files`; use the imported asset's actual path,
-  not the source file name, because duplicates are collision-renamed.
-- Editor preferences are per-user JSON, not project data. Project `render.uiScale` and editor UI scale
-  multiply; settings are edited in a draft and only persisted by Apply or deferred state changes.
-- `MeshComponent::default()` must keep `visible = true`.
-- Plane geometry must remain wound counter-clockwise from above.
-- Editor/runtime must keep winit `ApplicationHandler`/`ActiveEventLoop` and select a surface-compatible
-  adapter.
-- Wgpu 30 uses `CurrentSurfaceTexture` and `queue.present(frame)`.
-- `MaterialComponent` owns a texture path and is clone-but-not-copy.
-- Texture rows use `Rgba8UnormSrgb`, a texture bind group, and a white default texture.
-- The runtime camera currently moves a scene entity transform. It is free-fly, not a character
-  controller.
-- `gilrs` adds a Linux `pkg-config`/`libudev-dev` build requirement.
-- Input keyboard names are exact canonical identifiers; do not accept aliases such as `keyw` or
-  `Key W`.
-- Internal/dynamic render-scale fields are reserved until an offscreen scaled target exists.
-- Preserve old Pi benchmark evidence as historical; it predates the current environment, shadow, and
-  input code.
+```powershell
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" run -p vela-cli -- hardware --backend auto
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" run -p vela-cli -- hardware --backend opengl
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" run -p vela-cli -- hardware --backend software
+```
 
 ## Known gaps / do not claim as working
 
-- No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, packaged build, or installer validation.
+- No current Linux, macOS, Raspberry Pi, ARM64, windowed OpenGL/D3D12, or non-Vulkan rendering
+  verification result. Adapter discovery alone is not a rendering/performance result.
 - No physical gamepad, touch controller, gyroscope, or force-feedback gameplay verification.
-- No physical mouse-wheel event was manually confirmed after the viewport zoom-input correction;
-  deterministic zoom tests pass.
 - No capsule/character controller, gravity, camera collision, world collision, or broad-phase
   physics.
 - No per-user gameplay binding overrides layered over the project input map.
-- No live AI assistant or tool invocation UI; connected MCP servers expose real capability names.
-  No project settings editor, editor layout persistence, or backup-count policy.
-- No script-facing transform, input, time, or world API.
+- No script-facing transform, input, time, or world API and no script editor.
 - No HDRI/IBL, local-light shadows, cascaded shadows, contact shadows, reflections, or post stack.
 - No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
 - No normal/ORM maps, texture compression, FBX, model editing, or animation interchange.
-- No Roblox or Blender export.
-- No standalone export/package workflow for Windows, Linux, macOS, or ARM64 Linux.
-- No applied internal/dynamic render scaling, output-resolution export, MSAA setting, target-FPS
-  controller, or configurable shadow-resolution path.
+- No Roblox or Blender export and no deterministic game export/package workflow.
+- No central editor command registry, command palette, saved panel layout/workspace, true docking,
+  multi-selection, hierarchy rename, or reparenting.
+- No real separate editor/runtime play session, structured debugger, or remote runtime inspection.
+- No current i3-370M-era build, launch, API/driver evidence, compatibility claim, or 60 FPS result.
+- Internal render scale, dynamic resolution, output resolution, and MSAA are not applied.
+- No signed release installer or current Linux/macOS application package.
 
-## Next coherent milestone
+## Recommended next move
 
-Continue **Milestone A/B/C completion**, then the editing foundation:
+1. Inspect `git status` and the partial diff; finish and validate the capability-driven graphics
+   milestone.
+2. Create/reconcile the Godot research, feature-matrix, compatibility, product-identity, third-party
+   notice, and upstream-tracking documents.
+3. Run the full fmt/check/test/Clippy suite and real adapter probes; record the exact test count.
+4. Review the diff and create an organized local milestone commit without pushing.
+5. Continue with the central command registry, searchable command palette, and versioned fixed-dock
+   layout.
+6. Then add hierarchy multi-selection/rename/reparenting, a real runtime play session, and the
+   character/physics/script-API slice.
 
-1. Add a central command/shortcut registry and versioned editor layout persistence.
-2. Add hierarchy multi-selection, rename, reparenting, deterministic ordering, and context menus.
-3. Define hardware tiers and a capability/backend report in code; investigate whether current wgpu
-   can select a compatible OpenGL/D3D path for the i3-M370 target before adding any renderer.
-4. Add per-user binding overrides layered over project `inputMap`, with validation and reset.
-5. Add permission-aware AI assistance on top of connected MCP tools with explicit user approval.
+## Reference files
 
-Acceptance requires deterministic override/layout/security tests, a Windows manual pass, honest
-documentation of supported transports and unverified platforms, and no claim of Tier A support until
-the exact GPU/driver/OS and a representative-scene run have been recorded.
-
-## Immediate instruction
-
-Inspect `git status` and the latest two commits first. Do not overwrite or discard existing
-functionality. Continue from the next small slice, validate the whole workspace, update the affected
-documentation, and create a stable local milestone commit. Report exactly what changed, what passed,
-what failed, and what remains incomplete. Do not push without explicit instruction.
+- `docs/STATUS.md` — current verified/limited/planned boundary.
+- `docs/ROADMAP.md` — sequenced milestones.
+- `docs/ARCHITECTURE.md` — crate boundaries and runtime flow.
+- `docs/TESTING.md` — automated and manual validation.
+- `docs/HARDWARE.md` — measured hardware and legacy-target limits.
+- `docs/BENCHMARKS.md` — benchmark method and raw results.
+- `docs/CHANGELOG.md` — milestone record.
+- `docs/CUBES_PRODUCT_IDENTITY.md` — product principles and non-goals.
+- `docs/GODOT_RESEARCH.md` — pinned upstream study.
+- `docs/GODOT_FEATURE_MATRIX.md` — current feature-by-feature comparison.
+- `docs/GODOT_COMPATIBILITY.md` — explicit compatibility boundary.
+- `docs/UPSTREAM_CODE_TRACKING.md` — provenance and future-import rules.
+- `docs/THIRD_PARTY_NOTICES.md` — dependency/license notices.

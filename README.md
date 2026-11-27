@@ -35,7 +35,7 @@ cargo run -p vela-runtime -- ./my-game
 Probe the host and graphics adapter:
 
 ```bash
-cargo run -p vela-cli -- hardware --backend vulkan
+cargo run -p vela-cli -- hardware --backend auto
 ```
 
 Run the repeatable offscreen benchmark:
@@ -108,14 +108,18 @@ my-game/
 ```
 
 `render.uiScale` is applied to the editor immediately, including after opening or creating a
-project. Internal render scale, dynamic resolution, output resolution, MSAA, target FPS, and shadow
-resolution are serialized project fields reserved for future rendering/export work; the current
-editor and runtime do not apply them.
+project. `render.backend`, `render.shadowsEnabled`, and `render.shadowResolution` are applied by the
+editor/runtime (backend and shadow-map resource changes require a restart). `render.preset` is a
+startup macro: named presets expand to concrete shadow/FPS/VSync values, while `custom` keeps the
+stored individual values. The detected hardware tier is advisory and does not rewrite a project.
+`render.targetFps` and `render.vsync` are applied by the standalone runtime; the editor currently
+uses FIFO presentation and has no editor frame cap. Internal render scale, dynamic resolution,
+output resolution, and MSAA remain serialized reserved fields until their renderer paths exist.
 
 ## Vela compatibility
 
 CUBES is a user-facing rename. Existing `project.vela.json`, `*.velascene`, `vela://` MCP resources,
-`vela_*` tools, `vela_*` Rust crate names, and legacy project files remain supported. The new
+`vela_*` tools, `vela-*` Rust crate names, and legacy project files remain supported. The new
 `inputMap` project field is optional, so existing projects load without migration.
 
 ## Documentation
@@ -130,6 +134,12 @@ CUBES is a user-facing rename. Existing `project.vela.json`, `*.velascene`, `vel
 - [Dependencies](docs/DEPENDENCIES.md)
 - [Tutorial](docs/TUTORIAL.md)
 - [MCP interface](docs/MCP.md)
+- [Product identity](docs/CUBES_PRODUCT_IDENTITY.md)
+- [Godot research](docs/GODOT_RESEARCH.md)
+- [Godot feature matrix](docs/GODOT_FEATURE_MATRIX.md)
+- [Godot compatibility boundary](docs/GODOT_COMPATIBILITY.md)
+- [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+- [Upstream code tracking](docs/UPSTREAM_CODE_TRACKING.md)
 - [Product assessment](docs/CUBES_ASSESSMENT.md)
 
 CUBES is in active development. Read [STATUS.md](docs/STATUS.md) before relying on a feature.

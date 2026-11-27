@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use vela_core::Project;
@@ -22,8 +22,8 @@ struct Cli {
 enum Command {
     /// Inspect CPU, memory, thermal state, and the selected graphics adapter.
     Hardware {
-        /// Graphics backend preference: vulkan, gl, or all.
-        #[arg(long, default_value = "vulkan")]
+        /// Graphics backend: auto, vulkan, opengl, d3d12, metal, or software.
+        #[arg(long, default_value = "auto")]
         backend: String,
     },
     /// Create a project with a valid starter scene.
@@ -47,18 +47,40 @@ fn main() -> Result<()> {
 }
 
 fn hardware(backend: &str) -> Result<()> {
-    let report = probe().context("hardware probe failed")?;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-
-    let policy = match backend {
-        "vulkan" => BackendPolicy::PreferVulkan,
-        "gl" | "opengl" => BackendPolicy::PreferOpenGl,
-        "all" => BackendPolicy::AllHardware,
-        _ => bail!("unknown backend '{backend}'; expected vulkan, gl, or all"),
+    let policy = BackendPolicy::parse(backend).ok_or_else(|| {
+        anyhow::anyhow!(
+            "unknown backend '{backend}'; expected auto, vulkan, opengl, d3d12, metal, or software"
+        )
+    })?;
+    let hardware = probe();
+    let hardware_json = match &hardware {
+        Ok(report) => serde_json::json!(report),
+        Err(error) => serde_json::json!({ "error": error.to_string() }),
     };
-    let gpu =
-        pollster::block_on(GpuContext::create(policy)).context("graphics adapter probe failed")?;
-    println!("{}", serde_json::to_string_pretty(&gpu.report)?);
+    let gpu = pollster::block_on(GpuContext::create(policy));
+    let graphics = match &gpu {
+        Ok(gpu) => serde_json::json!({
+            "requestedBackend": policy.as_str(),
+            "adapter": gpu.report,
+            "capabilities": gpu.capabilities,
+        }),
+        Err(error) => serde_json::json!({
+            "requestedBackend": policy.as_str(),
+            "error": error.to_string(),
+        }),
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "hardware": hardware_json,
+            "graphics": graphics,
+        }))?
+    );
+    hardware.context("hardware probe failed")?;
+    let gpu = gpu.context("graphics adapter probe failed")?;
+    if gpu.report.is_software {
+        eprintln!("warning: the selected adapter is a software renderer");
+    }
     Ok(())
 }
 

@@ -44,7 +44,13 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
   and inspect its real tools/resources/prompts; Disconnect shuts it down. Only environment variable
   names are stored, never their values. Input Map edits the project `inputMap`: use Capture key for
   keyboard bindings, dropdowns for mouse/gamepad values, and Apply to save. The status bar shows the
-  current project, modified state, mode, tool, selection, graphics adapter, and FPS.
+  current project, modified state, mode, tool, selection, graphics adapter, and FPS. The Project
+  page also shows the active startup policy, project backend, driver, discovered APIs, and advisory
+  hardware tier. Its Graphics section edits backend, quality preset, renderer-wide shadows,
+  shadow-map size, target FPS, and VSync; Apply writes these to `project.vela.json`. Named presets
+  expand at startup into concrete values, while `custom` keeps the individual values. Backend and
+  shadow-resource changes take effect after restarting the editor/runtime. Explicit software
+  rendering is always labelled.
 - The bottom tabs show Assets, Console, and Profiler. The profiler reports actual FPS, frame time,
   draw calls, triangles, instances, and graphics adapter.
 - The editor uses one shared visual language across the toolbar, hierarchy, inspector, bottom panel,
@@ -75,7 +81,9 @@ cargo run -p vela-runtime -- /tmp/vela-demo
 ```
 
 The runtime loads sorted `scripts/*.lua`, calls `on_start`, calls `on_update` for each entity, and
-logs measured FPS every two seconds. The physics cube falls and settles on the starter ground.
+logs a runtime frame-rate report every two seconds. The physics cube falls and settles on the
+starter ground. The runtime uses the project's graphics backend, VSync mode, target-FPS limit, and
+shadow settings.
 
 For a camera using the **First person** controller mode:
 
@@ -90,8 +98,7 @@ For a camera using the **First person** controller mode:
 Bindings live under `inputMap` in `project.vela.json`. Older projects without that field receive the
 default map when opened. Keyboard bindings use exact canonical physical-key identifiers such as
 `KeyW`, `Digit1`, `F12`, `ArrowLeft`, and `ShiftLeft`; aliases are rejected when the project is
-loaded. The validation/rebinding API detects conflicts, but an editor rebinding UI is not available
-yet.
+loaded. The validation/rebinding API and Editor Settings → Input Map both detect conflicts.
 
 ## 4. Import an asset
 

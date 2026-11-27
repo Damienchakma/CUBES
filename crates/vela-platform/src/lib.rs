@@ -1,9 +1,9 @@
 //! Hardware discovery and thermal safety policy.
 
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 use std::fs;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -21,11 +21,38 @@ pub enum GraphicsApi {
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub enum HardwareTier {
+    /// Very old or severely constrained hardware.
+    Legacy,
+    /// Entry-level hardware with modern operating-system support.
+    LowEnd,
+    /// Mainstream desktop hardware.
+    #[default]
+    Mainstream,
+    /// High-end workstation or enthusiast hardware.
+    HighEnd,
+}
+
+impl HardwareTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Legacy => "A — Legacy",
+            Self::LowEnd => "B — Low-end",
+            Self::Mainstream => "C — Mainstream",
+            Self::HighEnd => "D — High-end",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub enum QualityPreset {
+    Legacy,
+    Low,
     #[default]
     Balanced,
-    Performance,
-    Quality,
+    High,
+    Ultra,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -34,6 +61,9 @@ pub struct CpuInfo {
     pub architecture: String,
     pub model: String,
     pub logical_cores: usize,
+    /// Physical core count when the host can report it. Older reports may omit it.
+    #[serde(default)]
+    pub physical_cores: Option<usize>,
     pub features: Vec<String>,
 }
 
@@ -85,6 +115,7 @@ pub struct HardwareReport {
     pub graphics: GraphicsInfo,
     pub storage: Vec<StorageInfo>,
     pub thermal: ThermalInfo,
+    pub tier: HardwareTier,
     pub recommended_quality: QualityPreset,
 }
 
@@ -109,7 +140,8 @@ pub fn probe() -> Result<HardwareReport, ProbeError> {
     let graphics = probe_graphics();
     let storage = probe_storage();
     let thermal = probe_thermal()?;
-    let recommended_quality = recommend_quality(&board, &memory);
+    let tier = classify_hardware_tier(&cpu, &memory);
+    let recommended_quality = recommend_quality(tier);
 
     Ok(HardwareReport {
         board,
@@ -119,6 +151,7 @@ pub fn probe() -> Result<HardwareReport, ProbeError> {
         graphics,
         storage,
         thermal,
+        tier,
         recommended_quality,
     })
 }
@@ -166,6 +199,7 @@ fn probe_cpu() -> Result<CpuInfo, ProbeError> {
         architecture: std::env::consts::ARCH.to_owned(),
         model,
         logical_cores,
+        physical_cores: detected_physical_cores(),
         features,
     })
 }
@@ -263,21 +297,29 @@ fn linux_graphics_apis(vulkan_icd_present: bool) -> (GraphicsApi, Vec<GraphicsAp
 
 #[cfg(target_os = "linux")]
 fn probe_thermal() -> Result<ThermalInfo, ProbeError> {
+    probe_linux_thermal(Path::new("/sys/class/thermal"))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn probe_linux_thermal(root: &Path) -> Result<ThermalInfo, ProbeError> {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>(),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(source) => {
+            return Err(ProbeError::Io {
+                path: root.to_path_buf(),
+                source,
+            });
+        }
+    };
     let mut temperature_celsius = None;
     let mut throttling_detected = false;
     let mut warning = None;
 
-    for zone in fs::read_dir("/sys/class/thermal")
-        .map_err(|source| ProbeError::Io {
-            path: PathBuf::from("/sys/class/thermal"),
-            source,
-        })?
-        .flatten()
-    {
-        let path = zone.path();
-        if !path.is_dir() {
-            continue;
-        }
+    for path in entries.iter().filter(|path| path.is_dir()) {
         if let Some(millicelsius) =
             read_trimmed(&path.join("temp")).and_then(|value| value.parse::<i64>().ok())
         {
@@ -288,7 +330,7 @@ fn probe_thermal() -> Result<ThermalInfo, ProbeError> {
         if let Some(millicelsius) =
             read_trimmed(&path.join("temp")).and_then(|value| value.parse::<i64>().ok())
         {
-            for entry in fs::read_dir(&path).into_iter().flatten().flatten() {
+            for entry in fs::read_dir(path).into_iter().flatten().flatten() {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
                 if !name.starts_with("trip_point_") {
@@ -313,22 +355,14 @@ fn probe_thermal() -> Result<ThermalInfo, ProbeError> {
         }
     }
 
-    for cooling in fs::read_dir("/sys/class/thermal")
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("cooling_device")
-        })
-    {
-        let state = read_trimmed(&cooling.path().join("cur_state"))
+    for cooling in entries.iter().filter(|path| {
+        path.file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("cooling_device"))
+    }) {
+        let state = read_trimmed(&cooling.join("cur_state"))
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(0);
-        let kind = read_trimmed(&cooling.path().join("type")).unwrap_or_default();
+        let kind = read_trimmed(&cooling.join("type")).unwrap_or_default();
         if state > 0 && kind.to_ascii_lowercase().contains("cpu") {
             throttling_detected = true;
             warning = Some(format!(
@@ -398,6 +432,7 @@ fn probe_cpu() -> Result<CpuInfo, ProbeError> {
         architecture: sysinfo::System::cpu_arch(),
         model,
         logical_cores: processors.len(),
+        physical_cores: detected_physical_cores(),
         features: Vec::new(),
     })
 }
@@ -507,18 +542,43 @@ fn probe_storage() -> Vec<StorageInfo> {
         .collect()
 }
 
-fn recommend_quality(board: &str, memory: &MemoryInfo) -> QualityPreset {
-    let board = board.to_ascii_lowercase();
-    if board.contains("raspberry pi 5") || board.contains("compute module 5") {
-        QualityPreset::Balanced
-    } else if memory.total_bytes >= 12 * 1024 * 1024 * 1024 {
-        QualityPreset::Quality
+/// Classifies capability from physical CPU cores, logical concurrency, and installed memory.
+pub fn classify_hardware_tier(cpu: &CpuInfo, memory: &MemoryInfo) -> HardwareTier {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let physical_cores = cpu
+        .physical_cores
+        .filter(|cores| *cores > 0)
+        .unwrap_or(cpu.logical_cores);
+    let cores = physical_cores.max(1);
+    let memory = memory.total_bytes;
+
+    if cores <= 2 || (cores <= 4 && memory <= 4 * GIB) {
+        HardwareTier::Legacy
+    } else if memory <= 8 * GIB {
+        HardwareTier::LowEnd
+    } else if cores <= 8 || memory <= 16 * GIB {
+        HardwareTier::Mainstream
     } else {
-        QualityPreset::Performance
+        HardwareTier::HighEnd
     }
 }
 
-#[cfg(target_os = "linux")]
+fn recommend_quality(tier: HardwareTier) -> QualityPreset {
+    match tier {
+        HardwareTier::Legacy => QualityPreset::Legacy,
+        HardwareTier::LowEnd => QualityPreset::Low,
+        HardwareTier::Mainstream => QualityPreset::Balanced,
+        HardwareTier::HighEnd => QualityPreset::High,
+    }
+}
+
+fn detected_physical_cores() -> Option<usize> {
+    sysinfo::System::physical_core_count()
+        .ok()
+        .filter(|cores| *cores > 0)
+}
+
+#[cfg(any(target_os = "linux", test))]
 fn read_trimmed(path: &Path) -> Option<String> {
     fs::read_to_string(path)
         .ok()
@@ -544,14 +604,52 @@ mod tests {
     }
 
     #[test]
-    fn quality_policy_distinguishes_pi5() {
-        let memory = MemoryInfo {
-            total_bytes: 8 * 1024 * 1024 * 1024,
-            available_bytes: 4 * 1024 * 1024 * 1024,
+    fn missing_linux_thermal_root_is_unknown_not_fatal() {
+        let root = std::env::temp_dir().join("cubes-platform-missing-thermal-root");
+        let _ = std::fs::remove_dir_all(&root);
+        let thermal = probe_linux_thermal(&root).unwrap();
+        assert_eq!(thermal.temperature_celsius, None);
+        assert!(!thermal.throttling_detected);
+        assert_eq!(thermal.warning, None);
+    }
+
+    #[test]
+    fn hardware_tiers_use_capability_signals() {
+        let cpu = |physical_cores, logical_cores| CpuInfo {
+            architecture: "x86_64".to_owned(),
+            model: "Test CPU".to_owned(),
+            logical_cores,
+            physical_cores: Some(physical_cores),
+            features: Vec::new(),
         };
+        let memory = |gib: u64| MemoryInfo {
+            total_bytes: gib * 1024 * 1024 * 1024,
+            available_bytes: gib * 1024 * 1024 * 1024 / 2,
+        };
+
         assert_eq!(
-            recommend_quality("Raspberry Pi 5 Model B Rev 1.0", &memory),
-            QualityPreset::Balanced
+            classify_hardware_tier(&cpu(2, 4), &memory(8)),
+            HardwareTier::Legacy
+        );
+        assert_eq!(
+            classify_hardware_tier(&cpu(4, 8), &memory(8)),
+            HardwareTier::LowEnd
+        );
+        assert_eq!(
+            classify_hardware_tier(&cpu(4, 8), &memory(16)),
+            HardwareTier::Mainstream
+        );
+        assert_eq!(
+            classify_hardware_tier(&cpu(6, 12), &memory(16)),
+            HardwareTier::Mainstream
+        );
+        assert_eq!(
+            classify_hardware_tier(&cpu(16, 32), &memory(32)),
+            HardwareTier::HighEnd
+        );
+        assert_eq!(
+            recommend_quality(HardwareTier::Legacy),
+            QualityPreset::Legacy
         );
     }
 }

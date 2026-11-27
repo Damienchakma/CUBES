@@ -13,13 +13,27 @@ pub struct DirectionalLight {
     pub cast_shadow: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct SceneRenderContext {
     pub environment: WorldEnvironment,
     pub directional_light: Option<DirectionalLight>,
     pub show_grid: bool,
+    /// Renderer-wide shadow switch. Individual lights still choose whether they cast shadows.
+    pub shadows_enabled: bool,
     /// Legacy scenes keep their original display-space clear colour without sky transforms.
     pub legacy_background: bool,
+}
+
+impl Default for SceneRenderContext {
+    fn default() -> Self {
+        Self {
+            environment: WorldEnvironment::default(),
+            directional_light: None,
+            show_grid: false,
+            shadows_enabled: true,
+            legacy_background: false,
+        }
+    }
 }
 
 impl SceneRenderContext {
@@ -28,6 +42,7 @@ impl SceneRenderContext {
             environment: scene.effective_environment(),
             directional_light: scene_directional_light(scene),
             show_grid,
+            shadows_enabled: true,
             legacy_background: scene.environment.is_none(),
         }
     }
@@ -100,6 +115,11 @@ pub fn scene_directional_light(scene: &Scene) -> Option<DirectionalLight> {
 mod tests {
     use super::*;
     use vela_scene::{CameraComponent, CameraControllerMode, LightComponent, Transform};
+
+    #[test]
+    fn default_context_enables_shadows() {
+        assert!(SceneRenderContext::default().shadows_enabled);
+    }
 
     #[test]
     fn scene_context_uses_authored_environment_and_directional_light() {

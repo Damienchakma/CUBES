@@ -23,7 +23,7 @@ fn main() -> Result<()> {
     let options = parse_arguments(std::env::args().skip(1))?;
     let hardware = vela_platform::probe().context("hardware probe failed")?;
     let gpu = pollster::block_on(GpuContext::create(options.backend))
-        .context("hardware-accelerated graphics adapter could not be opened")?;
+        .context("graphics adapter could not be opened")?;
     println!("Hardware: {}", hardware.board);
     println!("Adapter: {}", gpu.report);
 
@@ -45,7 +45,8 @@ fn main() -> Result<()> {
     );
     let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
     let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut renderer = SceneRenderer::new(&gpu.device, &gpu.queue, color_format, depth_format);
+    let mut renderer =
+        SceneRenderer::new(&gpu.device, &gpu.queue, color_format, depth_format, 1024);
 
     let instances = benchmark_instances(options.instances);
     let camera = Camera {
@@ -171,6 +172,7 @@ fn render_frame(
             multiview_mask: None,
         });
         let context = SceneRenderContext {
+            shadows_enabled: true,
             directional_light: Some(DirectionalLight {
                 direction: Vec3::new(-0.4, -1.0, -0.3).normalize(),
                 color: [1.0, 0.93, 0.84],
@@ -284,12 +286,8 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Options> {
             "--frames" => options.frames = value.parse().context("invalid frame count")?,
             "--warmup" => options.warmup = value.parse().context("invalid warmup count")?,
             "--backend" => {
-                options.backend = match value.as_str() {
-                    "vulkan" => BackendPolicy::PreferVulkan,
-                    "gl" | "opengl" => BackendPolicy::PreferOpenGl,
-                    "all" => BackendPolicy::AllHardware,
-                    other => bail!("unknown backend: {other}"),
-                }
+                options.backend = BackendPolicy::parse(&value)
+                    .ok_or_else(|| anyhow::anyhow!("unknown backend: {value}"))?;
             }
             "--output" => options.output = Some(value.into()),
             other => bail!("unknown benchmark option: {other}"),

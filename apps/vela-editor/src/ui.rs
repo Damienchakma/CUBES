@@ -8,6 +8,7 @@ use egui::{
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::path::PathBuf;
+use vela_core::{GraphicsBackend, GraphicsPreset, RenderSettings};
 use vela_input::{
     AxisBinding, AxisTarget, Binding, ButtonBinding, GamepadAxis, GamepadButton, InputMap,
     MouseAxis, MouseButton,
@@ -936,7 +937,7 @@ fn profiler(ui: &mut Ui, state: &EditorState) {
             ui.label(stats.instances.to_string());
             ui.end_row();
             ui.strong("Graphics adapter");
-            ui.label(state.graphics_backend.clone());
+            ui.label(state.graphics.adapter.clone());
             ui.end_row();
         });
 }
@@ -1303,12 +1304,14 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                     ui.label(RichText::new(format!("{name} #{id}")).color(ACCENT).small());
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if !state.graphics_backend.is_empty() {
-                        ui.add(
-                            egui::Label::new(RichText::new(&state.graphics_backend).weak().small())
-                                .truncate(),
-                        )
-                        .on_hover_text(&state.graphics_backend);
+                    if !state.graphics.backend.is_empty() {
+                        let label = if state.graphics.is_software {
+                            format!("{} (software)", state.graphics.backend)
+                        } else {
+                            state.graphics.backend.clone()
+                        };
+                        ui.add(egui::Label::new(RichText::new(label).weak().small()).truncate())
+                            .on_hover_text(&state.graphics.adapter);
                         design::separator(ui);
                     }
                     let fps = state.performance.frames_per_second;
@@ -1329,6 +1332,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
     let Some(mut draft) = state.settings_draft.clone() else {
         return;
     };
+    let mut render = state.render_draft.clone();
     let mut search = state.settings_search.clone();
     let mut tab = state.settings_tab;
     let mut apply = false;
@@ -1391,7 +1395,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                                     interface_settings(ui, &mut draft, &search)
                                 }
                                 SettingsTab::Project => {
-                                    project_settings(ui, state, &mut draft, &search)
+                                    project_settings(ui, state, &mut draft, &mut render, &search)
                                 }
                                 SettingsTab::Input => input_settings(ui, state, &search),
                                 SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
@@ -1420,6 +1424,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
 
     state.settings_search = search;
     state.settings_tab = tab;
+    state.render_draft = render;
     if apply {
         state.settings_draft = Some(draft);
         state.apply_settings();
@@ -1505,11 +1510,173 @@ fn project_settings(
     ui: &mut Ui,
     state: &EditorState,
     draft: &mut vela_core::EditorPreferences,
+    render: &mut Option<RenderSettings>,
     query: &str,
 ) {
     egui::ScrollArea::vertical()
         .max_height(480.0)
         .show(ui, |ui| {
+            if setting_visible(query, &["graphics", "gpu", "backend", "renderer", "quality"]) {
+                design::section(ui, "project-graphics-status", "Graphics status", |ui| {
+                    if state.graphics.adapter.is_empty() {
+                        ui.label("No graphics adapter has been initialised.");
+                    } else {
+                        ui.label(format!("Adapter: {}", state.graphics.adapter));
+                        if !state.graphics.requested_backend.is_empty() {
+                            ui.label(format!(
+                                "Active startup policy: {}",
+                                state.graphics.requested_backend
+                            ));
+                        }
+                        if !state.graphics.project_backend.is_empty() {
+                            ui.label(format!(
+                                "Project backend (restart required): {}",
+                                state.graphics.project_backend
+                            ));
+                        }
+                        ui.label(format!(
+                            "Selected backend: {}{}",
+                            state.graphics.backend,
+                            if state.graphics.is_software {
+                                " (software)"
+                            } else {
+                                ""
+                            }
+                        ));
+                        let driver = [state.graphics.driver.as_str(), state.graphics.driver_info.as_str()]
+                            .into_iter()
+                            .filter(|value| !value.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if !driver.is_empty() {
+                            ui.label(
+                                RichText::new(format!("Driver: {driver}")).weak().small(),
+                            );
+                        }
+                        if !state.graphics.discovered_backends.is_empty() {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Discovered APIs: {}",
+                                    state.graphics.discovered_backends.join(", ")
+                                ))
+                                .weak()
+                                .small(),
+                            );
+                        }
+                        if !state.graphics.hardware_tier.is_empty() {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Detected hardware tier (advisory): {}",
+                                    state.graphics.hardware_tier
+                                ))
+                                .weak()
+                                .small(),
+                            );
+                        }
+                        if state.graphics.is_software {
+                            design::status_pill(ui, "Software rendering", WARNING);
+                        }
+                    }
+                });
+            }
+            if setting_visible(query, &["graphics", "gpu", "backend", "renderer", "quality"]) {
+                design::section(ui, "project-graphics", "Graphics settings", |ui| {
+                    let Some(render) = render.as_mut() else {
+                        design::empty_state(
+                            ui,
+                            "No project open",
+                            "Open a project to configure its renderer.",
+                        );
+                        return;
+                    };
+                    ui.label(
+                        RichText::new(
+                            "Backend and renderer resource changes take effect after restarting the editor or runtime. Named quality presets are startup macros; Custom keeps the individual values. The detected hardware tier is advisory.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                    design::labelled_field(ui, "Backend", |ui| {
+                        egui::ComboBox::from_id_salt("project-graphics-backend")
+                            .selected_text(render.backend.as_str())
+                            .show_ui(ui, |ui| {
+                                for (backend, label) in [
+                                    (GraphicsBackend::Auto, "Auto (native hardware only)"),
+                                    (GraphicsBackend::Vulkan, "Vulkan"),
+                                    (GraphicsBackend::OpenGl, "OpenGL (requires 3.3+)"),
+                                    (GraphicsBackend::Direct3D12, "Direct3D 12"),
+                                    (GraphicsBackend::Metal, "Metal"),
+                                    (GraphicsBackend::Software, "Software (explicit)"),
+                                ] {
+                                    if ui.selectable_label(render.backend == backend, label).clicked()
+                                    {
+                                        render.backend = backend;
+                                    }
+                                }
+                            })
+                            .response
+                    });
+                    design::labelled_field(ui, "Quality preset", |ui| {
+                        egui::ComboBox::from_id_salt("project-graphics-preset")
+                            .selected_text(render.preset.as_str())
+                            .show_ui(ui, |ui| {
+                                for (preset, label) in [
+                                    (GraphicsPreset::Legacy, "Legacy"),
+                                    (GraphicsPreset::Low, "Low"),
+                                    (GraphicsPreset::Balanced, "Balanced"),
+                                    (GraphicsPreset::High, "High"),
+                                    (GraphicsPreset::Ultra, "Ultra"),
+                                    (GraphicsPreset::Custom, "Custom"),
+                                ] {
+                                    if ui
+                                        .selectable_label(render.preset == preset, label)
+                                        .clicked()
+                                    {
+                                        render.preset = preset;
+                                        render.apply_preset();
+                                    }
+                                }
+                            })
+                            .response
+                    });
+                    if ui
+                        .checkbox(&mut render.shadows_enabled, "Enable renderer shadows")
+                        .changed()
+                    {
+                        render.preset = GraphicsPreset::Custom;
+                    }
+                    design::labelled_field(ui, "Shadow map", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.shadow_resolution)
+                                .range(256..=4096)
+                                .suffix(" px"),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
+                    design::labelled_field(ui, "Target FPS", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.target_fps)
+                                .range(0..=240)
+                                .suffix(" fps"),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
+                    if ui.checkbox(&mut render.vsync, "VSync (runtime)").changed() {
+                        render.preset = GraphicsPreset::Custom;
+                    }
+                    ui.label(
+                        RichText::new("0 FPS disables the runtime frame limit; VSync may still apply.")
+                            .weak()
+                            .small(),
+                    );
+                });
+            }
             if setting_visible(query, &["autosave", "backup", "save"]) {
                 design::section(ui, "project-autosave", "Autosave", |ui| {
                     ui.checkbox(&mut draft.autosave_enabled, "Autosave dirty scene")
