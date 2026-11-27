@@ -32,8 +32,9 @@ milestone commit.
 - [x] Add a per-user MCP server registry with validated add/edit/remove/enable/trust.
 - [x] Keep secrets out of project files by storing only allowed environment variable names and
       requiring explicit trust before enabling a server.
-- [ ] Add real connection lifecycle/status, capability inspection, and safe shutdown for supported
-  transports.
+- [x] Add real stdio connection lifecycle/status, capability inspection, and bounded graceful
+  shutdown.
+- [ ] Add an extensible AI assistant that uses connected MCP tools with explicit permissions.
 - [ ] Improve `vela_*` tools with validation, typed mutation, and destructive-action confirmation.
 
 **Acceptance:** automated config/lifecycle/security tests, a Windows manual connection pass, and

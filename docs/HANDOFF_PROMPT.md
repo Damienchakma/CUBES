@@ -119,6 +119,8 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
   XDG/HOME equivalent), with atomic writes, validated ranges, future-schema fallback, Apply/Cancel,
   dark theme, editor UI scale, panel visibility, autosave, recent projects, and a validated MCP
   registry. MCP entries require trust before enabling and store only environment variable names.
+  Real stdio sessions perform initialize, capability discovery, status reporting, and bounded
+  graceful shutdown on a background thread.
 - Live FPS, frame time, draw calls, triangles, instances, adapter information, and a status bar.
 
 ### Runtime and input
@@ -182,7 +184,7 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **82 tests**, including editor regressions
+The current baseline passed all four commands with **86 tests**, including editor regressions
 for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
 clearing, click/drag discrimination, wheel-zoom direction, and native file-drop import.
 
@@ -197,8 +199,11 @@ A current Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300
 - Raw evidence: `docs/benchmarks/windows-vulkan.json`
 
 A real windowed runtime smoke run selected the RTX 3060 Ti through Vulkan and logged scene draw
-metrics. The editor also opened a smoke project and remained alive with a real surface. Frame rates
-reported by short smoke processes are not performance results and must not be published as such.
+metrics. The editor also opened a smoke project and remained alive with a real surface. The settings
+and AI & MCP pages rendered in a live Windows editor run; automated pointer clicks did not reliably
+target the Connect button, so the exact gesture remains unverified even though the client lifecycle
+has a real integration test. Frame rates reported by short smoke processes are not performance
+results and must not be published as such.
 
 The editor environment controls were visually checked on Windows. The shadow pipeline was exercised
 by the benchmark and runtime, but shadow appearance was not separately visually inspected in this
@@ -252,9 +257,8 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 - No capsule/character controller, gravity, camera collision, world collision, or broad-phase
   physics.
 - No input-map editor UI, capture-and-rebind workflow, or per-user gameplay binding overrides.
-- No MCP connection lifecycle, capability inspection, or live AI assistant; only a validated
-  per-user server registry exists. No project settings editor, editor layout persistence, or
-  backup-count policy.
+- No live AI assistant or tool invocation UI; connected MCP servers expose real capability names.
+  No project settings editor, editor layout persistence, or backup-count policy.
 - No script-facing transform, input, time, or world API.
 - No HDRI/IBL, local-light shadows, cascaded shadows, contact shadows, reflections, or post stack.
 - No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
@@ -266,15 +270,15 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 
 ## Next coherent milestone
 
-Continue **Milestone 4: editing and authoring** with MCP connection lifecycle:
+Continue **Milestone 4: editing and authoring** with permission-aware AI assistance:
 
-1. Implement real stdio lifecycle/status on top of the validated registry, including safe shutdown
-   and process error reporting.
-2. Add capability inspection for tools/resources/prompts with explicit permission controls.
-3. Keep secrets out of process arguments/logs and honour the configured environment variable names.
-4. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
+1. Add an extensible assistant panel that can use connected MCP tools only after explicit user
+   approval.
+2. Show tool arguments, resource reads, and prompt requests before execution; log outcomes safely.
+3. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
+4. Keep secrets out of logs and project files; do not add provider-specific model code to the core.
 
-Acceptance requires deterministic lifecycle/security tests, a Windows manual connection pass, and
+Acceptance requires deterministic permission/security tests, a Windows manual assistant pass, and
 honest documentation of supported transports and unverified platforms.
 
 ## Immediate instruction

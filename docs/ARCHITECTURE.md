@@ -104,7 +104,10 @@ visibility, status-bar visibility, autosave, a bounded recent-project list, and 
 registry. MCP entries store a name, stdio command/arguments, optional absolute working directory,
 and allowed environment variable **names only**; secret values are never persisted. A server must be
 trusted before it can be enabled. The settings window edits a draft copy and only persists it on
-Apply; Cancel discards it. MCP connection lifecycle and capability inspection are not implemented.
+Apply; Cancel discards it. `vela_mcp::McpSession` runs a real stdio MCP client on a dedicated thread
+with a current-thread Tokio runtime, forwards only the allowed environment variable values, performs
+initialize and capability discovery, reports status/capability events to the editor, and closes with
+a bounded timeout on disconnect or editor shutdown.
 Internal/dynamic render-scale fields are reserved: there is no offscreen scaled render target or
 dynamic-resolution controller yet.
 

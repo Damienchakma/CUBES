@@ -2,10 +2,11 @@ use crate::state::{EditorState, PlayMode};
 use crate::ui;
 use anyhow::{Context, Result, anyhow};
 use glam::Vec3;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
     BackendPolicy, GpuContext, ImportedTexture, RenderInstance, RenderMetrics, SceneRenderContext,
     SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
@@ -92,6 +93,7 @@ pub struct EditorApp {
     loaded_assets: HashSet<String>,
     loaded_project_root: Option<PathBuf>,
     last_autosave: Instant,
+    mcp_sessions: HashMap<String, McpSession>,
 }
 
 impl EditorApp {
@@ -217,6 +219,7 @@ impl EditorApp {
             loaded_assets: HashSet::new(),
             loaded_project_root: None,
             last_autosave: Instant::now(),
+            mcp_sessions: HashMap::new(),
         })
     }
 
@@ -271,6 +274,8 @@ impl EditorApp {
         self.update_play_preview();
         self.autosave_if_due(now);
         self.state.save_preferences_if_dirty();
+        self.poll_mcp_sessions();
+        self.apply_mcp_requests();
         let ui_scale = self
             .state
             .project
@@ -571,6 +576,85 @@ impl EditorApp {
             });
         }
         instances
+    }
+
+    fn poll_mcp_sessions(&mut self) {
+        let mut finished = Vec::new();
+        for (id, session) in &mut self.mcp_sessions {
+            for event in session.poll() {
+                match event {
+                    McpEvent::Connecting => {
+                        self.state
+                            .mcp_status
+                            .insert(id.clone(), McpStatus::Connecting);
+                    }
+                    McpEvent::Connected(capabilities) => {
+                        self.state
+                            .mcp_status
+                            .insert(id.clone(), McpStatus::Connected);
+                        self.state.mcp_capabilities.insert(id.clone(), capabilities);
+                        self.state.log_mcp(format!("{id}: connected"));
+                    }
+                    McpEvent::Disconnected => {
+                        self.state
+                            .mcp_status
+                            .insert(id.clone(), McpStatus::Disconnected);
+                        self.state.mcp_capabilities.remove(id);
+                        self.state.log_mcp(format!("{id}: disconnected"));
+                        finished.push(id.clone());
+                    }
+                    McpEvent::Error(message) => {
+                        self.state.mcp_status.insert(id.clone(), McpStatus::Error);
+                        self.state.log_mcp(format!("{id}: {message}"));
+                        finished.push(id.clone());
+                    }
+                }
+            }
+        }
+        for id in finished {
+            self.mcp_sessions.remove(&id);
+        }
+    }
+
+    fn apply_mcp_requests(&mut self) {
+        if let Some(id) = self.state.mcp_disconnect_request.take() {
+            if let Some(session) = self.mcp_sessions.get(&id) {
+                session.disconnect();
+            }
+            self.state
+                .mcp_status
+                .insert(id.clone(), McpStatus::Disconnected);
+            self.state.mcp_capabilities.remove(&id);
+        }
+        if let Some(id) = self.state.mcp_connect_request.take() {
+            if self.mcp_sessions.contains_key(&id) {
+                return;
+            }
+            let config = self
+                .state
+                .preferences
+                .mcp_servers
+                .iter()
+                .find(|server| server.id == id)
+                .cloned();
+            let Some(config) = config else {
+                self.state
+                    .log_mcp(format!("{id}: apply server settings before connecting"));
+                return;
+            };
+            match McpSession::connect(&config) {
+                Ok(session) => {
+                    self.state
+                        .mcp_status
+                        .insert(id.clone(), McpStatus::Connecting);
+                    self.mcp_sessions.insert(id, session);
+                }
+                Err(error) => {
+                    self.state.mcp_status.insert(id.clone(), McpStatus::Error);
+                    self.state.log_mcp(format!("{id}: {error}"));
+                }
+            }
+        }
     }
 
     fn autosave_if_due(&mut self, now: Instant) {

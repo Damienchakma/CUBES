@@ -3,6 +3,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vela_core::{EditorPreferences, EntityId, McpServerConfig, Project};
+use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
@@ -233,6 +234,11 @@ pub struct EditorState {
     pub mcp_arguments_text: String,
     pub mcp_environment_text: String,
     pub mcp_validation: Option<String>,
+    pub mcp_status: HashMap<String, McpStatus>,
+    pub mcp_capabilities: HashMap<String, McpCapabilities>,
+    pub mcp_connect_request: Option<String>,
+    pub mcp_disconnect_request: Option<String>,
+    pub mcp_log: Vec<String>,
     pub asset_search: String,
     pub asset_import_path: String,
     pub logs: Vec<LogEntry>,
@@ -313,6 +319,11 @@ impl Default for EditorState {
             mcp_arguments_text: String::new(),
             mcp_environment_text: String::new(),
             mcp_validation: None,
+            mcp_status: HashMap::new(),
+            mcp_capabilities: HashMap::new(),
+            mcp_connect_request: None,
+            mcp_disconnect_request: None,
+            mcp_log: Vec::new(),
             asset_search: String::new(),
             asset_import_path: String::new(),
             logs: Vec::new(),
@@ -428,6 +439,24 @@ impl EditorState {
                 format!("Editor preferences could not be saved: {error:#}"),
             );
         }
+    }
+
+    pub fn request_mcp_connect(&mut self, id: String) {
+        self.mcp_disconnect_request = None;
+        self.mcp_connect_request = Some(id);
+    }
+
+    pub fn request_mcp_disconnect(&mut self, id: String) {
+        self.mcp_connect_request = None;
+        self.mcp_disconnect_request = Some(id);
+    }
+
+    pub fn log_mcp(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        if self.mcp_log.len() >= 100 {
+            self.mcp_log.remove(0);
+        }
+        self.mcp_log.push(message);
     }
 
     pub fn log(&mut self, level: LogLevel, message: impl Into<String>) {

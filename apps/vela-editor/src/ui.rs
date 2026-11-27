@@ -1573,10 +1573,10 @@ fn mcp_settings(
             );
             ui.label(
                 RichText::new(
-                    "Connection lifecycle and capability inspection are not implemented yet; this \
-                 page manages validated, trusted server configuration.",
+                    "Only trusted, enabled servers saved with Apply can be connected. Environment \
+                 values are forwarded from the editor process and are never stored.",
                 )
-                .color(WARNING)
+                .weak()
                 .small(),
             );
 
@@ -1594,12 +1594,21 @@ fn mcp_settings(
                 ) {
                     continue;
                 }
-                let status = if !server.enabled {
-                    "disabled"
-                } else if !server.trusted {
-                    "untrusted"
-                } else {
-                    "configured"
+                let applied = state
+                    .preferences
+                    .mcp_servers
+                    .iter()
+                    .find(|applied| applied.id == server.id);
+                let status = match applied.and_then(|applied| state.mcp_status.get(&applied.id)) {
+                    Some(vela_mcp::McpStatus::Connecting) => "connecting",
+                    Some(vela_mcp::McpStatus::Connected) => "connected",
+                    Some(vela_mcp::McpStatus::Error) => "error",
+                    Some(vela_mcp::McpStatus::Disconnected) | None
+                        if applied.is_some_and(|server| server.enabled && server.trusted) =>
+                    {
+                        "ready"
+                    }
+                    Some(vela_mcp::McpStatus::Disconnected) | None => "disabled",
                 };
                 let label = format!("{} — {} ({status})", server.name, server.transport.as_str());
                 if ui
@@ -1639,8 +1648,26 @@ fn mcp_settings(
                     state.mcp_arguments_text.clear();
                     state.mcp_environment_text.clear();
                 }
-                ui.add_enabled(false, egui::Button::new("Test connection"))
-                    .on_hover_text("Connection lifecycle is not implemented in this milestone.");
+                let applied = state
+                    .preferences
+                    .mcp_servers
+                    .iter()
+                    .find(|applied| applied.id == state.mcp_editor.id);
+                let connected = applied
+                    .and_then(|applied| state.mcp_status.get(&applied.id))
+                    .is_some_and(|status| *status == vela_mcp::McpStatus::Connected);
+                let can_connect = applied.is_some_and(|server| server.enabled && server.trusted);
+                if !connected
+                    && ui
+                        .add_enabled(can_connect, egui::Button::new("Connect"))
+                        .on_hover_text("Connect after applying an enabled, trusted server")
+                        .clicked()
+                {
+                    state.request_mcp_connect(state.mcp_editor.id.clone());
+                }
+                if connected && ui.button("Disconnect").clicked() {
+                    state.request_mcp_disconnect(state.mcp_editor.id.clone());
+                }
             });
 
             ui.separator();
@@ -1681,6 +1708,31 @@ fn mcp_settings(
             });
             if let Some(error) = &state.mcp_validation {
                 ui.label(RichText::new(error).color(ERROR));
+            }
+            let applied_id = state
+                .preferences
+                .mcp_servers
+                .iter()
+                .find(|applied| applied.id == state.mcp_editor.id)
+                .map(|applied| applied.id.clone());
+            if let Some(capabilities) = applied_id
+                .as_deref()
+                .and_then(|id| state.mcp_capabilities.get(id))
+            {
+                ui.separator();
+                ui.label(format!(
+                    "Capabilities: {} tools, {} resources, {} prompts",
+                    capabilities.tools.len(),
+                    capabilities.resources.len(),
+                    capabilities.prompts.len()
+                ));
+                for tool in capabilities.tools.iter().take(12) {
+                    ui.label(RichText::new(format!("• {tool}")).weak().small());
+                }
+            }
+            ui.separator();
+            for entry in state.mcp_log.iter().rev().take(8).rev() {
+                ui.label(RichText::new(entry).weak().small());
             }
             if ui.button("Save server configuration").clicked() {
                 state.mcp_editor.arguments = parse_text_lines(&state.mcp_arguments_text);

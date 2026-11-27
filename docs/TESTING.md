@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-27:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (82 tests)
+cargo test --workspace --no-fail-fast                           PASS (86 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
@@ -42,7 +42,7 @@ rustc --version
 | Desktop installer | `desktop/install-desktop-app.ps1` | Release build, per-user install, Desktop/Start-menu shortcuts |
 | Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
 | Scripting test | `crates/vela-scripting/src/lib.rs` | Lua lifecycle hooks |
-| MCP integration test | `crates/vela-mcp/tests/stdio.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection |
+| MCP tests | `crates/vela-mcp/tests/stdio.rs`, `crates/vela-mcp/tests/client_lifecycle.rs`, `crates/vela-mcp/src/client.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection, client connect/capability/disconnect, spawn failure, trust gating |
 | ECS tests | `crates/vela-ecs/src/lib.rs` | Sparse lookup, generation reuse, component round trip |
 
 Run one package while iterating:
@@ -96,12 +96,18 @@ These checks complement, rather than replace, automated coverage.
     Apply persists them across an editor restart and Cancel discards a draft. Open a project and
     confirm File → Open recent lists it.
 17. Open the toolbar MCP button or Editor Settings → AI & MCP; add a stdio server, confirm trust is
-    required before enabling, remove it, then Apply. Leave "Test connection" disabled because the
-    connection lifecycle is not implemented.
+    required before enabling, Apply, then use Connect/Disconnect and confirm status plus discovered
+    capability names. A failed command should show an error instead of connecting.
 
 Current desktop-app evidence on Windows: the release editor installed at
 `%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,
 and the Desktop shortcut launched a responsive `CUBES Editor` window without a console window.
+
+Current MCP-client evidence: `crates/vela-mcp/tests/client_lifecycle.rs` spawns the real
+`vela-mcp` binary over stdio, performs a real initialize, discovers tools/resources/prompts, and
+disconnects cleanly. The Windows editor AI & MCP form was rendered in a live run, but automated
+pointer clicks did not reliably target the Connect button, so that exact gesture is not claimed as
+manually verified.
 
 Current selection-pass evidence on Windows: an approximately 5 px near miss selected the cube,
 empty space left it deselected, an orbit drag produced 136,379 changed viewport pixels but zero

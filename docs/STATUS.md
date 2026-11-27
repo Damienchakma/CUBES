@@ -17,7 +17,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 82 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 86 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
@@ -26,7 +26,7 @@ Status labels:
 | Editor viewport selection | Renderer-aligned picking, near-miss tolerance, imported bounds, and click/drag checks |
 | Native editor file import | Winit `DroppedFile` to project-local asset copy and model scene instance; synthetic Windows drag gestures did not reach winit, so no physical-drop claim |
 | Per-user editor preferences | Versioned atomic JSON settings with Apply/Cancel, validated ranges, theme/UI scale, panel visibility, autosave, and recent projects |
-| MCP server registry | Per-user validated stdio server configuration with trust gating; no secrets or project-file writes |
+| MCP client lifecycle | Real stdio initialize/capability discovery/graceful shutdown with trust gating, status, and no stored secrets; verified by integration test against the CUBES MCP binary |
 | Shadow appearance | Pipeline exercised; no separate visual inspection in this milestone |
 
 The benchmark and runtime numbers are documented in [BENCHMARKS.md](BENCHMARKS.md). A backgrounded
@@ -92,7 +92,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Materials | Base colour, metallic, roughness, emissive, and one base-colour texture |
 | Profiler | CPU frame timing and draw counters; no GPU timestamp queries |
 | Editor panels | Resizable and individually hideable; not true drag-docking or layout persistence yet |
-| MCP connections | Registry only: add/edit/remove/enable/trust configuration is real, but connection, capability inspection, and "Test connection" are not implemented and shown as unavailable |
+| MCP assistant | No provider-specific AI assistant yet; connected MCP servers expose their real tool/resource/prompt names in the editor |
 | Asset pipeline | glTF geometry/base colour only; skins, animation, normal/ORM maps, and import reports absent |
 | Native file drops | Winit drop event path and state behaviour are covered; a synthetic Windows drag did not reach winit, so physical Explorer-to-editor drops remain unverified |
 | glTF dependencies | Dropped `.gltf` files are copied alone; external `.bin`/texture sidecars must be imported separately |
@@ -117,7 +117,7 @@ environment, shadow, or input code.
 ## Planned
 
 1. Character movement and camera collision, followed by broader physics contacts.
-2. MCP connection lifecycle and capability inspection on top of the registry.
+2. Permission-aware AI assistant integration on top of connected MCP servers.
 3. Editor input map/rebinding UI and persistent user overrides.
 4. Script-facing transform, input, time, and world APIs.
 5. Animation workspace and skeletal/glTF animation playback.

@@ -11,6 +11,8 @@ milestone validation rather than a stable release.
   future-schema fallback.
 - Per-user MCP server registry with validated stdio configuration, explicit trust gating, and no
   stored secret values; available from the toolbar MCP button and Editor Settings → AI & MCP.
+- Real MCP client sessions: background stdio process launch, MCP initialize, tool/resource/prompt
+  discovery, status display, reconnect, and bounded graceful shutdown.
 - Editor Settings window with searchable Appearance, Interface, and Project pages plus Apply/Cancel
   and reset-to-defaults.
 - Persisted theme, editor UI scale, panel visibility, status-bar visibility, autosave, and recent
@@ -92,7 +94,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 82 tests.
+- `cargo test --workspace --no-fail-fast` passed with 86 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -112,8 +114,13 @@ milestone validation rather than a stable release.
   tests. Synthetic Windows drag gestures did not reach winit's OLE drop target here, so Explorer-to-editor
   drops are not claimed as physically verified in this milestone.
 - The rebuilt Windows editor was launched with a real project; File → Editor settings opened the new
-  settings window with its category list and controls rendered. Apply/Cancel, persistence, autosave
-  gating, and recent-project recording are covered by deterministic tests.
+  settings window with its category list and controls rendered, and the AI & MCP page rendered its
+  registry form. Apply/Cancel, persistence, autosave gating, and recent-project recording are covered
+  by deterministic tests.
+- MCP client lifecycle is verified by an integration test that spawns the real `vela-mcp` binary,
+  completes initialize, discovers tools/resources/prompts, and disconnects; automated UI clicking of
+  the Connect button did not produce a reliable Windows pointer target in this environment, so that
+  exact gesture is not claimed as manually verified.
 
 ### Known limits
 
@@ -121,8 +128,8 @@ milestone validation rather than a stable release.
 - No physical gamepad was available for hardware verification.
 - No physical mouse-wheel event was manually confirmed in the viewport-selection milestone; zoom
   mapping has deterministic coverage.
-- MCP configuration is not a live connection: connection lifecycle, capability inspection, and
-  "Test connection" are deliberately unavailable in this milestone.
+- Connected MCP servers expose capability names, not a provider-specific AI assistant or tool-call
+  UI.
 - No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
   coverage, and `.gltf` external dependencies still need separate imports.
 - Editor preferences are per-user only; there is no project settings editor, input-map UI, MCP
