@@ -47,6 +47,10 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
   current project, modified state, mode, tool, selection, graphics adapter, and FPS.
 - The bottom tabs show Assets, Console, and Profiler. The profiler reports actual FPS, frame time,
   draw calls, triangles, instances, and graphics adapter.
+- The editor uses one shared visual language across the toolbar, hierarchy, inspector, bottom panel,
+  status bar, and settings: consistent headings, tabs, buttons, search fields, empty states, and
+  status pills. The settings window uses a category sidebar; Input Map places the action list beside
+  the selected action's binding editor.
 - `Ctrl+S` or File → Save scene writes `scenes/main.velascene` atomically. Saving is disabled while
   play preview is active.
 

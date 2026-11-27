@@ -22,6 +22,35 @@ Verified on 2026-11-26:
 The Rust toolchain used for validation was stable Rust 1.100.0. The workspace minimum remains
 Rust 1.95.
 
+## Hardware tiers
+
+These tiers are engineering targets, not verified support claims. They classify capability so
+graphics quality and budgets can adapt without removing gameplay/authoring features.
+
+| Tier | Representative hardware | Memory | Graphics expectation | CUBES status |
+|---|---|---|---|---|
+| A — Legacy | Older dual-core mobile CPUs such as Intel i3 M370; 4–8 GB DDR3; old integrated graphics | 4–8 GB | Legacy/mostly fixed-function APIs; no assumption of modern Vulkan features | Target specified by the user; no detection, API test, build, or FPS result yet |
+| B — Low-end modern | Entry-level modern CPU; 8 GB RAM; integrated graphics; basic Vulkan or supported compatibility API | 8 GB | Vulkan/OpenGL compatibility with conservative budgets | Not tested on current tree |
+| C — Mainstream | Modern four-core CPU; 16 GB RAM; midrange integrated or discrete GPU | 16 GB | Current Vulkan/D3D12 path | Current development machine is at least this class; Vulkan verified |
+| D — High-end | Modern multicore CPU; 32 GB+; dedicated GPU; advanced capabilities | 32 GB+ | Higher quality presets and larger budgets | RTX 3060 Ti development machine; offscreen benchmark verified |
+
+Tier assignment must not rely on device-name strings alone. The eventual classifier should combine
+CPU core/thread count, memory, adapter type, graphics API, driver/device IDs, and feature limits.
+The engine must detect available APIs, select a compatible backend, display the selected backend,
+explain disabled effects, and fail gracefully when no supported backend exists. Those behaviours
+are not yet implemented for Tier A; the current editor only reports the selected adapter string.
+
+The specified legacy target is:
+
+- CPU: Intel Core i3 M370, dual-core mobile;
+- Memory: 8 GB DDR3 1066 MHz;
+- Storage: 240 GB SSD;
+- Graphics: integrated graphics associated with the i3-M370.
+
+No graphics API, driver version, or OS version has been recorded for that machine, so no
+compatibility claim is made. Godot's official 4.7.2 Compatibility renderer selected OpenGL 3.3 on
+the development machine; CUBES currently verifies Vulkan only.
+
 ## Commands run on the current machine
 
 ```powershell
@@ -93,4 +122,6 @@ aarch64 or launched on the Pi after adding Gilrs, the environment pass, shadows,
 - A physical gamepad or force-feedback controller.
 - A second single-board computer.
 - Multi-GPU, hybrid graphics, integrated-only, or low-VRAM systems.
+- Intel Core i3 M370 / legacy Intel integrated graphics: exact GPU, driver, API, OS, build, launch,
+  and 60 FPS representative-scene run.
 - A packaged/installer build on any platform.

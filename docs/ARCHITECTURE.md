@@ -96,6 +96,15 @@ inspector edits the scene-owned environment. Discrete environment changes partic
 continuous slider and colour gestures checkpoint once, while keyboard-style changes remain
 undoable. Legacy scenes remain in legacy mode until the environment is explicitly edited.
 
+The editor UI is assembled from `apps/vela-editor/src/design.rs`, a small local design system: shared
+colour/spacing tokens, typography sizes, panel and surface frames, headings, sections, labelled
+fields, search fields, toolbar/tab buttons, status pills, and empty states. The settings window uses
+a computed sidebar/content split and the Input Map page uses computed action/detail columns instead
+of fixed widths that clipped at smaller window sizes. Explicit `id_salt` values prevent egui
+ScrollArea ID collisions when both columns contain scrollable lists. This is original CUBES
+styling; `docs/GODOT_COMPARISON.md` records the Godot 4.7.2 reference study and the architectural
+lessons adopted or deliberately rejected.
+
 The editor multiplies the active project's `render.uiScale` by the per-user editor UI scale before
 each egui frame, so opening or creating a project refreshes UI scale without a restart.
 `vela_core::EditorPreferences` is a versioned, defaulted JSON document under the user config
@@ -175,8 +184,10 @@ are not implemented.
 
 - The scene graph, not the ECS, owns runtime state; the gameplay-system boundary still needs a
   deliberate migration plan.
-- The input map is stable project data, but editor rebinding UI and per-user overrides are not yet
-  present.
+- The input map is stable project data with a working rebinding UI, but per-user overrides layered
+  over the project map are not yet present.
+- The editor now has shared visual components, but no true docking, saved layouts, command registry,
+  icon set, or multiple workspaces.
 - First-person translation has no collision/capsule layer.
 - The renderer has one directional shadow map and analytic ambient, not a full lighting solution.
 - Export, audio, animation, and UI authoring do not yet share a stable gameplay API.

@@ -17,7 +17,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 88 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 90 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
@@ -27,6 +27,8 @@ Status labels:
 | Native editor file import | Winit `DroppedFile` to project-local asset copy and model scene instance; synthetic Windows drag gestures did not reach winit, so no physical-drop claim |
 | Per-user editor preferences | Versioned atomic JSON settings with Apply/Cancel, validated ranges, theme/UI scale, panel visibility, autosave, and recent projects |
 | MCP client lifecycle | Real stdio initialize/capability discovery/graceful shutdown with trust gating, status, and no stored secrets; verified by integration test against the CUBES MCP binary |
+| Godot reference study | Official 4.7.2-stable binary/source obtained outside CUBES, editor run and source inspected; findings in `docs/GODOT_COMPARISON.md` |
+| Editor design system | Shared tokens/components in `apps/vela-editor/src/design.rs`; live Windows screenshots confirm cohesive toolbar, panels, settings, and Input Map layout |
 | Shadow appearance | Pipeline exercised; no separate visual inspection in this milestone |
 
 The benchmark and runtime numbers are documented in [BENCHMARKS.md](BENCHMARKS.md). A backgrounded
@@ -52,7 +54,8 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Editor asset import | Supported drops copy into `assets/`, models become entities, duplicates get unique names, unsupported files are reported |
 | Backward-compatible project loading | Missing `inputMap` and legacy render fields receive defaults |
 | Editor UI scale | Project `render.uiScale` and per-user editor UI scale are combined and applied at startup/every frame |
-| Input map editor | Editor Settings → Input Map captures physical keys, edits mouse/gamepad bindings, detects conflicts, and saves the project `inputMap` |
+| Input map editor | Editor Settings → Input Map captures physical keys, edits mouse/gamepad bindings, detects conflicts, and saves the project `inputMap`; page now uses responsive columns and explicit egui IDs |
+| Editor visual language | Consistent graphite/cyan tokens, shared panel headers, tabs, buttons, fields, empty states, and status pills; verified in a live Windows build |
 | Editor status bar | Project, modified state, mode, current tool, selection, adapter, and FPS are always visible when enabled |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
 | Editor viewport selection | Shared renderer camera and inverse projection; 8 px projected-hull tolerance; imported-mesh vertex bounds; click-versus-drag release handling |
@@ -92,7 +95,8 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Physics | Dynamic bodies, gravity, floor collision, friction, and restitution; no broad-phase or body-to-body contacts |
 | Materials | Base colour, metallic, roughness, emissive, and one base-colour texture |
 | Profiler | CPU frame timing and draw counters; no GPU timestamp queries |
-| Editor panels | Resizable and individually hideable; not true drag-docking or layout persistence yet |
+| Editor panels | Resizable and individually hideable; not true drag-docking or layout persistence yet. The redesigned visual system does not yet include a consistent icon set, full typography scale, or multiple workspaces |
+| Commands and shortcuts | Shortcuts remain scattered across viewport/UI code; no central command registry or command palette |
 | MCP assistant | No provider-specific AI assistant yet; connected MCP servers expose their real tool/resource/prompt names in the editor |
 | Asset pipeline | glTF geometry/base colour only; skins, animation, normal/ORM maps, and import reports absent |
 | Native file drops | Winit drop event path and state behaviour are covered; a synthetic Windows drag did not reach winit, so physical Explorer-to-editor drops remain unverified |
@@ -137,4 +141,7 @@ environment, shadow, or input code.
 - No Roblox or Blender export.
 - No signed Windows installer or packaged Linux/macOS application/release.
 - No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, or non-Vulkan verification result.
+- No i3-M370/legacy Intel integrated graphics detection, backend selection, graceful fallback, or
+  60 FPS result has been measured. Hardware tiers are defined in `docs/HARDWARE.md` but Tier A is
+  not claimed as verified.
 - No GPU timestamp profiling result is claimed.

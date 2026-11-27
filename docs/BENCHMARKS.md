@@ -38,7 +38,10 @@ Run on 2026-11-26 from
 | Triangles | 50,944 |
 
 This is a high-throughput discrete-GPU result, not a frame-rate target for a real window. The
-benchmark uses back-to-back offscreen submission and does not include swap-chain presentation.
+benchmark uses back-to-back offscreen submission and does not include swap-chain presentation. A
+live Godot 4.7.2 Compatibility run on the same machine selected OpenGL 3.3, which shows the
+reference engine can choose a legacy-style API there; it is not evidence that current CUBES/wgpu
+works on the i3-M370 target.
 
 The benchmark validates that the current environment, mesh, and shadow paths execute and complete on
 the selected adapter. It does not measure shadow quality, image quality, CPU gameplay cost, or
@@ -79,3 +82,7 @@ benchmark or performance claim.
 - Do not replace a missing or unrun configuration with an estimate.
 - Do not compare a vsynced window FPS directly with the offscreen throughput metric.
 - Re-run a current Pi/Linux result before making current ARM64 or Raspberry Pi performance claims.
+- The 60 FPS objective requires a separate representative scene run on the actual target hardware.
+  Record average FPS, 1% low FPS, p95 frame time, CPU/RAM/GPU usage where available, frame spikes,
+  startup time, output resolution, exact GPU/driver/OS, and the graphics backend selected. Until that
+  run exists, Tier A numbers remain unmeasured; do not infer them from this RTX 3060 Ti result.

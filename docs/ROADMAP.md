@@ -4,6 +4,24 @@ This roadmap prioritizes a coherent, testable creation workflow over a long list
 features. Items are moved only after implementation, validation, documentation, and a stable local
 milestone commit.
 
+## Milestone A/B — reference study and editor redesign (current)
+
+- [x] Obtain official Godot 4.7.2-stable release/source outside CUBES and verify the checksum/tag.
+- [x] Run the real Godot editor, inspect the 3D workspace, and study relevant source architecture.
+- [x] Publish `docs/GODOT_COMPARISON.md` with an honest feature matrix and adopted/rejected ideas.
+- [x] Establish `apps/vela-editor/src/design.rs` with shared tokens and reusable components.
+- [x] Apply the design system to toolbar, hierarchy, inspector, bottom panel, status bar, settings,
+  and Input Map page.
+- [x] Replace cramped fixed settings columns with computed responsive columns, add detail scrolling,
+  unique egui IDs, wrapped action buttons, grid-based analog editors, and clearer empty states.
+- [x] Verify the redesigned UI in a live Windows build with before/after captures.
+- [ ] Add a consistent icon set, full typography scale, and saved dock layouts.
+- [ ] Add a central command/shortcut registry and command palette.
+- [ ] Add true multi-selection, rename, and reparenting.
+
+**Acceptance:** live Windows screenshots, focused tests, full workspace validation, and honest
+documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
+
 ## Milestone 3 — reusable gameplay systems (in progress)
 
 ### Completed in the current increment

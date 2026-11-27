@@ -448,6 +448,10 @@ impl EditorState {
     }
 
     pub fn open_settings(&mut self) {
+        self.show_welcome = false;
+        self.show_help = false;
+        self.show_templates = false;
+        self.show_about = false;
         self.settings_draft = Some(self.preferences.clone());
         self.settings_search.clear();
         self.settings_tab = SettingsTab::default();
@@ -471,20 +475,23 @@ impl EditorState {
     }
 
     pub fn apply_settings(&mut self) {
+        let input_map = self.input_map_draft.clone();
+        if let Some(map) = input_map.as_ref()
+            && let Err(error) = map.validate()
+        {
+            self.input_validation = Some(error.to_string());
+            self.log(LogLevel::Error, format!("Input map was not saved: {error}"));
+            return;
+        }
         let Some(draft) = self.settings_draft.take() else {
             return;
         };
         if !self.apply_preferences(draft, true) {
             return;
         }
-        let Some(input_map) = self.input_map_draft.clone() else {
+        let Some(input_map) = input_map else {
             return;
         };
-        if let Err(error) = input_map.validate() {
-            self.input_validation = Some(error.to_string());
-            self.log(LogLevel::Error, format!("Input map was not saved: {error}"));
-            return;
-        }
         let Some(project) = self.project.as_mut() else {
             self.log(
                 LogLevel::Warning,
@@ -2256,6 +2263,37 @@ mod tests {
             jump.bindings[0],
             Binding::Button(ButtonBinding::Keyboard(KeyboardKey::new("KeyJ")))
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn invalid_input_map_apply_keeps_the_settings_draft_open() {
+        let root = drop_test_root("invalid-input-map");
+        let project_path = root.join("game");
+        let preferences_path = root.join("editor-preferences.json");
+        let mut state = EditorState {
+            preferences_path,
+            ..EditorState::default()
+        };
+        state.create_project(&project_path, "Input").unwrap();
+        state.open_settings();
+        let jump = state
+            .input_map_draft
+            .as_mut()
+            .unwrap()
+            .actions
+            .iter_mut()
+            .find(|action| action.name == "jump")
+            .unwrap();
+        jump.bindings
+            .push(Binding::Button(ButtonBinding::Keyboard(KeyboardKey::new(
+                "Space",
+            ))));
+
+        state.apply_settings();
+
+        assert!(state.settings_draft.is_some());
+        assert!(state.input_validation.is_some());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

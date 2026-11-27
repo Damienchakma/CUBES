@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-27:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (88 tests)
+cargo test --workspace --no-fail-fast                           PASS (90 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
@@ -37,7 +37,7 @@ rustc --version
 | Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene |
 | Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
 | Platform unit tests | `crates/vela-platform/src/lib.rs` | Quality policy for detected hardware classes |
-| Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project, settings Apply/Cancel/reset, recent projects, autosave gating, input-map capture/conflict/persistence |
+| Editor state and design tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs`, `apps/vela-editor/src/design.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project, settings Apply/Cancel/reset, invalid input-map Apply keeps the draft open, recent projects, autosave gating, input-map capture/conflict/persistence, semantic design colours |
 | Asset test | `crates/vela-assets/src/lib.rs` | Import copy, checksum, and collision-safe duplicate naming |
 | Desktop installer | `desktop/install-desktop-app.ps1` | Release build, per-user install, Desktop/Start-menu shortcuts |
 | Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
@@ -100,6 +100,9 @@ These checks complement, rather than replace, automated coverage.
     capability names. A failed command should show an error instead of connecting.
 18. Open Editor Settings → Input Map; capture a new physical key for an action, confirm a conflicting
     binding is rejected, reset defaults, and confirm Apply writes `inputMap` to `project.vela.json`.
+19. Confirm the redesigned shell uses one visual language: consistent toolbar buttons, panel
+    headings, tabs, search fields, empty states, and status pills. Open each settings page and the
+    Input Map page; confirm no clipping, overlap, or egui ID-collision warnings.
 
 Current desktop-app evidence on Windows: the release editor installed at
 `%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,
@@ -107,10 +110,13 @@ and the Desktop shortcut launched a responsive `CUBES Editor` window without a c
 
 Current MCP-client evidence: `crates/vela-mcp/tests/client_lifecycle.rs` spawns the real
 `vela-mcp` binary over stdio, performs a real initialize, discovers tools/resources/prompts, and
-disconnects cleanly. The Windows editor AI & MCP and Input Map pages were rendered in a live run;
-automated
-pointer clicks did not reliably target the Connect button, so that exact gesture is not claimed as
-manually verified.
+disconnects cleanly. The Windows editor AI & MCP page was rendered in a live run; automated pointer
+clicks did not reliably target the Connect button, so that exact gesture is not claimed as manually
+verified. The redesigned editor shell, settings window, and Input Map page were captured from a live
+Windows build: `cubes-ui-window2.png`, `cubes-settings-final.png`, and
+`cubes-inputmap-clean.png` in the temporary capture directory. The Input Map capture is clean; an
+intermediate capture exposed duplicate egui ScrollArea IDs, which were fixed with explicit
+`id_salt` values.
 
 Current selection-pass evidence on Windows: an approximately 5 px near miss selected the cube,
 empty space left it deselected, an orbit drag produced 136,379 changed viewport pixels but zero

@@ -122,6 +122,12 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
   Real stdio sessions perform initialize, capability discovery, status reporting, and bounded
   graceful shutdown on a background thread.
 - Live FPS, frame time, draw calls, triangles, instances, adapter information, and a status bar.
+- `apps/vela-editor/src/design.rs` provides shared design tokens/components; the shell, hierarchy,
+  inspector, bottom panel, settings window, and Input Map page use them. Settings uses a computed
+  sidebar/content layout, and Input Map uses computed action/detail columns with explicit egui
+  `id_salt` values. Live Windows captures confirm no clipping or overlap.
+- Official Godot 4.7.2-stable binary/source were obtained outside CUBES and inspected; see
+  `docs/GODOT_COMPARISON.md`.
 
 ### Runtime and input
 
@@ -270,15 +276,18 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 
 ## Next coherent milestone
 
-Continue **Milestone 4: editing and authoring** with per-user input overrides and layout persistence:
+Continue **Milestone A/B/C completion**, then the editing foundation:
 
-1. Add per-user binding overrides layered over project `inputMap`, with validation and reset.
-2. Add dockable panel layout persistence and a reset-layout command.
-3. Add permission-aware AI assistance on top of connected MCP tools with explicit user approval.
-4. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
+1. Add a central command/shortcut registry and versioned editor layout persistence.
+2. Add hierarchy multi-selection, rename, reparenting, deterministic ordering, and context menus.
+3. Define hardware tiers and a capability/backend report in code; investigate whether current wgpu
+   can select a compatible OpenGL/D3D path for the i3-M370 target before adding any renderer.
+4. Add per-user binding overrides layered over project `inputMap`, with validation and reset.
+5. Add permission-aware AI assistance on top of connected MCP tools with explicit user approval.
 
-Acceptance requires deterministic override/layout/security tests, a Windows manual pass, and honest
-documentation of supported transports and unverified platforms.
+Acceptance requires deterministic override/layout/security tests, a Windows manual pass, honest
+documentation of supported transports and unverified platforms, and no claim of Tier A support until
+the exact GPU/driver/OS and a representative-scene run have been recorded.
 
 ## Immediate instruction
 

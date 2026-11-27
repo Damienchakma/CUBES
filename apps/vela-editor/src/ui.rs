@@ -1,10 +1,10 @@
+use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
 use crate::state::{
     EditorModal, EditorState, GizmoAxis, GizmoDrag, InspectorTab, LogLevel, NewEntityKind,
     PlayMode, SettingsTab, TransformSnapshot, TransformTool,
 };
 use egui::{
-    Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Theme, Ui,
-    vec2,
+    Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::path::PathBuf;
@@ -18,14 +18,9 @@ use vela_scene::{
     WorldEnvironment,
 };
 
-const ACCENT: Color32 = Color32::from_rgb(70, 202, 214);
-const ACCENT_DARK: Color32 = Color32::from_rgb(38, 112, 124);
-const WARNING: Color32 = Color32::from_rgb(245, 177, 72);
-const ERROR: Color32 = Color32::from_rgb(244, 91, 103);
-
 pub fn show(root: &mut Ui, state: &mut EditorState) {
     let context = root.ctx().clone();
-    apply_theme(&context, state.dark_theme);
+    design::apply(&context, state.dark_theme);
     if state.play_mode == PlayMode::Editing {
         top_bar(root, state);
         if state.preferences.show_hierarchy {
@@ -55,42 +50,10 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     }
 }
 
-fn apply_theme(context: &Context, dark: bool) {
-    let theme = if dark { Theme::Dark } else { Theme::Light };
-    let mut style = (*context.style_of(theme)).clone();
-    if dark {
-        style.visuals.panel_fill = Color32::from_rgb(18, 23, 32);
-        style.visuals.window_fill = Color32::from_rgb(25, 31, 42);
-        style.visuals.extreme_bg_color = Color32::from_rgb(12, 16, 23);
-        style.visuals.faint_bg_color = Color32::from_rgb(27, 34, 46);
-        style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(28, 36, 48);
-        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(38, 48, 62);
-        style.visuals.widgets.hovered.bg_fill = ACCENT_DARK;
-        style.visuals.widgets.active.bg_fill = ACCENT_DARK;
-        style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(70, 202, 214, 70);
-        style.visuals.hyperlink_color = ACCENT;
-    } else {
-        style.visuals.panel_fill = Color32::from_rgb(237, 241, 246);
-        style.visuals.window_fill = Color32::from_rgb(250, 252, 255);
-        style.visuals.extreme_bg_color = Color32::from_rgb(220, 226, 234);
-        style.visuals.faint_bg_color = Color32::from_rgb(245, 247, 250);
-        style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(225, 231, 239);
-        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(211, 219, 229);
-        style.visuals.widgets.hovered.bg_fill = ACCENT;
-        style.visuals.widgets.active.bg_fill = ACCENT;
-        style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(24, 125, 145, 55);
-        style.visuals.hyperlink_color = Color32::from_rgb(20, 115, 135);
-    }
-    style.visuals.widgets.noninteractive.bg_stroke =
-        Stroke::new(1.0, style.visuals.widgets.noninteractive.fg_stroke.color);
-    context.set_style_of(theme, style);
-    context.set_theme(theme);
-}
-
 fn top_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("top_bar")
-        .exact_size(42.0)
-        .frame(Frame::new().inner_margin(8.0))
+        .exact_size(48.0)
+        .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.menu_button("File", |ui| {
@@ -197,58 +160,55 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                     TransformTool::Rotate,
                     TransformTool::Scale,
                 ] {
-                    if ui
-                        .selectable_label(state.transform_tool == tool, tool.as_str())
-                        .clicked()
-                    {
+                    if design::toolbar_button(
+                        ui,
+                        tool.as_str(),
+                        state.transform_tool == tool,
+                        true,
+                        "Transform mode",
+                    ) {
                         state.transform_tool = tool;
                     }
                 }
                 ui.separator();
-                if ui
-                    .add_enabled(state.can_undo(), egui::Button::new("Undo"))
-                    .clicked()
-                {
+                if design::toolbar_button(ui, "Undo", false, state.can_undo(), "Undo (Ctrl+Z)") {
                     state.undo();
                 }
-                if ui
-                    .add_enabled(state.can_redo(), egui::Button::new("Redo"))
-                    .clicked()
-                {
+                if design::toolbar_button(ui, "Redo", false, state.can_redo(), "Redo (Ctrl+Y)") {
                     state.redo();
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .button("MCP")
-                        .on_hover_text("Configure AI/MCP servers")
-                        .clicked()
-                    {
+                    if design::toolbar_button(ui, "MCP", false, true, "Configure AI/MCP servers") {
                         state.open_settings();
                         state.settings_tab = SettingsTab::Mcp;
                     }
-                    if ui.button("Stop").on_hover_text("Stop play mode").clicked() {
+                    if design::toolbar_button(
+                        ui,
+                        "Stop",
+                        false,
+                        state.play_mode != PlayMode::Editing,
+                        "Stop play mode",
+                    ) {
                         state.set_play_mode(PlayMode::Editing);
                     }
                     let play_label = match state.play_mode {
                         PlayMode::Playing => "Pause",
                         PlayMode::Paused | PlayMode::Editing => "Play",
                     };
-                    if ui
-                        .button(play_label)
-                        .on_hover_text("Play / resume")
-                        .clicked()
-                    {
+                    if design::toolbar_button(ui, play_label, false, true, "Play / resume") {
                         state.set_play_mode(match state.play_mode {
                             PlayMode::Playing => PlayMode::Paused,
                             _ => PlayMode::Playing,
                         });
                     }
-                    if ui
-                        .button(if state.dark_theme { "Light" } else { "Dark" })
-                        .on_hover_text("Toggle editor theme")
-                        .clicked()
-                    {
+                    if design::toolbar_button(
+                        ui,
+                        if state.dark_theme { "Light" } else { "Dark" },
+                        false,
+                        true,
+                        "Toggle editor theme",
+                    ) {
                         state.toggle_dark_theme();
                     }
                 });
@@ -260,17 +220,14 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::left("hierarchy")
         .resizable(true)
         .default_size(270.0)
-        .frame(Frame::new())
+        .frame(design::panel_frame())
         .show(root, |ui| {
-            ui.strong("Scene");
-            ui.horizontal(|ui| {
-                ui.label("Search");
-                ui.text_edit_singleline(&mut state.hierarchy_search);
-            });
-            ui.separator();
+            design::panel_heading(ui, "Scene", Some("hierarchy"));
+            design::search_field(ui, &mut state.hierarchy_search, "Filter objects...");
+            design::separator(ui);
 
             ui.horizontal(|ui| {
-                ui.label("Add");
+                ui.label(RichText::new("Add").weak());
                 egui::ComboBox::from_id_salt("add-entity")
                     .selected_text("Object")
                     .show_ui(ui, |ui| {
@@ -296,7 +253,11 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let rows = hierarchy_rows(state);
                 if rows.is_empty() {
-                    ui.label("No matching objects");
+                    design::empty_state(
+                        ui,
+                        "No objects found",
+                        "Add an object or clear the filter.",
+                    );
                 }
                 for row in rows {
                     ui.horizontal(|ui| {
@@ -388,39 +349,38 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::right("inspector")
         .resizable(true)
         .default_size(320.0)
-        .frame(Frame::new())
+        .frame(design::panel_frame())
         .show(root, |ui| {
+            design::panel_heading(ui, "Inspector", None);
             ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(state.inspector_tab == InspectorTab::Object, "Object")
-                    .clicked()
-                {
+                if design::tab_button(ui, "Object", state.inspector_tab == InspectorTab::Object) {
                     state.inspector_tab = InspectorTab::Object;
                 }
-                if ui
-                    .selectable_label(state.inspector_tab == InspectorTab::World, "World")
-                    .clicked()
-                {
+                if design::tab_button(ui, "World", state.inspector_tab == InspectorTab::World) {
                     state.inspector_tab = InspectorTab::World;
                 }
             });
-            ui.separator();
-            match state.inspector_tab {
-                InspectorTab::Object => object_inspector(ui, state),
-                InspectorTab::World => world_inspector(ui, state),
-            }
+            design::separator(ui);
+            egui::ScrollArea::vertical()
+                .id_salt("inspector-body-scroll")
+                .show(ui, |ui| match state.inspector_tab {
+                    InspectorTab::Object => object_inspector(ui, state),
+                    InspectorTab::World => world_inspector(ui, state),
+                });
         });
 }
 
 fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
     let Some(mut snapshot) = state.inspector_snapshot() else {
-        ui.centered_and_justified(|ui| {
-            ui.label("Select an object to inspect it");
-        });
+        design::empty_state(
+            ui,
+            "Nothing selected",
+            "Choose an object in the scene hierarchy.",
+        );
         return;
     };
 
-    ui.label("Entity");
+    design::panel_heading(ui, &snapshot.name.clone(), Some("entity"));
     let mut flags_changed = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new(snapshot.id.to_string()).weak());
@@ -666,6 +626,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
 }
 
 fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
+    design::panel_heading(ui, "World Environment", Some("scene"));
     let mut environment = state.environment_snapshot();
     let mut discrete_changed = false;
     let mut continuous_changed = false;
@@ -845,32 +806,26 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
         .resizable(true)
         .default_size(190.0)
         .min_size(100.0)
-        .frame(Frame::new())
+        .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(state.show_asset_browser, "Assets")
-                    .clicked()
-                {
+                if design::tab_button(ui, "Assets", state.show_asset_browser) {
                     state.show_asset_browser = true;
                     state.show_console = false;
                     state.show_profiler = false;
                 }
-                if ui.selectable_label(state.show_console, "Console").clicked() {
+                if design::tab_button(ui, "Console", state.show_console) {
                     state.show_asset_browser = false;
                     state.show_console = true;
                     state.show_profiler = false;
                 }
-                if ui
-                    .selectable_label(state.show_profiler, "Profiler")
-                    .clicked()
-                {
+                if design::tab_button(ui, "Profiler", state.show_profiler) {
                     state.show_asset_browser = false;
                     state.show_console = false;
                     state.show_profiler = true;
                 }
             });
-            ui.separator();
+            design::separator(ui);
             if state.show_asset_browser {
                 asset_browser(ui, state);
             } else if state.show_console {
@@ -882,11 +837,14 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
+    design::search_field(ui, &mut state.asset_search, "Filter assets...");
     ui.horizontal(|ui| {
-        ui.label("Search");
-        ui.text_edit_singleline(&mut state.asset_search);
-        ui.label("Import path");
-        ui.text_edit_singleline(&mut state.asset_import_path);
+        ui.label(RichText::new("Import").weak());
+        ui.add(
+            egui::TextEdit::singleline(&mut state.asset_import_path)
+                .hint_text("Path to file...")
+                .desired_width((ui.available_width() - 72.0).max(80.0)),
+        );
         if ui.button("Import").clicked() {
             let source = std::path::PathBuf::from(&state.asset_import_path);
             match state.import_asset(&source) {
@@ -895,11 +853,15 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
             }
         }
     });
-    ui.separator();
+    design::separator(ui);
     egui::ScrollArea::vertical().show(ui, |ui| {
         let files = state.asset_files();
         if files.is_empty() {
-            ui.label("Drop files into the editor or use Import to add assets.");
+            design::empty_state(
+                ui,
+                "No assets yet",
+                "Drop a file into the editor or use Import to add one.",
+            );
         }
         let query = state.asset_search.to_ascii_lowercase();
         for file in files {
@@ -936,7 +898,7 @@ fn console(ui: &mut Ui, state: &mut EditorState) {
         .stick_to_bottom(true)
         .show(ui, |ui| {
             if state.logs.is_empty() {
-                ui.label("Console is ready");
+                design::empty_state(ui, "Console is clear", "Editor events appear here.");
             }
             for entry in &state.logs {
                 let color = match entry.level {
@@ -1318,16 +1280,17 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                     .unwrap_or("No project");
                 ui.label(RichText::new(project).strong().small());
                 if state.dirty {
-                    ui.label(RichText::new("modified").color(WARNING).small());
+                    design::status_pill(ui, "modified", WARNING);
                 }
-                ui.separator();
-                ui.label(
-                    RichText::new(match state.play_mode {
+                design::separator(ui);
+                design::status_pill(
+                    ui,
+                    match state.play_mode {
                         PlayMode::Editing => "Editing",
                         PlayMode::Playing => "Playing",
                         PlayMode::Paused => "Paused",
-                    })
-                    .small(),
+                    },
+                    ACCENT,
                 );
                 ui.label(RichText::new(state.transform_tool.as_str()).small());
                 if let Some(id) = state.selected {
@@ -1341,13 +1304,22 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if !state.graphics_backend.is_empty() {
-                        ui.label(RichText::new(&state.graphics_backend).weak().small());
-                        ui.separator();
+                        ui.add(
+                            egui::Label::new(RichText::new(&state.graphics_backend).weak().small())
+                                .truncate(),
+                        )
+                        .on_hover_text(&state.graphics_backend);
+                        design::separator(ui);
                     }
-                    ui.label(
-                        RichText::new(format!("{:.0} FPS", state.performance.frames_per_second))
-                            .small(),
-                    );
+                    let fps = state.performance.frames_per_second;
+                    let fps_color = if fps >= 55.0 {
+                        SUCCESS
+                    } else if fps >= 30.0 {
+                        WARNING
+                    } else {
+                        ERROR
+                    };
+                    design::status_pill(ui, &format!("{fps:.0} FPS"), fps_color);
                 });
             });
         });
@@ -1366,45 +1338,73 @@ fn settings_window(context: &Context, state: &mut EditorState) {
     let response = egui::Window::new("Editor Settings")
         .collapsible(false)
         .resizable(true)
-        .default_size(egui::vec2(680.0, 460.0))
+        .default_size(egui::vec2(920.0, 640.0))
+        .min_size(egui::vec2(520.0, 380.0))
         .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(context, |ui| {
-            ui.set_min_width(560.0);
-            ui.horizontal(|ui| {
-                ui.label("Search");
-                ui.text_edit_singleline(&mut search);
-            });
-            ui.separator();
+            design::panel_heading(
+                ui,
+                "Editor settings",
+                Some("Personal preferences and project configuration"),
+            );
+            design::search_field(ui, &mut search, "Search settings...");
+            design::separator(ui);
+
+            let available = ui.available_width();
+            let sidebar_width = (available * 0.22).clamp(140.0, 176.0);
+            let content_width = (available - sidebar_width - design::SPACING_MD).max(280.0);
+            let body_height = (ui.available_height() - 64.0).max(240.0);
+
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(120.0);
-                    for (value, label) in [
-                        (SettingsTab::Appearance, "Appearance"),
-                        (SettingsTab::Interface, "Interface"),
-                        (SettingsTab::Project, "Project"),
-                        (SettingsTab::Input, "Input Map"),
-                        (SettingsTab::Mcp, "AI & MCP"),
-                    ] {
-                        if ui.selectable_label(tab == value, label).clicked() {
-                            tab = value;
-                        }
-                    }
-                });
-                ui.separator();
-                ui.vertical(|ui| {
-                    ui.set_width(480.0);
-                    match tab {
-                        SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
-                        SettingsTab::Interface => interface_settings(ui, &mut draft, &search),
-                        SettingsTab::Project => project_settings(ui, state, &mut draft, &search),
-                        SettingsTab::Input => input_settings(ui, state, &search),
-                        SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
-                    }
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(sidebar_width, body_height),
+                    egui::Layout::top_down(Align::LEFT),
+                    |ui| {
+                        design::surface_frame(state.dark_theme).show(ui, |ui| {
+                            for (value, label) in [
+                                (SettingsTab::Appearance, "Appearance"),
+                                (SettingsTab::Interface, "Interface"),
+                                (SettingsTab::Project, "Project"),
+                                (SettingsTab::Input, "Input Map"),
+                                (SettingsTab::Mcp, "AI & MCP"),
+                            ] {
+                                if design::tab_button(ui, label, tab == value) {
+                                    tab = value;
+                                }
+                            }
+                            ui.add_space((sidebar_width - ui.min_rect().width()).max(0.0));
+                        });
+                    },
+                );
+
+                ui.add_space(design::SPACING_MD);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(content_width, body_height),
+                    egui::Layout::top_down(Align::LEFT),
+                    |ui| {
+                        design::surface_frame(state.dark_theme).show(ui, |ui| {
+                            match tab {
+                                SettingsTab::Appearance => {
+                                    appearance_settings(ui, &mut draft, &search)
+                                }
+                                SettingsTab::Interface => {
+                                    interface_settings(ui, &mut draft, &search)
+                                }
+                                SettingsTab::Project => {
+                                    project_settings(ui, state, &mut draft, &search)
+                                }
+                                SettingsTab::Input => input_settings(ui, state, &search),
+                                SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
+                            }
+                            ui.add_space((content_width - ui.min_rect().width()).max(0.0));
+                        });
+                    },
+                );
             });
-            ui.separator();
+
+            design::separator(ui);
             ui.horizontal(|ui| {
-                if ui.button("Reset to defaults").clicked() {
+                if ui.button("Reset preferences").clicked() {
                     reset = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -1441,28 +1441,36 @@ fn setting_visible(query: &str, labels: &[&str]) -> bool {
 }
 
 fn appearance_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, query: &str) {
-    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-        if setting_visible(query, &["theme", "dark", "light", "appearance"]) {
-            ui.checkbox(&mut draft.dark_theme, "Dark theme")
-                .on_hover_text("Choose the editor colour theme. Applied when you press Apply.");
-        }
-        if setting_visible(query, &["ui scale", "interface scale", "zoom"]) {
-            ui.horizontal(|ui| {
-                ui.label("UI scale").on_hover_text("Scales editor text and controls independently from the project's render UI scale.");
-                ui.add(
-                    egui::Slider::new(&mut draft.ui_scale, 0.5..=3.0)
-                        .suffix("x")
-                        .show_value(true),
-                );
-            });
-        }
-    });
+    egui::ScrollArea::vertical()
+        .max_height(480.0)
+        .show(ui, |ui| {
+            if setting_visible(query, &["theme", "dark", "light", "appearance"]) {
+                design::section(ui, "appearance-theme", "Theme", |ui| {
+                    ui.checkbox(&mut draft.dark_theme, "Dark theme")
+                        .on_hover_text(
+                            "Choose the editor colour theme. Applied when you press Apply.",
+                        );
+                });
+            }
+            if setting_visible(query, &["ui scale", "interface scale", "zoom"]) {
+                design::section(ui, "appearance-scale", "Display", |ui| {
+                    design::labelled_field(ui, "UI scale", |ui| {
+                        ui.add(
+                            egui::Slider::new(&mut draft.ui_scale, 0.5..=3.0)
+                                .suffix("x")
+                                .show_value(true),
+                        )
+                    });
+                });
+            }
+        });
 }
 
 fn interface_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, query: &str) {
     egui::ScrollArea::vertical()
-        .max_height(320.0)
+        .max_height(480.0)
         .show(ui, |ui| {
+            design::section(ui, "interface-panels", "Panels", |ui| {
             for (value, label, description) in [
                 (
                     &mut draft.show_hierarchy,
@@ -1489,6 +1497,7 @@ fn interface_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, que
                     ui.checkbox(value, label).on_hover_text(description);
                 }
             }
+            });
         });
 }
 
@@ -1499,165 +1508,235 @@ fn project_settings(
     query: &str,
 ) {
     egui::ScrollArea::vertical()
-        .max_height(320.0)
+        .max_height(480.0)
         .show(ui, |ui| {
             if setting_visible(query, &["autosave", "backup", "save"]) {
-                ui.checkbox(&mut draft.autosave_enabled, "Autosave dirty scene")
-                    .on_hover_text(
-                        "Periodically save the open scene while editing. Manual saves still work.",
-                    );
-                ui.horizontal(|ui| {
-                    ui.label("Interval")
-                        .on_hover_text("Minimum seconds between autosaves.");
-                    ui.add(
-                        egui::DragValue::new(&mut draft.autosave_interval_seconds)
-                            .range(10..=3600)
-                            .suffix(" s"),
-                    );
+                design::section(ui, "project-autosave", "Autosave", |ui| {
+                    ui.checkbox(&mut draft.autosave_enabled, "Autosave dirty scene")
+                        .on_hover_text(
+                            "Periodically save the open scene while editing. Manual saves still work.",
+                        );
+                    design::labelled_field(ui, "Interval", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut draft.autosave_interval_seconds)
+                                .range(10..=3600)
+                                .suffix(" s"),
+                        )
+                    });
                 });
             }
             if setting_visible(query, &["recent projects", "project history"]) {
-                ui.separator();
-                ui.label(format!(
-                    "{} recent project(s) remembered",
-                    draft.recent_projects.len()
-                ));
-                if ui.button("Clear recent projects").clicked() {
-                    draft.clear_recent_projects();
-                }
-                ui.label(
-                    RichText::new(
-                        "Recent projects are per-user editor preferences, not project data.",
-                    )
-                    .weak()
-                    .small(),
-                );
+                design::section(ui, "project-recent", "Recent projects", |ui| {
+                    ui.label(format!(
+                        "{} recent project(s) remembered",
+                        draft.recent_projects.len()
+                    ));
+                    if ui.button("Clear recent projects").clicked() {
+                        draft.clear_recent_projects();
+                    }
+                    ui.label(
+                        RichText::new(
+                            "Recent projects are per-user editor preferences, not project data.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                });
             }
             if setting_visible(query, &["current project", "main scene"]) {
-                ui.separator();
-                match &state.project {
-                    Some(project) => {
-                        ui.label(format!("Current project: {}", project.manifest().name));
-                        ui.label(
-                            RichText::new(project.paths().root().display().to_string())
+                design::section(ui, "project-current", "Current project", |ui| {
+                    match &state.project {
+                        Some(project) => {
+                            ui.label(format!("Current project: {}", project.manifest().name));
+                            ui.label(
+                                RichText::new(project.paths().root().display().to_string())
+                                    .weak()
+                                    .small(),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "Main scene: {}",
+                                    project.manifest().main_scene.display()
+                                ))
                                 .weak()
                                 .small(),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "Main scene: {}",
-                                project.manifest().main_scene.display()
-                            ))
-                            .weak()
-                            .small(),
-                        );
+                            );
+                        }
+                        None => {
+                            design::empty_state(ui, "No project open", "Create or open a project.");
+                        }
                     }
-                    None => {
-                        ui.label(RichText::new("No project is open.").weak());
-                    }
-                }
+                });
             }
         });
 }
 
 fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
     let Some(mut map) = state.input_map_draft.take() else {
-        ui.label(RichText::new("Open a project to edit its input map.").weak());
+        design::empty_state(
+            ui,
+            "No project open",
+            "Open a project to edit its input map.",
+        );
         return;
     };
 
+    design::panel_heading(ui, "Input Map", Some("project data"));
     ui.label(
         RichText::new(
-            "Input actions are project data. Changes are validated for conflicts and saved with \
-             Apply; Capture uses the next physical key press.",
+            "Changes are validated for conflicts and saved with Apply. Capture uses the next \
+             physical key press.",
         )
         .weak()
         .small(),
     );
+    design::separator(ui);
+
     if state.input_capture {
-        ui.label(RichText::new("Press a key now...").color(WARNING).strong());
+        design::status_pill(ui, "Press a key now...", WARNING);
         if ui.button("Cancel capture").clicked() {
             state.input_capture = false;
         }
     }
     if let Some(error) = &state.input_validation {
-        ui.label(RichText::new(error).color(ERROR));
+        design::status_pill(ui, error, ERROR);
     }
 
     let mut reset = false;
+    let available = ui.available_width();
+    let panel_height = (ui.available_height() - 56.0).max(200.0);
+    let list_width = (available * 0.32).clamp(140.0, 220.0);
+    let detail_width = (available - list_width - design::SPACING_MD).max(240.0);
+
     ui.horizontal_top(|ui| {
-        ui.set_width(150.0);
-        egui::ScrollArea::vertical()
-            .max_height(280.0)
-            .show(ui, |ui| {
-                for (index, action) in map.actions.iter().enumerate() {
-                    if !setting_visible(query, &[&action.name, "input", "action"]) {
-                        continue;
-                    }
-                    if ui
-                        .selectable_label(state.input_action_index == index, &action.name)
-                        .clicked()
-                    {
-                        state.input_action_index = index;
-                        state.input_binding_index = 0;
-                        state.input_validation = None;
-                        state.input_capture = false;
-                    }
-                }
-            });
-        ui.separator();
         ui.vertical(|ui| {
-            ui.set_width(300.0);
-            let action_index = state
-                .input_action_index
-                .min(map.actions.len().saturating_sub(1));
-            let Some(action) = map.actions.get_mut(action_index) else {
-                ui.label("No actions");
-                return;
-            };
-            ui.label(format!("Action: {}", action.name));
-            ui.label(format!("Kind: {:?}", action.kind));
-            ui.horizontal(|ui| {
-                ui.label("Deadzone");
-                ui.add(egui::Slider::new(&mut action.deadzone, 0.0..=1.0));
+            ui.set_width(list_width);
+            ui.set_height(panel_height);
+            design::surface_frame(state.dark_theme).show(ui, |ui| {
+                ui.label(RichText::new("Actions").strong());
+                egui::ScrollArea::vertical()
+                    .id_salt("input-actions-scroll")
+                    .max_height((panel_height - 32.0).max(120.0))
+                    .show(ui, |ui| {
+                        if !map.actions.iter().any(|action| {
+                            setting_visible(query, &[&action.name, "input", "action"])
+                        }) {
+                            design::empty_state(ui, "No matching actions", "Clear the search.");
+                        }
+                        for (index, action) in map.actions.iter().enumerate() {
+                            if !setting_visible(query, &[&action.name, "input", "action"]) {
+                                continue;
+                            }
+                            if ui
+                                .selectable_label(state.input_action_index == index, &action.name)
+                                .clicked()
+                            {
+                                state.input_action_index = index;
+                                state.input_binding_index = 0;
+                                state.input_validation = None;
+                                state.input_capture = false;
+                            }
+                        }
+                    });
             });
-            ui.horizontal(|ui| {
-                ui.label("Sensitivity");
-                ui.add(egui::Slider::new(&mut action.sensitivity, 0.01..=8.0));
+        });
+
+        ui.add_space(design::SPACING_MD);
+        ui.vertical(|ui| {
+            ui.set_width(detail_width);
+            design::surface_frame(state.dark_theme).show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("input-detail-scroll")
+                    .max_height((panel_height - 32.0).max(160.0))
+                    .show(ui, |ui| {
+                        let action_index = state
+                            .input_action_index
+                            .min(map.actions.len().saturating_sub(1));
+                        let Some(action) = map.actions.get_mut(action_index) else {
+                            design::empty_state(
+                                ui,
+                                "No actions",
+                                "Reset defaults to restore actions.",
+                            );
+                            return;
+                        };
+                        ui.label(RichText::new(&action.name).strong().size(14.0));
+                        ui.label(RichText::new(format!("{:?}", action.kind)).weak().small());
+                        design::separator(ui);
+                        design::labelled_field(ui, "Deadzone", |ui| {
+                            ui.add(egui::Slider::new(&mut action.deadzone, 0.0..=1.0))
+                        });
+                        design::labelled_field(ui, "Sensitivity", |ui| {
+                            ui.add(egui::Slider::new(&mut action.sensitivity, 0.01..=8.0))
+                        });
+                        design::separator(ui);
+                        ui.label(RichText::new("Bindings").strong());
+                        let binding_index = state
+                            .input_binding_index
+                            .min(action.bindings.len().saturating_sub(1));
+                        egui::ScrollArea::vertical()
+                            .id_salt("input-bindings-scroll")
+                            .max_height(104.0)
+                            .show(ui, |ui| {
+                                if action.bindings.is_empty() {
+                                    design::empty_state(
+                                        ui,
+                                        "No bindings",
+                                        "Restore input defaults to add bindings.",
+                                    );
+                                }
+                                for (index, binding) in action.bindings.iter().enumerate() {
+                                    if ui
+                                        .selectable_label(
+                                            binding_index == index,
+                                            binding_label(binding),
+                                        )
+                                        .clicked()
+                                    {
+                                        state.input_binding_index = index;
+                                        state.input_capture = false;
+                                    }
+                                }
+                            });
+                        let selected_binding = action.bindings.get(binding_index).cloned();
+                        let action_name = action.name.clone();
+                        let has_bindings = !action.bindings.is_empty();
+                        let can_capture =
+                            selected_binding.as_ref().is_some_and(is_keyboard_binding);
+                        design::separator(ui);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(can_capture, egui::Button::new("Capture key"))
+                                .on_hover_text(if can_capture {
+                                    "Press the next physical keyboard key"
+                                } else {
+                                    "Capture only replaces keyboard bindings"
+                                })
+                                .clicked()
+                            {
+                                state.input_capture = true;
+                                state.input_validation = None;
+                            }
+                            if ui
+                                .add_enabled(has_bindings, egui::Button::new("Remove"))
+                                .clicked()
+                            {
+                                let result = map.remove_binding(&action_name, binding_index);
+                                state.input_validation =
+                                    result.err().map(|error| error.to_string());
+                                state.input_binding_index =
+                                    state.input_binding_index.saturating_sub(1);
+                            }
+                            if ui.button("Restore defaults").clicked() {
+                                reset = true;
+                            }
+                        });
+                        if let Some(binding) = selected_binding {
+                            design::separator(ui);
+                            input_binding_editor(ui, &mut map, state, &binding);
+                        }
+                    });
             });
-            ui.separator();
-            ui.label("Bindings");
-            let binding_index = state
-                .input_binding_index
-                .min(action.bindings.len().saturating_sub(1));
-            for (index, binding) in action.bindings.iter().enumerate() {
-                if ui
-                    .selectable_label(binding_index == index, binding_label(binding))
-                    .clicked()
-                {
-                    state.input_binding_index = index;
-                    state.input_capture = false;
-                }
-            }
-            let selected_binding = action.bindings.get(binding_index).cloned();
-            let action_name = action.name.clone();
-            ui.horizontal(|ui| {
-                if ui.button("Capture key").clicked() {
-                    state.input_capture = true;
-                    state.input_validation = None;
-                }
-                if ui.button("Remove binding").clicked() {
-                    let result = map.remove_binding(&action_name, binding_index);
-                    state.input_validation = result.err().map(|error| error.to_string());
-                    state.input_binding_index = state.input_binding_index.saturating_sub(1);
-                }
-                if ui.button("Reset defaults").clicked() {
-                    reset = true;
-                }
-            });
-            if let Some(binding) = selected_binding {
-                input_binding_editor(ui, &mut map, state, &binding);
-            }
         });
     });
     if reset {
@@ -1668,6 +1747,13 @@ fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
         state.input_capture = false;
     }
     state.input_map_draft = Some(map);
+}
+
+fn is_keyboard_binding(binding: &Binding) -> bool {
+    matches!(
+        binding,
+        Binding::Button(ButtonBinding::Keyboard(_)) | Binding::Axis(AxisBinding::Keyboard { .. })
+    )
 }
 
 fn binding_label(binding: &Binding) -> String {
@@ -1775,29 +1861,40 @@ fn input_binding_editor(
             let mut target = *target;
             let mut invert = *invert;
             let mut scale = *scale;
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("input-gamepad-axis")
-                    .selected_text(format!("{axis:?}"))
-                    .show_ui(ui, |ui| {
-                        for option in [
-                            GamepadAxis::LeftX,
-                            GamepadAxis::LeftY,
-                            GamepadAxis::RightX,
-                            GamepadAxis::RightY,
-                        ] {
-                            ui.selectable_value(&mut axis, option, format!("{option:?}"));
-                        }
-                    });
-                egui::ComboBox::from_id_salt("input-axis-target")
-                    .selected_text(format!("{target:?}"))
-                    .show_ui(ui, |ui| {
-                        for option in [AxisTarget::X, AxisTarget::Y] {
-                            ui.selectable_value(&mut target, option, format!("{option:?}"));
-                        }
-                    });
-                ui.checkbox(&mut invert, "Invert");
-                ui.add(egui::DragValue::new(&mut scale).range(0.01..=8.0));
-            });
+            egui::Grid::new("input-gamepad-grid")
+                .num_columns(2)
+                .spacing([design::SPACING_MD, design::SPACING_XS])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Axis").weak());
+                    egui::ComboBox::from_id_salt("input-gamepad-axis")
+                        .selected_text(format!("{axis:?}"))
+                        .show_ui(ui, |ui| {
+                            for option in [
+                                GamepadAxis::LeftX,
+                                GamepadAxis::LeftY,
+                                GamepadAxis::RightX,
+                                GamepadAxis::RightY,
+                            ] {
+                                ui.selectable_value(&mut axis, option, format!("{option:?}"));
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(RichText::new("Target").weak());
+                    egui::ComboBox::from_id_salt("input-axis-target")
+                        .selected_text(format!("{target:?}"))
+                        .show_ui(ui, |ui| {
+                            for option in [AxisTarget::X, AxisTarget::Y] {
+                                ui.selectable_value(&mut target, option, format!("{option:?}"));
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(RichText::new("Invert").weak());
+                    ui.checkbox(&mut invert, "");
+                    ui.end_row();
+                    ui.label(RichText::new("Scale").weak());
+                    ui.add(egui::DragValue::new(&mut scale).range(0.01..=8.0));
+                    ui.end_row();
+                });
             let candidate = Binding::Axis(AxisBinding::Gamepad {
                 axis,
                 target,
@@ -1818,24 +1915,35 @@ fn input_binding_editor(
             let mut target = *target;
             let mut invert = *invert;
             let mut scale = *scale;
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("input-mouse-axis")
-                    .selected_text(format!("{axis:?}"))
-                    .show_ui(ui, |ui| {
-                        for option in [MouseAxis::Horizontal, MouseAxis::Vertical] {
-                            ui.selectable_value(&mut axis, option, format!("{option:?}"));
-                        }
-                    });
-                egui::ComboBox::from_id_salt("input-delta-target")
-                    .selected_text(format!("{target:?}"))
-                    .show_ui(ui, |ui| {
-                        for option in [AxisTarget::X, AxisTarget::Y] {
-                            ui.selectable_value(&mut target, option, format!("{option:?}"));
-                        }
-                    });
-                ui.checkbox(&mut invert, "Invert");
-                ui.add(egui::DragValue::new(&mut scale).range(0.001..=1.0));
-            });
+            egui::Grid::new("input-mouse-delta-grid")
+                .num_columns(2)
+                .spacing([design::SPACING_MD, design::SPACING_XS])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Axis").weak());
+                    egui::ComboBox::from_id_salt("input-mouse-axis")
+                        .selected_text(format!("{axis:?}"))
+                        .show_ui(ui, |ui| {
+                            for option in [MouseAxis::Horizontal, MouseAxis::Vertical] {
+                                ui.selectable_value(&mut axis, option, format!("{option:?}"));
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(RichText::new("Target").weak());
+                    egui::ComboBox::from_id_salt("input-delta-target")
+                        .selected_text(format!("{target:?}"))
+                        .show_ui(ui, |ui| {
+                            for option in [AxisTarget::X, AxisTarget::Y] {
+                                ui.selectable_value(&mut target, option, format!("{option:?}"));
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(RichText::new("Invert").weak());
+                    ui.checkbox(&mut invert, "");
+                    ui.end_row();
+                    ui.label(RichText::new("Scale").weak());
+                    ui.add(egui::DragValue::new(&mut scale).range(0.001..=1.0));
+                    ui.end_row();
+                });
             let candidate = Binding::Delta(vela_input::DeltaBinding::Mouse {
                 axis,
                 target,
@@ -1856,7 +1964,7 @@ fn mcp_settings(
     query: &str,
 ) {
     egui::ScrollArea::vertical()
-        .max_height(320.0)
+        .max_height(480.0)
         .show(ui, |ui| {
             ui.label(
                 RichText::new(

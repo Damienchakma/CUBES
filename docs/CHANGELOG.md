@@ -7,6 +7,13 @@ milestone validation rather than a stable release.
 
 ### Added
 
+- Official Godot 4.7.2-stable reference study with source/architectural comparison, live editor
+  inspection, and an honest CUBES feature matrix in `docs/GODOT_COMPARISON.md`.
+- Reusable CUBES editor design system with shared tokens, typography, panels, sections, fields,
+  tabs, buttons, status pills, and empty states; applied to the shell, hierarchy, inspector, bottom
+  panel, settings, and Input Map page.
+- Responsive 920×640 settings layout with a 176 px category sidebar and computed content column;
+  the Input Map page now uses computed action/detail columns and explicit egui ScrollArea IDs.
 - Versioned per-user editor preferences with atomic JSON writes, safe defaults, validation, and
   future-schema fallback.
 - Per-user MCP server registry with validated stdio configuration, explicit trust gating, and no
@@ -71,6 +78,9 @@ milestone validation rather than a stable release.
 
 ### Fixed
 
+- Cramped and overlapping settings/Input Map layout: fixed-width nested columns were replaced with
+  computed responsive columns, and duplicate egui ScrollArea IDs no longer produce red layout
+  warnings in a live run.
 - Windows path handling in `vela-assets` no longer assumes POSIX path separators.
 - Legacy scenes without an explicit environment preserve their camera clear-colour look until the
   environment is edited.
@@ -96,7 +106,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 88 tests.
+- `cargo test --workspace --no-fail-fast` passed with 90 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -117,8 +127,12 @@ milestone validation rather than a stable release.
   drops are not claimed as physically verified in this milestone.
 - The rebuilt Windows editor was launched with a real project; File → Editor settings opened the new
   settings window with its category list and controls rendered, the AI & MCP page rendered its
-  registry form, and the Input Map page rendered the project's actions and bindings. Apply/Cancel, persistence, autosave gating, and recent-project recording are covered
-  by deterministic tests.
+  registry form, and the Input Map page rendered the project's actions and bindings. Live captures
+  confirmed the redesigned shell, settings window, and Input Map page have no clipping or overlap;
+  an intermediate egui duplicate-ScrollArea-ID warning was fixed with explicit IDs. Apply/Cancel,
+  persistence, autosave gating, and recent-project recording are covered by deterministic tests.
+- Official Godot 4.7.2-stable was downloaded, checksum-verified, launched, and inspected alongside
+  its source; findings are documented in `docs/GODOT_COMPARISON.md`.
 - MCP client lifecycle is verified by an integration test that spawns the real `vela-mcp` binary,
   completes initialize, discovers tools/resources/prompts, and disconnects; automated UI clicking of
   the Connect button did not produce a reliable Windows pointer target in this environment, so that
@@ -135,13 +149,15 @@ milestone validation rather than a stable release.
 - No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
   coverage, and `.gltf` external dependencies still need separate imports.
 - Editor preferences are per-user only; there is no full project settings editor, editor layout
-  persistence, or backup-count policy yet. Per-user gameplay binding overrides are also absent.
+  persistence, command palette, icon set, multiple workspaces, or backup-count policy yet. Per-user
+  gameplay binding overrides are also absent.
 - First-person translation has no capsule, gravity, or world collision.
 - Input rebinding captures physical keyboard keys and edits stored mouse/gamepad bindings; live
   gamepad capture was not hardware-verified.
 - Internal/dynamic render-scale and related output-quality project fields are reserved and not
   applied by the current renderer.
 - Linux, macOS, Raspberry Pi, ARM64, OpenGL, and packaging remain unverified on the current tree.
+  The i3-M370/legacy Intel target has no hardware or graphics-API result yet.
 - See [STATUS.md](STATUS.md) for the full limitation list.
 
 ## [0.1.0-dev] — Initial CUBES baseline
