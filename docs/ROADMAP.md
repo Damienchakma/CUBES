@@ -22,6 +22,8 @@ milestone commit.
   click-versus-drag handling.
 - [x] Windows manual selection pass covering empty space, hierarchy selection, gizmo dragging,
   orbit, and pan; wheel-zoom math remains automated-only evidence.
+- [x] Native editor file drops with project-local asset copies, GLB/GLTF scene instances, duplicate
+  naming, and explicit unsupported-file errors.
 
 ### Next slice — player movement and collision
 

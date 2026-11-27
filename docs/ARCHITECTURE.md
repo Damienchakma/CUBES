@@ -151,7 +151,9 @@ as the scene representation.
 `vela-renderer::load_gltf_mesh` imports the first usable glTF 2.0 primitive, bakes the first node
 transform into vertices, and returns geometry, base colour, and an optional decoded texture.
 `SceneRenderer::load_asset_mesh` and `load_texture` upload project-relative GPU resources.
-Untextured batches use a white default texture.
+Untextured batches use a white default texture. The editor receives Winit `DroppedFile` events,
+routes them through `EditorState`, copies supported files into the project's `assets/` directory
+with collision-safe names, and creates scene mesh entities for `.glb`/`.gltf` drops.
 
 glTF skins, animation tracks, normal/ORM maps, texture compression, FBX, and formal import reports
 are not implemented.

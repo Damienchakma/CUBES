@@ -84,9 +84,12 @@ yet.
 
 ## 4. Import an asset
 
-Type an absolute file path into the editor's Assets → Import path field and press Import. Supported
-extensions are `png`, `jpg`, `jpeg`, `webp`, `ktx2`, `gltf`, `glb`, `obj`, `wav`, `ogg`, `mp3`,
-`velascene`, and `lua`. The file is checksummed and copied into `assets/`.
+Drag files into an open project editor, or type an absolute file path into Assets → Import path and
+press Import. Supported extensions are `png`, `jpg`, `jpeg`, `webp`, `ktx2`, `gltf`, `glb`, `obj`,
+`wav`, `ogg`, `mp3`, `velascene`, and `lua`. Files are checksummed and copied into `assets/`; a
+repeated name gets a numeric suffix instead of overwriting the existing asset. Dropped `.glb` and
+`.gltf` files also create a selected scene entity; other supported assets only appear in the Assets
+browser. Unsupported drops are reported in the Console.
 
 For `gltf` and `glb`, the first mesh primitive is loaded to the GPU and rendered. Importing a model
 while an object is selected assigns the new asset to that object's Mesh component. You can also type

@@ -1,7 +1,7 @@
 //! Asynchronous asset import and dependency tracking.
 
 use sha2::Digest;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,10 +82,45 @@ pub fn import_asset_into(
         return Err(AssetError::InvalidName(name.to_owned()));
     }
     std::fs::create_dir_all(destination_dir)?;
-    let destination = destination_dir.join(name);
+    let destination = unique_destination(destination_dir, name)?;
     std::fs::copy(source, &destination)?;
     asset.imported_path = destination.display().to_string();
     Ok(asset)
+}
+
+/// Returns a free sibling path so repeated drops never overwrite an existing project asset.
+fn unique_destination(destination_dir: &Path, name: &str) -> Result<PathBuf, AssetError> {
+    let path = Path::new(name);
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or(name);
+    let extension = path.extension().and_then(|value| value.to_str());
+    let candidate = destination_dir.join(name);
+    if !path_taken(&candidate) {
+        return Ok(candidate);
+    }
+    for index in 2..10_000 {
+        let file_name = match extension {
+            Some(extension) => format!("{stem} ({index}).{extension}"),
+            None => format!("{stem} ({index})"),
+        };
+        let candidate = destination_dir.join(file_name);
+        if !path_taken(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!("no free import name for {name}"),
+    )
+    .into())
+}
+
+/// Uses metadata rather than `exists` so a dangling symlink cannot redirect a copy outside
+/// the project.
+fn path_taken(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
 }
 
 #[cfg(test)]
@@ -118,6 +153,44 @@ mod tests {
                 .unwrap()
                 .checksum,
             asset.checksum
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn import_does_not_overwrite_an_existing_asset_name() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-assets-dupe-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join("source")).unwrap();
+        let source = root.join("source/model.glb");
+        std::fs::write(&source, b"first").unwrap();
+
+        let first = import_asset_into(&source, &root.join("assets")).unwrap();
+        std::fs::write(&source, b"second").unwrap();
+        let second = import_asset_into(&source, &root.join("assets")).unwrap();
+
+        assert_eq!(
+            PathBuf::from(first.imported_path),
+            root.join("assets/model.glb")
+        );
+        assert_eq!(
+            PathBuf::from(second.imported_path),
+            root.join("assets/model (2).glb")
+        );
+        assert_eq!(
+            std::fs::read(root.join("assets/model.glb")).unwrap(),
+            b"first"
+        );
+        assert_eq!(
+            std::fs::read(root.join("assets/model (2).glb")).unwrap(),
+            b"second"
         );
 
         std::fs::remove_dir_all(root).unwrap();

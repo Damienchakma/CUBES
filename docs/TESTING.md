@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-27:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (68 tests)
+cargo test --workspace --no-fail-fast                           PASS (74 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
@@ -37,12 +37,12 @@ rustc --version
 | Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene |
 | Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds |
 | Platform unit tests | `crates/vela-platform/src/lib.rs` | Quality policy for detected hardware classes |
-| Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore |
+| Editor state tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/app.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project |
+| Asset test | `crates/vela-assets/src/lib.rs` | Import copy, checksum, and collision-safe duplicate naming |
 | Desktop installer | `desktop/install-desktop-app.ps1` | Release build, per-user install, Desktop/Start-menu shortcuts |
 | Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, and canonical physical-key names |
 | Scripting test | `crates/vela-scripting/src/lib.rs` | Lua lifecycle hooks |
 | MCP integration test | `crates/vela-mcp/tests/stdio.rs` | Real stdio child process, tools/resources/prompts, sandbox rejection |
-| Asset test | `crates/vela-assets/src/lib.rs` | Import copy and checksum |
 | ECS tests | `crates/vela-ecs/src/lib.rs` | Sparse lookup, generation reuse, component round trip |
 
 Run one package while iterating:
@@ -88,6 +88,10 @@ These checks complement, rather than replace, automated coverage.
 13. Enter play mode; confirm editor panels, grid, gizmos, and selection highlighting disappear and the
     scene camera is used.
 14. Stop play mode and confirm the edited scene is restored.
+15. Drag a `.glb` file from Windows Explorer into the editor; confirm it is copied into `assets/`, a
+    selected mesh entity appears in the hierarchy/viewport, and the scene is dirty. Drag the same
+    file again and confirm a numbered copy is created instead of overwriting. Drag an unsupported
+    file and confirm the Console reports the failure.
 
 Current desktop-app evidence on Windows: the release editor installed at
 `%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,
@@ -98,7 +102,9 @@ empty space left it deselected, an orbit drag produced 136,379 changed viewport 
 Inspector pixels, hierarchy selection produced 41,537 Inspector pixels, gizmo dragging changed the transform field
 and nearby viewport pixels, and right-drag panning changed 75,917 viewport pixels. A synthetic
 Windows wheel event did not reach winit, so wheel zoom is covered by deterministic tests rather
-than counted as physical manual evidence.
+than counted as physical manual evidence. Synthetic Explorer-to-editor drag gestures likewise did
+not reach winit's OLE drop target in this environment; file-drop behaviour has deterministic state
+tests but no physical-drop claim.
 
 ### Runtime and input
 

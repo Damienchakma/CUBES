@@ -849,7 +849,7 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         let files = state.asset_files();
         if files.is_empty() {
-            ui.label("No assets. Import a model, texture, audio file, or script.");
+            ui.label("Drop files into the editor or use Import to add assets.");
         }
         let query = state.asset_search.to_ascii_lowercase();
         for file in files {

@@ -220,6 +220,9 @@ impl EditorApp {
         let _ = self.egui_state.on_window_event(&self.window, event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::DroppedFile(path) => {
+                self.state.drop_files(std::slice::from_ref(path));
+            }
             WindowEvent::Resized(size) => {
                 if size.width > 0 && size.height > 0 {
                     self.surface_config.width = size.width;

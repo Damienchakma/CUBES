@@ -95,7 +95,8 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 
 ### Editor
 
-- Native resizable editor with hierarchy, Object/World inspectors, asset browser, console, profiler,
+- Native resizable editor with hierarchy, Object/World inspectors, asset browser (including native
+  file drops), console, profiler,
   and viewport.
 - Scene creation/open/save, hierarchy search, add/duplicate/delete/focus, visibility/lock toggles,
   and Move/Rotate/Scale gizmos.
@@ -177,9 +178,9 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **68 tests**, including editor regressions
+The current baseline passed all four commands with **74 tests**, including editor regressions
 for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
-clearing, click/drag discrimination, and wheel-zoom direction.
+clearing, click/drag discrimination, wheel-zoom direction, and native file-drop import.
 
 A current Windows Vulkan benchmark used 512 instances, 30 warmup frames, and 300 measured frames:
 
@@ -205,7 +206,9 @@ the cube; an orbit drag changed 136,379 viewport pixels but zero Inspector pixel
 selection changed 41,537
 Inspector pixels; gizmo dragging changed the transform field and nearby viewport pixels; and
 right-drag panning changed 75,917 viewport pixels. Synthetic Windows wheel events did not reach
-winit, so physical wheel input is not claimed.
+winit, so physical wheel input is not claimed. Native file drops are wired through Winit's
+`DroppedFile` event and tested at editor-state level; synthetic Explorer drags did not reach winit's
+OLE drop target here, so physical drag-and-drop is not claimed.
 
 ## Important technical gotchas
 
@@ -216,6 +219,8 @@ winit, so physical wheel input is not claimed.
   separately maintained FOV/ray calculation.
 - Viewport selection uses a 4 px drag threshold and selects on release; camera/gizmo drags must not
   mutate the selected entity.
+- Editor file drops must go through `EditorState::drop_files`; use the imported asset's actual path,
+  not the source file name, because duplicates are collision-renamed.
 - `MeshComponent::default()` must keep `visible = true`.
 - Plane geometry must remain wound counter-clockwise from above.
 - Editor/runtime must keep winit `ApplicationHandler`/`ActiveEventLoop` and select a surface-compatible

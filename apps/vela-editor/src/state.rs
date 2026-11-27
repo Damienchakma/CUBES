@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1040,33 +1040,153 @@ impl EditorState {
         }
     }
 
-    pub fn import_asset(&mut self, source: &Path) -> Result<vela_assets::ImportedAsset> {
-        let Some(project) = &self.project else {
-            bail!("open a project before importing assets");
+    fn project_asset_path(project: &Project, asset: &vela_assets::ImportedAsset) -> Result<String> {
+        let relative = Path::new(&asset.imported_path)
+            .strip_prefix(project.paths().root())
+            .context("imported asset is outside the project")?;
+        Ok(relative.to_string_lossy().replace('\\', "/"))
+    }
+
+    fn import_asset_into_project(
+        &mut self,
+        source: &Path,
+    ) -> Result<(vela_assets::ImportedAsset, String)> {
+        let (asset, relative) = {
+            let project = self
+                .project
+                .as_ref()
+                .context("open a project before importing assets")?;
+            let asset = vela_assets::import_asset_into(source, &project.paths().assets_dir())?;
+            let relative = Self::project_asset_path(project, &asset)?;
+            (asset, relative)
         };
-        let asset =
-            vela_assets::import_asset_into(source, &project.paths().assets_dir().to_path_buf())?;
-        let name = source
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "asset".to_owned());
+        self.log(
+            LogLevel::Info,
+            format!(
+                "Imported {:?} asset '{relative}' ({})",
+                asset.kind, asset.checksum
+            ),
+        );
+        Ok((asset, relative))
+    }
+
+    pub fn import_asset(&mut self, source: &Path) -> Result<vela_assets::ImportedAsset> {
+        let (asset, relative) = self.import_asset_into_project(source)?;
         if asset.kind == vela_assets::AssetKind::Model {
-            self.set_selected_mesh_asset(format!("assets/{name}"));
+            self.set_selected_mesh_asset(relative.clone());
             if self
                 .selected
                 .and_then(|id| self.scene.component(id, ComponentKind::Mesh).ok())
                 .is_some_and(|component| {
-                    matches!(component, Component::Mesh(mesh) if mesh.asset.as_deref() == Some(format!("assets/{name}").as_str()))
+                    matches!(component, Component::Mesh(mesh) if mesh.asset.as_deref() == Some(relative.as_str()))
                 })
             {
                 self.log(LogLevel::Info, "Assigned imported mesh to selected object");
             }
         }
+        Ok(asset)
+    }
+
+    /// Imports native file drops. Winit emits one event per file, so this accepts a slice for
+    /// batch callers and tests while the window handler passes a single path.
+    pub fn drop_files(&mut self, sources: &[PathBuf]) {
+        if sources.is_empty() {
+            return;
+        }
+        if self.project.is_none() {
+            self.log(
+                LogLevel::Error,
+                "Open a project before dropping files into the editor",
+            );
+            self.show_console = true;
+            return;
+        }
+        let editing = self.play_mode == PlayMode::Editing;
+        if !editing {
+            self.log(
+                LogLevel::Warning,
+                "Files were imported, but play mode prevented changes to the scene",
+            );
+        }
+
+        let mut failures = 0;
+        for source in sources {
+            match self.import_asset_into_project(source) {
+                Ok((asset, relative)) => {
+                    let renderable_model = matches!(
+                        source
+                            .extension()
+                            .and_then(|extension| extension.to_str())
+                            .map(str::to_ascii_lowercase)
+                            .as_deref(),
+                        Some("glb" | "gltf")
+                    );
+                    if asset.kind == vela_assets::AssetKind::Model && renderable_model {
+                        if editing {
+                            self.add_dropped_model(&relative);
+                        } else {
+                            self.log(
+                                LogLevel::Warning,
+                                format!("Stop play mode to add '{relative}' to the scene"),
+                            );
+                        }
+                    } else if asset.kind == vela_assets::AssetKind::Model {
+                        self.log(
+                            LogLevel::Warning,
+                            format!("Imported '{relative}', but only glTF/GLB models can be scene instances yet"),
+                        );
+                    }
+                }
+                Err(error) => {
+                    failures += 1;
+                    self.log(
+                        LogLevel::Error,
+                        format!(
+                            "Could not import dropped file '{}': {error:#}",
+                            source.display()
+                        ),
+                    );
+                }
+            }
+        }
+        if failures > 0 {
+            self.show_console = true;
+            self.show_asset_browser = false;
+        } else {
+            self.show_asset_browser = true;
+        }
+    }
+
+    fn add_dropped_model(&mut self, asset: &str) {
+        self.checkpoint();
+        let name = Path::new(asset)
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Imported model")
+            .to_owned();
+        let id = self.scene.create_entity(name);
+        let _ = self.scene.add_component(
+            id,
+            Component::Mesh(MeshComponent {
+                asset: Some(asset.to_owned()),
+                ..MeshComponent::default()
+            }),
+        );
+        let _ = self
+            .scene
+            .add_component(id, Component::Material(MaterialComponent::default()));
+        if let Ok(Component::Transform(transform)) =
+            self.scene.component_mut(id, ComponentKind::Transform)
+        {
+            transform.translation = self.camera_target;
+        }
+        self.selected = Some(id);
+        self.dirty = true;
         self.log(
             LogLevel::Info,
-            format!("Imported {:?} asset ({})", asset.kind, asset.checksum),
+            format!("Added model '{asset}' to the scene as entity {id}"),
         );
-        Ok(asset)
     }
 
     pub fn asset_files(&self) -> Vec<PathBuf> {
@@ -1651,5 +1771,157 @@ mod tests {
         assert_eq!(state.scene.entities.len(), before);
         assert!(state.redo());
         assert_eq!(state.scene.entities.len(), before + 1);
+    }
+
+    fn drop_test_root(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "cubes-drop-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    fn open_drop_test_project(label: &str) -> (PathBuf, EditorState) {
+        let root = drop_test_root(label);
+        let project = Project::create(&root, "Drop Test").unwrap();
+        let state = EditorState {
+            selected: None,
+            project: Some(project),
+            ..EditorState::default()
+        };
+        (root, state)
+    }
+
+    #[test]
+    fn dropping_a_model_imports_it_and_adds_a_selected_scene_entity() {
+        let (root, mut state) = open_drop_test_project("model");
+        let incoming = root.join("incoming");
+        std::fs::create_dir_all(&incoming).unwrap();
+        let source = incoming.join("robot.glb");
+        std::fs::write(&source, b"glb import test").unwrap();
+
+        state.drop_files(std::slice::from_ref(&source));
+
+        assert!(root.join("assets/robot.glb").exists());
+        let id = state.selected.expect("dropped model should be selected");
+        let entity = state.scene.entity(id).unwrap();
+        assert_eq!(entity.name, "robot");
+        assert!(matches!(
+            entity.components.get(&ComponentKind::Mesh),
+            Some(Component::Mesh(mesh)) if mesh.asset.as_deref() == Some("assets/robot.glb")
+        ));
+        assert!(state.dirty);
+        assert!(state.can_undo());
+        assert!(state.show_asset_browser);
+        assert!(
+            state
+                .logs
+                .iter()
+                .any(|entry| entry.message.contains("Added model 'assets/robot.glb'"))
+        );
+
+        assert!(state.undo());
+        assert!(state.scene.entity(id).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn dropping_a_texture_imports_without_adding_an_entity() {
+        let (root, mut state) = open_drop_test_project("texture");
+        let incoming = root.join("incoming");
+        std::fs::create_dir_all(&incoming).unwrap();
+        let source = incoming.join("palette.png");
+        std::fs::write(&source, b"png import test").unwrap();
+        let before = state.scene.entities.len();
+
+        state.drop_files(&[source]);
+
+        assert!(root.join("assets/palette.png").exists());
+        assert_eq!(state.scene.entities.len(), before);
+        assert!(state.show_asset_browser);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn unsupported_dropped_files_are_reported() {
+        let (root, mut state) = open_drop_test_project("unsupported");
+        let source = root.join("notes.txt");
+        std::fs::write(&source, b"not an asset").unwrap();
+        let before = state.scene.entities.len();
+
+        state.drop_files(&[source]);
+
+        assert_eq!(state.scene.entities.len(), before);
+        assert!(state.asset_files().is_empty());
+        assert!(state.show_console);
+        assert!(
+            state
+                .logs
+                .iter()
+                .any(|entry| entry.message.contains("unsupported asset extension: txt"))
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn dropping_files_without_a_project_is_reported() {
+        let mut state = EditorState {
+            project: None,
+            show_asset_browser: false,
+            ..EditorState::default()
+        };
+        let source = drop_test_root("no-project-source").join("robot.glb");
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, b"glb import test").unwrap();
+
+        state.drop_files(std::slice::from_ref(&source));
+
+        assert!(state.show_console);
+        assert!(state.logs.iter().any(|entry| {
+            entry
+                .message
+                .contains("Open a project before dropping files")
+        }));
+        assert!(source.exists());
+        std::fs::remove_dir_all(source.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn duplicate_drops_do_not_overwrite_existing_assets() {
+        let (root, mut state) = open_drop_test_project("duplicate");
+        let source = root.join("robot.glb");
+        std::fs::write(&source, b"first").unwrap();
+
+        state.drop_files(std::slice::from_ref(&source));
+        let first_id = state.selected.unwrap();
+        std::fs::write(&source, b"second").unwrap();
+        state.drop_files(&[source]);
+
+        let names = state
+            .asset_files()
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"robot.glb".to_owned()));
+        assert!(names.contains(&"robot (2).glb".to_owned()));
+        assert_eq!(
+            std::fs::read(root.join("assets/robot.glb")).unwrap(),
+            b"first"
+        );
+        assert_eq!(
+            std::fs::read(root.join("assets/robot (2).glb")).unwrap(),
+            b"second"
+        );
+        let second_id = state.selected.unwrap();
+        assert_ne!(first_id, second_id);
+        assert!(matches!(
+            state.scene.component(second_id, ComponentKind::Mesh).unwrap(),
+            Component::Mesh(mesh) if mesh.asset.as_deref() == Some("assets/robot (2).glb")
+        ));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

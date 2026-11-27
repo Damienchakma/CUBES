@@ -32,6 +32,8 @@ milestone validation rather than a stable release.
   tolerance, and imported-mesh vertex bounds.
 - Click-versus-drag viewport gesture tracking that selects on release and preserves camera/gizmo
   drags.
+- Native editor file drops: supported files copy into the open project's `assets/` directory,
+  `.glb`/`.gltf` drops create selected mesh entities, and unsupported files are reported.
 - `docs/TESTING.md`, `docs/ROADMAP.md`, and `docs/CHANGELOG.md`.
 
 ### Changed
@@ -50,6 +52,8 @@ milestone validation rather than a stable release.
   duplicating projection constants.
 - Viewport wheel input now uses egui's smooth scroll delta; zoom changes orbit distance
   proportionally instead of treating the no-input zoom factor as a scroll notch.
+- Asset imports now use the actual project-relative destination path, so collision-renamed copies
+  are referenced correctly by both manual import and file drops.
 
 ### Fixed
 
@@ -72,12 +76,13 @@ milestone validation rather than a stable release.
   clicks still clear the selection.
 - Imported glTF meshes use their loaded vertex bounds for viewport picking, and switching project
   roots invalidates the editor's loaded-asset cache.
+- Repeated asset imports no longer overwrite an existing file with the same name.
 
 ### Verification
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 68 tests.
+- `cargo test --workspace --no-fail-fast` passed with 74 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -93,6 +98,9 @@ milestone validation rather than a stable release.
   orbit without selection, hierarchy selection, gizmo dragging, and right-drag panning all
   behaved as intended. Wheel-zoom direction and magnitude are unit-tested; synthetic wheel events
   did not reach winit and are not presented as physical manual evidence.
+- Native drop handling is wired to Winit's `DroppedFile` event and exercised through editor-state
+  tests. Synthetic Windows drag gestures did not reach winit's OLE drop target here, so Explorer-to-editor
+  drops are not claimed as physically verified in this milestone.
 
 ### Known limits
 
@@ -100,6 +108,8 @@ milestone validation rather than a stable release.
 - No physical gamepad was available for hardware verification.
 - No physical mouse-wheel event was manually confirmed in the viewport-selection milestone; zoom
   mapping has deterministic coverage.
+- No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
+  coverage, and `.gltf` external dependencies still need separate imports.
 - First-person translation has no capsule, gravity, or world collision.
 - Input rebinding has an API but no editor UI.
 - Internal/dynamic render-scale and related output-quality project fields are reserved and not

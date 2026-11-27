@@ -17,13 +17,14 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 68 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 74 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
 | Windowed runtime smoke | Pass; RTX 3060 Ti selected and scene draw metrics logged |
 | Editor environment controls | Implemented and visually checked on Windows |
 | Editor viewport selection | Renderer-aligned picking, near-miss tolerance, imported bounds, and click/drag checks |
+| Native editor file import | Winit `DroppedFile` to project-local asset copy and model scene instance; synthetic Windows drag gestures did not reach winit, so no physical-drop claim |
 | Shadow appearance | Pipeline exercised; no separate visual inspection in this milestone |
 
 The benchmark and runtime numbers are documented in [BENCHMARKS.md](BENCHMARKS.md). A backgrounded
@@ -46,6 +47,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Cross-platform hardware probe | `sysinfo` plus platform-specific Windows/Linux paths; separate GPU vendor/driver metadata; unit-tested API policy |
 | Project creation, opening, inspection, and atomic writes | Core/CLI tests and live project open |
 | Project path sandbox | Traversal and symlink-escape checks in `vela-core` |
+| Editor asset import | Supported drops copy into `assets/`, models become entities, duplicates get unique names, unsupported files are reported |
 | Backward-compatible project loading | Missing `inputMap` and legacy render fields receive defaults |
 | Project UI scale | Editor applies `render.uiScale` at startup and refreshes it after project open/create |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
@@ -88,6 +90,8 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Profiler | CPU frame timing and draw counters; no GPU timestamp queries |
 | Editor panels | Resizable regions, not true drag-docking |
 | Asset pipeline | glTF geometry/base colour only; skins, animation, normal/ORM maps, and import reports absent |
+| Native file drops | Winit drop event path and state behaviour are covered; a synthetic Windows drag did not reach winit, so physical Explorer-to-editor drops remain unverified |
+| glTF dependencies | Dropped `.gltf` files are copied alone; external `.bin`/texture sidecars must be imported separately |
 | Scripting | Lua hooks only; transform/input/world APIs are not exposed yet |
 | MCP mutations | Scene creation exists; component/material mutation and editor-history integration remain |
 | Output/export | Runtime exists; Windows desktop editor shortcut/install path exists, but no signed installer or game-export workflow |
@@ -123,7 +127,7 @@ environment, shadow, or input code.
 - No physical gamepad, touch controller, gyroscope, or force-feedback gameplay is verified.
 - No character collision, rigid-body contacts, vehicles, or complete physics engine.
 - No audio device, particle system, terrain system, skeletal animation, or UI authoring runtime.
-- No normal/ORM maps, texture compression, FBX, model editing, or animation interchange.
+- No normal/ORM maps, texture compression, OBJ rendering, model editing, or animation interchange.
 - No Roblox or Blender export.
 - No signed Windows installer or packaged Linux/macOS application/release.
 - No current Linux, macOS, Raspberry Pi, ARM64, OpenGL, or non-Vulkan verification result.
