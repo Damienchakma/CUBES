@@ -96,8 +96,8 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 ### Editor
 
 - Native resizable editor with hierarchy, Object/World inspectors, asset browser (including native
-  file drops), console, profiler,
-  and viewport.
+  file drops), console, profiler, status bar, and a searchable Editor Settings window with persisted
+  per-user preferences.
 - Scene creation/open/save, hierarchy search, add/duplicate/delete/focus, visibility/lock toggles,
   and Move/Rotate/Scale gizmos.
 - Viewport selection uses a shared renderer-compatible camera, inverse-view-projection rays, an
@@ -115,7 +115,10 @@ resolved source of truth. Important current additions are `gilrs 0.11.2` and `sy
 - Edit/play renderer separation: edit mode retains the grid; play mode uses the scene camera and
   hides editor panels, grid, gizmos, and selection highlighting.
 - Play mode restores the edited scene when stopped. Saving is disabled during play.
-- Live FPS, frame time, draw calls, triangles, instances, and adapter information.
+- Versioned per-user editor preferences under `%LOCALAPPDATA%\cubes\editor-preferences.json` (or the
+  XDG/HOME equivalent), with atomic writes, validated ranges, future-schema fallback, Apply/Cancel,
+  dark theme, editor UI scale, panel visibility, autosave, and recent projects.
+- Live FPS, frame time, draw calls, triangles, instances, adapter information, and a status bar.
 
 ### Runtime and input
 
@@ -178,7 +181,7 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The current baseline passed all four commands with **74 tests**, including editor regressions
+The current baseline passed all four commands with **81 tests**, including editor regressions
 for renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space
 clearing, click/drag discrimination, wheel-zoom direction, and native file-drop import.
 
@@ -221,6 +224,8 @@ OLE drop target here, so physical drag-and-drop is not claimed.
   mutate the selected entity.
 - Editor file drops must go through `EditorState::drop_files`; use the imported asset's actual path,
   not the source file name, because duplicates are collision-renamed.
+- Editor preferences are per-user JSON, not project data. Project `render.uiScale` and editor UI scale
+  multiply; settings are edited in a draft and only persisted by Apply or deferred state changes.
 - `MeshComponent::default()` must keep `visible = true`.
 - Plane geometry must remain wound counter-clockwise from above.
 - Editor/runtime must keep winit `ApplicationHandler`/`ActiveEventLoop` and select a surface-compatible
@@ -245,7 +250,9 @@ OLE drop target here, so physical drag-and-drop is not claimed.
   deterministic zoom tests pass.
 - No capsule/character controller, gravity, camera collision, world collision, or broad-phase
   physics.
-- No input-map editor UI, capture-and-rebind workflow, or per-user binding overrides.
+- No input-map editor UI, capture-and-rebind workflow, or per-user gameplay binding overrides.
+- No MCP connection manager, project settings editor, editor layout persistence, or backup-count
+  policy.
 - No script-facing transform, input, time, or world API.
 - No HDRI/IBL, local-light shadows, cascaded shadows, contact shadows, reflections, or post stack.
 - No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
@@ -257,20 +264,19 @@ OLE drop target here, so physical drag-and-drop is not claimed.
 
 ## Next coherent milestone
 
-Continue **Milestone 3: reusable gameplay systems** with player movement and collision:
+Continue **Milestone 4: editing and authoring** with the MCP connection manager:
 
-1. Add a player/capsule component with gravity and ground detection.
-2. Add camera collision so the near plane does not clip through world geometry.
-3. Add input buffering for jump-like actions.
-4. Expose controller state and actions to scripts through a stable API.
-5. Verify a physical gamepad on real hardware and record the result honestly.
+1. Add a per-user MCP server registry with validated add/edit/remove/enable/disable.
+2. Implement real lifecycle/status for a supported transport, including safe shutdown and errors.
+3. Add capability inspection and explicit trust/permission controls; never store secrets in projects.
+4. Improve `vela_*` mutations with typed validation and destructive-action confirmation.
 
-Acceptance requires deterministic automated tests, a repeatable runtime scene, and a Windows manual
-pass with keyboard plus a physical controller when hardware is available.
+Acceptance requires deterministic config/lifecycle/security tests, a Windows manual connection pass,
+and honest documentation of supported transports and unverified platforms.
 
 ## Immediate instruction
 
 Inspect `git status` and the latest two commits first. Do not overwrite or discard existing
-functionality. Continue from the next small Milestone 3 slice, validate the whole workspace, update
-the affected documentation, and create a stable local milestone commit. Report exactly what changed,
-what passed, what failed, and what remains incomplete. Do not push without explicit instruction.
+functionality. Continue from the next small slice, validate the whole workspace, update the affected
+documentation, and create a stable local milestone commit. Report exactly what changed, what passed,
+what failed, and what remains incomplete. Do not push without explicit instruction.

@@ -1,12 +1,13 @@
 use crate::state::{
     EditorModal, EditorState, GizmoAxis, GizmoDrag, InspectorTab, LogLevel, NewEntityKind,
-    PlayMode, TransformSnapshot, TransformTool,
+    PlayMode, SettingsTab, TransformSnapshot, TransformTool,
 };
 use egui::{
     Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Theme, Ui,
     vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
+use std::path::PathBuf;
 use vela_renderer::Camera;
 use vela_scene::{
     CameraControllerMode, ComponentKind, LightType, PrimitiveKind, SkyMode, ToneMappingMode,
@@ -23,16 +24,29 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     apply_theme(&context, state.dark_theme);
     if state.play_mode == PlayMode::Editing {
         top_bar(root, state);
-        hierarchy_panel(root, state);
-        inspector_panel(root, state);
-        bottom_panel(root, state);
+        if state.preferences.show_hierarchy {
+            hierarchy_panel(root, state);
+        }
+        if state.preferences.show_inspector {
+            inspector_panel(root, state);
+        }
+        if state.preferences.show_bottom_panel {
+            bottom_panel(root, state);
+        }
+        if state.preferences.show_status_bar {
+            status_bar(root, state);
+        }
         viewport_panel(root, state);
         project_modal(&context, state);
+        settings_window(&context, state);
         welcome_window(&context, state);
         template_window(&context, state);
         help_window(&context, state);
         about_window(&context, state);
     } else {
+        if state.preferences.show_status_bar {
+            status_bar(root, state);
+        }
         play_mode_viewport(root, state);
     }
 }
@@ -88,6 +102,30 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                         && let Err(error) = state.save_scene()
                     {
                         state.log(LogLevel::Error, error.to_string());
+                    }
+                    ui.menu_button("Open recent", |ui| {
+                        let recent = state.preferences.recent_projects.clone();
+                        if recent.is_empty() {
+                            ui.label("No recent projects");
+                        } else {
+                            for path in recent {
+                                let source = PathBuf::from(&path);
+                                let label = source
+                                    .file_name()
+                                    .map(|name| name.to_string_lossy().into_owned())
+                                    .unwrap_or(path.clone());
+                                if ui.button(label).on_hover_text(&path).clicked() {
+                                    if let Err(error) = state.open_project(&source) {
+                                        state.log(LogLevel::Error, error.to_string());
+                                    }
+                                    ui.close();
+                                }
+                            }
+                        }
+                    });
+                    if ui.button("Editor settings...").clicked() {
+                        state.open_settings();
+                        ui.close();
                     }
                     ui.separator();
                     if ui.button("Close editor").clicked() {
@@ -199,7 +237,7 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                         .on_hover_text("Toggle editor theme")
                         .clicked()
                     {
-                        state.dark_theme = !state.dark_theme;
+                        state.toggle_dark_theme();
                     }
                 });
             });
@@ -1253,6 +1291,257 @@ fn viewport_selection_target(press: Option<(Pos2, bool)>, gizmo_was_active: bool
         return None;
     }
     press.and_then(|(origin, dragging)| (!dragging).then_some(origin))
+}
+
+fn status_bar(root: &mut Ui, state: &EditorState) {
+    egui::Panel::bottom("status_bar")
+        .exact_size(24.0)
+        .frame(Frame::new().inner_margin(4.0))
+        .show(root, |ui| {
+            ui.horizontal(|ui| {
+                let project = state
+                    .project
+                    .as_ref()
+                    .map(|project| project.manifest().name.as_str())
+                    .unwrap_or("No project");
+                ui.label(RichText::new(project).strong().small());
+                if state.dirty {
+                    ui.label(RichText::new("modified").color(WARNING).small());
+                }
+                ui.separator();
+                ui.label(
+                    RichText::new(match state.play_mode {
+                        PlayMode::Editing => "Editing",
+                        PlayMode::Playing => "Playing",
+                        PlayMode::Paused => "Paused",
+                    })
+                    .small(),
+                );
+                ui.label(RichText::new(state.transform_tool.as_str()).small());
+                if let Some(id) = state.selected {
+                    let name = state
+                        .scene
+                        .entities
+                        .get(&id)
+                        .map(|entity| entity.name.as_str())
+                        .unwrap_or("Missing entity");
+                    ui.label(RichText::new(format!("{name} #{id}")).color(ACCENT).small());
+                }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if !state.graphics_backend.is_empty() {
+                        ui.label(RichText::new(&state.graphics_backend).weak().small());
+                        ui.separator();
+                    }
+                    ui.label(
+                        RichText::new(format!("{:.0} FPS", state.performance.frames_per_second))
+                            .small(),
+                    );
+                });
+            });
+        });
+}
+
+fn settings_window(context: &Context, state: &mut EditorState) {
+    let Some(mut draft) = state.settings_draft.clone() else {
+        return;
+    };
+    let mut search = state.settings_search.clone();
+    let mut tab = state.settings_tab;
+    let mut apply = false;
+    let mut cancel = false;
+    let mut reset = false;
+
+    let response = egui::Window::new("Editor Settings")
+        .collapsible(false)
+        .resizable(true)
+        .default_size(egui::vec2(680.0, 460.0))
+        .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(context, |ui| {
+            ui.set_min_width(560.0);
+            ui.horizontal(|ui| {
+                ui.label("Search");
+                ui.text_edit_singleline(&mut search);
+            });
+            ui.separator();
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(120.0);
+                    for (value, label) in [
+                        (SettingsTab::Appearance, "Appearance"),
+                        (SettingsTab::Interface, "Interface"),
+                        (SettingsTab::Project, "Project"),
+                    ] {
+                        if ui.selectable_label(tab == value, label).clicked() {
+                            tab = value;
+                        }
+                    }
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    ui.set_width(480.0);
+                    match tab {
+                        SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
+                        SettingsTab::Interface => interface_settings(ui, &mut draft, &search),
+                        SettingsTab::Project => project_settings(ui, state, &mut draft, &search),
+                    }
+                });
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Reset to defaults").clicked() {
+                    reset = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                    if ui.button("Apply").clicked() {
+                        apply = true;
+                    }
+                });
+            });
+        });
+
+    state.settings_search = search;
+    state.settings_tab = tab;
+    if apply {
+        state.settings_draft = Some(draft);
+        state.apply_settings();
+    } else if cancel || response.is_none() {
+        state.cancel_settings();
+    } else if reset {
+        state.reset_settings_draft();
+    } else {
+        state.settings_draft = Some(draft);
+    }
+}
+
+fn setting_visible(query: &str, labels: &[&str]) -> bool {
+    let query = query.trim().to_ascii_lowercase();
+    query.is_empty()
+        || labels
+            .iter()
+            .any(|label| label.to_ascii_lowercase().contains(&query))
+}
+
+fn appearance_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, query: &str) {
+    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        if setting_visible(query, &["theme", "dark", "light", "appearance"]) {
+            ui.checkbox(&mut draft.dark_theme, "Dark theme")
+                .on_hover_text("Choose the editor colour theme. Applied when you press Apply.");
+        }
+        if setting_visible(query, &["ui scale", "interface scale", "zoom"]) {
+            ui.horizontal(|ui| {
+                ui.label("UI scale").on_hover_text("Scales editor text and controls independently from the project's render UI scale.");
+                ui.add(
+                    egui::Slider::new(&mut draft.ui_scale, 0.5..=3.0)
+                        .suffix("x")
+                        .show_value(true),
+                );
+            });
+        }
+    });
+}
+
+fn interface_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, query: &str) {
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show(ui, |ui| {
+            for (value, label, description) in [
+                (
+                    &mut draft.show_hierarchy,
+                    "Show hierarchy",
+                    "Show or hide the Scene panel.",
+                ),
+                (
+                    &mut draft.show_inspector,
+                    "Show inspector",
+                    "Show or hide the Object/World inspector.",
+                ),
+                (
+                    &mut draft.show_bottom_panel,
+                    "Show bottom panel",
+                    "Show or hide Assets, Console, and Profiler.",
+                ),
+                (
+                    &mut draft.show_status_bar,
+                    "Show status bar",
+                    "Show project, mode, selection, and performance at the bottom of the window.",
+                ),
+            ] {
+                if setting_visible(query, &[label, description]) {
+                    ui.checkbox(value, label).on_hover_text(description);
+                }
+            }
+        });
+}
+
+fn project_settings(
+    ui: &mut Ui,
+    state: &EditorState,
+    draft: &mut vela_core::EditorPreferences,
+    query: &str,
+) {
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show(ui, |ui| {
+            if setting_visible(query, &["autosave", "backup", "save"]) {
+                ui.checkbox(&mut draft.autosave_enabled, "Autosave dirty scene")
+                    .on_hover_text(
+                        "Periodically save the open scene while editing. Manual saves still work.",
+                    );
+                ui.horizontal(|ui| {
+                    ui.label("Interval")
+                        .on_hover_text("Minimum seconds between autosaves.");
+                    ui.add(
+                        egui::DragValue::new(&mut draft.autosave_interval_seconds)
+                            .range(10..=3600)
+                            .suffix(" s"),
+                    );
+                });
+            }
+            if setting_visible(query, &["recent projects", "project history"]) {
+                ui.separator();
+                ui.label(format!(
+                    "{} recent project(s) remembered",
+                    draft.recent_projects.len()
+                ));
+                if ui.button("Clear recent projects").clicked() {
+                    draft.clear_recent_projects();
+                }
+                ui.label(
+                    RichText::new(
+                        "Recent projects are per-user editor preferences, not project data.",
+                    )
+                    .weak()
+                    .small(),
+                );
+            }
+            if setting_visible(query, &["current project", "main scene"]) {
+                ui.separator();
+                match &state.project {
+                    Some(project) => {
+                        ui.label(format!("Current project: {}", project.manifest().name));
+                        ui.label(
+                            RichText::new(project.paths().root().display().to_string())
+                                .weak()
+                                .small(),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "Main scene: {}",
+                                project.manifest().main_scene.display()
+                            ))
+                            .weak()
+                            .small(),
+                        );
+                    }
+                    None => {
+                        ui.label(RichText::new("No project is open.").weak());
+                    }
+                }
+            }
+        });
 }
 
 fn welcome_window(context: &Context, state: &mut EditorState) {

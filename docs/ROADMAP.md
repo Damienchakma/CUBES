@@ -24,8 +24,21 @@ milestone commit.
   orbit, and pan; wheel-zoom math remains automated-only evidence.
 - [x] Native editor file drops with project-local asset copies, GLB/GLTF scene instances, duplicate
   naming, and explicit unsupported-file errors.
+- [x] Versioned per-user editor preferences with atomic saves, searchable settings Apply/Cancel,
+  theme/UI scale, panel visibility, autosave, and recent projects.
 
-### Next slice — player movement and collision
+### Next slice — MCP connection manager
+
+- [ ] Add a per-user MCP server registry with validated add/edit/remove/enable/disable.
+- [ ] Add real connection lifecycle/status, capability inspection, and safe shutdown for supported
+  transports.
+- [ ] Keep secrets out of project files and require explicit trust before enabling a new server.
+- [ ] Improve `vela_*` tools with validation, typed mutation, and destructive-action confirmation.
+
+**Acceptance:** automated config/lifecycle/security tests, a Windows manual connection pass, and
+honest documentation of supported transports and unverified platforms.
+
+### Following slice — player movement and collision
 
 - [ ] Add a player/capsule component with gravity and ground detection.
 - [ ] Add camera collision so the near plane does not clip through world geometry.

@@ -7,6 +7,12 @@ milestone validation rather than a stable release.
 
 ### Added
 
+- Versioned per-user editor preferences with atomic JSON writes, safe defaults, validation, and
+  future-schema fallback.
+- Editor Settings window with searchable Appearance, Interface, and Project pages plus Apply/Cancel
+  and reset-to-defaults.
+- Persisted theme, editor UI scale, panel visibility, status-bar visibility, autosave, and recent
+  projects; File → Open recent and a live status bar are now functional.
 - Windows desktop installer for the CUBES Editor with an embedded application icon and
   Desktop/Start-menu shortcuts.
 - Scene-owned `WorldEnvironment` with solid, gradient, and procedural sky modes.
@@ -54,6 +60,8 @@ milestone validation rather than a stable release.
   proportionally instead of treating the no-input zoom factor as a scroll notch.
 - Asset imports now use the actual project-relative destination path, so collision-renamed copies
   are referenced correctly by both manual import and file drops.
+- Editor UI scale multiplies the project's render UI scale instead of replacing it; preferences are
+  loaded before the first frame and saved after explicit Apply or a deferred preference change.
 
 ### Fixed
 
@@ -82,7 +90,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 74 tests.
+- `cargo test --workspace --no-fail-fast` passed with 81 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3128 ms average, 0.3264 ms p95); raw output is in
@@ -101,6 +109,9 @@ milestone validation rather than a stable release.
 - Native drop handling is wired to Winit's `DroppedFile` event and exercised through editor-state
   tests. Synthetic Windows drag gestures did not reach winit's OLE drop target here, so Explorer-to-editor
   drops are not claimed as physically verified in this milestone.
+- The rebuilt Windows editor was launched with a real project; File → Editor settings opened the new
+  settings window with its category list and controls rendered. Apply/Cancel, persistence, autosave
+  gating, and recent-project recording are covered by deterministic tests.
 
 ### Known limits
 
@@ -110,6 +121,8 @@ milestone validation rather than a stable release.
   mapping has deterministic coverage.
 - No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
   coverage, and `.gltf` external dependencies still need separate imports.
+- Editor preferences are per-user only; there is no project settings editor, input-map UI, MCP
+  connection manager, layout persistence, or backup-count policy yet.
 - First-person translation has no capsule, gravity, or world collision.
 - Input rebinding has an API but no editor UI.
 - Internal/dynamic render-scale and related output-quality project fields are reserved and not

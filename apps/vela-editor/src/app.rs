@@ -5,7 +5,7 @@ use glam::Vec3;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vela_renderer::{
     BackendPolicy, GpuContext, ImportedTexture, RenderInstance, RenderMetrics, SceneRenderContext,
     SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
@@ -91,6 +91,7 @@ pub struct EditorApp {
     metrics: RenderMetrics,
     loaded_assets: HashSet<String>,
     loaded_project_root: Option<PathBuf>,
+    last_autosave: Instant,
 }
 
 impl EditorApp {
@@ -178,6 +179,7 @@ impl EditorApp {
         );
 
         let mut state = EditorState::default();
+        state.load_preferences();
         if let Some(path) = project_path
             && let Err(error) = state.open_project(&path)
         {
@@ -187,7 +189,8 @@ impl EditorApp {
             .project
             .as_ref()
             .map(|project| project.manifest().render.ui_scale)
-            .unwrap_or(1.0);
+            .unwrap_or(1.0)
+            * state.preferences.ui_scale;
         egui_context
             .set_pixels_per_point(ui_pixels_per_point(window.scale_factor() as f32, ui_scale));
         state.graphics_backend = gpu.report.to_string();
@@ -213,6 +216,7 @@ impl EditorApp {
             metrics: RenderMetrics::default(),
             loaded_assets: HashSet::new(),
             loaded_project_root: None,
+            last_autosave: Instant::now(),
         })
     }
 
@@ -265,12 +269,15 @@ impl EditorApp {
         }
 
         self.update_play_preview();
+        self.autosave_if_due(now);
+        self.state.save_preferences_if_dirty();
         let ui_scale = self
             .state
             .project
             .as_ref()
             .map(|project| project.manifest().render.ui_scale)
-            .unwrap_or(1.0);
+            .unwrap_or(1.0)
+            * self.state.preferences.ui_scale;
         let pixels_per_point = ui_pixels_per_point(self.window.scale_factor() as f32, ui_scale);
         if (self.egui_context.pixels_per_point() - pixels_per_point).abs() > f32::EPSILON {
             self.egui_context.set_pixels_per_point(pixels_per_point);
@@ -566,6 +573,24 @@ impl EditorApp {
         instances
     }
 
+    fn autosave_if_due(&mut self, now: Instant) {
+        if !autosave_due(
+            self.state.preferences.autosave_enabled,
+            self.state.play_mode == PlayMode::Editing,
+            self.state.dirty,
+            self.state.project.is_some(),
+            now.duration_since(self.last_autosave),
+            self.state.preferences.autosave_interval_seconds,
+        ) {
+            return;
+        }
+        self.last_autosave = now;
+        if let Err(error) = self.state.save_scene() {
+            self.state
+                .log(crate::state::LogLevel::Error, error.to_string());
+        }
+    }
+
     fn update_play_preview(&mut self) {
         if self.state.play_mode != PlayMode::Playing {
             return;
@@ -588,6 +613,21 @@ impl EditorApp {
             transform.translation.x = transform.translation.x.rem_euclid(8.0) - 4.0;
         }
     }
+}
+
+fn autosave_due(
+    enabled: bool,
+    editing: bool,
+    dirty: bool,
+    project_open: bool,
+    elapsed: Duration,
+    interval_seconds: u32,
+) -> bool {
+    enabled
+        && editing
+        && dirty
+        && project_open
+        && elapsed >= Duration::from_secs(interval_seconds.into())
 }
 
 fn ui_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
@@ -644,5 +684,57 @@ mod tests {
         assert_eq!(ui_pixels_per_point(1.5, 2.0), 3.0);
         assert_eq!(ui_pixels_per_point(1.0, 0.25), 0.5);
         assert_eq!(ui_pixels_per_point(1.0, f32::NAN), 1.0);
+    }
+
+    #[test]
+    fn autosave_only_runs_for_a_dirty_open_project_in_edit_mode() {
+        assert!(autosave_due(
+            true,
+            true,
+            true,
+            true,
+            Duration::from_secs(120),
+            120
+        ));
+        assert!(!autosave_due(
+            false,
+            true,
+            true,
+            true,
+            Duration::from_secs(120),
+            120
+        ));
+        assert!(!autosave_due(
+            true,
+            false,
+            true,
+            true,
+            Duration::from_secs(120),
+            120
+        ));
+        assert!(!autosave_due(
+            true,
+            true,
+            false,
+            true,
+            Duration::from_secs(120),
+            120
+        ));
+        assert!(!autosave_due(
+            true,
+            true,
+            true,
+            false,
+            Duration::from_secs(120),
+            120
+        ));
+        assert!(!autosave_due(
+            true,
+            true,
+            true,
+            true,
+            Duration::from_secs(119),
+            120
+        ));
     }
 }

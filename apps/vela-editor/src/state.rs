@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use vela_core::{EntityId, Project};
+use vela_core::{EditorPreferences, EntityId, Project};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
@@ -47,6 +47,14 @@ pub enum InspectorTab {
     #[default]
     Object,
     World,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    Appearance,
+    Interface,
+    Project,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -216,6 +224,9 @@ pub struct EditorState {
     pub camera_target: Vec3,
     pub play_mode: PlayMode,
     pub hierarchy_search: String,
+    pub settings_search: String,
+    pub settings_tab: SettingsTab,
+    pub settings_draft: Option<EditorPreferences>,
     pub asset_search: String,
     pub asset_import_path: String,
     pub logs: Vec<LogEntry>,
@@ -240,6 +251,9 @@ pub struct EditorState {
     pub transform_tool: TransformTool,
     pub undo_stack: Vec<Scene>,
     pub redo_stack: Vec<Scene>,
+    pub preferences: EditorPreferences,
+    preferences_path: PathBuf,
+    preferences_dirty: bool,
     asset_bounds: HashMap<String, LocalBounds>,
     viewport_press_origin: Option<egui::Pos2>,
     viewport_last_pointer: Option<egui::Pos2>,
@@ -285,6 +299,9 @@ impl Default for EditorState {
             camera_target: Vec3::ZERO,
             play_mode: PlayMode::Editing,
             hierarchy_search: String::new(),
+            settings_search: String::new(),
+            settings_tab: SettingsTab::default(),
+            settings_draft: None,
             asset_search: String::new(),
             asset_import_path: String::new(),
             logs: Vec::new(),
@@ -309,6 +326,10 @@ impl Default for EditorState {
             transform_tool,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            preferences: EditorPreferences::default(),
+            preferences_path: EditorPreferences::path()
+                .unwrap_or_else(|_| PathBuf::from("editor-preferences.json")),
+            preferences_dirty: false,
             asset_bounds: HashMap::new(),
             viewport_press_origin: None,
             viewport_last_pointer: None,
@@ -320,6 +341,74 @@ impl Default for EditorState {
 }
 
 impl EditorState {
+    pub fn load_preferences(&mut self) {
+        match EditorPreferences::load_from(&self.preferences_path) {
+            Ok(preferences) => self.apply_preferences(preferences, false),
+            Err(error) => self.log(
+                LogLevel::Warning,
+                format!("Editor preferences could not be loaded: {error:#}"),
+            ),
+        }
+    }
+
+    fn apply_preferences(&mut self, mut preferences: EditorPreferences, save: bool) {
+        preferences.validate();
+        self.dark_theme = preferences.dark_theme;
+        self.preferences = preferences;
+        if save && let Err(error) = self.preferences.save_to(&self.preferences_path) {
+            self.log(
+                LogLevel::Error,
+                format!("Editor preferences could not be saved: {error:#}"),
+            );
+        }
+    }
+
+    pub fn toggle_dark_theme(&mut self) {
+        self.dark_theme = !self.dark_theme;
+        self.preferences.dark_theme = self.dark_theme;
+        self.preferences_dirty = true;
+    }
+
+    pub fn open_settings(&mut self) {
+        self.settings_draft = Some(self.preferences.clone());
+        self.settings_search.clear();
+        self.settings_tab = SettingsTab::default();
+    }
+
+    pub fn cancel_settings(&mut self) {
+        self.settings_draft = None;
+    }
+
+    pub fn apply_settings(&mut self) {
+        let Some(draft) = self.settings_draft.take() else {
+            return;
+        };
+        self.apply_preferences(draft, true);
+        self.log(LogLevel::Info, "Editor preferences saved");
+    }
+
+    pub fn reset_settings_draft(&mut self) {
+        self.settings_draft = Some(EditorPreferences::default());
+    }
+
+    fn remember_project(&mut self, path: &Path) {
+        self.preferences.remember_project(path);
+        self.preferences_dirty = true;
+    }
+
+    pub fn save_preferences_if_dirty(&mut self) {
+        if !self.preferences_dirty {
+            return;
+        }
+        self.preferences_dirty = false;
+        if let Err(error) = self.preferences.save_to(&self.preferences_path) {
+            self.log(
+                LogLevel::Error,
+                format!("Editor preferences could not be saved: {error:#}"),
+            );
+        }
+    }
+
     pub fn log(&mut self, level: LogLevel, message: impl Into<String>) {
         let message = message.into();
         if self.logs.len() >= 500 {
@@ -593,6 +682,7 @@ impl EditorState {
         self.viewport_dragging = false;
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
+        self.remember_project(path);
         self.log(LogLevel::Info, "Project opened");
         Ok(())
     }
@@ -617,6 +707,7 @@ impl EditorState {
         self.viewport_dragging = false;
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
+        self.remember_project(path);
         self.log(LogLevel::Info, format!("Created project '{name}'"));
         Ok(())
     }
@@ -1922,6 +2013,67 @@ mod tests {
             state.scene.component(second_id, ComponentKind::Mesh).unwrap(),
             Component::Mesh(mesh) if mesh.asset.as_deref() == Some("assets/robot (2).glb")
         ));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn editor_settings_apply_persists_and_cancel_discards() {
+        let path = drop_test_root("preferences").join("editor-preferences.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut state = EditorState {
+            preferences_path: path.clone(),
+            ..EditorState::default()
+        };
+        state.open_settings();
+
+        let draft = state.settings_draft.as_mut().unwrap();
+        draft.dark_theme = false;
+        draft.ui_scale = 1.5;
+        draft.show_hierarchy = false;
+        draft.autosave_enabled = true;
+        state.apply_settings();
+
+        assert!(!state.dark_theme);
+        assert_eq!(state.preferences.ui_scale, 1.5);
+        assert!(!state.preferences.show_hierarchy);
+        assert!(state.preferences.autosave_enabled);
+        let saved = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(saved.ui_scale, 1.5);
+        assert!(saved.autosave_enabled);
+
+        state.open_settings();
+        state.settings_draft.as_mut().unwrap().ui_scale = 3.0;
+        state.cancel_settings();
+        assert_eq!(state.preferences.ui_scale, 1.5);
+        assert!(state.settings_draft.is_none());
+
+        state.open_settings();
+        state.reset_settings_draft();
+        assert_eq!(state.settings_draft, Some(EditorPreferences::default()));
+        state.cancel_settings();
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn opening_a_project_records_it_for_the_next_session() {
+        let root = drop_test_root("recent-project");
+        let preferences_path = root.join("editor-preferences.json");
+        let project_path = root.join("game");
+        let mut state = EditorState {
+            preferences_path: preferences_path.clone(),
+            ..EditorState::default()
+        };
+
+        state.create_project(&project_path, "Recent").unwrap();
+        state.save_preferences_if_dirty();
+
+        let preferences = EditorPreferences::load_from(&preferences_path).unwrap();
+        assert_eq!(preferences.recent_projects.len(), 1);
+        assert_eq!(
+            PathBuf::from(&preferences.recent_projects[0]),
+            project_path.canonicalize().unwrap()
+        );
+        state.save_preferences_if_dirty();
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

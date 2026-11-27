@@ -7,7 +7,7 @@ crates, but they share the same scene, project, renderer, and input formats.
 
 | Crate/app | Responsibility |
 |---|---|
-| `vela-core` | Project manifest, atomic JSON writes, canonical path sandbox, stable IDs |
+| `vela-core` | Project manifest, per-user editor preferences, atomic JSON writes, canonical path sandbox, stable IDs |
 | `vela-input` | Serializable actions/bindings, conflict-aware rebinding, runtime device state |
 | `vela-scene` | Serializable entities, transforms, components, camera mode, world environment |
 | `vela-ecs` | Dense type-specific component storage and generation reuse |
@@ -96,9 +96,13 @@ inspector edits the scene-owned environment. Discrete environment changes partic
 continuous slider and colour gestures checkpoint once, while keyboard-style changes remain
 undoable. Legacy scenes remain in legacy mode until the environment is explicitly edited.
 
-The editor reapplies the active project's `uiScale` before each egui frame, so opening or creating a
-project refreshes UI scale without a restart. Internal/dynamic render-scale fields are reserved:
-there is no offscreen scaled render target or dynamic-resolution controller yet.
+The editor multiplies the active project's `render.uiScale` by the per-user editor UI scale before
+each egui frame, so opening or creating a project refreshes UI scale without a restart.
+`vela_core::EditorPreferences` is a versioned, defaulted JSON document under the user config
+directory. It is written atomically, never stored in a project, and owns theme, UI scale, panel
+visibility, status-bar visibility, autosave, and a bounded recent-project list. The settings window
+edits a draft copy and only persists it on Apply; Cancel discards it. Internal/dynamic render-scale
+fields are reserved: there is no offscreen scaled render target or dynamic-resolution controller yet.
 
 Play mode snapshots the edited scene, hides editor panels/gizmos/selection highlighting and the
 grid, and renders through the scene camera. Stopping play restores the edited scene.
