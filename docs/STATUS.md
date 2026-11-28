@@ -22,7 +22,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 143 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 144 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled (2624.83 FPS offscreen) |
 | Windowed editor frame rate | Display-refresh capped when project `vsync` is on; set `vsync: false` to use `AutoNoVsync`. This is presentation policy, not a renderer throughput regression |

@@ -171,6 +171,24 @@ impl EditorCamera {
         *distance = (*distance + delta_distance).clamp(0.5, 100.0);
     }
 
+    /// Moves the orbit target along the camera's horizontal forward/right axes and world up.
+    /// Used by right-button + WASD viewport navigation.
+    pub fn fly(
+        &mut self,
+        target: &mut Vec3,
+        forward: f32,
+        right: f32,
+        up: f32,
+        delta_seconds: f32,
+        fast: bool,
+    ) {
+        let Self::Orbit { yaw, distance, .. } = self;
+        let speed = (*distance * 0.8 + 0.5) * delta_seconds * if fast { 3.0 } else { 1.0 };
+        let forward_vector = Vec3::new(-yaw.cos(), 0.0, -yaw.sin());
+        let right_vector = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
+        *target += (forward_vector * forward + right_vector * right + Vec3::Y * up) * speed;
+    }
+
     pub fn zoom(&mut self, delta: f32) {
         let scale = (1.0 + delta * 0.15).clamp(0.5, 2.0);
         let current_distance = match self {
@@ -315,6 +333,7 @@ pub struct EditorState {
     pub command_palette_focus_requested: bool,
     pub close_requested: bool,
     pub viewport_rect: egui::Rect,
+    pub last_input_time: Option<f64>,
     pub performance: PerformanceStats,
     pub graphics: GraphicsStatus,
     pub play_backup: Option<Scene>,
@@ -414,6 +433,7 @@ impl Default for EditorState {
             command_palette_focus_requested: false,
             close_requested: false,
             viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)),
+            last_input_time: None,
             performance: PerformanceStats::default(),
             graphics: GraphicsStatus::default(),
             play_backup: None,
@@ -2717,6 +2737,28 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_fly_moves_along_camera_axes() {
+        let mut camera = EditorCamera::Orbit {
+            yaw: 0.0,
+            pitch: 0.4,
+            distance: 10.0,
+        };
+        let mut target = Vec3::ZERO;
+        camera.fly(&mut target, 1.0, 0.0, 0.0, 0.1, false);
+        assert!(target.x < 0.0);
+        assert_eq!(target.z, 0.0);
+        let forward = target;
+
+        let mut target = Vec3::ZERO;
+        camera.fly(&mut target, 0.0, 1.0, 0.0, 0.1, false);
+        assert!(target.z < 0.0);
+
+        let mut target = Vec3::ZERO;
+        camera.fly(&mut target, 1.0, 0.0, 0.0, 0.1, true);
+        assert!(target.x < forward.x);
+    }
 
     #[test]
     fn ctrl_and_shift_selection_use_one_primary_and_a_full_set() {

@@ -97,6 +97,12 @@ milestone validation rather than a stable release.
 
 ### Fixed
 
+- glTF/GLB base-colour textures now resolve through the texture's `source` image instead of using
+  the texture index against the image list. Models whose texture and image indices differed loaded
+  without textures; a regression test now covers that case.
+- The 3D viewport supports Godot-style navigation: right-drag orbits, middle-drag pans, wheel zooms,
+  and holding right mouse with W/A/S/D (Q/E vertical, Shift faster) flies the camera. W/E/R transform
+  shortcuts are suppressed while navigating so they do not fight the fly keys.
 - The editor scene pass now uses wgpu's top-left viewport origin instead of an OpenGL-style
   bottom-origin calculation. This removes the black band above the 3D viewport and aligns the
   rendered scene with the egui viewport rectangle.
@@ -202,7 +208,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 143 tests.
+- `cargo test --workspace --no-fail-fast` passed with 144 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

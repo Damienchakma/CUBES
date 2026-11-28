@@ -80,9 +80,15 @@ pub fn load_gltf_mesh(path: &Path) -> Result<ImportedMesh, RendererError> {
     let material = primitive.material();
     let pbr = material.pbr_metallic_roughness();
     let base_color = pbr.base_color_factor();
+    // A glTF texture index is an index into `document.textures()`, not into `images()`.
+    // The image is resolved through the texture's `source` field; using the texture index
+    // against `images()` silently picks the wrong image (or none) whenever the two differ.
     let texture = pbr.base_color_texture().and_then(|info| {
-        let image = document.images().nth(info.texture().index())?;
-        decode_image(image, &buffers, path.parent().unwrap_or(Path::new(".")))
+        decode_image(
+            info.texture().source(),
+            &buffers,
+            path.parent().unwrap_or(Path::new(".")),
+        )
     });
 
     Ok(ImportedMesh {
@@ -209,6 +215,9 @@ mod tests {
             255_u8, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
         ];
         crate::write_rgba_png(&root.join("tex.png"), &rgba, 2, 2).unwrap();
+        // An unused first image makes the texture index differ from the image index.
+        let unused = [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+        crate::write_rgba_png(&root.join("unused.png"), &unused, 2, 2).unwrap();
 
         let bin = [
             0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0,
@@ -231,9 +240,9 @@ mod tests {
     "baseColorFactor": [0.5, 0.25, 0.75, 1.0],
     "baseColorTexture": { "index": 0 }
   } } ],
-  "textures": [ { "sampler": 0, "source": 0 } ],
+  "textures": [ { "sampler": 0, "source": 1 } ],
   "samplers": [ { "magFilter": 9729, "minFilter": 9729, "wrapS": 10497, "wrapT": 10497 } ],
-  "images": [ { "uri": "tex.png" } ],
+  "images": [ { "uri": "unused.png" }, { "uri": "tex.png" } ],
   "accessors": [
     { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
     { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2" }

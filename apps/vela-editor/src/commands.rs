@@ -878,7 +878,17 @@ pub fn handle_shortcuts(context: &Context, state: &mut EditorState) -> bool {
         return false;
     }
     let wants_keyboard_input = context.egui_wants_keyboard_input();
+    let navigating_viewport = context.input(|input| input.pointer.secondary_down());
     for command in COMMANDS {
+        // W/E/R are also viewport fly keys while right-dragging.
+        if navigating_viewport
+            && matches!(
+                command.id,
+                CommandId::TransformMove | CommandId::TransformRotate | CommandId::TransformScale
+            )
+        {
+            continue;
+        }
         for accelerator in command.shortcuts {
             if !accelerator.allow_in_text_input && wants_keyboard_input {
                 continue;

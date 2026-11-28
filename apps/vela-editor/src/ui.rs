@@ -6,7 +6,8 @@ use crate::state::{
     TransformSnapshot, TransformTool,
 };
 use egui::{
-    Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Ui, vec2,
+    Align, Align2, Color32, Context, Frame, Key, PointerButton, Pos2, Rect, RichText, Stroke, Ui,
+    vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::collections::BTreeSet;
@@ -1523,22 +1524,37 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         let aspect = rect.width() / rect.height().max(1.0);
         let pointer = context.input(|input| input.pointer.latest_pos());
         let pointer_in_viewport = pointer.is_some_and(|position| rect.contains(position));
+        let now = context.input(|input| input.raw.time);
+        let frame_dt = now
+            .and_then(|now| state.last_input_time.map(|last| (now - last) as f32))
+            .unwrap_or(1.0 / 60.0)
+            .clamp(0.0, 0.1);
+        if let Some(now) = now {
+            state.last_input_time = Some(now);
+        }
         if state.viewport_press_active()
             || state.gizmo_drag.is_some()
             || (!context.egui_wants_pointer_input() && pointer_in_viewport)
         {
-            let (delta, zoom, pan, primary_pressed, primary_released, primary_down, panning) =
-                context.input(|input| {
-                    (
-                        input.pointer.delta(),
-                        input.smooth_scroll_delta().y,
-                        input.pointer.delta(),
-                        input.pointer.button_pressed(PointerButton::Primary),
-                        input.pointer.button_released(PointerButton::Primary),
-                        input.pointer.button_down(PointerButton::Primary),
-                        input.pointer.secondary_down(),
-                    )
-                });
+            let (
+                delta,
+                zoom,
+                primary_pressed,
+                primary_released,
+                primary_down,
+                right_down,
+                middle_down,
+            ) = context.input(|input| {
+                (
+                    input.pointer.delta(),
+                    input.smooth_scroll_delta().y,
+                    input.pointer.button_pressed(PointerButton::Primary),
+                    input.pointer.button_released(PointerButton::Primary),
+                    input.pointer.button_down(PointerButton::Primary),
+                    input.pointer.secondary_down(),
+                    input.pointer.button_down(PointerButton::Middle),
+                )
+            });
             let pointer = pointer
                 .or_else(|| state.viewport_pointer())
                 .unwrap_or_default();
@@ -1606,7 +1622,8 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     }
                 }
             } else {
-                if primary_down && !panning && state.viewport_dragging() {
+                // Godot-style navigation: right-drag orbits, middle-drag pans, wheel zooms.
+                if (right_down || primary_down) && state.viewport_dragging() {
                     state
                         .camera
                         .orbit(delta.x * 0.008, delta.y * 0.008, -delta.y * 0.01);
@@ -1614,9 +1631,26 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 if zoom.abs() > 0.001 {
                     state.camera.zoom(zoom);
                 }
-                if panning {
-                    state.camera_target.x -= pan.x * 0.02;
-                    state.camera_target.y += pan.y * 0.02;
+                if middle_down {
+                    state.camera_target.x -= delta.x * 0.02;
+                    state.camera_target.y += delta.y * 0.02;
+                }
+                if right_down && !context.egui_wants_keyboard_input() {
+                    let (forward, right, up, fast) = context.input(|input| {
+                        (
+                            (input.key_down(Key::W) as i32 - input.key_down(Key::S) as i32) as f32,
+                            (input.key_down(Key::D) as i32 - input.key_down(Key::A) as i32) as f32,
+                            (input.key_down(Key::E) as i32 - input.key_down(Key::Q) as i32) as f32,
+                            input.modifiers.shift,
+                        )
+                    });
+                    if forward != 0.0 || right != 0.0 || up != 0.0 {
+                        let mut target = state.camera_target;
+                        state
+                            .camera
+                            .fly(&mut target, forward, right, up, frame_dt, fast);
+                        state.camera_target = target;
+                    }
                 }
             }
         }

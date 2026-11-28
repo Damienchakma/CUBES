@@ -46,7 +46,9 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - In the Light inspector, disable `Cast shadows` for a directional light when needed.
 - In the Camera inspector, choose Fixed or First person controller behaviour.
 - Use Add in the hierarchy to create an empty object, cube, plane, camera, or light.
-- Right-drag in the viewport to pan; drag to orbit; scroll to zoom. `F` focuses the primary selection,
+- Right-drag in the viewport to orbit, middle-drag to pan, and scroll to zoom. Hold the right mouse
+  button and use W/S to move forward/back, A/D to strafe, Q/E for down/up, and Shift to move faster.
+  `F` focuses the primary selection,
   `Delete` removes the whole selection, and `F6`/`F8` start and stop the play preview.
 - Press Ctrl+K (Command+K on macOS) to open the searchable command palette. Search matches command
   titles, categories, and stable command IDs; whitespace-separated terms are combined and every term

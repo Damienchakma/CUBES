@@ -61,6 +61,14 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   and `locked` blocks picking, inspector/gizmo/component edits while remaining toggleable. Tests
   added; full suite passes at 143 tests.
 
+### 2026-11-28 — workflow fixes
+
+- Fixed glTF/GLB texture resolution (texture index was being used as an image index), with a
+  regression test where the indices differ.
+- Added Godot-style viewport navigation: right-drag orbit, middle-drag pan, wheel zoom, and
+  right-drag + W/A/S/D/Q/E with Shift for speed. Transform shortcuts yield while navigating.
+- Full suite passes at 144 tests.
+
 ## Next action
 
 1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so
