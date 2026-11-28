@@ -1,5 +1,6 @@
 use crate::commands::{self, CommandId, CommandRequest};
 use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
+use crate::properties;
 use crate::state::{
     EditorModal, EditorState, GizmoAxis, GizmoDrag, LogLevel, PlayMode, SettingsTab,
     TransformSnapshot, TransformTool,
@@ -277,6 +278,11 @@ fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &s
         commands::execute(CommandRequest::new(id), state, ui.ctx());
     }
     clicked
+}
+
+fn revert_tooltip(key: properties::PropertyKey) -> String {
+    let descriptor = key.descriptor();
+    format!("Revert {} to {}", descriptor.label, descriptor.default)
 }
 
 fn menu_command(ui: &mut Ui, state: &mut EditorState, id: CommandId) -> bool {
@@ -686,203 +692,384 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         state.rename_selection(snapshot.name.clone());
     }
 
-    ui.separator();
-    ui.label("Transform");
-    let mut transform_changed = false;
-    let mut transform_drag_started = false;
-    let (changed, drag_started) =
-        vector3_editor(ui, "Position", &mut snapshot.transform.translation);
-    transform_changed |= changed;
-    transform_drag_started |= drag_started;
-    let (changed, drag_started) =
-        vector3_editor(ui, "Rotation °", &mut snapshot.transform.rotation_degrees);
-    transform_changed |= changed;
-    transform_drag_started |= drag_started;
-    let (changed, drag_started) = vector3_editor(ui, "Scale", &mut snapshot.transform.scale);
-    transform_changed |= changed;
-    transform_drag_started |= drag_started;
-    if transform_drag_started {
-        state.checkpoint();
-    }
-    if transform_changed {
-        state.apply_transform(snapshot.transform);
-    }
+    design::property_filter(ui, &mut state.inspector_search);
+    design::separator(ui);
+    let query = state.inspector_search.clone();
 
-    if let Some(mut mesh) = snapshot.mesh.clone() {
-        ui.separator();
-        ui.label("Mesh");
-        let mut mesh_changed = false;
-        egui::ComboBox::from_id_salt("mesh-primitive")
-            .selected_text(format!("{:?}", mesh.primitive))
-            .show_ui(ui, |ui| {
-                for primitive in [
-                    PrimitiveKind::Cube,
-                    PrimitiveKind::Sphere,
-                    PrimitiveKind::Plane,
-                    PrimitiveKind::Cylinder,
-                ] {
-                    if ui
-                        .selectable_label(mesh.primitive == primitive, format!("{primitive:?}"))
-                        .clicked()
-                    {
-                        mesh.primitive = primitive;
-                        mesh_changed = true;
-                    }
-                }
-            });
-        ui.horizontal(|ui| {
-            ui.label("Asset");
-            let asset = mesh.asset.get_or_insert_with(String::new);
-            mesh_changed |= ui.text_edit_singleline(asset).changed();
-        });
-        if mesh.asset.as_deref() == Some("") {
-            mesh.asset = None;
-        }
-        if mesh_changed {
-            state.set_mesh(mesh);
-        }
-    }
-
-    if let Some(mut material) = snapshot.material {
-        ui.separator();
-        ui.label("Material");
-        ui.horizontal(|ui| {
-            ui.label("Base");
-            let mut color = Color32::from_rgba_unmultiplied(
-                (material.base_color[0] * 255.0) as u8,
-                (material.base_color[1] * 255.0) as u8,
-                (material.base_color[2] * 255.0) as u8,
-                (material.base_color[3] * 255.0) as u8,
+    if properties::section_matches("Transform", &query) {
+        design::property_section(ui, "inspector-transform", "Transform", |ui| {
+            let mut transform_changed = false;
+            let mut transform_drag_started = false;
+            let key = properties::PropertyKey::Position;
+            let ((changed, drag_started), revert) = design::property_row(
+                ui,
+                "Position",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| vector3_editor(ui, "", &mut snapshot.transform.translation),
             );
-            if ui.color_edit_button_srgba(&mut color).changed() {
-                let color = color.to_srgba_unmultiplied();
-                material.base_color = [
-                    color[0] as f32 / 255.0,
-                    color[1] as f32 / 255.0,
-                    color[2] as f32 / 255.0,
-                    color[3] as f32 / 255.0,
-                ];
-                state.set_material(material.clone());
+            if revert {
+                state.revert_property(key);
             }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Metallic");
-            if ui
-                .add(egui::Slider::new(&mut material.metallic, 0.0..=1.0).show_value(true))
-                .changed()
-            {
-                state.set_material(material.clone());
+            transform_changed |= changed;
+            transform_drag_started |= drag_started;
+
+            let key = properties::PropertyKey::Rotation;
+            let ((changed, drag_started), revert) = design::property_row(
+                ui,
+                "Rotation °",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| vector3_editor(ui, "", &mut snapshot.transform.rotation_degrees),
+            );
+            if revert {
+                state.revert_property(key);
             }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Roughness");
-            if ui
-                .add(egui::Slider::new(&mut material.roughness, 0.04..=1.0).show_value(true))
-                .changed()
-            {
-                state.set_material(material.clone());
+            transform_changed |= changed;
+            transform_drag_started |= drag_started;
+
+            let key = properties::PropertyKey::Scale;
+            let ((changed, drag_started), revert) = design::property_row(
+                ui,
+                "Scale",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| vector3_editor(ui, "", &mut snapshot.transform.scale),
+            );
+            if revert {
+                state.revert_property(key);
             }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Texture");
-            let mut texture = material.base_color_texture.clone().unwrap_or_default();
-            if ui.text_edit_singleline(&mut texture).changed() {
-                material.base_color_texture = if texture.is_empty() {
-                    None
-                } else {
-                    Some(texture)
-                };
-                state.set_material(material.clone());
+            transform_changed |= changed;
+            transform_drag_started |= drag_started;
+            if transform_drag_started {
+                state.checkpoint();
+            }
+            if transform_changed {
+                state.apply_transform(snapshot.transform);
             }
         });
     }
 
-    if let Some(mut light) = snapshot.light {
-        ui.separator();
-        ui.label("Light");
-        egui::ComboBox::from_id_salt("light-type")
-            .selected_text(format!("{:?}", light.light_type))
-            .show_ui(ui, |ui| {
-                for light_type in [LightType::Directional, LightType::Point, LightType::Spot] {
-                    if ui
-                        .selectable_label(light.light_type == light_type, format!("{light_type:?}"))
-                        .clicked()
-                    {
-                        light.light_type = light_type;
-                        state.set_light(light);
+    if let Some(mut mesh) = snapshot.mesh.clone()
+        && properties::section_matches("Mesh", &query)
+    {
+        design::property_section(ui, "inspector-mesh", "Mesh", |ui| {
+            let mut mesh_changed = false;
+            let key = properties::PropertyKey::MeshPrimitive;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Primitive",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("mesh-primitive")
+                        .selected_text(format!("{:?}", mesh.primitive))
+                        .show_ui(ui, |ui| {
+                            for primitive in [
+                                PrimitiveKind::Cube,
+                                PrimitiveKind::Sphere,
+                                PrimitiveKind::Plane,
+                                PrimitiveKind::Cylinder,
+                            ] {
+                                if ui
+                                    .selectable_label(
+                                        mesh.primitive == primitive,
+                                        format!("{primitive:?}"),
+                                    )
+                                    .clicked()
+                                {
+                                    mesh.primitive = primitive;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            mesh_changed |= changed;
+
+            let key = properties::PropertyKey::MeshAsset;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Asset",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let asset = mesh.asset.get_or_insert_with(String::new);
+                    ui.text_edit_singleline(asset).changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            mesh_changed |= changed;
+            if mesh.asset.as_deref() == Some("") {
+                mesh.asset = None;
+            }
+            if mesh_changed {
+                state.set_mesh(mesh);
+            }
+        });
+    }
+
+    if let Some(mut material) = snapshot.material
+        && properties::section_matches("Material", &query)
+    {
+        design::property_section(ui, "inspector-material", "Material", |ui| {
+            let key = properties::PropertyKey::MaterialColor;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Base color",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut color = Color32::from_rgba_unmultiplied(
+                        (material.base_color[0] * 255.0) as u8,
+                        (material.base_color[1] * 255.0) as u8,
+                        (material.base_color[2] * 255.0) as u8,
+                        (material.base_color[3] * 255.0) as u8,
+                    );
+                    let changed = ui.color_edit_button_srgba(&mut color).changed();
+                    if changed {
+                        let rgba = color.to_srgba_unmultiplied();
+                        material.base_color = [
+                            rgba[0] as f32 / 255.0,
+                            rgba[1] as f32 / 255.0,
+                            rgba[2] as f32 / 255.0,
+                            rgba[3] as f32 / 255.0,
+                        ];
                     }
-                }
-            });
-        if ui
-            .add(egui::Slider::new(&mut light.intensity, 0.0..=20.0).show_value(true))
-            .changed()
-        {
-            state.set_light(light);
-        }
-        if light.light_type == LightType::Directional
-            && ui
-                .checkbox(&mut light.cast_shadow, "Cast shadows")
-                .changed()
-        {
-            state.set_light(light);
-        }
-    }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_material(material.clone());
+            }
 
-    if let Some(mut camera) = snapshot.camera {
-        ui.separator();
-        ui.label("Camera");
-        egui::ComboBox::from_id_salt("camera-controller")
-            .selected_text(match camera.controller {
-                CameraControllerMode::Fixed => "Fixed",
-                CameraControllerMode::FirstPerson => "First person",
-            })
-            .show_ui(ui, |ui| {
-                for (mode, label) in [
-                    (CameraControllerMode::Fixed, "Fixed"),
-                    (CameraControllerMode::FirstPerson, "First person"),
-                ] {
-                    if ui
-                        .selectable_label(camera.controller == mode, label)
-                        .clicked()
-                    {
-                        camera.controller = mode;
-                        state.set_camera(camera);
+            let key = properties::PropertyKey::Metallic;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Metallic",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut material.metallic, 0.0..=1.0).show_value(true))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_material(material.clone());
+            }
+
+            let key = properties::PropertyKey::Roughness;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Roughness",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut material.roughness, 0.04..=1.0).show_value(true))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_material(material.clone());
+            }
+
+            let key = properties::PropertyKey::BaseColorTexture;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Texture",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut texture = material.base_color_texture.clone().unwrap_or_default();
+                    let changed = ui.text_edit_singleline(&mut texture).changed();
+                    if changed {
+                        material.base_color_texture = if texture.is_empty() {
+                            None
+                        } else {
+                            Some(texture)
+                        };
                     }
-                }
-            });
-        if ui
-            .add(egui::Slider::new(&mut camera.vertical_fov_degrees, 20.0..=120.0).show_value(true))
-            .changed()
-        {
-            state.set_camera(camera);
-        }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_material(material.clone());
+            }
+        });
     }
 
-    if let Some(mut physics) = snapshot.physics {
-        ui.separator();
-        ui.label("Physics");
-        ui.label(format!("Body: {:?}", physics.body_type));
-        if ui
-            .add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
-            .changed()
-        {
-            state.set_physics(physics);
-        }
-        if ui
-            .add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
-            .changed()
-        {
-            state.set_physics(physics);
-        }
-        if ui
-            .add(egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true))
-            .changed()
-        {
-            state.set_physics(physics);
-        }
-        if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
-            state.set_physics(physics);
-        }
+    if let Some(mut light) = snapshot.light
+        && properties::section_matches("Light", &query)
+    {
+        design::property_section(ui, "inspector-light", "Light", |ui| {
+            egui::ComboBox::from_id_salt("light-type")
+                .selected_text(format!("{:?}", light.light_type))
+                .show_ui(ui, |ui| {
+                    for light_type in [LightType::Directional, LightType::Point, LightType::Spot] {
+                        if ui
+                            .selectable_label(
+                                light.light_type == light_type,
+                                format!("{light_type:?}"),
+                            )
+                            .clicked()
+                        {
+                            light.light_type = light_type;
+                            state.set_light(light);
+                        }
+                    }
+                });
+            let key = properties::PropertyKey::LightIntensity;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Intensity",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut light.intensity, 0.0..=20.0).show_value(true))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_light(light);
+            }
+            if light.light_type == LightType::Directional
+                && ui
+                    .checkbox(&mut light.cast_shadow, "Cast shadows")
+                    .changed()
+            {
+                state.set_light(light);
+            }
+        });
+    }
+
+    if let Some(mut camera) = snapshot.camera
+        && properties::section_matches("Camera", &query)
+    {
+        design::property_section(ui, "inspector-camera", "Camera", |ui| {
+            egui::ComboBox::from_id_salt("camera-controller")
+                .selected_text(match camera.controller {
+                    CameraControllerMode::Fixed => "Fixed",
+                    CameraControllerMode::FirstPerson => "First person",
+                })
+                .show_ui(ui, |ui| {
+                    for (mode, label) in [
+                        (CameraControllerMode::Fixed, "Fixed"),
+                        (CameraControllerMode::FirstPerson, "First person"),
+                    ] {
+                        if ui
+                            .selectable_label(camera.controller == mode, label)
+                            .clicked()
+                        {
+                            camera.controller = mode;
+                            state.set_camera(camera);
+                        }
+                    }
+                });
+            let key = properties::PropertyKey::Fov;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Field of view",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut camera.vertical_fov_degrees, 20.0..=120.0)
+                            .show_value(true),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_camera(camera);
+            }
+        });
+    }
+
+    if let Some(mut physics) = snapshot.physics
+        && properties::section_matches("Physics", &query)
+    {
+        design::property_section(ui, "inspector-physics", "Physics", |ui| {
+            ui.label(format!("Body: {:?}", physics.body_type));
+            let key = properties::PropertyKey::Mass;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Mass",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_physics(physics);
+            }
+            let key = properties::PropertyKey::Friction;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Friction",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_physics(physics);
+            }
+            let key = properties::PropertyKey::Restitution;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Restitution",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_physics(physics);
+            }
+            if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
+                state.set_physics(physics);
+            }
+        });
     }
 
     ui.separator();
@@ -939,101 +1126,118 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         ui.separator();
     }
 
-    ui.label("Sky");
-    egui::ComboBox::from_id_salt("world-sky-mode")
-        .selected_text(format!("{:?}", environment.sky.mode))
-        .show_ui(ui, |ui| {
-            for mode in [SkyMode::Solid, SkyMode::Gradient, SkyMode::Procedural] {
-                if ui
-                    .selectable_label(environment.sky.mode == mode, format!("{mode:?}"))
-                    .clicked()
-                {
-                    environment.sky.mode = mode;
-                    discrete_changed = true;
-                }
-            }
-        });
-
-    if environment.sky.mode == SkyMode::Solid {
-        let (changed, started, stopped) =
-            color_editor(ui, "Colour", &mut environment.sky.solid_color);
-        continuous_changed |= changed;
-        gesture_started |= started;
-        gesture_stopped |= stopped;
-    } else {
-        let (changed, started, stopped) =
-            color_editor(ui, "Zenith", &mut environment.sky.top_color);
-        continuous_changed |= changed;
-        gesture_started |= started;
-        gesture_stopped |= stopped;
-        let (changed, started, stopped) =
-            color_editor(ui, "Horizon", &mut environment.sky.horizon_color);
-        continuous_changed |= changed;
-        gesture_started |= started;
-        gesture_stopped |= stopped;
-        let (changed, started, stopped) =
-            color_editor(ui, "Ground", &mut environment.sky.bottom_color);
-        continuous_changed |= changed;
-        gesture_started |= started;
-        gesture_stopped |= stopped;
+    design::property_filter(ui, &mut state.inspector_search);
+    let query = state.inspector_search.clone();
+    if !properties::section_matches("World", &query) {
+        return;
     }
-
-    let response = ui.add(
-        egui::Slider::new(&mut environment.sky.sun_disc_intensity, 0.0..=20.0).show_value(true),
-    );
-    continuous_changed |= response.changed();
-    gesture_started |= response.drag_started();
-    gesture_stopped |= response.drag_stopped();
-
-    ui.separator();
-    ui.label("Ambient");
-    let (changed, started, stopped) = color_editor(ui, "Colour", &mut environment.ambient_color);
-    continuous_changed |= changed;
-    gesture_started |= started;
-    gesture_stopped |= stopped;
-    let response =
-        ui.add(egui::Slider::new(&mut environment.ambient_intensity, 0.0..=2.0).show_value(true));
-    continuous_changed |= response.changed();
-    gesture_started |= response.drag_started();
-    gesture_stopped |= response.drag_stopped();
-
-    ui.separator();
-    ui.label("Image");
-    let response =
-        ui.add(egui::Slider::new(&mut environment.exposure, 0.05..=4.0).show_value(true));
-    continuous_changed |= response.changed();
-    gesture_started |= response.drag_started();
-    gesture_stopped |= response.drag_stopped();
-    egui::ComboBox::from_id_salt("world-tone-mapping")
-        .selected_text(format!("{:?}", environment.tone_mapping))
-        .show_ui(ui, |ui| {
-            for mode in [
-                ToneMappingMode::Linear,
-                ToneMappingMode::Reinhard,
-                ToneMappingMode::Aces,
-            ] {
-                if ui
-                    .selectable_label(environment.tone_mapping == mode, format!("{mode:?}"))
-                    .clicked()
-                {
-                    environment.tone_mapping = mode;
-                    discrete_changed = true;
+    design::separator(ui);
+    design::property_section(ui, "inspector-world-environment", "Environment", |ui| {
+        ui.label("Sky");
+        egui::ComboBox::from_id_salt("world-sky-mode")
+            .selected_text(format!("{:?}", environment.sky.mode))
+            .show_ui(ui, |ui| {
+                for mode in [SkyMode::Solid, SkyMode::Gradient, SkyMode::Procedural] {
+                    if ui
+                        .selectable_label(environment.sky.mode == mode, format!("{mode:?}"))
+                        .clicked()
+                    {
+                        environment.sky.mode = mode;
+                        discrete_changed = true;
+                    }
                 }
-            }
-        });
+            });
 
-    ui.separator();
-    ui.label("Fog");
-    let (changed, started, stopped) = color_editor(ui, "Colour", &mut environment.fog_color);
-    continuous_changed |= changed;
-    gesture_started |= started;
-    gesture_stopped |= stopped;
-    let response =
-        ui.add(egui::Slider::new(&mut environment.fog_density, 0.0..=0.1).show_value(true));
-    continuous_changed |= response.changed();
-    gesture_started |= response.drag_started();
-    gesture_stopped |= response.drag_stopped();
+        if environment.sky.mode == SkyMode::Solid {
+            let (changed, started, stopped) =
+                color_editor(ui, "Colour", &mut environment.sky.solid_color);
+            continuous_changed |= changed;
+            gesture_started |= started;
+            gesture_stopped |= stopped;
+        } else {
+            let (changed, started, stopped) =
+                color_editor(ui, "Zenith", &mut environment.sky.top_color);
+            continuous_changed |= changed;
+            gesture_started |= started;
+            gesture_stopped |= stopped;
+            let (changed, started, stopped) =
+                color_editor(ui, "Horizon", &mut environment.sky.horizon_color);
+            continuous_changed |= changed;
+            gesture_started |= started;
+            gesture_stopped |= stopped;
+            let (changed, started, stopped) =
+                color_editor(ui, "Ground", &mut environment.sky.bottom_color);
+            continuous_changed |= changed;
+            gesture_started |= started;
+            gesture_stopped |= stopped;
+        }
 
+        let response = ui.add(
+            egui::Slider::new(&mut environment.sky.sun_disc_intensity, 0.0..=20.0).show_value(true),
+        );
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+
+        ui.separator();
+        ui.label("Ambient");
+        let (changed, started, stopped) =
+            color_editor(ui, "Colour", &mut environment.ambient_color);
+        continuous_changed |= changed;
+        gesture_started |= started;
+        gesture_stopped |= stopped;
+        let response = ui
+            .add(egui::Slider::new(&mut environment.ambient_intensity, 0.0..=2.0).show_value(true));
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+
+        ui.separator();
+        let key = properties::PropertyKey::Exposure;
+        let (response, revert) = design::property_row(
+            ui,
+            "Exposure",
+            &revert_tooltip(key),
+            state.property_is_modified(key),
+            |ui| ui.add(egui::Slider::new(&mut environment.exposure, 0.05..=4.0).show_value(true)),
+        );
+        if revert {
+            state.revert_property(key);
+            environment = state.scene.effective_environment();
+        }
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+        egui::ComboBox::from_id_salt("world-tone-mapping")
+            .selected_text(format!("{:?}", environment.tone_mapping))
+            .show_ui(ui, |ui| {
+                for mode in [
+                    ToneMappingMode::Linear,
+                    ToneMappingMode::Reinhard,
+                    ToneMappingMode::Aces,
+                ] {
+                    if ui
+                        .selectable_label(environment.tone_mapping == mode, format!("{mode:?}"))
+                        .clicked()
+                    {
+                        environment.tone_mapping = mode;
+                        discrete_changed = true;
+                    }
+                }
+            });
+
+        ui.separator();
+        ui.label("Fog");
+        let (changed, started, stopped) = color_editor(ui, "Colour", &mut environment.fog_color);
+        continuous_changed |= changed;
+        gesture_started |= started;
+        gesture_stopped |= stopped;
+        let response =
+            ui.add(egui::Slider::new(&mut environment.fog_density, 0.0..=0.1).show_value(true));
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+    });
     ui.separator();
     if ui.button("Reset to daylight").clicked() {
         commands::execute(CommandRequest::new(CommandId::ResetWorld), state, ui.ctx());
@@ -1080,7 +1284,9 @@ fn color_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool, 
 }
 
 fn vector3_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool) {
-    ui.label(label);
+    if !label.is_empty() {
+        ui.label(label);
+    }
     let mut changed = false;
     let mut drag_started = false;
     ui.horizontal(|ui| {

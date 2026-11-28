@@ -97,7 +97,7 @@ inline rename, and validated batch reparenting with one-checkpoint undo.
 
 ## Recommended next sequence
 
-1. multi-node gizmo transforms and a generic property inspector;
+1. multi-node property editing and gizmo transforms;
 2. a real editor/runtime play session with structured diagnostics;
 3. character capsule, gravity, ground detection, camera collision, and script APIs;
 4. formal import records and deterministic export;

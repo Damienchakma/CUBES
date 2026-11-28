@@ -1,3 +1,4 @@
+use crate::properties::PropertyKey;
 use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -11,8 +12,9 @@ use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
-    CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
-    PhysicsComponent, PrimitiveKind, Scene, SceneError, Transform, WorldEnvironment,
+    BodyType, CameraComponent, CameraControllerMode, Component, ComponentKind, LightComponent,
+    LightType, MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene,
+    SceneError, SkyMode, ToneMappingMode, Transform, WorldEnvironment,
 };
 
 type DuplicateSource = (
@@ -253,6 +255,7 @@ pub struct EditorState {
     pub camera_target: Vec3,
     pub play_mode: PlayMode,
     pub hierarchy_search: String,
+    pub inspector_search: String,
     pub settings_search: String,
     pub settings_tab: SettingsTab,
     pub settings_draft: Option<EditorPreferences>,
@@ -351,6 +354,7 @@ impl Default for EditorState {
             camera_target: Vec3::ZERO,
             play_mode: PlayMode::Editing,
             hierarchy_search: String::new(),
+            inspector_search: String::new(),
             settings_search: String::new(),
             settings_tab: SettingsTab::default(),
             settings_draft: None,
@@ -1448,6 +1452,293 @@ impl EditorState {
         }
     }
 
+    /// True when a property differs from the typed default in its descriptor.
+    pub fn property_is_modified(&self, key: PropertyKey) -> bool {
+        use PropertyKey as K;
+        let Some(id) = self.selected else {
+            return false;
+        };
+        let Ok(entity) = self.scene.entity(id) else {
+            return false;
+        };
+        let get = |kind: ComponentKind| entity.components.get(&kind);
+        let transform = get(ComponentKind::Transform).and_then(|component| match component {
+            Component::Transform(value) => Some(value),
+            _ => None,
+        });
+        let default_transform = Transform::default();
+
+        match key {
+            K::Visible => !entity.visible,
+            K::Locked => entity.locked,
+            K::Position | K::Rotation | K::Scale => {
+                let Some(transform) = transform else {
+                    return false;
+                };
+                match key {
+                    K::Position => transform.translation != default_transform.translation,
+                    K::Rotation => transform.rotation != default_transform.rotation,
+                    _ => transform.scale != default_transform.scale,
+                }
+            }
+            K::MeshPrimitive | K::MeshAsset | K::MeshVisible | K::CastShadow => {
+                let Some(Component::Mesh(mesh)) = get(ComponentKind::Mesh) else {
+                    return false;
+                };
+                let default = MeshComponent::default();
+                match key {
+                    K::MeshPrimitive => mesh.primitive != default.primitive,
+                    K::MeshAsset => mesh.asset != default.asset,
+                    K::MeshVisible => mesh.visible != default.visible,
+                    _ => mesh.cast_shadow != default.cast_shadow,
+                }
+            }
+            K::MaterialColor | K::Metallic | K::Roughness | K::Emissive | K::BaseColorTexture => {
+                let Some(Component::Material(material)) = get(ComponentKind::Material) else {
+                    return false;
+                };
+                let default = MaterialComponent::default();
+                match key {
+                    K::MaterialColor => material.base_color != default.base_color,
+                    K::Metallic => material.metallic != default.metallic,
+                    K::Roughness => material.roughness != default.roughness,
+                    K::Emissive => material.emissive != default.emissive,
+                    _ => material.base_color_texture != default.base_color_texture,
+                }
+            }
+            K::LightType | K::LightColor | K::LightIntensity | K::LightRange => {
+                let Some(Component::Light(light)) = get(ComponentKind::Light) else {
+                    return false;
+                };
+                let default = LightComponent::default();
+                match key {
+                    K::LightType => light.light_type != default.light_type,
+                    K::LightColor => light.color != default.color,
+                    K::LightIntensity => light.intensity != default.intensity,
+                    _ => light.range != default.range,
+                }
+            }
+            K::CameraController | K::Fov => {
+                let Some(Component::Camera(camera)) = get(ComponentKind::Camera) else {
+                    return false;
+                };
+                let default = CameraComponent::default();
+                match key {
+                    K::CameraController => camera.controller != default.controller,
+                    _ => camera.vertical_fov_degrees != default.vertical_fov_degrees,
+                }
+            }
+            K::PhysicsBody | K::Mass | K::Friction | K::Restitution | K::Trigger => {
+                let Some(Component::Physics(physics)) = get(ComponentKind::Physics) else {
+                    return false;
+                };
+                let default = PhysicsComponent::default();
+                match key {
+                    K::PhysicsBody => physics.body_type != default.body_type,
+                    K::Mass => physics.mass != default.mass,
+                    K::Friction => physics.friction != default.friction,
+                    K::Restitution => physics.restitution != default.restitution,
+                    _ => physics.is_trigger != default.is_trigger,
+                }
+            }
+            K::SkyMode
+            | K::SkyTopColor
+            | K::SkyHorizonColor
+            | K::SkyBottomColor
+            | K::SunDisc
+            | K::AmbientColor
+            | K::AmbientIntensity
+            | K::Exposure
+            | K::ToneMapping
+            | K::FogColor
+            | K::FogDensity => {
+                let environment = self.scene.environment.unwrap_or_default();
+                let default = WorldEnvironment::default();
+                match key {
+                    K::SkyMode => environment.sky.mode != default.sky.mode,
+                    K::SkyTopColor => environment.sky.top_color != default.sky.top_color,
+                    K::SkyHorizonColor => {
+                        environment.sky.horizon_color != default.sky.horizon_color
+                    }
+                    K::SkyBottomColor => environment.sky.bottom_color != default.sky.bottom_color,
+                    K::SunDisc => {
+                        environment.sky.sun_disc_intensity != default.sky.sun_disc_intensity
+                    }
+                    K::AmbientColor => environment.ambient_color != default.ambient_color,
+                    K::AmbientIntensity => {
+                        environment.ambient_intensity != default.ambient_intensity
+                    }
+                    K::Exposure => environment.exposure != default.exposure,
+                    K::ToneMapping => environment.tone_mapping != default.tone_mapping,
+                    K::FogColor => environment.fog_color != default.fog_color,
+                    _ => environment.fog_density != default.fog_density,
+                }
+            }
+        }
+    }
+
+    /// Restores one property to its typed default as a single undoable action.
+    pub fn revert_property(&mut self, key: PropertyKey) {
+        if !self.property_is_modified(key) {
+            return;
+        }
+        self.checkpoint();
+        if let Some(id) = self.selected {
+            let world = matches!(
+                key,
+                PropertyKey::SkyMode
+                    | PropertyKey::SkyTopColor
+                    | PropertyKey::SkyHorizonColor
+                    | PropertyKey::SkyBottomColor
+                    | PropertyKey::SunDisc
+                    | PropertyKey::AmbientColor
+                    | PropertyKey::AmbientIntensity
+                    | PropertyKey::Exposure
+                    | PropertyKey::ToneMapping
+                    | PropertyKey::FogColor
+                    | PropertyKey::FogDensity
+            );
+            if world {
+                let default = WorldEnvironment::default();
+                let environment = self
+                    .scene
+                    .environment
+                    .get_or_insert_with(WorldEnvironment::default);
+                match key {
+                    PropertyKey::SkyMode => environment.sky.mode = SkyMode::Procedural,
+                    PropertyKey::SkyTopColor => environment.sky.top_color = default.sky.top_color,
+                    PropertyKey::SkyHorizonColor => {
+                        environment.sky.horizon_color = default.sky.horizon_color
+                    }
+                    PropertyKey::SkyBottomColor => {
+                        environment.sky.bottom_color = default.sky.bottom_color
+                    }
+                    PropertyKey::SunDisc => {
+                        environment.sky.sun_disc_intensity = default.sky.sun_disc_intensity
+                    }
+                    PropertyKey::AmbientColor => environment.ambient_color = default.ambient_color,
+                    PropertyKey::AmbientIntensity => {
+                        environment.ambient_intensity = default.ambient_intensity
+                    }
+                    PropertyKey::Exposure => environment.exposure = default.exposure,
+                    PropertyKey::ToneMapping => environment.tone_mapping = ToneMappingMode::Aces,
+                    PropertyKey::FogColor => environment.fog_color = default.fog_color,
+                    _ => environment.fog_density = default.fog_density,
+                }
+            } else if let Ok(entity) = self.scene.entity_mut(id) {
+                match key {
+                    PropertyKey::Visible => entity.visible = true,
+                    PropertyKey::Locked => entity.locked = false,
+                    PropertyKey::Position | PropertyKey::Rotation | PropertyKey::Scale => {
+                        if let Some(Component::Transform(transform)) =
+                            entity.components.get_mut(&ComponentKind::Transform)
+                        {
+                            let default = Transform::default();
+                            match key {
+                                PropertyKey::Position => {
+                                    transform.translation = default.translation
+                                }
+                                PropertyKey::Rotation => transform.rotation = default.rotation,
+                                _ => transform.scale = default.scale,
+                            }
+                        }
+                    }
+                    PropertyKey::MeshPrimitive
+                    | PropertyKey::MeshAsset
+                    | PropertyKey::MeshVisible
+                    | PropertyKey::CastShadow => {
+                        if let Some(Component::Mesh(mesh)) =
+                            entity.components.get_mut(&ComponentKind::Mesh)
+                        {
+                            let default = MeshComponent::default();
+                            match key {
+                                PropertyKey::MeshPrimitive => mesh.primitive = default.primitive,
+                                PropertyKey::MeshAsset => mesh.asset = default.asset,
+                                PropertyKey::MeshVisible => mesh.visible = default.visible,
+                                _ => mesh.cast_shadow = default.cast_shadow,
+                            }
+                        }
+                    }
+                    PropertyKey::MaterialColor
+                    | PropertyKey::Metallic
+                    | PropertyKey::Roughness
+                    | PropertyKey::Emissive
+                    | PropertyKey::BaseColorTexture => {
+                        if let Some(Component::Material(material)) =
+                            entity.components.get_mut(&ComponentKind::Material)
+                        {
+                            let default = MaterialComponent::default();
+                            match key {
+                                PropertyKey::MaterialColor => {
+                                    material.base_color = default.base_color
+                                }
+                                PropertyKey::Metallic => material.metallic = default.metallic,
+                                PropertyKey::Roughness => material.roughness = default.roughness,
+                                PropertyKey::Emissive => material.emissive = default.emissive,
+                                _ => material.base_color_texture = default.base_color_texture,
+                            }
+                        }
+                    }
+                    PropertyKey::LightType
+                    | PropertyKey::LightColor
+                    | PropertyKey::LightIntensity
+                    | PropertyKey::LightRange => {
+                        if let Some(Component::Light(light)) =
+                            entity.components.get_mut(&ComponentKind::Light)
+                        {
+                            let default = LightComponent::default();
+                            match key {
+                                PropertyKey::LightType => light.light_type = LightType::Directional,
+                                PropertyKey::LightColor => light.color = default.color,
+                                PropertyKey::LightIntensity => light.intensity = default.intensity,
+                                _ => light.range = default.range,
+                            }
+                        }
+                    }
+                    PropertyKey::CameraController | PropertyKey::Fov => {
+                        if let Some(Component::Camera(camera)) =
+                            entity.components.get_mut(&ComponentKind::Camera)
+                        {
+                            let default = CameraComponent::default();
+                            match key {
+                                PropertyKey::CameraController => {
+                                    camera.controller = CameraControllerMode::Fixed
+                                }
+                                _ => camera.vertical_fov_degrees = default.vertical_fov_degrees,
+                            }
+                        }
+                    }
+                    PropertyKey::PhysicsBody
+                    | PropertyKey::Mass
+                    | PropertyKey::Friction
+                    | PropertyKey::Restitution
+                    | PropertyKey::Trigger => {
+                        if let Some(Component::Physics(physics)) =
+                            entity.components.get_mut(&ComponentKind::Physics)
+                        {
+                            let default = PhysicsComponent::default();
+                            match key {
+                                PropertyKey::PhysicsBody => physics.body_type = BodyType::Dynamic,
+                                PropertyKey::Mass => physics.mass = default.mass,
+                                PropertyKey::Friction => physics.friction = default.friction,
+                                PropertyKey::Restitution => {
+                                    physics.restitution = default.restitution
+                                }
+                                _ => physics.is_trigger = default.is_trigger,
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.dirty = true;
+        self.log(
+            LogLevel::Info,
+            format!("Reverted {}", key.descriptor().label),
+        );
+    }
+
     /// Renames every selected entity as one undoable action.
     pub fn rename_selection(&mut self, name: String) {
         let name = name.trim();
@@ -2172,6 +2463,68 @@ mod tests {
         assert_eq!(state.scene.entity(child).unwrap().parent, Some(parent));
         assert!(state.undo());
         assert_eq!(state.scene.entity(child).unwrap().parent, None);
+    }
+
+    #[test]
+    fn property_revert_restores_defaults_with_one_checkpoint() {
+        use crate::properties::PropertyKey as K;
+
+        let mut state = EditorState::default();
+        let id = *state.scene.entities.keys().next().unwrap();
+        state.select_only(id);
+        let before = state.undo_stack.len();
+
+        state.scene.entity_mut(id).unwrap().visible = false;
+        assert!(state.property_is_modified(K::Visible));
+        state.revert_property(K::Visible);
+        assert!(state.scene.entity(id).unwrap().visible);
+        assert_eq!(state.undo_stack.len(), before + 1);
+        assert!(state.undo());
+        assert!(!state.scene.entity(id).unwrap().visible);
+
+        let default = Transform::default();
+        if let Some(Component::Transform(transform)) = state
+            .scene
+            .entity_mut(id)
+            .unwrap()
+            .components
+            .get_mut(&ComponentKind::Transform)
+        {
+            transform.scale = Vec3::splat(4.0);
+        }
+        assert!(state.property_is_modified(K::Scale));
+        let before = state.undo_stack.len();
+        state.revert_property(K::Scale);
+        let scale = match state
+            .scene
+            .entity(id)
+            .unwrap()
+            .components
+            .get(&ComponentKind::Transform)
+        {
+            Some(Component::Transform(transform)) => transform.scale,
+            _ => Vec3::ZERO,
+        };
+        assert_eq!(scale, default.scale);
+        assert_eq!(state.undo_stack.len(), before + 1);
+    }
+
+    #[test]
+    fn world_property_revert_uses_default_environment() {
+        use crate::properties::PropertyKey as K;
+
+        let mut state = EditorState::default();
+        let mut environment = state.scene.effective_environment();
+        environment.exposure = 3.0;
+        state.scene.environment = Some(environment);
+        let id = *state.scene.entities.keys().next().unwrap();
+        state.select_only(id);
+        assert!(state.property_is_modified(K::Exposure));
+
+        state.revert_property(K::Exposure);
+        assert_eq!(state.scene.environment.unwrap().exposure, 1.0);
+        assert!(state.undo());
+        assert_eq!(state.scene.environment.unwrap().exposure, 3.0);
     }
 
     #[test]

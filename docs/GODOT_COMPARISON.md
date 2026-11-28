@@ -146,7 +146,7 @@ Legend: **P0** next blocker, **P1** high, **P2** medium, **P3** later.
 | Saved dock layout / workspaces | Yes | Versioned fixed-dock geometry, visibility, and tabs | No floating docking or named workspaces | P1 |
 | Command palette / shortcut registry | Yes | Central registry, palette, and fixed accelerators | Contextual payload commands and user rebinding remain | P1 |
 | Multi-selection, rename, reparent | Yes | Scene-tree multi-select, F2 rename, validated drag reparent | World-pose preservation and multi-node gizmos remain | P1 |
-| Generic component inspector | Yes | No; hand-written | No property descriptors or search/revert | P1 |
+| Generic component inspector | Yes | Typed descriptors with filter, sections, and revert | No multi-node property editing or inspector plugins | P1 |
 | GLB hierarchy/material/animation import | Yes | First primitive only | Major import gap | P1 |
 | Script editor and gameplay API | Yes | No editor; Lua hooks only | Major authoring gap | P0 |
 | Real play mode / runtime instance | Yes | Preview toggle | No separate runtime session in editor | P0 |
@@ -166,7 +166,8 @@ Legend: **P0** next blocker, **P1** high, **P2** medium, **P3** later.
 1. Stable separation of user preferences, project data, and runtime state.
 2. Central selection and history services; the command registry, palette, selection set, and
    one-checkpoint history now provide the editor-action boundary more advanced tools can build on.
-3. Property descriptors for the inspector instead of ever-growing hand-written panels.
+3. Extend the implemented property descriptors to multi-node editing and inspector plugins; keep
+   specialised widgets only where a descriptor alone would be too weak.
 4. Formal import records with dependencies and generated-cache separation.
 5. Capability checks and graceful backend/feature degradation.
 6. Versioned diagnostic and export data contracts.

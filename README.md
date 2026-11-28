@@ -56,7 +56,9 @@ The editor renders a scene-owned procedural world environment, supports Object a
 inspectors, and separates edit mode from a minimal play view. Its global actions share a central
 command registry with a searchable Ctrl/Cmd+K palette, while fixed-dock geometry and active tabs
 persist per user. The Godot-familiar shell has a separate menu strip and toolbar, a scene tree with
-multi-selection, F2 rename, and drag-to-reparent, plus W/E/R transform and F6/F8 play shortcuts. The World inspector controls sky, ambient light, exposure, tone mapping, and fog;
+multi-selection, F2 rename, and drag-to-reparent, plus W/E/R transform and F6/F8 play shortcuts.
+The Inspector uses typed property descriptors with filtering, collapsible sections, and per-property
+revert actions. The World inspector controls sky, ambient light, exposure, tone mapping, and fog;
 the Object inspector can disable shadows on a directional light. The runtime uses the scene camera
 and can drive a first-person camera through named actions:
 

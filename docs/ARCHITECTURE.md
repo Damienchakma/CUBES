@@ -94,7 +94,10 @@ play-mode backup, viewport metrics, and project state. UI code reads snapshots a
 after a real widget change. `vela-scene::Scene` validates parent changes with `can_set_parent` and
 `can_reparent_many` before any mutation, so an editor drag can be rejected without entering undo
 history. Batch operations (rename, delete, duplicate, visibility/lock, reparent) take exactly one
-checkpoint each.
+checkpoint each. `apps/vela-editor/src/properties.rs` holds typed property descriptors (label,
+section, editor kind, search text, default); the inspector uses them for filtering, collapsible
+sections, and per-property revert, while specialised egui widgets remain for colours, vectors, and
+enums. Multi-node property editing is not implemented.
 
 Viewport picking uses the same `Camera::view_projection`/`inverse_view_projection` path as the
 renderer. Exact primitive/imported-mesh bounds are intersected first; an 8 px projected-hull

@@ -38,6 +38,9 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
   Edit > Redo. The shortcuts use exact modifiers and do not replace text while a field has focus.
 - Use the Mesh dropdown to switch cube, sphere, plane, or cylinder.
 - Use the Material color picker and sliders to edit base color, metallic, and roughness.
+- The Inspector has a property filter: type a term such as "rough" or "sky" to keep only matching
+  sections. Each changed property shows a small undo icon; click it to revert that property to its
+  typed default as one undo step. The Inspector edits the primary node when several are selected.
 - Use the World inspector to edit the procedural sky, ambient light, exposure, tone mapping, and fog.
 - In the Light inspector, disable `Cast shadows` for a directional light when needed.
 - In the Camera inspector, choose Fixed or First person controller behaviour.

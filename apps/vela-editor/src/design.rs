@@ -211,6 +211,42 @@ pub fn separator(ui: &mut Ui) {
     ui.add_space(2.0);
 }
 
+/// Collapsible property group with a stable id, so egui remembers its open state.
+pub fn property_section(ui: &mut Ui, id: &str, title: &str, content: impl FnOnce(&mut Ui)) {
+    egui::CollapsingHeader::new(RichText::new(title).strong())
+        .id_salt(id)
+        .default_open(true)
+        .show(ui, content);
+}
+
+/// A labelled inspector row with an optional revert action when the value is non-default.
+/// Returns `(widget_changed, revert_clicked)`.
+pub fn property_row<R>(
+    ui: &mut Ui,
+    label: &str,
+    revert_tooltip: &str,
+    modified: bool,
+    widget: impl FnOnce(&mut Ui) -> R,
+) -> (R, bool) {
+    let mut value = None;
+    let mut revert = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).weak());
+        value = Some(widget(ui));
+        if modified && icon_button(ui, Icon::Undo, revert_tooltip, false, true) {
+            revert = true;
+        }
+    });
+    (value.expect("property row widget always runs"), revert)
+}
+
+pub fn property_filter(ui: &mut Ui, query: &mut String) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Filter").weak());
+        search_field(ui, query, "Filter properties...");
+    });
+}
+
 /// Original, font-independent icons drawn as simple shapes. Nothing here is copied from Godot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {

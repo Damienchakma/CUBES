@@ -37,6 +37,9 @@ documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
   with batch cycle validation and one undo transaction each.
 - [x] Undoable hierarchy visibility/lock toggles, ancestor-preserving hierarchy filter, and a
   bottom-most status bar using the shared panel frame.
+- [x] Typed property descriptors driving the inspector filter, collapsible sections, and per-property
+  revert actions with one undo checkpoint each.
+- [ ] Multi-node property editing (the inspector currently edits the primary selection only).
 - [ ] Record the Windows pointer/keyboard acceptance pass for the new interactions.
 - [ ] Create a stable local milestone commit after the final validation suite.
 

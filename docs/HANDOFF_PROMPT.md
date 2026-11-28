@@ -118,6 +118,9 @@ resolved source of truth. License/provenance details are in `docs/THIRD_PARTY_NO
   Shift selection, F2 inline rename, and drag-to-reparent with batch cycle validation.
 - W/E/R switch transform tools, F2 starts rename, and F6/F8 start/stop the play preview; accelerators
   are consumed so text fields keep their contents.
+- The inspector uses typed property descriptors for filtering, collapsible sections, and per-property
+  revert actions with one undo checkpoint each. Specialised widgets remain for colours, vectors, and
+  enums; multi-node property editing is not implemented.
 - Viewport selection uses a shared renderer-compatible camera, inverse-view-projection rays, an
   8 px projected-hull near-miss tolerance, and imported glTF vertex bounds. A 4 px gesture
   threshold separates click selection from orbit/gizmo drags; empty space clears selection.
@@ -228,7 +231,7 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline passed all four commands with 133 tests after the scene-tree
+The last fully recorded baseline passed all four commands with 137 tests after the generic-inspector
 increment. Re-run and record the new result before each commit.
 
 Useful focused probes:
@@ -266,8 +269,8 @@ Useful focused probes:
    for the implemented command-registry, command-palette, and versioned fixed-dock slice.
 2. Re-run the full fmt/check/test/Clippy suite and record the exact test count.
 3. Review the diff and create an organized local milestone commit without pushing.
-4. Add multi-node gizmo transforms and a generic property inspector.
-5. Then add a real runtime play session and the character/physics/script-API slice.
+4. Add multi-node property editing and gizmo transforms, then a real editor/runtime play session.
+5. Then add the character/physics/script-API slice.
 
 ## Reference files
 
