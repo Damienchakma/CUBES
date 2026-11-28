@@ -17,7 +17,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 122 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 133 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
@@ -64,7 +64,8 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Input map editor | Editor Settings → Input Map captures physical keys, edits mouse/gamepad bindings, detects conflicts, and saves the project `inputMap`; page now uses responsive columns and explicit egui IDs |
 | Editor visual language | Consistent graphite/cyan tokens, shared panel headers, tabs, buttons, fields, empty states, and status pills; verified in a live Windows build |
 | Editor commands | Stable command IDs, central enablement/execution, searchable Ctrl/Cmd+K palette, and centralized accelerators. Ctrl/Cmd+K and Ctrl/Cmd+S remain available in text fields, while undo/redo, Delete, and F are suppressed there; matched keys are consumed so Ctrl+K cannot delete text. Registry, shortcut-conflict, play-mode enablement, failure logging, and state behaviour are unit-tested. Live Windows pointer/keyboard acceptance remains a separate manual check |
-| Editor status bar | Project, modified state, mode, current tool, selection, adapter, and FPS are always visible when enabled |
+| Editor status bar | Project, modified state, mode, current tool, selection count, adapter, and FPS are always visible; rendered as the bottom-most panel with the shared panel frame |
+| Scene tree interactions | Ctrl/Cmd-click toggles and Shift-click ranges, F2/context rename, drag-to-reparent with batch cycle validation, ancestor-preserving filter, disclosure triangles, and undoable visibility/lock toggles |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
 | Editor viewport selection | Shared renderer camera and inverse projection; 8 px projected-hull tolerance; imported-mesh vertex bounds; click-versus-drag release handling |
 | Empty-space selection | Clicking empty viewport space clears the current selection |
@@ -139,7 +140,7 @@ environment, shadow, or input code.
 7. Local lights, HDRI/IBL, cascaded or improved shadow quality, and post-processing.
 8. Native export/package workflows for Windows, Linux, macOS, and ARM64 Linux.
 9. Interoperability for Roblox and Blender workflows.
-10. More complete templates, prefabs, multi-selection, snapping, and true editor docking.
+10. More complete templates, prefabs, multi-node gizmo transforms, snapping, and true editor docking.
 
 ## Unsupported / not claimed
 

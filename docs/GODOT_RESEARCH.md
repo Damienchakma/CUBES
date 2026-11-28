@@ -54,8 +54,9 @@ Godot separates the main editor shell from named dock components. Relevant sourc
 - `editor/settings/editor_command_palette.*` — searchable command palette.
 
 **CUBES lesson:** central command metadata, a searchable command palette, a selection service, and
-versioned fixed-dock layout should precede multi-selection and true docking. CUBES must not call a
-fixed set of resizable egui panels "true docking."
+versioned fixed-dock layout preceded multi-selection; the scene tree now uses that service for Ctrl/
+Shift selection, F2 rename, and validated reparenting. True docking and named workspaces are still
+future work: CUBES must not call a fixed set of resizable egui panels "true docking."
 
 ### Settings boundary
 

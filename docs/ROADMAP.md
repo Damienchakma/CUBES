@@ -16,7 +16,7 @@ a milestone is marked completed only after a stable local milestone commit.
   unique egui IDs, wrapped action buttons, grid-based analog editors, and clearer empty states.
 - [x] Verify the redesigned UI in a live Windows build with before/after captures.
 - [ ] Add a consistent icon set and full typography scale.
-- [ ] Add true multi-selection, rename, and reparenting.
+- [x] Add true multi-selection, inline rename, and validated reparenting.
 
 **Acceptance:** live Windows screenshots, focused tests, full workspace validation, and honest
 documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
@@ -29,6 +29,16 @@ documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
   fixed-dock schema 1).
 - [ ] Complete and record the Windows palette/layout acceptance pass.
 - [ ] Re-run validation and create the stable local milestone commit.
+
+## Milestone E — Godot-familiar editor interactions (in progress)
+
+- [x] Separate menu strip and toolbar with command titles, accelerator hints, and grouped play controls.
+- [x] Scene-tree multi-selection (Ctrl/Cmd toggle, Shift range), F2/context rename, and drag reparent
+  with batch cycle validation and one undo transaction each.
+- [x] Undoable hierarchy visibility/lock toggles, ancestor-preserving hierarchy filter, and a
+  bottom-most status bar using the shared panel frame.
+- [ ] Record the Windows pointer/keyboard acceptance pass for the new interactions.
+- [ ] Create a stable local milestone commit after the final validation suite.
 
 ## Milestone C — capability-driven graphics (completed)
 
@@ -103,12 +113,11 @@ pass with keyboard plus a physical controller.
 
 - [x] Input Map editor: list actions/bindings, capture a replacement, show conflicts, reset defaults,
   and save the project manifest atomically.
-- [ ] Hierarchy multi-selection, inline rename, and validated reparenting (see Milestone D for the
-  already-implemented command and layout foundation).
+- [x] Hierarchy multi-selection, inline rename, and validated reparenting (implemented in Milestone E).
 - [ ] Per-user binding overrides separate from project defaults.
 - [ ] Material slots for normal, metallic-roughness, occlusion, and emissive maps.
 - [ ] Import report with mesh, material, texture, and unsupported-feature details.
-- [ ] Multi-selection, transform snapping, and multi-axis gizmos.
+- [ ] Multi-node gizmo transforms, snapping, and multi-axis gizmos.
 - [ ] True draggable/floating/reparentable docks and named workspaces; fixed-dock persistence is
   already implemented.
 - [ ] Prefab/scene-instance workflow with deterministic IDs and overrides.

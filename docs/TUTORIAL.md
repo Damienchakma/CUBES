@@ -23,12 +23,17 @@ From a terminal:
 cargo run -p vela-editor -- --project /tmp/vela-demo
 ```
 
-- Click an entity in the left hierarchy or click an object in the viewport to select it. Small
-  near misses are accepted, empty space clears the selection, and dragging the camera does not
-  change the selection. The selected mesh is highlighted and its data appears in the Inspector.
-- Use Move, Rotate, or Scale in the top bar. Drag the red X, green Y, or blue Z gizmo arrow or ring
-  in the viewport to transform the selection. Drag position/rotation/scale values in the Inspector
-  for precise numbers.
+- Click a node in the left scene tree or an object in the viewport to select it. Ctrl/Cmd-click
+  toggles extra nodes and Shift-click selects a range; the status bar shows the selected count and
+  all selected meshes are highlighted. Small near misses are accepted, empty space clears the
+  selection, and camera drags do not change it. The primary node's data appears in the Inspector.
+- Press F2 or right-click a tree row to rename it; Enter commits one undo step and Escape cancels.
+  Drag selected rows onto another row to reparent them, or onto `Scene (root)` to move them to the
+  root. Cycles and missing parents are rejected with a Console error. Use the `>`/`v` triangles to
+  expand or collapse children, and the V/L buttons to toggle visibility/lock as undoable edits.
+- Use Move, Rotate, or Scale in the toolbar (or press W/E/R). Drag the red X, green Y, or blue Z
+  gizmo arrow or ring in the viewport to transform the primary selection. Drag
+  position/rotation/scale values in the Inspector for precise numbers.
 - Undo with Ctrl+Z (Command+Z on macOS) or Edit > Undo. Redo with Ctrl+Y, Ctrl+Shift+Z, or
   Edit > Redo. The shortcuts use exact modifiers and do not replace text while a field has focus.
 - Use the Mesh dropdown to switch cube, sphere, plane, or cylinder.
@@ -37,8 +42,8 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - In the Light inspector, disable `Cast shadows` for a directional light when needed.
 - In the Camera inspector, choose Fixed or First person controller behaviour.
 - Use Add in the hierarchy to create an empty object, cube, plane, camera, or light.
-- Right-drag in the viewport to pan; drag to orbit; scroll to zoom. `F` focuses the selection and
-  `Delete` removes it.
+- Right-drag in the viewport to pan; drag to orbit; scroll to zoom. `F` focuses the primary selection,
+  `Delete` removes the whole selection, and `F6`/`F8` start and stop the play preview.
 - Press Ctrl+K (Command+K on macOS) to open the searchable command palette. Search matches command
   titles, categories, and stable command IDs; whitespace-separated terms are combined and every term
   must match. Use the arrow keys to choose, Enter to run, and Escape to dismiss. The palette remains

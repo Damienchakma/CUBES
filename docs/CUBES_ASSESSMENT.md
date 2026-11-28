@@ -53,8 +53,8 @@ foundations from incomplete product features and does not treat roadmap items as
 - No generated full-text license bundle for all resolved transitive crates in release packaging.
 - No current Linux/macOS/Pi/ARM64 validation for the environment/shadow/input/graphics milestone.
 - No physical gamepad verification.
-- No hierarchy multi-selection, dedicated rename/reparent workflow, user-rebindable editor shortcuts,
-  or true floating/reparentable docks and named workspaces.
+- No multi-node gizmo transforms, user-rebindable editor shortcuts, true floating/reparentable docks,
+  or named workspaces. Hierarchy multi-selection, inline rename, and validated reparenting exist.
 - No real separate editor/runtime play session or structured debugger.
 
 ## Architectural risks
@@ -84,18 +84,20 @@ establish native support for the requested i3 M370 / i3-370M-era machine.
 
 The editor reference increment is also real: CUBES now has a cohesive visual system, a working Input
 Map editor, a central command registry, a searchable Ctrl/Cmd+K palette, and a versioned fixed-dock
-layout. It still lacks hierarchy multi-selection/rename/reparenting, generic property descriptors,
-and true floating/reparentable docking.
+layout. It still lacks generic property descriptors, multi-node gizmo transforms, and true
+floating/reparentable docking; hierarchy multi-selection, inline rename, and validated reparenting
+are implemented.
 
 The current command-routing/fixed-dock increment is real: the visual system, Input Map editor, central
 command registry, searchable Ctrl/Cmd+K palette, and versioned fixed-dock layout all perform real
 work. Automated registry, palette-filtering, shortcut, text-input-safety, migration, and layout-
-persistence tests pass. The Windows pointer/keyboard acceptance pass and the stable local milestone
-commit are still pending.
+persistence tests pass. That increment has a stable local commit; the full Windows pointer/keyboard
+acceptance pass is still not recorded. The current scene-tree increment adds real multi-selection,
+inline rename, and validated batch reparenting with one-checkpoint undo.
 
 ## Recommended next sequence
 
-1. hierarchy multi-selection, rename, and validated reparenting;
+1. multi-node gizmo transforms and a generic property inspector;
 2. a real editor/runtime play session with structured diagnostics;
 3. character capsule, gravity, ground detection, camera collision, and script APIs;
 4. formal import records and deterministic export;

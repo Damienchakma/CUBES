@@ -55,7 +55,8 @@ On Windows, Cargo is normally available after opening a new terminal. If it is n
 The editor renders a scene-owned procedural world environment, supports Object and World
 inspectors, and separates edit mode from a minimal play view. Its global actions share a central
 command registry with a searchable Ctrl/Cmd+K palette, while fixed-dock geometry and active tabs
-persist per user. The World inspector controls sky, ambient light, exposure, tone mapping, and fog;
+persist per user. The Godot-familiar shell has a separate menu strip and toolbar, a scene tree with
+multi-selection, F2 rename, and drag-to-reparent, plus W/E/R transform and F6/F8 play shortcuts. The World inspector controls sky, ambient light, exposure, tone mapping, and fog;
 the Object inspector can disable shadows on a directional light. The runtime uses the scene camera
 and can drive a first-person camera through named actions:
 

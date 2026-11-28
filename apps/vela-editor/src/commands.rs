@@ -22,6 +22,7 @@ pub enum CommandId {
     Redo,
     DuplicateSelected,
     DeleteSelected,
+    RenameSelected,
     FocusSelected,
     AddEmpty,
     AddCube,
@@ -68,6 +69,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::Redo,
     CommandId::DuplicateSelected,
     CommandId::DeleteSelected,
+    CommandId::RenameSelected,
     CommandId::FocusSelected,
     CommandId::AddEmpty,
     CommandId::AddCube,
@@ -114,6 +116,7 @@ impl CommandId {
             Self::Redo => "edit.redo",
             Self::DuplicateSelected => "edit.duplicate_selected",
             Self::DeleteSelected => "edit.delete_selected",
+            Self::RenameSelected => "edit.rename_selected",
             Self::FocusSelected => "edit.focus_selected",
             Self::AddEmpty => "entity.add_empty",
             Self::AddCube => "entity.add_cube",
@@ -225,6 +228,30 @@ const FOCUS_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::F),
     allow_in_text_input: false,
 };
+const RENAME_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::F2),
+    allow_in_text_input: false,
+};
+const MOVE_TOOL_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::W),
+    allow_in_text_input: false,
+};
+const ROTATE_TOOL_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::E),
+    allow_in_text_input: false,
+};
+const SCALE_TOOL_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::R),
+    allow_in_text_input: false,
+};
+const PLAY_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::F6),
+    allow_in_text_input: false,
+};
+const STOP_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::F8),
+    allow_in_text_input: false,
+};
 
 pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
@@ -324,6 +351,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         is_enabled: selection_enabled,
     },
     CommandSpec {
+        id: CommandId::RenameSelected,
+        title: "Rename Selected",
+        category: CommandCategory::Edit,
+        shortcuts: &[RENAME_SHORTCUT],
+        show_in_palette: true,
+        is_enabled: selection_enabled,
+    },
+    CommandSpec {
         id: CommandId::FocusSelected,
         title: "Focus Selected",
         category: CommandCategory::Edit,
@@ -375,7 +410,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::TransformMove,
         title: "Move Tool",
         category: CommandCategory::Transform,
-        shortcuts: &[],
+        shortcuts: &[MOVE_TOOL_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -383,7 +418,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::TransformRotate,
         title: "Rotate Tool",
         category: CommandCategory::Transform,
-        shortcuts: &[],
+        shortcuts: &[ROTATE_TOOL_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -391,7 +426,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::TransformScale,
         title: "Scale Tool",
         category: CommandCategory::Transform,
-        shortcuts: &[],
+        shortcuts: &[SCALE_TOOL_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -471,7 +506,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::PlayStart,
         title: "Start Play Preview",
         category: CommandCategory::Play,
-        shortcuts: &[],
+        shortcuts: &[PLAY_SHORTCUT],
         show_in_palette: true,
         is_enabled: play_start_enabled,
     },
@@ -495,7 +530,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::PlayStop,
         title: "Stop Play Preview",
         category: CommandCategory::Play,
-        shortcuts: &[],
+        shortcuts: &[STOP_SHORTCUT],
         show_in_palette: true,
         is_enabled: play_stop_enabled,
     },
@@ -675,6 +710,19 @@ pub fn execute(
             state.delete_selected();
             CommandOutcome::Executed
         }
+        CommandId::RenameSelected => {
+            if let Some(id) = state.selected {
+                state.rename_target = Some(id);
+                state.rename_buffer = state
+                    .scene
+                    .entity(id)
+                    .map(|entity| entity.name.clone())
+                    .unwrap_or_default();
+                CommandOutcome::Executed
+            } else {
+                CommandOutcome::Unavailable
+            }
+        }
         CommandId::FocusSelected => {
             state.focus_selected();
             CommandOutcome::Executed
@@ -826,7 +874,7 @@ pub fn matches_query(command: &CommandSpec, query: &str) -> bool {
 }
 
 pub fn handle_shortcuts(context: &Context, state: &mut EditorState) -> bool {
-    if state.input_capture {
+    if state.input_capture || state.rename_target.is_some() {
         return false;
     }
     let wants_keyboard_input = context.egui_wants_keyboard_input();
@@ -893,7 +941,7 @@ fn redo_enabled(state: &EditorState) -> bool {
 }
 
 fn selection_enabled(state: &EditorState) -> bool {
-    editing_enabled(state) && state.selected.is_some()
+    editing_enabled(state) && !state.selected_ids.is_empty()
 }
 
 fn play_start_enabled(state: &EditorState) -> bool {
@@ -953,6 +1001,7 @@ mod tests {
             "edit.redo",
             "edit.duplicate_selected",
             "edit.delete_selected",
+            "edit.rename_selected",
             "edit.focus_selected",
             "entity.add_empty",
             "entity.add_cube",
@@ -1157,6 +1206,25 @@ mod tests {
         output.drop_without_applying_deltas();
 
         assert!(state.command_palette_open);
+    }
+
+    #[test]
+    fn rename_command_starts_the_inline_editor_for_the_primary_selection() {
+        let mut state = EditorState::default();
+        let id = *state.scene.entities.keys().next().unwrap();
+        state.select_only(id);
+        let original = state.scene.entity(id).unwrap().name.clone();
+
+        assert_eq!(
+            execute(
+                CommandRequest::new(CommandId::RenameSelected),
+                &mut state,
+                &Context::default()
+            ),
+            CommandOutcome::Executed
+        );
+        assert_eq!(state.rename_target, Some(id));
+        assert_eq!(state.rename_buffer, original);
     }
 
     #[test]

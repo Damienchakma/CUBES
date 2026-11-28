@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vela_core::{
@@ -12,8 +12,15 @@ use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
-    PhysicsComponent, PrimitiveKind, Scene, Transform, WorldEnvironment,
+    PhysicsComponent, PrimitiveKind, Scene, SceneError, Transform, WorldEnvironment,
 };
+
+type DuplicateSource = (
+    EntityId,
+    String,
+    Option<EntityId>,
+    BTreeMap<ComponentKind, Component>,
+);
 
 const EDITOR_VERTICAL_FOV_DEGREES: f32 = 60.0;
 const VIEWPORT_PICK_TOLERANCE_PIXELS: f32 = 8.0;
@@ -235,7 +242,13 @@ pub enum EditorModal {
 pub struct EditorState {
     pub scene: Scene,
     pub project: Option<Project>,
+    /// Primary selection; `selected_ids` holds the full scene-tree selection.
     pub selected: Option<EntityId>,
+    pub selected_ids: BTreeSet<EntityId>,
+    pub selection_anchor: Option<EntityId>,
+    pub expanded_entities: BTreeSet<EntityId>,
+    pub rename_target: Option<EntityId>,
+    pub rename_buffer: String,
     pub camera: EditorCamera,
     pub camera_target: Vec3,
     pub play_mode: PlayMode,
@@ -325,6 +338,11 @@ impl Default for EditorState {
             scene,
             project: None,
             selected,
+            selected_ids: selected.into_iter().collect(),
+            selection_anchor: selected,
+            expanded_entities: BTreeSet::new(),
+            rename_target: None,
+            rename_buffer: String::new(),
             camera: EditorCamera::Orbit {
                 yaw: 0.72,
                 pitch: 0.48,
@@ -745,6 +763,91 @@ impl EditorState {
         self.logs.push(LogEntry { level, message });
     }
 
+    /// All selected entities in stable ID order. The primary selection is always first.
+    pub fn selection_ids(&self) -> Vec<EntityId> {
+        let mut ids: Vec<EntityId> = self.selected_ids.iter().copied().collect();
+        if let Some(primary) = self.selected {
+            ids.retain(|id| *id != primary);
+            ids.insert(0, primary);
+        }
+        ids
+    }
+
+    pub fn selected_count(&self) -> usize {
+        self.selected_ids.len()
+    }
+
+    /// Replaces the selection, like a plain click in a scene tree.
+    pub fn select_only(&mut self, id: EntityId) {
+        self.selected = Some(id);
+        self.selected_ids.clear();
+        self.selected_ids.insert(id);
+        self.selection_anchor = Some(id);
+    }
+
+    /// Ctrl/Cmd-click: toggles one entity without losing the rest of the selection.
+    pub fn toggle_selected(&mut self, id: EntityId) {
+        if self.selected_ids.remove(&id) {
+            self.selected = self.selected_ids.iter().next().copied();
+            self.selection_anchor = self.selected;
+        } else {
+            self.selected_ids.insert(id);
+            self.selected = Some(id);
+            self.selection_anchor = Some(id);
+        }
+    }
+
+    /// Shift-click over an ordered row list: selects from the anchor to the target.
+    pub fn select_range_to(&mut self, id: EntityId, ordered: &[EntityId]) {
+        let Some(anchor) = self.selection_anchor else {
+            self.select_only(id);
+            return;
+        };
+        let Some(anchor_index) = ordered.iter().position(|candidate| *candidate == anchor) else {
+            self.select_only(id);
+            return;
+        };
+        let Some(target_index) = ordered.iter().position(|candidate| *candidate == id) else {
+            return;
+        };
+        let (start, end) = if anchor_index <= target_index {
+            (anchor_index, target_index)
+        } else {
+            (target_index, anchor_index)
+        };
+        self.selected_ids = ordered[start..=end].iter().copied().collect();
+        self.selected = Some(id);
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected = None;
+        self.selected_ids.clear();
+        self.selection_anchor = None;
+    }
+
+    fn prune_selection(&mut self) {
+        self.selected_ids
+            .retain(|id| self.scene.entities.contains_key(id));
+        if self
+            .selected
+            .is_some_and(|id| !self.selected_ids.contains(&id))
+        {
+            self.selected = self.selected_ids.iter().next().copied();
+        }
+        if self
+            .selection_anchor
+            .is_some_and(|id| !self.selected_ids.contains(&id))
+        {
+            self.selection_anchor = None;
+        }
+        if self
+            .rename_target
+            .is_some_and(|id| !self.scene.entities.contains_key(&id))
+        {
+            self.rename_target = None;
+        }
+    }
+
     pub fn checkpoint(&mut self) {
         self.undo_stack.push(self.scene.clone());
         if self.undo_stack.len() > 64 {
@@ -785,12 +888,7 @@ impl EditorState {
         self.scene = scene;
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
-        if self
-            .selected
-            .is_some_and(|id| !self.scene.entities.contains_key(&id))
-        {
-            self.selected = None;
-        }
+        self.prune_selection();
         self.dirty = true;
     }
 
@@ -884,6 +982,40 @@ impl EditorState {
     }
 
     pub fn pick_entity(&mut self, pointer: egui::Pos2, viewport: egui::Rect) -> Option<EntityId> {
+        let hit = self.pick_at(pointer, viewport);
+        match hit {
+            Some(id) => self.select_only(id),
+            None => self.clear_selection(),
+        }
+        hit
+    }
+
+    /// Viewport picking with scene-tree style Ctrl/Cmd and Shift modifiers.
+    pub fn pick_entity_with_modifiers(
+        &mut self,
+        pointer: egui::Pos2,
+        viewport: egui::Rect,
+        additive: bool,
+        extend: bool,
+    ) -> Option<EntityId> {
+        if !additive && !extend {
+            return self.pick_entity(pointer, viewport);
+        }
+        let hit = self.pick_at(pointer, viewport);
+        match hit {
+            Some(id) if additive => self.toggle_selected(id),
+            Some(id) if extend => {
+                self.selected_ids.insert(id);
+                self.selected = Some(id);
+            }
+            Some(id) => self.select_only(id),
+            None if !additive && !extend => self.clear_selection(),
+            None => {}
+        }
+        hit
+    }
+
+    fn pick_at(&self, pointer: egui::Pos2, viewport: egui::Rect) -> Option<EntityId> {
         let camera = self.editor_camera();
         let (origin, direction) = pointer_ray(&camera, pointer, viewport)?;
         let mut nearest: Option<(f32, u8, EntityId)> = None;
@@ -947,8 +1079,7 @@ impl EditorState {
             }
         }
 
-        self.selected = nearest.map(|(_, _, id)| id);
-        self.selected
+        nearest.map(|(_, _, id)| id)
     }
 
     pub fn gizmo_origin(&self) -> Option<Vec3> {
@@ -1001,7 +1132,7 @@ impl EditorState {
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
         self.scene = scene;
-        self.selected = None;
+        self.clear_selection();
         self.dirty = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
@@ -1026,7 +1157,7 @@ impl EditorState {
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
         self.scene = Scene::starter_scene();
-        self.selected = None;
+        self.clear_selection();
         self.dirty = false;
         self.modal = EditorModal::None;
         self.undo_stack.clear();
@@ -1157,47 +1288,84 @@ impl EditorState {
             }
             NewEntityKind::Empty => {}
         }
-        self.selected = Some(id);
+        self.select_only(id);
         self.dirty = true;
         self.log(LogLevel::Info, format!("Created entity {id}"));
         id
     }
 
     pub fn delete_selected(&mut self) {
-        let Some(id) = self.selected else {
+        let ids = self.selection_ids();
+        if ids.is_empty() {
             return;
-        };
+        }
         self.checkpoint();
-        if self.scene.delete_entity(id).is_ok() {
-            self.selected = None;
+        let mut deleted = 0;
+        for id in ids {
+            // Deleting an ancestor also deletes its children; avoid duplicate work.
+            if self.scene.entity(id).is_err() {
+                continue;
+            }
+            if self.scene.delete_entity(id).is_ok() {
+                deleted += 1;
+            }
+        }
+        self.clear_selection();
+        if deleted > 0 {
             self.dirty = true;
-            self.log(LogLevel::Info, format!("Deleted entity {id}"));
+            self.log(
+                LogLevel::Info,
+                format!(
+                    "Deleted {deleted} selected entit{}",
+                    if deleted == 1 { "y" } else { "ies" }
+                ),
+            );
         }
     }
 
     pub fn duplicate_selected(&mut self) {
-        let Some(source) = self.selected.and_then(|id| {
-            self.scene.entities.get(&id).map(|entity| {
-                (
-                    entity.name.clone(),
-                    entity.parent,
-                    entity.components.clone(),
-                )
+        let sources: Vec<DuplicateSource> = self
+            .selection_ids()
+            .into_iter()
+            .filter_map(|id| {
+                self.scene.entities.get(&id).map(|entity| {
+                    (
+                        id,
+                        entity.name.clone(),
+                        entity.parent,
+                        entity.components.clone(),
+                    )
+                })
             })
-        }) else {
+            .collect();
+        if sources.is_empty() {
             return;
-        };
-        self.checkpoint();
-        let name = format!("{} Copy", source.0);
-        let components = source.2;
-        let id = self.scene.create_entity(name);
-        let _ = self.scene.set_parent(id, source.1);
-        if let Ok(entity) = self.scene.entity_mut(id) {
-            entity.components = components;
         }
-        self.selected = Some(id);
+        self.checkpoint();
+        let mut duplicates = Vec::new();
+        for (source_id, name, parent, components) in sources {
+            // Keep a selected subtree intact: an already-duplicated ancestor is the new parent.
+            let parent = duplicates
+                .iter()
+                .find(|(old, _)| Some(*old) == parent)
+                .map(|(_, new)| *new)
+                .or(parent);
+            let id = self.scene.create_entity(format!("{name} Copy"));
+            let _ = self.scene.set_parent(id, parent);
+            if let Ok(entity) = self.scene.entity_mut(id) {
+                entity.components = components;
+            }
+            duplicates.push((source_id, id));
+        }
+        let first = duplicates.first().map(|(_, id)| *id);
+        self.selected_ids = duplicates.into_iter().map(|(_, id)| id).collect();
+        self.selected = first;
+        self.selection_anchor = first;
         self.dirty = true;
-        self.log(LogLevel::Info, format!("Duplicated entity as {id}"));
+        self.log(
+            LogLevel::Info,
+            format!("Duplicated {} selected entities", self.selected_ids.len()),
+        );
     }
 
     pub fn focus_selected(&mut self) {
@@ -1280,34 +1448,83 @@ impl EditorState {
         }
     }
 
-    pub fn set_entity_name(&mut self, name: String) {
-        let Some(id) = self.selected else {
+    /// Renames every selected entity as one undoable action.
+    pub fn rename_selection(&mut self, name: String) {
+        let name = name.trim();
+        if name.is_empty() {
             return;
-        };
-        if self
-            .scene
-            .entity(id)
-            .is_ok_and(|entity| entity.name == name)
-        {
+        }
+        let ids: Vec<EntityId> = self
+            .selection_ids()
+            .into_iter()
+            .filter(|id| {
+                self.scene
+                    .entity(*id)
+                    .is_ok_and(|entity| entity.name != name)
+            })
+            .collect();
+        if ids.is_empty() {
             return;
         }
         self.checkpoint();
-        if let Ok(entity) = self.scene.entity_mut(id) {
-            entity.name = name;
-            self.dirty = true;
+        for id in ids {
+            if let Ok(entity) = self.scene.entity_mut(id) {
+                entity.name = name.to_owned();
+            }
         }
+        self.dirty = true;
+        self.log(
+            LogLevel::Info,
+            format!("Renamed {} selected entities", self.selected_ids.len()),
+        );
+    }
+
+    /// Validates first, then applies a batch parent change as one undoable action.
+    pub fn reparent_selected(&mut self, parent: Option<EntityId>) -> Result<(), SceneError> {
+        let ids = self.selection_ids();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let changes: Vec<(EntityId, Option<EntityId>)> =
+            ids.into_iter().map(|id| (id, parent)).collect();
+        self.scene.can_reparent_many(&changes)?;
+        self.checkpoint();
+        // Validation is deterministic, so this cannot fail after the first call succeeds.
+        let _ = self.scene.reparent_many(&changes);
+        self.dirty = true;
+        self.log(
+            LogLevel::Info,
+            format!("Reparented {} selected entities", self.selected_ids.len()),
+        );
+        Ok(())
+    }
+
+    /// Applies a visibility/lock change to the whole selection with one undo checkpoint.
+    pub fn set_selection_flags(&mut self, visible: bool, locked: bool) {
+        let ids: Vec<EntityId> = self
+            .selection_ids()
+            .into_iter()
+            .filter(|id| {
+                self.scene
+                    .entity(*id)
+                    .is_ok_and(|entity| entity.visible != visible || entity.locked != locked)
+            })
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.checkpoint();
+        for id in ids {
+            if let Ok(entity) = self.scene.entity_mut(id) {
+                entity.visible = visible;
+                entity.locked = locked;
+            }
+        }
+        self.dirty = true;
     }
 
     pub fn set_entity_flags(&mut self, visible: bool, locked: bool) {
-        self.checkpoint();
-        if let Some(id) = self.selected
-            && let Ok(entity) = self.scene.entity_mut(id)
-            && (entity.visible != visible || entity.locked != locked)
-        {
-            entity.visible = visible;
-            entity.locked = locked;
-            self.dirty = true;
-        }
+        self.set_selection_flags(visible, locked);
     }
 
     pub fn set_mesh(&mut self, mesh: MeshComponent) {
@@ -1868,6 +2085,115 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ctrl_and_shift_selection_use_one_primary_and_a_full_set() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state.scene.entities.keys().copied().collect();
+        let first = ids[0];
+        let second = ids[1];
+        let third = ids[2];
+
+        state.select_only(first);
+        assert_eq!(state.selection_ids(), vec![first]);
+        state.toggle_selected(second);
+        assert_eq!(state.selected_count(), 2);
+        assert_eq!(state.selected, Some(second));
+        state.toggle_selected(second);
+        assert_eq!(state.selection_ids(), vec![first]);
+
+        state.select_range_to(third, &ids);
+        assert_eq!(state.selected_count(), 3);
+        assert_eq!(state.selected, Some(third));
+        assert_eq!(
+            state.selected_ids.iter().copied().collect::<Vec<_>>(),
+            ids[..3]
+        );
+    }
+
+    #[test]
+    fn rename_selection_uses_one_undo_checkpoint() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state.scene.entities.keys().copied().take(2).collect();
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        let before = state.undo_stack.len();
+
+        state.rename_selection("Renamed".to_owned());
+
+        assert_eq!(state.undo_stack.len(), before + 1);
+        for id in &ids {
+            assert_eq!(state.scene.entity(*id).unwrap().name, "Renamed");
+        }
+        assert!(state.undo());
+        for id in &ids {
+            assert_ne!(state.scene.entity(*id).unwrap().name, "Renamed");
+        }
+    }
+
+    #[test]
+    fn delete_and_duplicate_selection_use_one_checkpoint_each() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state.scene.entities.keys().copied().take(2).collect();
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        let before = state.undo_stack.len();
+
+        state.delete_selected();
+        assert_eq!(state.undo_stack.len(), before + 1);
+        assert_eq!(state.scene.entities.len(), 2);
+        assert!(state.selected_ids.is_empty());
+        assert!(state.undo());
+        assert_eq!(state.scene.entities.len(), 4);
+
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        state.duplicate_selected();
+        assert_eq!(state.undo_stack.len(), before + 1);
+        assert_eq!(state.scene.entities.len(), 6);
+        assert_eq!(state.selected_count(), 2);
+    }
+
+    #[test]
+    fn reparent_selection_validates_before_checkpointing() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state.scene.entities.keys().copied().collect();
+        let child = ids[3];
+        let parent = ids[2];
+        state.select_only(child);
+        let before = state.undo_stack.len();
+
+        assert!(state.reparent_selected(Some(child)).is_err());
+        assert_eq!(state.undo_stack.len(), before);
+        assert_eq!(state.scene.entity(child).unwrap().parent, None);
+
+        state.reparent_selected(Some(parent)).unwrap();
+        assert_eq!(state.undo_stack.len(), before + 1);
+        assert_eq!(state.scene.entity(child).unwrap().parent, Some(parent));
+        assert!(state.undo());
+        assert_eq!(state.scene.entity(child).unwrap().parent, None);
+    }
+
+    #[test]
+    fn hierarchy_flags_are_undoable_for_the_whole_selection() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state.scene.entities.keys().copied().take(2).collect();
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        let before = state.undo_stack.len();
+
+        state.set_selection_flags(false, true);
+        assert_eq!(state.undo_stack.len(), before + 1);
+        for id in &ids {
+            let entity = state.scene.entity(*id).unwrap();
+            assert!(!entity.visible);
+            assert!(entity.locked);
+        }
+        assert!(state.undo());
+        for id in &ids {
+            assert!(state.scene.entity(*id).unwrap().visible);
+        }
+    }
 
     #[test]
     fn environment_snapshot_does_not_convert_legacy_scenes() {

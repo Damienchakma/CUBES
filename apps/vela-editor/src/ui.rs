@@ -8,6 +8,7 @@ use egui::{
     Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use vela_core::{
     BottomDockTab, FixedDockLayout, GraphicsBackend, GraphicsPreset, InspectorDockTab,
@@ -27,18 +28,20 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     design::apply(&context, state.dark_theme);
     commands::handle_shortcuts(&context, state);
     if state.play_mode == PlayMode::Editing {
-        top_bar(root, state);
+        menu_bar(root, state);
+        editor_toolbar(root, state);
         if state.preferences.show_hierarchy {
             hierarchy_panel(root, state);
         }
         if state.preferences.show_inspector {
             inspector_panel(root, state);
         }
+        if state.preferences.show_status_bar {
+            // Added first so egui places it at the bottom-most edge of the window.
+            status_bar(root, state);
+        }
         if state.preferences.show_bottom_panel {
             bottom_panel(root, state);
-        }
-        if state.preferences.show_status_bar {
-            status_bar(root, state);
         }
         viewport_panel(root, state);
         project_modal(&context, state);
@@ -56,24 +59,16 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     command_palette(&context, state);
 }
 
-fn top_bar(root: &mut Ui, state: &mut EditorState) {
-    let undo_hint = shortcut_hint(root.ctx(), CommandId::Undo, "Undo");
-    let redo_hint = shortcut_hint(root.ctx(), CommandId::Redo, "Redo");
-    egui::Panel::top("top_bar")
-        .exact_size(48.0)
+fn menu_bar(root: &mut Ui, state: &mut EditorState) {
+    egui::Panel::top("menu_bar")
+        .exact_size(26.0)
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.menu_button("File", |ui| {
-                    if command_button(ui, state, CommandId::NewProject, "New project...") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::OpenProject, "Open project...") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::SaveScene, "Save scene") {
-                        ui.close();
-                    }
+                    menu_command(ui, state, CommandId::NewProject);
+                    menu_command(ui, state, CommandId::OpenProject);
+                    menu_command(ui, state, CommandId::SaveScene);
                     ui.menu_button("Open recent", |ui| {
                         let recent = state.preferences.recent_projects.clone();
                         if recent.is_empty() {
@@ -99,49 +94,64 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                             }
                         }
                     });
-                    if command_button(ui, state, CommandId::OpenSettings, "Editor settings...") {
-                        ui.close();
-                    }
-                    ui.separator();
-                    if command_button(ui, state, CommandId::CloseEditor, "Close editor") {
-                        ui.close();
-                    }
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::OpenSettings);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::CloseEditor);
                 });
                 ui.menu_button("Edit", |ui| {
-                    if command_button(ui, state, CommandId::CommandPalette, "Command palette...") {
-                        ui.close();
-                    }
-                    ui.separator();
-                    if command_button(ui, state, CommandId::Undo, "Undo") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::Redo, "Redo") {
-                        ui.close();
-                    }
-                    ui.separator();
-                    if command_button(ui, state, CommandId::DuplicateSelected, "Duplicate") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::DeleteSelected, "Delete") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::FocusSelected, "Focus selected") {
-                        ui.close();
-                    }
+                    menu_command(ui, state, CommandId::CommandPalette);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::Undo);
+                    menu_command(ui, state, CommandId::Redo);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::RenameSelected);
+                    menu_command(ui, state, CommandId::DuplicateSelected);
+                    menu_command(ui, state, CommandId::DeleteSelected);
+                    menu_command(ui, state, CommandId::FocusSelected);
+                });
+                ui.menu_button("Project", |ui| {
+                    menu_command(ui, state, CommandId::NewProject);
+                    menu_command(ui, state, CommandId::OpenProject);
+                    menu_command(ui, state, CommandId::SaveScene);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::Basic3DStarter);
+                });
+                ui.menu_button("View", |ui| {
+                    menu_command(ui, state, CommandId::ToggleHierarchy);
+                    menu_command(ui, state, CommandId::ToggleInspector);
+                    menu_command(ui, state, CommandId::ToggleBottomPanel);
+                    menu_command(ui, state, CommandId::ToggleStatusBar);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::SelectAssetsTab);
+                    menu_command(ui, state, CommandId::SelectConsoleTab);
+                    menu_command(ui, state, CommandId::SelectProfilerTab);
+                });
+                ui.menu_button("Debug", |ui| {
+                    menu_command(ui, state, CommandId::PlayStart);
+                    menu_command(ui, state, CommandId::PlayPause);
+                    menu_command(ui, state, CommandId::PlayResume);
+                    menu_command(ui, state, CommandId::PlayStop);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::OpenMcpSettings);
                 });
                 ui.menu_button("Help", |ui| {
-                    if command_button(ui, state, CommandId::Welcome, "Welcome to CUBES") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::QuickStart, "Quick start") {
-                        ui.close();
-                    }
-                    if command_button(ui, state, CommandId::About, "About CUBES") {
-                        ui.close();
-                    }
+                    menu_command(ui, state, CommandId::Welcome);
+                    menu_command(ui, state, CommandId::QuickStart);
+                    menu_command(ui, state, CommandId::About);
                 });
+            });
+        });
+}
 
-                ui.separator();
+fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
+    let undo_hint = shortcut_hint(root.ctx(), CommandId::Undo, "Undo");
+    let redo_hint = shortcut_hint(root.ctx(), CommandId::Redo, "Redo");
+    egui::Panel::top("editor_toolbar")
+        .exact_size(40.0)
+        .frame(design::panel_frame())
+        .show(root, |ui| {
+            ui.horizontal(|ui| {
                 let project_name = state
                     .project
                     .as_ref()
@@ -149,26 +159,38 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                     .unwrap_or("Untitled Scene");
                 ui.label(RichText::new(project_name).strong());
                 if state.dirty {
-                    ui.label("*");
+                    ui.label(RichText::new("*").color(WARNING));
                 }
 
-                ui.separator();
-                for (tool, command) in [
-                    (TransformTool::Translate, CommandId::TransformMove),
-                    (TransformTool::Rotate, CommandId::TransformRotate),
-                    (TransformTool::Scale, CommandId::TransformScale),
+                design::separator(ui);
+                for (tool, command, tooltip) in [
+                    (
+                        TransformTool::Translate,
+                        CommandId::TransformMove,
+                        "Move tool (W)",
+                    ),
+                    (
+                        TransformTool::Rotate,
+                        CommandId::TransformRotate,
+                        "Rotate tool (E)",
+                    ),
+                    (
+                        TransformTool::Scale,
+                        CommandId::TransformScale,
+                        "Scale tool (R)",
+                    ),
                 ] {
                     if design::toolbar_button(
                         ui,
                         tool.as_str(),
                         state.transform_tool == tool,
                         commands::is_enabled(command, state),
-                        "Transform mode",
+                        tooltip,
                     ) {
                         commands::execute(CommandRequest::new(command), state, ui.ctx());
                     }
                 }
-                ui.separator();
+                design::separator(ui);
                 if design::toolbar_button(
                     ui,
                     "Undo",
@@ -198,29 +220,11 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                     }
                     if design::toolbar_button(
                         ui,
-                        "Stop",
-                        false,
-                        commands::is_enabled(CommandId::PlayStop, state),
-                        "Stop play mode",
-                    ) {
-                        commands::execute(
-                            CommandRequest::new(CommandId::PlayStop),
-                            state,
-                            ui.ctx(),
-                        );
-                    }
-                    let (play_label, play_command) = match state.play_mode {
-                        PlayMode::Playing => ("Pause", CommandId::PlayPause),
-                        PlayMode::Paused => ("Resume", CommandId::PlayResume),
-                        PlayMode::Editing => ("Play", CommandId::PlayStart),
-                    };
-                    if design::toolbar_button(ui, play_label, false, true, "Play / resume preview")
-                    {
-                        commands::execute(CommandRequest::new(play_command), state, ui.ctx());
-                    }
-                    if design::toolbar_button(
-                        ui,
-                        if state.dark_theme { "Light" } else { "Dark" },
+                        if state.dark_theme {
+                            "Light theme"
+                        } else {
+                            "Dark theme"
+                        },
                         false,
                         true,
                         "Toggle editor theme",
@@ -230,6 +234,28 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                             state,
                             ui.ctx(),
                         );
+                    }
+                    design::separator(ui);
+                    if design::toolbar_button(
+                        ui,
+                        "Stop",
+                        false,
+                        commands::is_enabled(CommandId::PlayStop, state),
+                        "Stop play preview (F8)",
+                    ) {
+                        commands::execute(
+                            CommandRequest::new(CommandId::PlayStop),
+                            state,
+                            ui.ctx(),
+                        );
+                    }
+                    let (play_label, play_command, tooltip) = match state.play_mode {
+                        PlayMode::Playing => ("Pause", CommandId::PlayPause, "Pause preview"),
+                        PlayMode::Paused => ("Resume", CommandId::PlayResume, "Resume preview"),
+                        PlayMode::Editing => ("Play", CommandId::PlayStart, "Play preview (F6)"),
+                    };
+                    if design::toolbar_button(ui, play_label, false, true, tooltip) {
+                        commands::execute(CommandRequest::new(play_command), state, ui.ctx());
                     }
                 });
             });
@@ -242,6 +268,15 @@ fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &s
         .clicked();
     if clicked {
         commands::execute(CommandRequest::new(id), state, ui.ctx());
+    }
+    clicked
+}
+
+fn menu_command(ui: &mut Ui, state: &mut EditorState, id: CommandId) -> bool {
+    let label = shortcut_hint(ui.ctx(), id, commands::spec(id).title);
+    let clicked = command_button(ui, state, id, &label);
+    if clicked {
+        ui.close();
     }
     clicked
 }
@@ -267,8 +302,8 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
         .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
         .frame(design::panel_frame())
         .show(root, |ui| {
-            design::panel_heading(ui, "Scene", Some("hierarchy"));
-            design::search_field(ui, &mut state.hierarchy_search, "Filter objects...");
+            design::panel_heading(ui, "Scene", Some("scene tree"));
+            design::search_field(ui, &mut state.hierarchy_search, "Filter nodes...");
             design::separator(ui);
 
             ui.horizontal(|ui| {
@@ -278,8 +313,8 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                     .show_ui(ui, |ui| {
                         for (label, command) in [
                             ("Empty object", CommandId::AddEmpty),
-                            ("Cube", CommandId::AddCube),
-                            ("Plane", CommandId::AddPlane),
+                            ("Mesh cube", CommandId::AddCube),
+                            ("Mesh plane", CommandId::AddPlane),
                             ("Camera", CommandId::AddCamera),
                             ("Light", CommandId::AddLight),
                         ] {
@@ -288,51 +323,36 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                             }
                         }
                     });
+                ui.label(
+                    RichText::new("Drag nodes onto a parent to reparent")
+                        .weak()
+                        .small(),
+                );
             });
-            ui.separator();
+            design::separator(ui);
 
             egui::ScrollArea::vertical().show(ui, |ui| {
+                let root_response = ui.selectable_label(false, "Scene (root)");
+                if root_response
+                    .dnd_release_payload::<Vec<vela_core::EntityId>>()
+                    .is_some()
+                {
+                    reparent_payload(state, None);
+                }
+                design::separator(ui);
+
                 let rows = hierarchy_rows(state);
                 if rows.is_empty() {
-                    design::empty_state(
-                        ui,
-                        "No objects found",
-                        "Add an object or clear the filter.",
-                    );
+                    design::empty_state(ui, "No nodes found", "Add a node or clear the filter.");
                 }
                 for row in rows {
-                    ui.horizontal(|ui| {
-                        ui.add_space(row.depth as f32 * 14.0);
-                        let selected = state.selected == Some(row.id);
-                        if ui
-                            .selectable_label(selected, row.name)
-                            .on_hover_text(format!("Entity {}", row.id))
-                            .clicked()
-                        {
-                            state.selected = Some(row.id);
-                        }
-                        if ui
-                            .small_button(if row.visible { "V" } else { "-" })
-                            .clicked()
-                            && let Some(entity) = state.scene.entities.get_mut(&row.id)
-                        {
-                            entity.visible = !entity.visible;
-                            state.dirty = true;
-                        }
-                        if ui
-                            .small_button(if row.locked { "L" } else { "-" })
-                            .clicked()
-                            && let Some(entity) = state.scene.entities.get_mut(&row.id)
-                        {
-                            entity.locked = !entity.locked;
-                            state.dirty = true;
-                        }
-                    });
+                    hierarchy_row(ui, state, &row);
                 }
             });
 
-            ui.separator();
+            design::separator(ui);
             ui.horizontal(|ui| {
+                command_button(ui, state, CommandId::RenameSelected, "Rename");
                 command_button(ui, state, CommandId::DuplicateSelected, "Duplicate");
                 command_button(ui, state, CommandId::DeleteSelected, "Delete");
                 command_button(ui, state, CommandId::FocusSelected, "Focus");
@@ -350,37 +370,215 @@ struct HierarchyRow {
     depth: usize,
     visible: bool,
     locked: bool,
+    has_children: bool,
 }
 
 fn hierarchy_rows(state: &EditorState) -> Vec<HierarchyRow> {
-    let mut rows = Vec::new();
     let query = state.hierarchy_search.trim().to_ascii_lowercase();
-    collect_hierarchy(&state.scene, None, 0, &query, &mut rows);
+    let mut keep = BTreeSet::new();
+    mark_matching_branches(&state.scene, None, &query, &mut keep);
+    let mut rows = Vec::new();
+    collect_hierarchy(&state.scene, None, 0, &keep, &mut rows);
     rows
+}
+
+/// Keeps matching nodes and their ancestors, so filtering never shows orphaned rows.
+fn mark_matching_branches(
+    scene: &vela_scene::Scene,
+    parent: Option<vela_core::EntityId>,
+    query: &str,
+    keep: &mut BTreeSet<vela_core::EntityId>,
+) -> bool {
+    let mut any = false;
+    for entity in scene
+        .entities
+        .values()
+        .filter(|entity| entity.parent == parent)
+    {
+        let children_match = mark_matching_branches(scene, Some(entity.id), query, keep);
+        let matches =
+            query.is_empty() || children_match || entity.name.to_ascii_lowercase().contains(query);
+        if matches {
+            keep.insert(entity.id);
+            any = true;
+        }
+    }
+    any
 }
 
 fn collect_hierarchy(
     scene: &vela_scene::Scene,
     parent: Option<vela_core::EntityId>,
     depth: usize,
-    query: &str,
+    keep: &BTreeSet<vela_core::EntityId>,
     output: &mut Vec<HierarchyRow>,
 ) {
-    for entity in scene.entities.values() {
-        if entity.parent != parent {
-            continue;
-        }
-        let matches = query.is_empty() || entity.name.to_ascii_lowercase().contains(query);
-        if matches {
+    for entity in scene
+        .entities
+        .values()
+        .filter(|entity| entity.parent == parent)
+    {
+        if keep.contains(&entity.id) {
             output.push(HierarchyRow {
                 id: entity.id,
                 name: entity.name.clone(),
                 depth,
                 visible: entity.visible,
                 locked: entity.locked,
+                has_children: scene
+                    .entities
+                    .values()
+                    .any(|candidate| candidate.parent == Some(entity.id)),
             });
         }
-        collect_hierarchy(scene, Some(entity.id), depth + 1, query, output);
+        collect_hierarchy(scene, Some(entity.id), depth + 1, keep, output);
+    }
+}
+
+fn entity_glyph(scene: &vela_scene::Scene, id: vela_core::EntityId) -> &'static str {
+    let Ok(entity) = scene.entity(id) else {
+        return "?";
+    };
+    if entity.components.contains_key(&ComponentKind::Camera) {
+        "C"
+    } else if entity.components.contains_key(&ComponentKind::Light) {
+        "L"
+    } else if entity.components.contains_key(&ComponentKind::Mesh) {
+        "M"
+    } else {
+        "N"
+    }
+}
+
+fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
+    let desired_id = ui.scope_id().with(("hierarchy-row", row.id.raw()));
+    ui.horizontal(|ui| {
+        ui.add_space(row.depth as f32 * 14.0);
+        if row.has_children {
+            let expanded = state.expanded_entities.contains(&row.id);
+            let glyph = if expanded { "v" } else { ">" };
+            if ui.small_button(glyph).clicked() {
+                if expanded {
+                    state.expanded_entities.remove(&row.id);
+                } else {
+                    state.expanded_entities.insert(row.id);
+                }
+            }
+        } else {
+            ui.add_space(14.0);
+        }
+
+        if state.rename_target == Some(row.id) {
+            let mut text = state.rename_buffer.clone();
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .id(desired_id)
+                    .desired_width(140.0),
+            );
+            response.request_focus();
+            state.rename_buffer = text;
+            if ui.input(|input| input.key_pressed(egui::Key::Enter)) || response.lost_focus() {
+                let name = state.rename_buffer.clone();
+                state.rename_selection(name);
+                state.rename_target = None;
+            } else if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                state.rename_target = None;
+            }
+            return;
+        }
+
+        let selected = state.selected_ids.contains(&row.id);
+        let label = format!("{} {}", entity_glyph(&state.scene, row.id), row.name);
+        let response = ui.selectable_label(selected, label).on_hover_text(format!(
+            "{} · #{}",
+            entity_type_label(&state.scene, row.id),
+            row.id
+        ));
+        if response.clicked() {
+            let modifiers = ui.input(|input| input.modifiers);
+            let ordered: Vec<vela_core::EntityId> = hierarchy_rows(state)
+                .into_iter()
+                .map(|candidate| candidate.id)
+                .collect();
+            if modifiers.shift {
+                state.select_range_to(row.id, &ordered);
+            } else if modifiers.ctrl || modifiers.command {
+                state.toggle_selected(row.id);
+            } else {
+                state.select_only(row.id);
+            }
+        }
+        if response.double_clicked() {
+            state.rename_target = Some(row.id);
+            state.rename_buffer = row.name.clone();
+        }
+        response.dnd_set_drag_payload(state.selection_ids());
+        if let Some(payload) = response.dnd_release_payload::<Vec<vela_core::EntityId>>()
+            && !payload.contains(&row.id)
+        {
+            reparent_payload(state, Some(row.id));
+        }
+        response.context_menu(|ui| {
+            if ui.button("Rename (F2)").clicked() {
+                state.rename_target = Some(row.id);
+                state.rename_buffer = row.name.clone();
+            }
+            if ui.button("Duplicate").clicked() {
+                commands::execute(
+                    CommandRequest::new(CommandId::DuplicateSelected),
+                    state,
+                    ui.ctx(),
+                );
+            }
+            if ui.button("Move to root").clicked() {
+                reparent_payload(state, None);
+            }
+            if ui.button("Delete").clicked() {
+                commands::execute(
+                    CommandRequest::new(CommandId::DeleteSelected),
+                    state,
+                    ui.ctx(),
+                );
+            }
+        });
+
+        let eye = if row.visible { "V" } else { "-" };
+        if ui
+            .small_button(eye)
+            .on_hover_text(if row.visible { "Visible" } else { "Hidden" })
+            .clicked()
+        {
+            state.set_selection_flags(!row.visible, row.locked);
+        }
+        let lock = if row.locked { "L" } else { "-" };
+        if ui
+            .small_button(lock)
+            .on_hover_text(if row.locked { "Locked" } else { "Unlocked" })
+            .clicked()
+        {
+            state.set_selection_flags(row.visible, !row.locked);
+        }
+    });
+}
+
+fn entity_type_label(scene: &vela_scene::Scene, id: vela_core::EntityId) -> &'static str {
+    let Ok(entity) = scene.entity(id) else {
+        return "Object";
+    };
+    if entity.components.contains_key(&ComponentKind::Camera) {
+        "Camera"
+    } else if entity.components.contains_key(&ComponentKind::Light) {
+        "Light"
+    } else if entity.components.contains_key(&ComponentKind::Mesh) {
+        "Mesh"
+    } else {
+        "Node"
+    }
+}
+
+fn reparent_payload(state: &mut EditorState, parent: Option<vela_core::EntityId>) {
+    if let Err(error) = state.reparent_selected(parent) {
+        state.log(LogLevel::Error, format!("Reparent rejected: {error}"));
     }
 }
 
@@ -441,18 +639,33 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         return;
     };
 
-    design::panel_heading(ui, &snapshot.name.clone(), Some("entity"));
+    design::panel_heading(
+        ui,
+        &snapshot.name.clone(),
+        Some(entity_type_label(&state.scene, snapshot.id)),
+    );
+    if state.selected_count() > 1 {
+        ui.label(
+            RichText::new(format!(
+                "{} nodes selected — editing the primary node",
+                state.selected_count()
+            ))
+            .weak()
+            .small(),
+        );
+    }
     let mut flags_changed = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(snapshot.id.to_string()).weak());
+        ui.label(RichText::new(format!("#{}", snapshot.id)).weak());
         flags_changed |= ui.checkbox(&mut snapshot.visible, "Visible").changed();
         flags_changed |= ui.checkbox(&mut snapshot.locked, "Locked").changed();
     });
     if flags_changed {
         state.set_entity_flags(snapshot.visible, snapshot.locked);
     }
-    if ui.text_edit_singleline(&mut snapshot.name).changed() {
-        state.set_entity_name(snapshot.name.clone());
+    let name_response = ui.text_edit_singleline(&mut snapshot.name);
+    if name_response.lost_focus() || ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        state.rename_selection(snapshot.name.clone());
     }
 
     ui.separator();
@@ -1120,7 +1333,13 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 state.gizmo_axis = None;
                 state.gizmo_drag = None;
                 if let Some(press_origin) = viewport_selection_target(press, gizmo_was_active) {
-                    state.pick_entity(press_origin, rect);
+                    let (additive, extend) = ui.input(|input| {
+                        (
+                            input.modifiers.ctrl || input.modifiers.command,
+                            input.modifiers.shift,
+                        )
+                    });
+                    state.pick_entity_with_modifiers(press_origin, rect, additive, extend);
                 }
             }
 
@@ -1317,8 +1536,8 @@ fn viewport_selection_target(press: Option<(Pos2, bool)>, gizmo_was_active: bool
 
 fn status_bar(root: &mut Ui, state: &EditorState) {
     egui::Panel::bottom("status_bar")
-        .exact_size(24.0)
-        .frame(Frame::new().inner_margin(4.0))
+        .exact_size(26.0)
+        .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 let project = state
@@ -1341,14 +1560,20 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                     ACCENT,
                 );
                 ui.label(RichText::new(state.transform_tool.as_str()).small());
-                if let Some(id) = state.selected {
+                if state.selected_count() > 1 {
+                    ui.label(
+                        RichText::new(format!("{} nodes selected", state.selected_count()))
+                            .color(ACCENT)
+                            .small(),
+                    );
+                } else if let Some(id) = state.selected {
                     let name = state
                         .scene
                         .entities
                         .get(&id)
                         .map(|entity| entity.name.as_str())
                         .unwrap_or("Missing entity");
-                    ui.label(RichText::new(format!("{name} #{id}")).color(ACCENT).small());
+                    ui.label(RichText::new(name).color(ACCENT).small());
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if !state.graphics.backend.is_empty() {

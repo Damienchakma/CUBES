@@ -40,8 +40,9 @@ placeholder claims.
 
 - Repository: `C:\Users\damie\CUBES`
 - Branch: `main`
-- Inspect `git status` and `git log -3`; the capability-driven graphics milestone is committed, and
-  the command/palette/fixed-dock slice is the current uncommitted increment in this working tree.
+- Inspect `git status` and `git log -3`; both the capability-driven graphics and the
+  command/palette/fixed-dock milestones are committed. The Godot-familiar scene-tree increment is
+  the current uncommitted work in this tree.
 - Rust validation toolchain: stable Rust `1.100.0`; workspace minimum is Rust `1.95`.
 - Cargo is not on the default shell `PATH` in this environment. In PowerShell use:
   `& "$env:USERPROFILE\.cargo\bin\cargo.exe" ...`
@@ -112,6 +113,11 @@ resolved source of truth. License/provenance details are in `docs/THIRD_PARTY_NO
   data and receives safe layout defaults.
 - Scene creation/open/save, hierarchy search, add/duplicate/delete/focus, visibility/lock toggles,
   and Move/Rotate/Scale gizmos.
+- Godot-familiar shell: a separate menu strip (File/Edit/Project/View/Debug/Help) and toolbar,
+  bottom-most status bar, scene-tree type tags, disclosure triangles, context menus, Ctrl/Cmd and
+  Shift selection, F2 inline rename, and drag-to-reparent with batch cycle validation.
+- W/E/R switch transform tools, F2 starts rename, and F6/F8 start/stop the play preview; accelerators
+  are consumed so text fields keep their contents.
 - Viewport selection uses a shared renderer-compatible camera, inverse-view-projection rays, an
   8 px projected-hull near-miss tolerance, and imported glTF vertex bounds. A 4 px gesture
   threshold separates click selection from orbit/gizmo drags; empty space clears selection.
@@ -222,8 +228,8 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline passed all four commands with 122 tests after the command/palette/
-fixed-dock slice. Re-run and record the new result before each commit.
+The last fully recorded baseline passed all four commands with 133 tests after the scene-tree
+increment. Re-run and record the new result before each commit.
 
 Useful focused probes:
 
@@ -246,8 +252,9 @@ Useful focused probes:
 - No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
 - No normal/ORM maps, texture compression, FBX, model editing, or animation interchange.
 - No Roblox or Blender export and no deterministic game export/package workflow.
-- No hierarchy multi-selection, dedicated rename/reparent workflow, user-rebindable editor shortcuts,
-  true floating/reparentable docking, or named workspaces.
+- No multi-node gizmo transforms, user-rebindable editor shortcuts, true floating/reparentable
+  docking, or named workspaces. Hierarchy multi-selection, F2/rename, and validated reparenting are
+  implemented.
 - No real separate editor/runtime play session, structured debugger, or remote runtime inspection.
 - No current i3-370M-era build, launch, API/driver evidence, compatibility claim, or 60 FPS result.
 - Internal render scale, dynamic resolution, output resolution, and MSAA are not applied.
@@ -259,7 +266,7 @@ Useful focused probes:
    for the implemented command-registry, command-palette, and versioned fixed-dock slice.
 2. Re-run the full fmt/check/test/Clippy suite and record the exact test count.
 3. Review the diff and create an organized local milestone commit without pushing.
-4. Add hierarchy multi-selection, dedicated rename, and validated reparenting.
+4. Add multi-node gizmo transforms and a generic property inspector.
 5. Then add a real runtime play session and the character/physics/script-API slice.
 
 ## Reference files

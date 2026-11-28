@@ -89,8 +89,12 @@ editing; the runtime and editor play mode do not.
 3D viewport is rendered with a scissor rectangle before egui draws over the surface.
 
 Editor state is plain Rust in `state.rs` so it can be tested without a window. It owns scene
-selection, undo/redo snapshots, the play-mode backup, viewport metrics, and project state. UI code
-reads snapshots and writes back only after a real widget change.
+selection (a primary ID plus a stable selection set and Shift anchor), undo/redo snapshots, the
+play-mode backup, viewport metrics, and project state. UI code reads snapshots and writes back only
+after a real widget change. `vela-scene::Scene` validates parent changes with `can_set_parent` and
+`can_reparent_many` before any mutation, so an editor drag can be rejected without entering undo
+history. Batch operations (rename, delete, duplicate, visibility/lock, reparent) take exactly one
+checkpoint each.
 
 Viewport picking uses the same `Camera::view_projection`/`inverse_view_projection` path as the
 renderer. Exact primitive/imported-mesh bounds are intersected first; an 8 px projected-hull

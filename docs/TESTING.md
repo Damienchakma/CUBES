@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-28:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (122 tests)
+cargo test --workspace --no-fail-fast                           PASS (133 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
@@ -37,10 +37,10 @@ rustc --version
 |---|---|---|
 | Core unit tests | `crates/vela-core/src/project.rs`, `crates/vela-core/src/preferences.rs` | Project creation, defaults, legacy manifests, sandbox paths, typed graphics defaults/startup presets, extension-field preservation, external-change refusal, versioned editor preferences, schema-1 preference migration, editor-preference schema 2 with a separately versioned fixed-dock layout (schema 1), fixed-dock round trips/future fallback, null-field safety, atomic writes, validation, recent-project bounds, MCP registry validation/trust/persistence |
 | Input unit tests | `crates/vela-input/src/lib.rs` | Serialization, canonical keyboard names, aggregate edge/held state, axis/deadzone, mouse delta, validation/rebind conflicts |
-| Scene unit tests | `crates/vela-scene/src` | Hierarchy, environment fallback, legacy camera/shadow defaults, starter scene, future-schema rejection, extension-field preservation |
+| Scene unit tests | `crates/vela-scene/src` | Hierarchy, parent validation, self/descendant cycles, missing parents, atomic batch reparent, combined-change cycles, environment fallback, legacy camera/shadow defaults, starter scene, future-schema rejection, extension-field preservation |
 | Renderer unit tests | `crates/vela-renderer/src` | Camera inverse, primitives, glTF geometry/texture, environment context, shadow bounds, backend-policy parsing/mapping, native/software rejection |
 | Platform unit tests | `crates/vela-platform/src/lib.rs` | Capability-based Tier A–D classification, quality policy, and missing Linux thermal-root fallback |
-| Editor state, command, and design tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/commands.rs`, `apps/vela-editor/src/app.rs`, `apps/vela-editor/src/design.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project, settings Apply/Cancel/reset, invalid input-map Apply keeps the draft open, project graphics persistence/failed-save rollback/external-change refusal, recent projects, autosave gating, input-map capture/conflict/persistence, command ID/shortcut uniqueness and a stable-ID snapshot, palette filtering/reset, keyboard selection that skips disabled commands, shortcut consumption in focused text fields, disabled execution, play-mode enablement, close-editor exit request, central failure logging, schema-1 preference migration with a safe rewrite, fixed-dock persistence, and semantic design colours |
+| Editor state, command, and design tests | `apps/vela-editor/src/state.rs`, `apps/vela-editor/src/commands.rs`, `apps/vela-editor/src/app.rs`, `apps/vela-editor/src/design.rs` | Renderer-aligned/off-center picking, near-miss tolerance, imported bounds, empty-space clearing, click/drag threshold, wheel zoom, gizmos, undo/redo, continuous environment edits, UI-scale sanitisation, play restore, file-drop import/model entity/duplicates/unsupported/missing project, settings Apply/Cancel/reset, invalid input-map Apply keeps the draft open, project graphics persistence/failed-save rollback/external-change refusal, recent projects, autosave gating, input-map capture/conflict/persistence, command ID/shortcut uniqueness and a stable-ID snapshot, palette filtering/reset, keyboard selection that skips disabled commands, shortcut consumption in focused text fields, disabled execution, play-mode enablement, close-editor exit request, central failure logging, schema-1 preference migration with a safe rewrite, fixed-dock persistence, Ctrl/Shift selection sets, one-checkpoint rename/delete/duplicate/reparent, batch reparent rejection without checkpoint, undoable hierarchy flags, and semantic design colours |
 | Asset test | `crates/vela-assets/src/lib.rs` | Import copy, checksum, and collision-safe duplicate naming |
 | Desktop installer | `desktop/install-desktop-app.ps1` | Release build, per-user install, Desktop/Start-menu shortcuts |
 | Runtime unit tests | `apps/vela-runtime/src/controller.rs`, `apps/vela-runtime/src/main.rs` | First-person yaw/pitch round trip, camera-relative movement, hierarchy conversion, canonical physical-key names, target-FPS interval, and VSync presentation fallback |
@@ -111,8 +111,8 @@ These checks complement, rather than replace, automated coverage.
     Change backend/quality/shadow settings, Apply, and confirm `project.vela.json` contains the typed
     values. Restart and confirm the project backend is active; software mode must be visibly
     labelled.
-Steps 21–24 are the pending Windows acceptance checklist for the command/palette/fixed-dock slice;
-they are not part of the recorded manual evidence for this baseline.
+Steps 21–28 are the pending Windows acceptance checklist for the command/palette/fixed-dock and
+scene-tree slices; they are not part of the recorded manual evidence for this baseline.
 
 21. Press Ctrl+K (Command+K on macOS), search for a command, use the arrow keys and Enter, and
     confirm the selected action runs. Repeat while a text field owns keyboard focus; Delete, F,
@@ -124,6 +124,14 @@ they are not part of the recorded manual evidence for this baseline.
     preference file still uses atomic replacement and contains schema version 2.
 24. Load a copy of a schema-1 preference file and confirm panel visibility, recent projects, and MCP
     entries survive while the saved copy advances to schema 2 with safe fixed-dock defaults.
+25. Open the menu strip and confirm File/Edit/Project/View/Debug/Help labels show accelerators; verify
+    W/E/R switch Move/Rotate/Scale and F6/F8 start/stop the play preview.
+26. Ctrl/Cmd-click two scene-tree nodes, then Shift-click a third; confirm the highlighted set and the
+    status-bar selection count, and that Delete or Duplicate acts on the whole set as one undo step.
+27. Press F2 on a node, rename it, press Enter, and confirm one undo step restores the old name. Drag
+    a node onto another node and onto `Scene (root)`; confirm cycle attempts are rejected and logged.
+28. Confirm a filtered hierarchy retains ancestor rows, disclosure triangles expand/collapse children,
+    and visibility/lock toggles are undoable from either the tree or the inspector.
 
 Current desktop-app evidence on Windows: the release editor installed at
 `%LOCALAPPDATA%\Programs\CUBES\CUBES Editor.exe`, Desktop and Start-menu shortcuts were created,

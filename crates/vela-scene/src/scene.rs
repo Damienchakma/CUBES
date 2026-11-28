@@ -285,19 +285,85 @@ impl Scene {
     }
 
     pub fn set_parent(&mut self, id: EntityId, parent: Option<EntityId>) -> Result<(), SceneError> {
-        if !self.entities.contains_key(&id) {
-            return Err(SceneError::MissingEntity(id));
-        }
-        if let Some(parent) = parent
-            && (parent == id || self.is_descendant(parent, id))
-        {
-            return Err(SceneError::HierarchyCycle { child: id, parent });
-        }
+        self.can_set_parent(id, parent)?;
         self.entity_mut(id)?.parent = parent;
         Ok(())
     }
 
-    fn is_descendant(&self, candidate: EntityId, ancestor: EntityId) -> bool {
+    /// Validates a single parent change without mutating the scene.
+    pub fn can_set_parent(&self, id: EntityId, parent: Option<EntityId>) -> Result<(), SceneError> {
+        if !self.entities.contains_key(&id) {
+            return Err(SceneError::MissingEntity(id));
+        }
+        if let Some(parent) = parent {
+            if !self.entities.contains_key(&parent) {
+                return Err(SceneError::MissingEntity(parent));
+            }
+            if parent == id || self.is_descendant(parent, id) {
+                return Err(SceneError::HierarchyCycle { child: id, parent });
+            }
+        }
+        Ok(())
+    }
+
+    /// Applies several parent changes atomically. Every child and parent is validated before any
+    /// write, including cycles that only appear when the changes are combined (A→B and B→A).
+    pub fn reparent_many(
+        &mut self,
+        changes: &[(EntityId, Option<EntityId>)],
+    ) -> Result<(), SceneError> {
+        self.can_reparent_many(changes)?;
+        for &(id, parent) in changes {
+            self.entity_mut(id)?.parent = parent;
+        }
+        Ok(())
+    }
+
+    /// Validates a batch of parent changes without mutating the scene. Call this before taking an
+    /// undo checkpoint so a rejected operation never enters history.
+    pub fn can_reparent_many(
+        &self,
+        changes: &[(EntityId, Option<EntityId>)],
+    ) -> Result<(), SceneError> {
+        for &(id, parent) in changes {
+            if !self.entities.contains_key(&id) {
+                return Err(SceneError::MissingEntity(id));
+            }
+            if let Some(parent) = parent
+                && !self.entities.contains_key(&parent)
+            {
+                return Err(SceneError::MissingEntity(parent));
+            }
+        }
+
+        let effective_parent = |id: EntityId| -> Option<EntityId> {
+            changes
+                .iter()
+                .find(|(child, _)| *child == id)
+                .map(|(_, parent)| *parent)
+                .unwrap_or_else(|| self.entities.get(&id).and_then(|entity| entity.parent))
+        };
+
+        for &(id, _) in changes {
+            let mut current = effective_parent(id);
+            let mut steps = 0;
+            while let Some(parent) = current {
+                if parent == id {
+                    return Err(SceneError::HierarchyCycle { child: id, parent });
+                }
+                // A scene loaded from older data could already be cyclic; never spin forever.
+                steps += 1;
+                if steps > self.entities.len() {
+                    break;
+                }
+                current = effective_parent(parent);
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns true when `candidate` is a descendant of `ancestor` in the current hierarchy.
+    pub fn is_descendant(&self, candidate: EntityId, ancestor: EntityId) -> bool {
         let mut current = Some(candidate);
         while let Some(id) = current {
             if id == ancestor {
@@ -367,6 +433,69 @@ mod tests {
             scene.set_parent(parent, Some(child)),
             Err(SceneError::HierarchyCycle { .. })
         ));
+    }
+
+    #[test]
+    fn parent_validation_rejects_unknown_and_cyclic_parents() {
+        let mut scene = Scene::default();
+        let parent = scene.create_entity("Parent");
+        let child = scene.create_entity_with_parent("Child", parent).unwrap();
+        let unknown = EntityId(9999);
+
+        assert!(matches!(
+            scene.can_set_parent(child, Some(unknown)),
+            Err(SceneError::MissingEntity(_))
+        ));
+        assert!(matches!(
+            scene.can_set_parent(parent, Some(child)),
+            Err(SceneError::HierarchyCycle { .. })
+        ));
+        assert!(scene.can_set_parent(child, None).is_ok());
+        assert!(scene.is_descendant(child, parent));
+    }
+
+    #[test]
+    fn reparent_many_rejects_batch_cycles_atomically() {
+        let mut scene = Scene::default();
+        let a = scene.create_entity("A");
+        let b = scene.create_entity("B");
+        scene.set_parent(b, Some(a)).unwrap();
+
+        assert!(matches!(
+            scene.reparent_many(&[(a, Some(b)), (b, Some(a))]),
+            Err(SceneError::HierarchyCycle { .. })
+        ));
+        assert_eq!(scene.entity(a).unwrap().parent, None);
+        assert_eq!(scene.entity(b).unwrap().parent, Some(a));
+    }
+
+    #[test]
+    fn reparent_many_is_atomic_when_one_change_is_invalid() {
+        let mut scene = Scene::default();
+        let a = scene.create_entity("A");
+        let b = scene.create_entity("B");
+        let valid = scene.create_entity("Valid");
+
+        assert!(matches!(
+            scene.reparent_many(&[(valid, Some(a)), (b, Some(EntityId(9999)))]),
+            Err(SceneError::MissingEntity(_))
+        ));
+        assert_eq!(scene.entity(valid).unwrap().parent, None);
+        assert_eq!(scene.entity(b).unwrap().parent, None);
+    }
+
+    #[test]
+    fn reparent_many_applies_all_changes() {
+        let mut scene = Scene::default();
+        let a = scene.create_entity("A");
+        let b = scene.create_entity("B");
+        let child = scene.create_entity("Child");
+        scene
+            .reparent_many(&[(child, Some(a)), (b, Some(a))])
+            .unwrap();
+        assert_eq!(scene.entity(child).unwrap().parent, Some(a));
+        assert_eq!(scene.entity(b).unwrap().parent, Some(a));
+        assert!(scene.is_descendant(child, a));
     }
 
     #[test]

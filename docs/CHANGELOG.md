@@ -14,6 +14,10 @@ milestone validation rather than a stable release.
 - Editor-preference schema 2 with a separately versioned fixed-dock layout (currently fixed-dock
   schema 1) for hierarchy/inspector widths, bottom height, and active bottom/inspector tabs; legacy
   top-level schema 1 preserves visibility, recent-project, and MCP data with safe layout defaults.
+- Godot-familiar scene-tree interactions: Ctrl/Cmd-click toggles, Shift-click ranges, F2/right-click
+  rename, drag-to-reparent with batch cycle validation, and disclosure triangles for child nodes.
+- Batch parent validation in `Scene` (`can_set_parent`, `can_reparent_many`, `reparent_many`) that
+  rejects self/descendant cycles, missing parents, and cycles formed only by combining changes.
 - Typed project graphics backend and quality-preset settings with legacy-safe defaults, validation,
   and concrete Legacy/Low/Balanced/High/Ultra/Custom renderer values.
 - Capability-based hardware Tier A–D classification using physical CPU cores when available and
@@ -77,6 +81,14 @@ milestone validation rather than a stable release.
 
 ### Changed
 
+- The editor shell now has a separate menu strip (File, Edit, Project, View, Debug, Help) and a
+  toolbar row, instead of one crowded bar. Menu labels use command titles and show accelerators.
+- Scene-tree rows use ASCII type tags, visibility/lock toggles with tooltips, and contextual menus;
+  hierarchy toggles are undoable and apply to the whole selection. The status bar is now the
+  bottom-most panel and uses the shared panel frame.
+- Fixed accelerators now include W/E/R for Move/Rotate/Scale, F2 for Rename, and F6/F8 for
+  play/stop preview, matching familiar editor workflows while retaining text-input guards.
+- Inspector name edits now commit once on Enter or focus loss instead of checkpointing per keystroke.
 - Menus, toolbar actions, repeated hierarchy/inspector/bottom-panel actions, play controls, and
   welcome/template actions now route through the shared command registry. Fixed accelerators use
   exact modifiers: Ctrl/Cmd+K and Ctrl/Cmd+S work while a text field owns focus, while undo/redo,
@@ -164,7 +176,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 122 tests.
+- `cargo test --workspace --no-fail-fast` passed with 133 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in
@@ -195,6 +207,9 @@ milestone validation rather than a stable release.
   persistence, autosave gating, and recent-project recording are covered by deterministic tests.
 - Official Godot 4.7.2-stable was downloaded, checksum-verified, launched, and inspected alongside
   its source; findings are documented in `docs/GODOT_COMPARISON.md`.
+- A live Windows capture confirmed the new menu strip, toolbar row, scene-tree rows, and bottom-most
+  status bar. The first capture showed egui's default fonts rendering the Unicode icon glyphs as
+  missing-glyph boxes, so the shipped controls use reliable ASCII tags with tooltips instead.
 - MCP client lifecycle is verified by an integration test that spawns the real `vela-mcp` binary,
   completes initialize, discovers tools/resources/prompts, and disconnects; automated UI clicking of
   the Connect button did not produce a reliable Windows pointer target in this environment, so that

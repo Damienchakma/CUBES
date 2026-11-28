@@ -51,10 +51,10 @@ Priority values use **P0** for the next coherent blocker, **P1** for high-value 
 | Capability | Godot 4.7.2 | CUBES | CUBES status | Gap / next step | Priority |
 |---|---|---|---|---|---|
 | Scene hierarchy | Yes | Serializable parent/child scene graph and hierarchy panel | Complete | Preserve cycle and deletion semantics | — |
-| Scene tree search | Yes | Hierarchy text filter | Partial | Retain matching ancestors and improve large-tree behavior | P2 |
-| Multi-selection | Yes | Single selection | Planned | Central selection set with range and additive selection | P1 |
-| Rename inline | Yes | Inspector text field | Partial | Dedicated hierarchy rename with one undo transaction | P1 |
-| Reparent entity | Yes | Parent recorded at creation; no editor operation | Planned | Validated reparent command and cycle rejection | P1 |
+| Scene tree search | Yes | Hierarchy filter retains matching ancestors | Complete | Improve large-tree behavior | P2 |
+| Multi-selection | Yes | Ctrl/Cmd-click toggles, Shift-click ranges, viewport additive picking | Complete | Multi-node gizmo transforms and snapping remain separate work | P1 |
+| Rename inline | Yes | F2/right-click inline rename and one-checkpoint inspector commit | Complete | Batch rename patterns are intentionally identical names only | P1 |
+| Reparent entity | Yes | Drag-to-reparent with batch cycle/missing-parent validation | Complete | World-pose preservation on reparent is not implemented | P1 |
 | Sibling ordering | Yes | Deterministic entity-id order | Planned | Explicit ordered sibling model if authoring requires it | P2 |
 | Generic property inspector | Yes | Hand-written Object/World panels | Partial | Typed property descriptors, search, revert, multi-edit | P1 |
 | Inspector plugins | Yes | Not implemented | Planned | Add after stable property metadata and extension boundary | P2 |
@@ -155,7 +155,7 @@ Priority values use **P0** for the next coherent blocker, **P1** for high-value 
 
 The smallest coherent order from this matrix is:
 
-1. hierarchy multi-selection, rename, and validated reparenting;
+1. multi-node gizmo transforms and a generic property inspector;
 2. a real editor/runtime play session;
 3. character capsule, gravity, ground detection, camera collision, and script APIs;
 4. formal import records and deterministic export;

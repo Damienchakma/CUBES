@@ -125,10 +125,10 @@ not CUBES compatibility targets. See [GODOT_COMPATIBILITY.md](GODOT_COMPATIBILIT
 ## Near-term product definition
 
 CUBES already provides one command registry and searchable command palette for global and repeated
-editor actions, plus a versioned fixed-dock layout across sessions. The next coherent CUBES release
-should let a creator:
+editor actions, a versioned fixed-dock layout across sessions, and Godot-familiar scene-tree
+selection, rename, and validated reparenting. The next coherent CUBES release should let a creator:
 
-- select, rename, and reparent multiple hierarchy entities safely;
+- edit many selected entities with one gizmo and a generic property inspector;
 - run a real separate editor/runtime session;
 - control a character with collision, gravity, and ground detection;
 - call input, transform, time, and world APIs from Lua;

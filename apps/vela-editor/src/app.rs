@@ -596,8 +596,8 @@ impl EditorApp {
                 Some(Component::Material(material)) => material.clone(),
                 _ => MaterialComponent::default(),
             };
-            let selected =
-                self.state.play_mode == PlayMode::Editing && self.state.selected == Some(entity.id);
+            let selected = self.state.play_mode == PlayMode::Editing
+                && self.state.selected_ids.contains(&entity.id);
             instances.push(RenderInstance {
                 primitive: mesh.primitive,
                 asset: mesh.asset.clone(),
