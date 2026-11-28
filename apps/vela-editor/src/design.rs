@@ -5,8 +5,8 @@
 //! without introducing a new UI framework.
 
 use egui::{
-    Button, Color32, Context, CornerRadius, FontId, Frame, RichText, Stroke, TextStyle, Theme, Ui,
-    vec2,
+    Button, Color32, Context, CornerRadius, FontId, Frame, Pos2, RichText, Sense, Shape, Stroke,
+    TextStyle, Theme, Ui, vec2,
 };
 
 pub const SPACING_XS: f32 = 4.0;
@@ -209,6 +209,184 @@ pub fn separator(ui: &mut Ui) {
     ui.add_space(2.0);
     ui.separator();
     ui.add_space(2.0);
+}
+
+/// Original, font-independent icons drawn as simple shapes. Nothing here is copied from Godot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    Move,
+    Rotate,
+    Scale,
+    Undo,
+    Redo,
+    Play,
+    Pause,
+    Stop,
+    Theme,
+    Eye,
+    EyeOff,
+    Lock,
+    Unlock,
+    Cube,
+    Camera,
+    Light,
+    Node,
+}
+
+/// An 18×18 clickable icon with a tooltip. Returns true when enabled and clicked.
+pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabled: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+    let strong = if selected {
+        ACCENT
+    } else if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let stroke = Stroke::new(1.4, strong);
+    let center = rect.center();
+    let painter = ui.painter_at(rect);
+    let point = |x: f32, y: f32| Pos2::new(center.x + x, center.y + y);
+    let line = |a: Pos2, b: Pos2| Shape::line_segment([a, b], stroke);
+
+    match icon {
+        Icon::Move => {
+            painter.add(line(point(-7.0, 0.0), point(7.0, 0.0)));
+            painter.add(line(point(0.0, -7.0), point(0.0, 7.0)));
+            painter.add(line(point(7.0, 0.0), point(4.0, -3.0)));
+            painter.add(line(point(7.0, 0.0), point(4.0, 3.0)));
+            painter.add(line(point(0.0, -7.0), point(-3.0, -4.0)));
+            painter.add(line(point(0.0, -7.0), point(3.0, -4.0)));
+        }
+        Icon::Rotate => {
+            painter.add(line(point(-6.0, 2.0), point(-4.0, -3.0)));
+            painter.add(line(point(-4.0, -3.0), point(1.0, -5.0)));
+            painter.add(line(point(1.0, -5.0), point(5.0, -1.0)));
+            painter.add(line(point(5.0, -1.0), point(3.0, 5.0)));
+            painter.add(line(point(5.0, -1.0), point(7.0, -2.0)));
+            painter.add(line(point(5.0, -1.0), point(4.0, -4.0)));
+        }
+        Icon::Scale => {
+            painter.add(line(point(-6.0, 6.0), point(6.0, -6.0)));
+            painter.add(line(point(6.0, -6.0), point(2.0, -6.0)));
+            painter.add(line(point(6.0, -6.0), point(6.0, -2.0)));
+            painter.add(line(point(-6.0, 6.0), point(-2.0, 6.0)));
+            painter.add(line(point(-6.0, 6.0), point(-6.0, 2.0)));
+        }
+        Icon::Undo | Icon::Redo => {
+            let direction = if icon == Icon::Undo { -1.0 } else { 1.0 };
+            painter.add(line(
+                point(direction * 5.0, -4.0),
+                point(-direction * 4.0, -4.0),
+            ));
+            painter.add(line(
+                point(-direction * 4.0, -4.0),
+                point(-direction * 6.0, 0.0),
+            ));
+            painter.add(line(
+                point(-direction * 6.0, 0.0),
+                point(-direction * 4.0, 5.0),
+            ));
+            painter.add(line(
+                point(direction * 5.0, -4.0),
+                point(direction * 6.0, -1.0),
+            ));
+            painter.add(line(
+                point(direction * 5.0, -4.0),
+                point(direction * 2.0, -6.0),
+            ));
+        }
+        Icon::Play => {
+            painter.add(Shape::convex_polygon(
+                vec![point(-4.0, -6.0), point(-4.0, 6.0), point(6.0, 0.0)],
+                strong,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pause => {
+            painter.add(Shape::rect_filled(
+                egui::Rect::from_min_max(point(-5.0, -6.0), point(-2.0, 6.0)),
+                0.0,
+                strong,
+            ));
+            painter.add(Shape::rect_filled(
+                egui::Rect::from_min_max(point(2.0, -6.0), point(5.0, 6.0)),
+                0.0,
+                strong,
+            ));
+        }
+        Icon::Stop => {
+            painter.add(Shape::rect_filled(
+                egui::Rect::from_min_max(point(-5.0, -5.0), point(5.0, 5.0)),
+                0.0,
+                strong,
+            ));
+        }
+        Icon::Theme => {
+            painter.add(Shape::circle_stroke(center, 5.0, stroke));
+            for (dx, dy) in [(-7.0, 0.0), (7.0, 0.0), (0.0, -7.0), (0.0, 7.0)] {
+                painter.add(line(point(dx * 0.7, dy * 0.7), point(dx, dy)));
+            }
+        }
+        Icon::Eye | Icon::EyeOff => {
+            painter.add(Shape::circle_stroke(center, 6.0, stroke));
+            painter.add(Shape::circle_filled(center, 2.0, strong));
+            if icon == Icon::EyeOff {
+                painter.add(line(point(-8.0, 8.0), point(8.0, -8.0)));
+            }
+        }
+        Icon::Lock | Icon::Unlock => {
+            painter.add(Shape::rect_stroke(
+                egui::Rect::from_min_max(point(-5.0, -1.0), point(5.0, 7.0)),
+                1.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+            if icon == Icon::Lock {
+                painter.add(line(point(-3.0, -1.0), point(-3.0, -5.0)));
+                painter.add(line(point(-3.0, -5.0), point(3.0, -5.0)));
+                painter.add(line(point(3.0, -5.0), point(3.0, -1.0)));
+            } else {
+                painter.add(line(point(-3.0, -1.0), point(-3.0, -4.0)));
+                painter.add(line(point(-3.0, -4.0), point(2.0, -4.0)));
+            }
+        }
+        Icon::Cube => {
+            painter.add(line(point(-6.0, -2.0), point(0.0, -6.0)));
+            painter.add(line(point(0.0, -6.0), point(6.0, -2.0)));
+            painter.add(line(point(6.0, -2.0), point(6.0, 4.0)));
+            painter.add(line(point(6.0, 4.0), point(0.0, 7.0)));
+            painter.add(line(point(0.0, 7.0), point(-6.0, 4.0)));
+            painter.add(line(point(-6.0, 4.0), point(-6.0, -2.0)));
+            painter.add(line(point(0.0, -6.0), point(0.0, 7.0)));
+        }
+        Icon::Camera => {
+            painter.add(Shape::circle_stroke(center, 6.0, stroke));
+            painter.add(Shape::circle_filled(center, 2.0, strong));
+        }
+        Icon::Light => {
+            painter.add(Shape::circle_stroke(center, 3.0, stroke));
+            use std::f32::consts::PI;
+            for angle in [0.0_f32, PI / 2.0, PI, 3.0 * PI / 2.0] {
+                let (sin, cos) = angle.sin_cos();
+                painter.add(line(
+                    point(cos * 5.0, sin * 5.0),
+                    point(cos * 8.0, sin * 8.0),
+                ));
+            }
+        }
+        Icon::Node => {
+            painter.add(Shape::rect_stroke(
+                egui::Rect::from_min_max(point(-5.0, -5.0), point(5.0, 5.0)),
+                1.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+        }
+    }
+
+    let response = response.on_hover_text(tooltip);
+    enabled && response.clicked()
 }
 
 #[cfg(test)]

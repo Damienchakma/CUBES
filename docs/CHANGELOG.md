@@ -16,6 +16,8 @@ milestone validation rather than a stable release.
   top-level schema 1 preserves visibility, recent-project, and MCP data with safe layout defaults.
 - Godot-familiar scene-tree interactions: Ctrl/Cmd-click toggles, Shift-click ranges, F2/right-click
   rename, drag-to-reparent with batch cycle validation, and disclosure triangles for child nodes.
+- Original font-independent vector icons for transform tools, undo/redo, play controls, theme, node
+  types, visibility, and lock, replacing Unicode glyphs that rendered as missing-font boxes.
 - Batch parent validation in `Scene` (`can_set_parent`, `can_reparent_many`, `reparent_many`) that
   rejects self/descendant cycles, missing parents, and cycles formed only by combining changes.
 - Typed project graphics backend and quality-preset settings with legacy-safe defaults, validation,

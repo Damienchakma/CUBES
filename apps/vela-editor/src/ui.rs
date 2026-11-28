@@ -163,49 +163,52 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                 }
 
                 design::separator(ui);
-                for (tool, command, tooltip) in [
+                for (icon, tool, command, tooltip) in [
                     (
+                        design::Icon::Move,
                         TransformTool::Translate,
                         CommandId::TransformMove,
                         "Move tool (W)",
                     ),
                     (
+                        design::Icon::Rotate,
                         TransformTool::Rotate,
                         CommandId::TransformRotate,
                         "Rotate tool (E)",
                     ),
                     (
+                        design::Icon::Scale,
                         TransformTool::Scale,
                         CommandId::TransformScale,
                         "Scale tool (R)",
                     ),
                 ] {
-                    if design::toolbar_button(
+                    if design::icon_button(
                         ui,
-                        tool.as_str(),
+                        icon,
+                        tooltip,
                         state.transform_tool == tool,
                         commands::is_enabled(command, state),
-                        tooltip,
                     ) {
                         commands::execute(CommandRequest::new(command), state, ui.ctx());
                     }
                 }
                 design::separator(ui);
-                if design::toolbar_button(
+                if design::icon_button(
                     ui,
-                    "Undo",
+                    design::Icon::Undo,
+                    &undo_hint,
                     false,
                     commands::is_enabled(CommandId::Undo, state),
-                    &undo_hint,
                 ) {
                     commands::execute(CommandRequest::new(CommandId::Undo), state, ui.ctx());
                 }
-                if design::toolbar_button(
+                if design::icon_button(
                     ui,
-                    "Redo",
+                    design::Icon::Redo,
+                    &redo_hint,
                     false,
                     commands::is_enabled(CommandId::Redo, state),
-                    &redo_hint,
                 ) {
                     commands::execute(CommandRequest::new(CommandId::Redo), state, ui.ctx());
                 }
@@ -218,16 +221,12 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
-                    if design::toolbar_button(
+                    if design::icon_button(
                         ui,
-                        if state.dark_theme {
-                            "Light theme"
-                        } else {
-                            "Dark theme"
-                        },
+                        design::Icon::Theme,
+                        "Toggle editor theme",
                         false,
                         true,
-                        "Toggle editor theme",
                     ) {
                         commands::execute(
                             CommandRequest::new(CommandId::ToggleDarkTheme),
@@ -236,12 +235,12 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                         );
                     }
                     design::separator(ui);
-                    if design::toolbar_button(
+                    if design::icon_button(
                         ui,
-                        "Stop",
+                        design::Icon::Stop,
+                        "Stop play preview (F8)",
                         false,
                         commands::is_enabled(CommandId::PlayStop, state),
-                        "Stop play preview (F8)",
                     ) {
                         commands::execute(
                             CommandRequest::new(CommandId::PlayStop),
@@ -249,12 +248,20 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
-                    let (play_label, play_command, tooltip) = match state.play_mode {
-                        PlayMode::Playing => ("Pause", CommandId::PlayPause, "Pause preview"),
-                        PlayMode::Paused => ("Resume", CommandId::PlayResume, "Resume preview"),
-                        PlayMode::Editing => ("Play", CommandId::PlayStart, "Play preview (F6)"),
+                    let (play_icon, play_command, tooltip) = match state.play_mode {
+                        PlayMode::Playing => {
+                            (design::Icon::Pause, CommandId::PlayPause, "Pause preview")
+                        }
+                        PlayMode::Paused => {
+                            (design::Icon::Play, CommandId::PlayResume, "Resume preview")
+                        }
+                        PlayMode::Editing => (
+                            design::Icon::Play,
+                            CommandId::PlayStart,
+                            "Play preview (F6)",
+                        ),
                     };
-                    if design::toolbar_button(ui, play_label, false, true, tooltip) {
+                    if design::icon_button(ui, play_icon, tooltip, false, true) {
                         commands::execute(CommandRequest::new(play_command), state, ui.ctx());
                     }
                 });
@@ -435,21 +442,6 @@ fn collect_hierarchy(
     }
 }
 
-fn entity_glyph(scene: &vela_scene::Scene, id: vela_core::EntityId) -> &'static str {
-    let Ok(entity) = scene.entity(id) else {
-        return "?";
-    };
-    if entity.components.contains_key(&ComponentKind::Camera) {
-        "C"
-    } else if entity.components.contains_key(&ComponentKind::Light) {
-        "L"
-    } else if entity.components.contains_key(&ComponentKind::Mesh) {
-        "M"
-    } else {
-        "N"
-    }
-}
-
 fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
     let desired_id = ui.scope_id().with(("hierarchy-row", row.id.raw()));
     ui.horizontal(|ui| {
@@ -487,13 +479,29 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             return;
         }
 
-        let selected = state.selected_ids.contains(&row.id);
-        let label = format!("{} {}", entity_glyph(&state.scene, row.id), row.name);
-        let response = ui.selectable_label(selected, label).on_hover_text(format!(
-            "{} · #{}",
+        let type_icon = match entity_type_label(&state.scene, row.id) {
+            "Camera" => design::Icon::Camera,
+            "Light" => design::Icon::Light,
+            "Mesh" => design::Icon::Cube,
+            _ => design::Icon::Node,
+        };
+        if design::icon_button(
+            ui,
+            type_icon,
             entity_type_label(&state.scene, row.id),
-            row.id
-        ));
+            false,
+            true,
+        ) {
+            state.select_only(row.id);
+        }
+        let selected = state.selected_ids.contains(&row.id);
+        let response = ui
+            .selectable_label(selected, &row.name)
+            .on_hover_text(format!(
+                "{} · #{}",
+                entity_type_label(&state.scene, row.id),
+                row.id
+            ));
         if response.clicked() {
             let modifiers = ui.input(|input| input.modifiers);
             let ordered: Vec<vela_core::EntityId> = hierarchy_rows(state)
@@ -542,20 +550,30 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             }
         });
 
-        let eye = if row.visible { "V" } else { "-" };
-        if ui
-            .small_button(eye)
-            .on_hover_text(if row.visible { "Visible" } else { "Hidden" })
-            .clicked()
-        {
+        if design::icon_button(
+            ui,
+            if row.visible {
+                design::Icon::Eye
+            } else {
+                design::Icon::EyeOff
+            },
+            if row.visible { "Visible" } else { "Hidden" },
+            false,
+            true,
+        ) {
             state.set_selection_flags(!row.visible, row.locked);
         }
-        let lock = if row.locked { "L" } else { "-" };
-        if ui
-            .small_button(lock)
-            .on_hover_text(if row.locked { "Locked" } else { "Unlocked" })
-            .clicked()
-        {
+        if design::icon_button(
+            ui,
+            if row.locked {
+                design::Icon::Lock
+            } else {
+                design::Icon::Unlock
+            },
+            if row.locked { "Locked" } else { "Unlocked" },
+            false,
+            true,
+        ) {
             state.set_selection_flags(row.visible, !row.locked);
         }
     });
