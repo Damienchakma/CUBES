@@ -103,6 +103,13 @@ inspector edits the scene-owned environment. Discrete environment changes partic
 continuous slider and colour gestures checkpoint once, while keyboard-style changes remain
 undoable. Legacy scenes remain in legacy mode until the environment is explicitly edited.
 
+The editor's global and repeated panel actions use the app-local registry in
+`apps/vela-editor/src/commands.rs`. Stable command IDs carry titles, categories, enablement, and
+fixed keyboard accelerators; menus, toolbar buttons, the Ctrl/Cmd+K palette, and shortcut dispatch
+all use the same executor. The palette remains available during play preview, while project-
+mutating commands are disabled there. Contextual form submissions and entity-row operations that
+require local state remain direct UI operations rather than pretending to be global commands.
+
 The editor UI is assembled from `apps/vela-editor/src/design.rs`, a small local design system: shared
 colour/spacing tokens, typography sizes, panel and surface frames, headings, sections, labelled
 fields, search fields, toolbar/tab buttons, status pills, and empty states. The settings window uses
@@ -117,7 +124,10 @@ each egui frame, so opening or creating a project refreshes UI scale without a r
 `vela_core::EditorPreferences` is a versioned, defaulted JSON document under the user config
 directory. It is written atomically, never stored in a project, and owns theme, UI scale, panel
 visibility, status-bar visibility, autosave, a bounded recent-project list, and a bounded MCP server
-registry. Project graphics settings remain in `project.vela.json`: backend, quality preset,
+registry. Schema version 2 adds a separately versioned fixed-dock layout with hierarchy/inspector
+widths, bottom height, and active bottom/inspector tabs; schema-1 files retain their visibility
+choices and receive safe layout defaults. Project graphics settings remain in `project.vela.json`:
+backend, quality preset,
 renderer-wide shadow switch, shadow-map size, target FPS, and VSync are edited through a validated
 project draft and written with the same atomic manifest path. Unknown manifest/render fields are
 preserved on save, and a manifest changed by another tool since it was opened causes the stale editor
@@ -206,8 +216,9 @@ are not implemented.
   deliberate migration plan.
 - The input map is stable project data with a working rebinding UI, but per-user overrides layered
   over the project map are not yet present.
-- The editor now has shared visual components, but no true docking, saved layouts, command registry,
-  icon set, or multiple workspaces.
+- The editor now has shared visual components, a central command registry, a searchable command
+  palette, and a persisted fixed-dock layout, but no true floating/reparentable docks, user-rebindable
+  editor shortcuts, icon set, or multiple workspaces.
 - First-person translation has no collision/capsule layer.
 - The renderer has one configurable directional shadow map and analytic ambient, not a full
   lighting solution. wgpu 30 requires OpenGL 3.3+; a native OpenGL 2.1 path would require a

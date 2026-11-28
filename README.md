@@ -4,9 +4,10 @@ CUBES is an original native Rust 3D engine and creation environment. It includes
 an egui editor, a standalone runtime, a reusable action-mapped input system, scene/project
 serialization, a Lua scripting hook, a sandboxed MCP server, and a repeatable GPU benchmark.
 
-> **Development status:** active and incomplete. The current milestone is verified on Windows 11
-> with Vulkan. Linux, macOS, Raspberry Pi, and ARM64 builds of the current tree have not been
-> revalidated. See [STATUS.md](docs/STATUS.md) before relying on a feature.
+> **Development status:** active and incomplete. The current tree is validated on Windows 11 with
+> Vulkan. The command-palette/fixed-dock slice still awaits its recorded Windows acceptance pass.
+> Linux, macOS, Raspberry Pi, and ARM64 builds of the current tree have not been revalidated. See
+> [STATUS.md](docs/STATUS.md) before relying on a feature.
 
 The primary development environment is now Windows. Raspberry Pi support remains a target, but the
 older Pi screenshots and benchmark in this repository are historical evidence and are not results
@@ -52,10 +53,11 @@ On Windows, Cargo is normally available after opening a new terminal. If it is n
 ## Editor and runtime
 
 The editor renders a scene-owned procedural world environment, supports Object and World
-inspectors, and separates edit mode from a minimal play view. The World inspector controls sky,
-ambient light, exposure, tone mapping, and fog; the Object inspector can disable shadows on a
-directional light. The runtime uses the scene camera and can drive a first-person camera through
-named actions:
+inspectors, and separates edit mode from a minimal play view. Its global actions share a central
+command registry with a searchable Ctrl/Cmd+K palette, while fixed-dock geometry and active tabs
+persist per user. The World inspector controls sky, ambient light, exposure, tone mapping, and fog;
+the Object inspector can disable shadows on a directional light. The runtime uses the scene camera
+and can drive a first-person camera through named actions:
 
 - `WASD` — move
 - Mouse — look
@@ -76,7 +78,7 @@ hardware-verified.
 
 - `apps/vela-cli` — hardware probe, project creation, and project inspection.
 - `apps/vela-editor` — native editor with hierarchy, inspectors, assets, console, profiler, gizmos,
-  procedural environment controls, and play mode.
+  procedural environment controls, command palette, persisted fixed docks, and play mode.
 - `apps/vela-runtime` — standalone player with scene camera, action-mapped first-person controls,
   Lua hooks, simple dynamics, and live render metrics.
 - `crates/vela-core` — project format, atomic JSON writes, canonical sandbox checks.

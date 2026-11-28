@@ -25,7 +25,7 @@ Priority values use **P0** for the next coherent blocker, **P1** for high-value 
 | Open/save existing project | Yes | Yes | Complete | — | — |
 | Project path sandbox | Strong project/resource boundary | Canonical root, traversal and symlink-escape checks | Complete | Preserve on every file-producing API | — |
 | Atomic project writes | Yes | Temporary sibling plus replacement rename | Partial | Add crash-durability and multi-process-write hardening before concurrent editors | P2 |
-| Per-user editor preferences | Yes | Versioned JSON outside projects, Apply/Cancel, validation | Complete | Add saved layout in a versioned additive schema | P1 |
+| Per-user editor preferences | Yes | Versioned JSON outside projects, Apply/Cancel, validation; editor-preference schema 2 contains a separately versioned fixed-dock layout (currently schema 1) | Complete | Preserve migration and atomic-save boundaries | — |
 | Project settings | Large typed property system | Small project draft covering graphics and input map | Partial | Add typed pages as systems consume settings; do not serialize inert controls | P1 |
 | Export project | Yes, presets and templates | Not implemented | Planned | Deterministic dependency resolver, presets, package, relaunch test | P0 |
 | Standalone game build | Yes | Runtime exists; editor desktop shortcut is not a game export | Partial | Build export/package pipeline | P0 |
@@ -36,12 +36,12 @@ Priority values use **P0** for the next coherent blocker, **P1** for high-value 
 |---|---|---|---|---|---|
 | Main editor shell | Yes | Native winit/wgpu/egui shell | Complete | Preserve real panels and avoid placeholder controls | — |
 | Shared visual system | Yes | Graphite/cyan tokens and reusable design components | Complete | Add coherent icon set and fuller type scale | P1 |
-| Resizable/hideable panels | Yes | Fixed side/bottom egui panels | Partial | Persist visibility and dimensions | P1 |
-| True dock/floating layout | Yes | Not implemented | Planned | Build only after fixed layout and command routing stabilize | P1 |
-| Saved workspaces/layouts | Yes | Not implemented | Planned | Versioned fixed-dock layout first; true workspaces later | P1 |
-| Command registry | Yes | Direct calls from menus/toolbar/panels | Planned | One ID/metadata/enablement/execution path | P0 |
-| Searchable command palette | Yes | Not implemented | Planned | Ctrl/Cmd+K palette using the command registry | P0 |
-| Consistent keyboard shortcuts | Yes | Scattered viewport/UI and winit handling | Partial | Central dispatch, conflict-safe bindings, text-input guards | P0 |
+| Resizable/hideable panels | Yes | Fixed side/bottom egui panels with persisted visibility and dimensions | Complete | Keep fixed slots until true docking is designed | — |
+| True dock/floating layout | Yes | Not implemented | Planned | Build only after the fixed workflow and hierarchy tools stabilize | P1 |
+| Saved workspaces/layouts | Yes | Editor-preference schema 2 with a separately versioned fixed-dock layout (schema 1) storing geometry, visibility, and active tabs | Partial | Add named workspaces later; this is not floating docking | P1 |
+| Command registry | Yes | Stable IDs, metadata, enablement, and one executor for global/repeated actions | Partial | Route remaining contextual operations where a stable payload contract exists | P1 |
+| Searchable command palette | Yes | Ctrl/Cmd+K palette backed by the command registry | Complete | Add dynamic recent-project rows only if useful | — |
+| Consistent keyboard shortcuts | Yes | Central fixed accelerators with exact modifiers; Ctrl/Cmd+K and Ctrl/Cmd+S work in text fields while undo/redo, Delete, and F are suppressed, and matched keys are consumed | Partial | Add user rebinding and conflict UI without mixing with gameplay input | P1 |
 | Modal/window policy | Yes | Independent project/settings/help windows | Partial | Central overlay state and focus/escape policy | P2 |
 | Multiple editor workspaces | Yes | Single 3D-oriented shell | Planned | Add only after core 3D workflow is complete | P2 |
 | Undo/redo | Yes | Bounded scene snapshots | Partial | Replace snapshots with command transactions at larger scale | P1 |
@@ -155,12 +155,11 @@ Priority values use **P0** for the next coherent blocker, **P1** for high-value 
 
 The smallest coherent order from this matrix is:
 
-1. central command registry, command palette, and versioned fixed layout;
-2. hierarchy multi-selection, rename, and validated reparenting;
-3. a real editor/runtime play session;
-4. character capsule, gravity, ground detection, camera collision, and script APIs;
-5. formal import records and deterministic export;
-6. measured legacy-hardware compatibility and a separate renderer only if wgpu cannot meet the
+1. hierarchy multi-selection, rename, and validated reparenting;
+2. a real editor/runtime play session;
+3. character capsule, gravity, ground detection, camera collision, and script APIs;
+4. formal import records and deterministic export;
+5. measured legacy-hardware compatibility and a separate renderer only if wgpu cannot meet the
    confirmed target requirement.
 
 Each item must preserve the Vela formats, defaulted migration behavior, sandboxing, atomic writes,

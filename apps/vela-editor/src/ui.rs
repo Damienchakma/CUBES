@@ -1,14 +1,18 @@
+use crate::commands::{self, CommandId, CommandRequest};
 use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
 use crate::state::{
-    EditorModal, EditorState, GizmoAxis, GizmoDrag, InspectorTab, LogLevel, NewEntityKind,
-    PlayMode, SettingsTab, TransformSnapshot, TransformTool,
+    EditorModal, EditorState, GizmoAxis, GizmoDrag, LogLevel, PlayMode, SettingsTab,
+    TransformSnapshot, TransformTool,
 };
 use egui::{
     Align, Align2, Color32, Context, Frame, PointerButton, Pos2, Rect, RichText, Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::path::PathBuf;
-use vela_core::{GraphicsBackend, GraphicsPreset, RenderSettings};
+use vela_core::{
+    BottomDockTab, FixedDockLayout, GraphicsBackend, GraphicsPreset, InspectorDockTab,
+    RenderSettings,
+};
 use vela_input::{
     AxisBinding, AxisTarget, Binding, ButtonBinding, GamepadAxis, GamepadButton, InputMap,
     MouseAxis, MouseButton,
@@ -16,12 +20,12 @@ use vela_input::{
 use vela_renderer::Camera;
 use vela_scene::{
     CameraControllerMode, ComponentKind, LightType, PrimitiveKind, SkyMode, ToneMappingMode,
-    WorldEnvironment,
 };
 
 pub fn show(root: &mut Ui, state: &mut EditorState) {
     let context = root.ctx().clone();
     design::apply(&context, state.dark_theme);
+    commands::handle_shortcuts(&context, state);
     if state.play_mode == PlayMode::Editing {
         top_bar(root, state);
         if state.preferences.show_hierarchy {
@@ -41,35 +45,34 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
         settings_window(&context, state);
         welcome_window(&context, state);
         template_window(&context, state);
-        help_window(&context, state);
-        about_window(&context, state);
     } else {
         if state.preferences.show_status_bar {
             status_bar(root, state);
         }
         play_mode_viewport(root, state);
     }
+    help_window(&context, state);
+    about_window(&context, state);
+    command_palette(&context, state);
 }
 
 fn top_bar(root: &mut Ui, state: &mut EditorState) {
+    let undo_hint = shortcut_hint(root.ctx(), CommandId::Undo, "Undo");
+    let redo_hint = shortcut_hint(root.ctx(), CommandId::Redo, "Redo");
     egui::Panel::top("top_bar")
         .exact_size(48.0)
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.menu_button("File", |ui| {
-                    if ui.button("New project...").clicked() {
-                        state.modal = EditorModal::NewProject;
+                    if command_button(ui, state, CommandId::NewProject, "New project...") {
                         ui.close();
                     }
-                    if ui.button("Open project...").clicked() {
-                        state.modal = EditorModal::OpenProject;
+                    if command_button(ui, state, CommandId::OpenProject, "Open project...") {
                         ui.close();
                     }
-                    if ui.button("Save scene").clicked()
-                        && let Err(error) = state.save_scene()
-                    {
-                        state.log(LogLevel::Error, error.to_string());
+                    if command_button(ui, state, CommandId::SaveScene, "Save scene") {
+                        ui.close();
                     }
                     ui.menu_button("Open recent", |ui| {
                         let recent = state.preferences.recent_projects.clone();
@@ -83,63 +86,57 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                                     .map(|name| name.to_string_lossy().into_owned())
                                     .unwrap_or(path.clone());
                                 if ui.button(label).on_hover_text(&path).clicked() {
-                                    if let Err(error) = state.open_project(&source) {
-                                        state.log(LogLevel::Error, error.to_string());
-                                    }
+                                    commands::execute(
+                                        CommandRequest::with_path(
+                                            CommandId::OpenRecentProject,
+                                            source,
+                                        ),
+                                        state,
+                                        ui.ctx(),
+                                    );
                                     ui.close();
                                 }
                             }
                         }
                     });
-                    if ui.button("Editor settings...").clicked() {
-                        state.open_settings();
+                    if command_button(ui, state, CommandId::OpenSettings, "Editor settings...") {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Close editor").clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    if command_button(ui, state, CommandId::CloseEditor, "Close editor") {
+                        ui.close();
                     }
                 });
                 ui.menu_button("Edit", |ui| {
-                    if ui
-                        .add_enabled(state.can_undo(), egui::Button::new("Undo"))
-                        .clicked()
-                    {
-                        state.undo();
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(state.can_redo(), egui::Button::new("Redo"))
-                        .clicked()
-                    {
-                        state.redo();
+                    if command_button(ui, state, CommandId::CommandPalette, "Command palette...") {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Duplicate").clicked() {
-                        state.duplicate_selected();
+                    if command_button(ui, state, CommandId::Undo, "Undo") {
                         ui.close();
                     }
-                    if ui.button("Delete").clicked() {
-                        state.delete_selected();
+                    if command_button(ui, state, CommandId::Redo, "Redo") {
                         ui.close();
                     }
-                    if ui.button("Focus selected").clicked() {
-                        state.focus_selected();
+                    ui.separator();
+                    if command_button(ui, state, CommandId::DuplicateSelected, "Duplicate") {
+                        ui.close();
+                    }
+                    if command_button(ui, state, CommandId::DeleteSelected, "Delete") {
+                        ui.close();
+                    }
+                    if command_button(ui, state, CommandId::FocusSelected, "Focus selected") {
                         ui.close();
                     }
                 });
                 ui.menu_button("Help", |ui| {
-                    if ui.button("Welcome to CUBES").clicked() {
-                        state.show_welcome = true;
+                    if command_button(ui, state, CommandId::Welcome, "Welcome to CUBES") {
                         ui.close();
                     }
-                    if ui.button("Quick start").clicked() {
-                        state.show_help = true;
+                    if command_button(ui, state, CommandId::QuickStart, "Quick start") {
                         ui.close();
                     }
-                    if ui.button("About CUBES").clicked() {
-                        state.show_about = true;
+                    if command_button(ui, state, CommandId::About, "About CUBES") {
                         ui.close();
                     }
                 });
@@ -156,52 +153,70 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                 }
 
                 ui.separator();
-                for tool in [
-                    TransformTool::Translate,
-                    TransformTool::Rotate,
-                    TransformTool::Scale,
+                for (tool, command) in [
+                    (TransformTool::Translate, CommandId::TransformMove),
+                    (TransformTool::Rotate, CommandId::TransformRotate),
+                    (TransformTool::Scale, CommandId::TransformScale),
                 ] {
                     if design::toolbar_button(
                         ui,
                         tool.as_str(),
                         state.transform_tool == tool,
-                        true,
+                        commands::is_enabled(command, state),
                         "Transform mode",
                     ) {
-                        state.transform_tool = tool;
+                        commands::execute(CommandRequest::new(command), state, ui.ctx());
                     }
                 }
                 ui.separator();
-                if design::toolbar_button(ui, "Undo", false, state.can_undo(), "Undo (Ctrl+Z)") {
-                    state.undo();
+                if design::toolbar_button(
+                    ui,
+                    "Undo",
+                    false,
+                    commands::is_enabled(CommandId::Undo, state),
+                    &undo_hint,
+                ) {
+                    commands::execute(CommandRequest::new(CommandId::Undo), state, ui.ctx());
                 }
-                if design::toolbar_button(ui, "Redo", false, state.can_redo(), "Redo (Ctrl+Y)") {
-                    state.redo();
+                if design::toolbar_button(
+                    ui,
+                    "Redo",
+                    false,
+                    commands::is_enabled(CommandId::Redo, state),
+                    &redo_hint,
+                ) {
+                    commands::execute(CommandRequest::new(CommandId::Redo), state, ui.ctx());
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if design::toolbar_button(ui, "MCP", false, true, "Configure AI/MCP servers") {
-                        state.open_settings();
-                        state.settings_tab = SettingsTab::Mcp;
+                        commands::execute(
+                            CommandRequest::new(CommandId::OpenMcpSettings),
+                            state,
+                            ui.ctx(),
+                        );
                     }
                     if design::toolbar_button(
                         ui,
                         "Stop",
                         false,
-                        state.play_mode != PlayMode::Editing,
+                        commands::is_enabled(CommandId::PlayStop, state),
                         "Stop play mode",
                     ) {
-                        state.set_play_mode(PlayMode::Editing);
+                        commands::execute(
+                            CommandRequest::new(CommandId::PlayStop),
+                            state,
+                            ui.ctx(),
+                        );
                     }
-                    let play_label = match state.play_mode {
-                        PlayMode::Playing => "Pause",
-                        PlayMode::Paused | PlayMode::Editing => "Play",
+                    let (play_label, play_command) = match state.play_mode {
+                        PlayMode::Playing => ("Pause", CommandId::PlayPause),
+                        PlayMode::Paused => ("Resume", CommandId::PlayResume),
+                        PlayMode::Editing => ("Play", CommandId::PlayStart),
                     };
-                    if design::toolbar_button(ui, play_label, false, true, "Play / resume") {
-                        state.set_play_mode(match state.play_mode {
-                            PlayMode::Playing => PlayMode::Paused,
-                            _ => PlayMode::Playing,
-                        });
+                    if design::toolbar_button(ui, play_label, false, true, "Play / resume preview")
+                    {
+                        commands::execute(CommandRequest::new(play_command), state, ui.ctx());
                     }
                     if design::toolbar_button(
                         ui,
@@ -210,17 +225,46 @@ fn top_bar(root: &mut Ui, state: &mut EditorState) {
                         true,
                         "Toggle editor theme",
                     ) {
-                        state.toggle_dark_theme();
+                        commands::execute(
+                            CommandRequest::new(CommandId::ToggleDarkTheme),
+                            state,
+                            ui.ctx(),
+                        );
                     }
                 });
             });
         });
 }
 
+fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &str) -> bool {
+    let clicked = ui
+        .add_enabled(commands::is_enabled(id, state), egui::Button::new(label))
+        .clicked();
+    if clicked {
+        commands::execute(CommandRequest::new(id), state, ui.ctx());
+    }
+    clicked
+}
+
+fn shortcut_hint(context: &Context, id: CommandId, label: &str) -> String {
+    commands::spec(id)
+        .shortcuts
+        .first()
+        .map(|accelerator| {
+            format!(
+                "{label} ({})",
+                context.format_shortcut(&accelerator.shortcut)
+            )
+        })
+        .unwrap_or_else(|| label.to_owned())
+}
+
 fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
-    egui::Panel::left("hierarchy")
+    let response = egui::Panel::left("hierarchy")
         .resizable(true)
-        .default_size(270.0)
+        .default_size(state.preferences.layout.hierarchy_width)
+        .min_size(FixedDockLayout::MIN_PANEL_WIDTH)
+        .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
         .frame(design::panel_frame())
         .show(root, |ui| {
             design::panel_heading(ui, "Scene", Some("hierarchy"));
@@ -232,20 +276,16 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                 egui::ComboBox::from_id_salt("add-entity")
                     .selected_text("Object")
                     .show_ui(ui, |ui| {
-                        if ui.selectable_label(false, "Empty object").clicked() {
-                            state.add_entity(NewEntityKind::Empty);
-                        }
-                        if ui.selectable_label(false, "Cube").clicked() {
-                            state.add_entity(NewEntityKind::Cube);
-                        }
-                        if ui.selectable_label(false, "Plane").clicked() {
-                            state.add_entity(NewEntityKind::Plane);
-                        }
-                        if ui.selectable_label(false, "Camera").clicked() {
-                            state.add_entity(NewEntityKind::Camera);
-                        }
-                        if ui.selectable_label(false, "Light").clicked() {
-                            state.add_entity(NewEntityKind::Light);
+                        for (label, command) in [
+                            ("Empty object", CommandId::AddEmpty),
+                            ("Cube", CommandId::AddCube),
+                            ("Plane", CommandId::AddPlane),
+                            ("Camera", CommandId::AddCamera),
+                            ("Light", CommandId::AddLight),
+                        ] {
+                            if ui.selectable_label(false, label).clicked() {
+                                commands::execute(CommandRequest::new(command), state, ui.ctx());
+                            }
                         }
                     });
             });
@@ -293,17 +333,15 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
 
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Duplicate").clicked() {
-                    state.duplicate_selected();
-                }
-                if ui.button("Delete").clicked() {
-                    state.delete_selected();
-                }
-                if ui.button("Focus").clicked() {
-                    state.focus_selected();
-                }
+                command_button(ui, state, CommandId::DuplicateSelected, "Duplicate");
+                command_button(ui, state, CommandId::DeleteSelected, "Delete");
+                command_button(ui, state, CommandId::FocusSelected, "Focus");
             });
         });
+    let width = response.response.rect.width();
+    if width >= FixedDockLayout::MIN_PANEL_WIDTH {
+        state.record_hierarchy_width(width);
+    }
 }
 
 struct HierarchyRow {
@@ -347,28 +385,50 @@ fn collect_hierarchy(
 }
 
 fn inspector_panel(root: &mut Ui, state: &mut EditorState) {
-    egui::Panel::right("inspector")
+    let response = egui::Panel::right("inspector")
         .resizable(true)
-        .default_size(320.0)
+        .default_size(state.preferences.layout.inspector_width)
+        .min_size(FixedDockLayout::MIN_PANEL_WIDTH)
+        .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
         .frame(design::panel_frame())
         .show(root, |ui| {
             design::panel_heading(ui, "Inspector", None);
             ui.horizontal(|ui| {
-                if design::tab_button(ui, "Object", state.inspector_tab == InspectorTab::Object) {
-                    state.inspector_tab = InspectorTab::Object;
+                if design::tab_button(
+                    ui,
+                    "Object",
+                    state.preferences.layout.inspector_tab == InspectorDockTab::Object,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::InspectorObject),
+                        state,
+                        ui.ctx(),
+                    );
                 }
-                if design::tab_button(ui, "World", state.inspector_tab == InspectorTab::World) {
-                    state.inspector_tab = InspectorTab::World;
+                if design::tab_button(
+                    ui,
+                    "World",
+                    state.preferences.layout.inspector_tab == InspectorDockTab::World,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::InspectorWorld),
+                        state,
+                        ui.ctx(),
+                    );
                 }
             });
             design::separator(ui);
             egui::ScrollArea::vertical()
                 .id_salt("inspector-body-scroll")
-                .show(ui, |ui| match state.inspector_tab {
-                    InspectorTab::Object => object_inspector(ui, state),
-                    InspectorTab::World => world_inspector(ui, state),
+                .show(ui, |ui| match state.preferences.layout.inspector_tab {
+                    InspectorDockTab::Object => object_inspector(ui, state),
+                    InspectorDockTab::World => world_inspector(ui, state),
                 });
         });
+    let width = response.response.rect.width();
+    if width >= FixedDockLayout::MIN_PANEL_WIDTH {
+        state.record_inspector_width(width);
+    }
 }
 
 fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
@@ -745,7 +805,8 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
 
     ui.separator();
     if ui.button("Reset to daylight").clicked() {
-        environment = WorldEnvironment::default();
+        commands::execute(CommandRequest::new(CommandId::ResetWorld), state, ui.ctx());
+        environment = state.scene.effective_environment();
         discrete_changed = true;
     }
 
@@ -803,38 +864,59 @@ fn vector3_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool
 }
 
 fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
-    egui::Panel::bottom("assets_console")
+    let response = egui::Panel::bottom("assets_console")
         .resizable(true)
-        .default_size(190.0)
-        .min_size(100.0)
+        .default_size(state.preferences.layout.bottom_height)
+        .min_size(FixedDockLayout::MIN_BOTTOM_HEIGHT)
+        .max_size(FixedDockLayout::MAX_BOTTOM_HEIGHT)
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
-                if design::tab_button(ui, "Assets", state.show_asset_browser) {
-                    state.show_asset_browser = true;
-                    state.show_console = false;
-                    state.show_profiler = false;
+                if design::tab_button(
+                    ui,
+                    "Assets",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Assets,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectAssetsTab),
+                        state,
+                        ui.ctx(),
+                    );
                 }
-                if design::tab_button(ui, "Console", state.show_console) {
-                    state.show_asset_browser = false;
-                    state.show_console = true;
-                    state.show_profiler = false;
+                if design::tab_button(
+                    ui,
+                    "Console",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Console,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectConsoleTab),
+                        state,
+                        ui.ctx(),
+                    );
                 }
-                if design::tab_button(ui, "Profiler", state.show_profiler) {
-                    state.show_asset_browser = false;
-                    state.show_console = false;
-                    state.show_profiler = true;
+                if design::tab_button(
+                    ui,
+                    "Profiler",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Profiler,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectProfilerTab),
+                        state,
+                        ui.ctx(),
+                    );
                 }
             });
             design::separator(ui);
-            if state.show_asset_browser {
-                asset_browser(ui, state);
-            } else if state.show_console {
-                console(ui, state);
-            } else {
-                profiler(ui, state);
+            match state.preferences.layout.bottom_tab {
+                BottomDockTab::Assets => asset_browser(ui, state),
+                BottomDockTab::Console => console(ui, state),
+                BottomDockTab::Profiler => profiler(ui, state),
             }
         });
+    let height = response.response.rect.height();
+    if height >= FixedDockLayout::MIN_BOTTOM_HEIGHT {
+        state.record_bottom_height(height);
+    }
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
@@ -846,13 +928,7 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
                 .hint_text("Path to file...")
                 .desired_width((ui.available_width() - 72.0).max(80.0)),
         );
-        if ui.button("Import").clicked() {
-            let source = std::path::PathBuf::from(&state.asset_import_path);
-            match state.import_asset(&source) {
-                Ok(_) => {}
-                Err(error) => state.log(LogLevel::Error, error.to_string()),
-            }
-        }
+        command_button(ui, state, CommandId::ImportAsset, "Import");
     });
     design::separator(ui);
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -966,21 +1042,20 @@ fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
                             })
                             .strong(),
                         );
-                        if ui
-                            .button(match state.play_mode {
-                                PlayMode::Playing => "Pause",
-                                PlayMode::Paused => "Resume",
-                                PlayMode::Editing => "Play",
-                            })
-                            .clicked()
-                        {
-                            state.set_play_mode(match state.play_mode {
-                                PlayMode::Playing => PlayMode::Paused,
-                                _ => PlayMode::Playing,
-                            });
+                        let (play_label, play_command) = match state.play_mode {
+                            PlayMode::Playing => ("Pause", CommandId::PlayPause),
+                            PlayMode::Paused => ("Resume", CommandId::PlayResume),
+                            PlayMode::Editing => ("Play", CommandId::PlayStart),
+                        };
+                        if ui.button(play_label).clicked() {
+                            commands::execute(CommandRequest::new(play_command), state, ui.ctx());
                         }
                         if ui.button("Stop").clicked() {
-                            state.set_play_mode(PlayMode::Editing);
+                            commands::execute(
+                                CommandRequest::new(CommandId::PlayStop),
+                                state,
+                                ui.ctx(),
+                            );
                         }
                     });
                 });
@@ -1086,34 +1161,6 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     state.camera_target.y += pan.y * 0.02;
                 }
             }
-        }
-
-        if !context.egui_wants_keyboard_input()
-            && context.input(|input| input.key_pressed(egui::Key::Delete))
-        {
-            state.delete_selected();
-        }
-        if !context.egui_wants_keyboard_input()
-            && context.input(|input| input.key_pressed(egui::Key::F))
-        {
-            state.focus_selected();
-        }
-        if !context.egui_wants_keyboard_input()
-            && context.input(|input| {
-                input.modifiers.ctrl && input.key_pressed(egui::Key::Z) && !input.modifiers.shift
-            })
-        {
-            state.undo();
-        }
-        if !context.egui_wants_keyboard_input()
-            && context.input(|input| {
-                (input.modifiers.ctrl && input.key_pressed(egui::Key::Y))
-                    || (input.modifiers.ctrl
-                        && input.modifiers.shift
-                        && input.key_pressed(egui::Key::Z))
-            })
-        {
-            state.redo();
         }
 
         if let Some(origin) = state.gizmo_origin() {
@@ -2335,6 +2382,140 @@ fn parse_text_lines(value: &str) -> Vec<String> {
         .collect()
 }
 
+fn command_palette(context: &Context, state: &mut EditorState) {
+    if !state.command_palette_open {
+        return;
+    }
+
+    let mut query = state.command_palette_query.clone();
+    let original_query = query.clone();
+    let just_opened = state.command_palette_focus_requested;
+    let mut selected = state.command_palette_selected;
+    let mut execute_id = None;
+    let mut close = false;
+    let mut selection_moved = false;
+
+    let response = egui::Window::new("Command Palette")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(context, |ui| {
+            ui.set_width(560.0);
+
+            let filtered = commands::palette_commands(&query);
+            let enabled = |index: usize| {
+                filtered
+                    .get(index)
+                    .is_some_and(|command| (command.is_enabled)(state))
+            };
+            let first_enabled = filtered
+                .iter()
+                .position(|command| (command.is_enabled)(state))
+                .unwrap_or(0);
+            if just_opened || !enabled(selected) {
+                selected = first_enabled;
+            }
+
+            if context
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+                && let Some(next) = (selected + 1..filtered.len()).find(|&index| enabled(index))
+            {
+                selected = next;
+                selection_moved = true;
+            }
+            if context
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp))
+                && let Some(previous) = (0..selected).rev().find(|&index| enabled(index))
+            {
+                selected = previous;
+                selection_moved = true;
+            }
+            if context
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                close = true;
+                return;
+            }
+            if context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+                && let Some(command) = filtered.get(selected)
+                && (command.is_enabled)(state)
+            {
+                execute_id = Some(command.id);
+            }
+
+            let search = design::search_field(ui, &mut query, "Search commands...");
+            if state.command_palette_focus_requested {
+                search.request_focus();
+                state.command_palette_focus_requested = false;
+            }
+            if query != original_query {
+                selected = commands::palette_commands(&query)
+                    .iter()
+                    .position(|command| (command.is_enabled)(state))
+                    .unwrap_or(0);
+                selection_moved = true;
+            }
+            design::separator(ui);
+
+            let filtered = commands::palette_commands(&query);
+            selected = selected.min(filtered.len().saturating_sub(1));
+            if filtered.is_empty() {
+                design::empty_state(ui, "No matching commands", "Try a different search term.");
+                return;
+            }
+
+            egui::ScrollArea::vertical()
+                .max_height(360.0)
+                .id_salt("command-palette-results")
+                .show(ui, |ui| {
+                    for (index, command) in filtered.iter().enumerate() {
+                        let enabled = (command.is_enabled)(state);
+                        let title = if enabled {
+                            RichText::new(command.title)
+                        } else {
+                            RichText::new(command.title).weak()
+                        };
+                        let response = ui.add_enabled(
+                            (command.is_enabled)(state),
+                            egui::Button::new(title).selected(selected == index),
+                        );
+                        if response.clicked() {
+                            selected = index;
+                            execute_id = Some(command.id);
+                        }
+                        if index == selected && selection_moved {
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(command.category.as_str()).weak().small());
+                            ui.label(RichText::new(command.id.as_str()).weak().small());
+                            if let Some(accelerator) = command.shortcuts.first() {
+                                ui.label(
+                                    RichText::new(context.format_shortcut(&accelerator.shortcut))
+                                        .weak()
+                                        .small(),
+                                );
+                            }
+                        });
+                    }
+                });
+        });
+
+    state.command_palette_query = query;
+    state.command_palette_selected = selected;
+    if response.is_none() {
+        close = true;
+    }
+    if let Some(id) = execute_id
+        && commands::execute(CommandRequest::new(id), state, context).executed()
+    {
+        close = true;
+    }
+    if close {
+        state.close_command_palette();
+    }
+}
+
 fn welcome_window(context: &Context, state: &mut EditorState) {
     if !state.show_welcome {
         return;
@@ -2353,11 +2534,11 @@ fn welcome_window(context: &Context, state: &mut EditorState) {
             ui.add_space(12.0);
             if ui.button("Create New Game").clicked() {
                 state.dismiss_welcome();
-                state.modal = EditorModal::NewProject;
+                commands::execute(CommandRequest::new(CommandId::NewProject), state, ui.ctx());
             }
             if ui.button("Open Existing Project").clicked() {
                 state.dismiss_welcome();
-                state.modal = EditorModal::OpenProject;
+                commands::execute(CommandRequest::new(CommandId::OpenProject), state, ui.ctx());
             }
             if ui.button("Start From Template").clicked() {
                 state.dismiss_welcome();
@@ -2365,7 +2546,7 @@ fn welcome_window(context: &Context, state: &mut EditorState) {
             }
             if ui.button("Learn CUBES").clicked() {
                 state.dismiss_welcome();
-                state.show_help = true;
+                commands::execute(CommandRequest::new(CommandId::QuickStart), state, ui.ctx());
             }
             ui.add_enabled(
                 false,
@@ -2395,7 +2576,11 @@ fn template_window(context: &Context, state: &mut EditorState) {
             ui.set_width(440.0);
             ui.label("Basic 3D Starter - camera, light, cube and ground");
             if ui.button("Use Basic 3D Starter").clicked() {
-                state.start_starter_template();
+                commands::execute(
+                    CommandRequest::new(CommandId::Basic3DStarter),
+                    state,
+                    ui.ctx(),
+                );
             }
             ui.separator();
             ui.label("Planned templates:");
@@ -2509,6 +2694,44 @@ fn project_modal(context: &Context, state: &mut EditorState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palette_keyboard_selection_skips_disabled_commands() {
+        use egui::{Event, Key, Modifiers, RawInput};
+
+        let context = Context::default();
+        let mut state = EditorState::default();
+        state.play_mode = PlayMode::Playing;
+        state.open_command_palette();
+
+        let output = context.run_ui(RawInput::default(), |_| {
+            command_palette(&context, &mut state);
+        });
+        output.drop_without_applying_deltas();
+
+        let palette = commands::palette_commands("");
+        let initial = state.command_palette_selected;
+        assert!(initial < palette.len());
+        assert!((palette[initial].is_enabled)(&state));
+
+        let mut input = RawInput::default();
+        input.events.push(Event::Key {
+            key: Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        let output = context.run_ui(input, |_| {
+            command_palette(&context, &mut state);
+        });
+        output.drop_without_applying_deltas();
+
+        let next = state.command_palette_selected;
+        assert!(next > initial);
+        let palette = commands::palette_commands("");
+        assert!((palette[next].is_enabled)(&state));
+    }
 
     #[test]
     fn viewport_click_uses_the_press_origin() {

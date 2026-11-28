@@ -1,10 +1,10 @@
 # Roadmap
 
 This roadmap prioritizes a coherent, testable creation workflow over a long list of disconnected
-features. Items are moved only after implementation, validation, documentation, and a stable local
-milestone commit.
+features. Features are marked complete after implementation, focused validation, and documentation;
+a milestone is marked completed only after a stable local milestone commit.
 
-## Milestone A/B — reference study and editor redesign (completed)
+## Milestone A/B — reference study and editor redesign (core complete; follow-ups remain)
 
 - [x] Obtain official Godot 4.7.2-stable release/source outside CUBES and verify the checksum/tag.
 - [x] Run the real Godot editor, inspect the 3D workspace, and study relevant source architecture.
@@ -15,14 +15,22 @@ milestone commit.
 - [x] Replace cramped fixed settings columns with computed responsive columns, add detail scrolling,
   unique egui IDs, wrapped action buttons, grid-based analog editors, and clearer empty states.
 - [x] Verify the redesigned UI in a live Windows build with before/after captures.
-- [ ] Add a consistent icon set, full typography scale, and saved dock layouts.
-- [ ] Add a central command/shortcut registry and command palette.
+- [ ] Add a consistent icon set and full typography scale.
 - [ ] Add true multi-selection, rename, and reparenting.
 
 **Acceptance:** live Windows screenshots, focused tests, full workspace validation, and honest
 documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
 
-## Milestone C — capability-driven graphics (current)
+## Milestone D — command routing and fixed-dock foundation (in progress)
+
+- [x] Implement the central command registry, fixed keyboard accelerators, shared executor, and
+  searchable Ctrl/Cmd+K palette.
+- [x] Implement editor-preference schema 2 with a separately versioned fixed-dock layout (currently
+  fixed-dock schema 1).
+- [ ] Complete and record the Windows palette/layout acceptance pass.
+- [ ] Re-run validation and create the stable local milestone commit.
+
+## Milestone C — capability-driven graphics (completed)
 
 - [x] Classify hardware Tier A–D from physical/logical CPU capability and installed memory
   without model-name matching.
@@ -95,11 +103,14 @@ pass with keyboard plus a physical controller.
 
 - [x] Input Map editor: list actions/bindings, capture a replacement, show conflicts, reset defaults,
   and save the project manifest atomically.
+- [ ] Hierarchy multi-selection, inline rename, and validated reparenting (see Milestone D for the
+  already-implemented command and layout foundation).
 - [ ] Per-user binding overrides separate from project defaults.
 - [ ] Material slots for normal, metallic-roughness, occlusion, and emissive maps.
 - [ ] Import report with mesh, material, texture, and unsupported-feature details.
 - [ ] Multi-selection, transform snapping, and multi-axis gizmos.
-- [ ] True draggable/dockable panels and saved editor layout.
+- [ ] True draggable/floating/reparentable docks and named workspaces; fixed-dock persistence is
+  already implemented.
 - [ ] Prefab/scene-instance workflow with deterministic IDs and overrides.
 - [ ] More templates: first-person, third-person, top-down, platformer, racing, puzzle, survival,
   and exploration.

@@ -29,7 +29,8 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - Use Move, Rotate, or Scale in the top bar. Drag the red X, green Y, or blue Z gizmo arrow or ring
   in the viewport to transform the selection. Drag position/rotation/scale values in the Inspector
   for precise numbers.
-- Undo with Ctrl+Z or Edit > Undo. Redo with Ctrl+Y, Ctrl+Shift+Z, or Edit > Redo.
+- Undo with Ctrl+Z (Command+Z on macOS) or Edit > Undo. Redo with Ctrl+Y, Ctrl+Shift+Z, or
+  Edit > Redo. The shortcuts use exact modifiers and do not replace text while a field has focus.
 - Use the Mesh dropdown to switch cube, sphere, plane, or cylinder.
 - Use the Material color picker and sliders to edit base color, metallic, and roughness.
 - Use the World inspector to edit the procedural sky, ambient light, exposure, tone mapping, and fog.
@@ -38,6 +39,11 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - Use Add in the hierarchy to create an empty object, cube, plane, camera, or light.
 - Right-drag in the viewport to pan; drag to orbit; scroll to zoom. `F` focuses the selection and
   `Delete` removes it.
+- Press Ctrl+K (Command+K on macOS) to open the searchable command palette. Search matches command
+  titles, categories, and stable command IDs; whitespace-separated terms are combined and every term
+  must match. Use the arrow keys to choose, Enter to run, and Escape to dismiss. The palette remains
+  available during play preview, while project-mutating commands are disabled there. Ctrl+K also
+  works while a text field has focus without changing the field's text.
 - File → Editor settings opens searchable Appearance, Interface, Project, Input Map, and AI & MCP preferences.
   Changes take effect after Apply; Cancel discards them. AI & MCP can add, edit, remove, enable, and
   trust stdio server configurations. Apply an enabled, trusted server, then use Connect to launch it
@@ -52,13 +58,14 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
   shadow-resource changes take effect after restarting the editor/runtime. Explicit software
   rendering is always labelled.
 - The bottom tabs show Assets, Console, and Profiler. The profiler reports actual FPS, frame time,
-  draw calls, triangles, instances, and graphics adapter.
+  draw calls, triangles, instances, and graphics adapter. Hierarchy/inspector widths, bottom height,
+  active tabs, and panel visibility are stored per user and restored on the next editor start.
 - The editor uses one shared visual language across the toolbar, hierarchy, inspector, bottom panel,
   status bar, and settings: consistent headings, tabs, buttons, search fields, empty states, and
   status pills. The settings window uses a category sidebar; Input Map places the action list beside
   the selected action's binding editor.
-- `Ctrl+S` or File → Save scene writes `scenes/main.velascene` atomically. Saving is disabled while
-  play preview is active.
+- `Ctrl+S` (Command+S on macOS) or File → Save scene writes `scenes/main.velascene` atomically.
+  Saving is disabled while play preview is active.
 
 ## 3. Add a script
 

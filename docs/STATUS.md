@@ -17,7 +17,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 103 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 122 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
@@ -26,7 +26,7 @@ Status labels:
 | Editor environment controls | Implemented and visually checked on Windows |
 | Editor viewport selection | Renderer-aligned picking, near-miss tolerance, imported bounds, and click/drag checks |
 | Native editor file import | Winit `DroppedFile` to project-local asset copy and model scene instance; synthetic Windows drag gestures did not reach winit, so no physical-drop claim |
-| Per-user editor preferences | Versioned atomic JSON settings with Apply/Cancel, validated ranges, theme/UI scale, panel visibility, autosave, and recent projects |
+| Per-user editor preferences | Atomic JSON settings with Apply/Cancel, validated ranges, theme/UI scale, panel visibility, editor-preference schema 2 containing a separately versioned fixed-dock layout (schema 1) for dimensions/tabs, autosave, and recent projects; top-level schema-1 visibility, MCP, and recent data are covered by migration tests |
 | MCP client lifecycle | Real stdio initialize/capability discovery/graceful shutdown with trust gating, status, and no stored secrets; verified by integration test against the CUBES MCP binary |
 | Hardware capability report | CPU/RAM-based Tier A–D classification plus wgpu adapter/backend/driver/limit reporting; auto, OpenGL, Direct3D 12, and explicit WARP probes run on the current PC |
 | Project graphics settings | Backend, startup quality-preset macro, renderer-wide shadows, shadow resolution, target FPS, and VSync persist atomically; backend/shadow-map resource changes apply on restart, while target FPS/VSync affect the standalone runtime only |
@@ -63,6 +63,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Editor UI scale | Project `render.uiScale` and per-user editor UI scale are combined and applied at startup/every frame |
 | Input map editor | Editor Settings → Input Map captures physical keys, edits mouse/gamepad bindings, detects conflicts, and saves the project `inputMap`; page now uses responsive columns and explicit egui IDs |
 | Editor visual language | Consistent graphite/cyan tokens, shared panel headers, tabs, buttons, fields, empty states, and status pills; verified in a live Windows build |
+| Editor commands | Stable command IDs, central enablement/execution, searchable Ctrl/Cmd+K palette, and centralized accelerators. Ctrl/Cmd+K and Ctrl/Cmd+S remain available in text fields, while undo/redo, Delete, and F are suppressed there; matched keys are consumed so Ctrl+K cannot delete text. Registry, shortcut-conflict, play-mode enablement, failure logging, and state behaviour are unit-tested. Live Windows pointer/keyboard acceptance remains a separate manual check |
 | Editor status bar | Project, modified state, mode, current tool, selection, adapter, and FPS are always visible when enabled |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
 | Editor viewport selection | Shared renderer camera and inverse projection; 8 px projected-hull tolerance; imported-mesh vertex bounds; click-versus-drag release handling |
@@ -102,8 +103,8 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Physics | Dynamic bodies, gravity, floor collision, friction, and restitution; no broad-phase or body-to-body contacts |
 | Materials | Base colour, metallic, roughness, emissive, and one base-colour texture |
 | Profiler | CPU frame timing and draw counters; no GPU timestamp queries |
-| Editor panels | Resizable and individually hideable; not true drag-docking or layout persistence yet. The redesigned visual system does not yet include a consistent icon set, full typography scale, or multiple workspaces |
-| Commands and shortcuts | Shortcuts remain scattered across viewport/UI code; no central command registry or command palette |
+| Editor panels | Fixed side/bottom layout persists panel visibility, dimensions, and active tabs under editor-preference schema 2 with a separately versioned fixed-dock layout (schema 1); there is no true floating/reparentable docking, named workspace, consistent icon set, or full typography scale |
+| Editor command coverage | Global and repeated menu/toolbar/panel actions share one registry and executor; context-specific entity-row selection/visibility/lock, component, MCP-session, and form-submission operations remain direct actions. Editor shortcuts are fixed rather than user-rebindable |
 | MCP assistant | No provider-specific AI assistant yet; connected MCP servers expose their real tool/resource/prompt names in the editor |
 | Asset pipeline | glTF geometry/base colour only; skins, animation, normal/ORM maps, and import reports absent |
 | Native file drops | Winit drop event path and state behaviour are covered; a synthetic Windows drag did not reach winit, so physical Explorer-to-editor drops remain unverified |

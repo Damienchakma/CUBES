@@ -2,7 +2,11 @@ use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use vela_core::{EditorPreferences, EntityId, McpServerConfig, Project, RenderSettings};
+use std::time::{Duration, Instant};
+use vela_core::{
+    BottomDockTab, EditorPreferences, EntityId, InspectorDockTab, McpServerConfig, Project,
+    RenderSettings,
+};
 use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
@@ -42,13 +46,6 @@ pub enum PlayMode {
     Editing,
     Playing,
     Paused,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum InspectorTab {
-    #[default]
-    Object,
-    World,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -239,7 +236,6 @@ pub struct EditorState {
     pub scene: Scene,
     pub project: Option<Project>,
     pub selected: Option<EntityId>,
-    pub inspector_tab: InspectorTab,
     pub camera: EditorCamera,
     pub camera_target: Vec3,
     pub play_mode: PlayMode,
@@ -271,9 +267,11 @@ pub struct EditorState {
     pub modal: EditorModal,
     pub modal_path: String,
     pub modal_name: String,
-    pub show_asset_browser: bool,
-    pub show_console: bool,
-    pub show_profiler: bool,
+    pub command_palette_open: bool,
+    pub command_palette_query: String,
+    pub command_palette_selected: usize,
+    pub command_palette_focus_requested: bool,
+    pub close_requested: bool,
     pub viewport_rect: egui::Rect,
     pub performance: PerformanceStats,
     pub graphics: GraphicsStatus,
@@ -290,6 +288,7 @@ pub struct EditorState {
     pub preferences: EditorPreferences,
     preferences_path: PathBuf,
     preferences_dirty: bool,
+    layout_save_at: Option<Instant>,
     asset_bounds: HashMap<String, LocalBounds>,
     viewport_press_origin: Option<egui::Pos2>,
     viewport_last_pointer: Option<egui::Pos2>,
@@ -326,7 +325,6 @@ impl Default for EditorState {
             scene,
             project: None,
             selected,
-            inspector_tab: InspectorTab::default(),
             camera: EditorCamera::Orbit {
                 yaw: 0.72,
                 pitch: 0.48,
@@ -362,9 +360,11 @@ impl Default for EditorState {
             modal: EditorModal::None,
             modal_path: String::new(),
             modal_name: "Untitled Game".to_owned(),
-            show_asset_browser: true,
-            show_console: false,
-            show_profiler: false,
+            command_palette_open: false,
+            command_palette_query: String::new(),
+            command_palette_selected: 0,
+            command_palette_focus_requested: false,
+            close_requested: false,
             viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)),
             performance: PerformanceStats::default(),
             graphics: GraphicsStatus::default(),
@@ -382,6 +382,7 @@ impl Default for EditorState {
             preferences_path: EditorPreferences::path()
                 .unwrap_or_else(|_| PathBuf::from("editor-preferences.json")),
             preferences_dirty: false,
+            layout_save_at: None,
             asset_bounds: HashMap::new(),
             viewport_press_origin: None,
             viewport_last_pointer: None,
@@ -394,9 +395,10 @@ impl Default for EditorState {
 
 impl EditorState {
     pub fn load_preferences(&mut self) {
-        match EditorPreferences::load_from(&self.preferences_path) {
-            Ok(preferences) => {
+        match EditorPreferences::load_from_with_migration(&self.preferences_path) {
+            Ok((preferences, migrated)) => {
                 self.apply_preferences(preferences, false);
+                self.preferences_dirty = migrated;
             }
             Err(error) => self.log(
                 LogLevel::Warning,
@@ -449,12 +451,16 @@ impl EditorState {
         preferences.validate();
         self.dark_theme = preferences.dark_theme;
         self.preferences = preferences;
-        if save && let Err(error) = self.preferences.save_to(&self.preferences_path) {
-            self.log(
-                LogLevel::Error,
-                format!("Editor preferences could not be saved: {error:#}"),
-            );
-            return false;
+        if save {
+            if let Err(error) = self.preferences.save_to(&self.preferences_path) {
+                self.log(
+                    LogLevel::Error,
+                    format!("Editor preferences could not be saved: {error:#}"),
+                );
+                return false;
+            }
+            self.preferences_dirty = false;
+            self.layout_save_at = None;
         }
         true
     }
@@ -462,7 +468,124 @@ impl EditorState {
     pub fn toggle_dark_theme(&mut self) {
         self.dark_theme = !self.dark_theme;
         self.preferences.dark_theme = self.dark_theme;
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.dark_theme = self.dark_theme;
+        }
         self.preferences_dirty = true;
+    }
+
+    pub fn set_hierarchy_visible(&mut self, visible: bool) {
+        if self.preferences.show_hierarchy == visible {
+            return;
+        }
+        self.preferences.show_hierarchy = visible;
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.show_hierarchy = visible;
+        }
+        self.preferences_dirty = true;
+    }
+
+    pub fn set_inspector_visible(&mut self, visible: bool) {
+        if self.preferences.show_inspector == visible {
+            return;
+        }
+        self.preferences.show_inspector = visible;
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.show_inspector = visible;
+        }
+        self.preferences_dirty = true;
+    }
+
+    pub fn set_bottom_panel_visible(&mut self, visible: bool) {
+        if self.preferences.show_bottom_panel == visible {
+            return;
+        }
+        self.preferences.show_bottom_panel = visible;
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.show_bottom_panel = visible;
+        }
+        self.preferences_dirty = true;
+    }
+
+    pub fn set_status_bar_visible(&mut self, visible: bool) {
+        if self.preferences.show_status_bar == visible {
+            return;
+        }
+        self.preferences.show_status_bar = visible;
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.show_status_bar = visible;
+        }
+        self.preferences_dirty = true;
+    }
+
+    pub fn set_bottom_tab(&mut self, tab: BottomDockTab) {
+        if self.preferences.layout.bottom_tab == tab {
+            return;
+        }
+        self.preferences.layout.bottom_tab = tab;
+        self.sync_layout_to_draft();
+        self.preferences_dirty = true;
+    }
+
+    pub fn set_inspector_tab(&mut self, tab: InspectorDockTab) {
+        if self.preferences.layout.inspector_tab == tab {
+            return;
+        }
+        self.preferences.layout.inspector_tab = tab;
+        self.sync_layout_to_draft();
+        self.preferences_dirty = true;
+    }
+
+    pub fn record_hierarchy_width(&mut self, width: f32) {
+        if !width.is_finite() || (self.preferences.layout.hierarchy_width - width).abs() < 0.5 {
+            return;
+        }
+        self.preferences.layout.hierarchy_width = width;
+        self.preferences.layout.validate();
+        self.sync_layout_to_draft();
+        self.schedule_layout_save();
+    }
+
+    pub fn record_inspector_width(&mut self, width: f32) {
+        if !width.is_finite() || (self.preferences.layout.inspector_width - width).abs() < 0.5 {
+            return;
+        }
+        self.preferences.layout.inspector_width = width;
+        self.preferences.layout.validate();
+        self.sync_layout_to_draft();
+        self.schedule_layout_save();
+    }
+
+    pub fn record_bottom_height(&mut self, height: f32) {
+        if !height.is_finite() || (self.preferences.layout.bottom_height - height).abs() < 0.5 {
+            return;
+        }
+        self.preferences.layout.bottom_height = height;
+        self.preferences.layout.validate();
+        self.sync_layout_to_draft();
+        self.schedule_layout_save();
+    }
+
+    fn sync_layout_to_draft(&mut self) {
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.layout = self.preferences.layout.clone();
+        }
+    }
+
+    fn schedule_layout_save(&mut self) {
+        self.layout_save_at = Some(Instant::now() + Duration::from_millis(300));
+    }
+
+    pub fn open_command_palette(&mut self) {
+        self.command_palette_open = true;
+        self.command_palette_query.clear();
+        self.command_palette_selected = 0;
+        self.command_palette_focus_requested = true;
+    }
+
+    pub fn close_command_palette(&mut self) {
+        self.command_palette_open = false;
+        self.command_palette_focus_requested = false;
     }
 
     pub fn open_settings(&mut self) {
@@ -570,6 +693,12 @@ impl EditorState {
     }
 
     pub fn save_preferences_if_dirty(&mut self) {
+        if let Some(deadline) = self.layout_save_at
+            && Instant::now() >= deadline
+        {
+            self.layout_save_at = None;
+            self.preferences_dirty = true;
+        }
         if !self.preferences_dirty {
             return;
         }
@@ -581,6 +710,13 @@ impl EditorState {
         } else {
             self.preferences_dirty = false;
         }
+    }
+
+    pub fn save_preferences_now(&mut self) {
+        if self.layout_save_at.take().is_some() {
+            self.preferences_dirty = true;
+        }
+        self.save_preferences_if_dirty();
     }
 
     pub fn request_mcp_connect(&mut self, id: String) {
@@ -1383,7 +1519,7 @@ impl EditorState {
                 LogLevel::Error,
                 "Open a project before dropping files into the editor",
             );
-            self.show_console = true;
+            self.set_bottom_tab(BottomDockTab::Console);
             return;
         }
         let editing = self.play_mode == PlayMode::Editing;
@@ -1435,10 +1571,9 @@ impl EditorState {
             }
         }
         if failures > 0 {
-            self.show_console = true;
-            self.show_asset_browser = false;
+            self.set_bottom_tab(BottomDockTab::Console);
         } else {
-            self.show_asset_browser = true;
+            self.set_bottom_tab(BottomDockTab::Assets);
         }
     }
 
@@ -2100,7 +2235,7 @@ mod tests {
         ));
         assert!(state.dirty);
         assert!(state.can_undo());
-        assert!(state.show_asset_browser);
+        assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Assets);
         assert!(
             state
                 .logs
@@ -2126,7 +2261,7 @@ mod tests {
 
         assert!(root.join("assets/palette.png").exists());
         assert_eq!(state.scene.entities.len(), before);
-        assert!(state.show_asset_browser);
+        assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Assets);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -2141,7 +2276,7 @@ mod tests {
 
         assert_eq!(state.scene.entities.len(), before);
         assert!(state.asset_files().is_empty());
-        assert!(state.show_console);
+        assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Console);
         assert!(
             state
                 .logs
@@ -2155,7 +2290,6 @@ mod tests {
     fn dropping_files_without_a_project_is_reported() {
         let mut state = EditorState {
             project: None,
-            show_asset_browser: false,
             ..EditorState::default()
         };
         let source = drop_test_root("no-project-source").join("robot.glb");
@@ -2164,7 +2298,7 @@ mod tests {
 
         state.drop_files(std::slice::from_ref(&source));
 
-        assert!(state.show_console);
+        assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Console);
         assert!(state.logs.iter().any(|entry| {
             entry
                 .message
@@ -2246,6 +2380,65 @@ mod tests {
         assert_eq!(state.settings_draft, Some(EditorPreferences::default()));
         state.cancel_settings();
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn loading_schema_one_preferences_schedules_a_safe_migration() {
+        let root = drop_test_root("preferences-v1");
+        std::fs::create_dir_all(&root).unwrap();
+        let preferences_path = root.join("editor-preferences.json");
+        std::fs::write(
+            &preferences_path,
+            br#"{
+                "schemaVersion": 1,
+                "showHierarchy": false,
+                "showInspector": true,
+                "showBottomPanel": false,
+                "showStatusBar": true
+            }"#,
+        )
+        .unwrap();
+        let mut state = EditorState {
+            preferences_path: preferences_path.clone(),
+            ..EditorState::default()
+        };
+
+        state.load_preferences();
+        assert!(!state.preferences.show_hierarchy);
+        state.save_preferences_now();
+
+        let saved = EditorPreferences::load_from(&preferences_path).unwrap();
+        assert_eq!(saved.schema_version, 2);
+        assert!(!saved.show_hierarchy);
+        assert_eq!(saved.layout, vela_core::FixedDockLayout::default());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fixed_dock_changes_are_persisted() {
+        let root = drop_test_root("fixed-dock");
+        let preferences_path = root.join("editor-preferences.json");
+        let mut state = EditorState {
+            preferences_path: preferences_path.clone(),
+            ..EditorState::default()
+        };
+
+        state.set_hierarchy_visible(false);
+        state.set_bottom_tab(BottomDockTab::Profiler);
+        state.set_inspector_tab(InspectorDockTab::World);
+        state.record_hierarchy_width(333.0);
+        state.record_inspector_width(444.0);
+        state.record_bottom_height(222.0);
+        state.save_preferences_now();
+
+        let saved = EditorPreferences::load_from(&preferences_path).unwrap();
+        assert!(!saved.show_hierarchy);
+        assert_eq!(saved.layout.hierarchy_width, 333.0);
+        assert_eq!(saved.layout.inspector_width, 444.0);
+        assert_eq!(saved.layout.bottom_height, 222.0);
+        assert_eq!(saved.layout.bottom_tab, BottomDockTab::Profiler);
+        assert_eq!(saved.layout.inspector_tab, InspectorDockTab::World);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

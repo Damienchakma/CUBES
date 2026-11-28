@@ -82,8 +82,8 @@ quality settings affect real renderer values; inactive fields are labelled as re
 ### Input that behaves consistently
 
 Named actions, canonical physical keys, conflict-aware rebinding, mouse/gamepad state, analog
-deadzones, and editor shortcuts that share one eventual command registry. Gameplay input and editor
-input remain separate systems.
+deadzones, and editor shortcuts that share one central command registry and searchable command
+palette. Gameplay input and editor input remain separate systems.
 
 ### A runtime worth extending
 
@@ -124,10 +124,10 @@ not CUBES compatibility targets. See [GODOT_COMPATIBILITY.md](GODOT_COMPATIBILIT
 
 ## Near-term product definition
 
-The next coherent CUBES release should let a creator:
+CUBES already provides one command registry and searchable command palette for global and repeated
+editor actions, plus a versioned fixed-dock layout across sessions. The next coherent CUBES release
+should let a creator:
 
-- use one command registry and command palette for all editor actions;
-- keep a versioned fixed-dock layout across sessions;
 - select, rename, and reparent multiple hierarchy entities safely;
 - run a real separate editor/runtime session;
 - control a character with collision, gravity, and ground detection;

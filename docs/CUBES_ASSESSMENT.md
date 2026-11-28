@@ -10,7 +10,8 @@ foundations from incomplete product features and does not treat roadmap items as
 - A serializable scene/project model with hierarchy, camera controller modes, scene-owned world
   environment, legacy fallbacks, and atomic writes.
 - A real 3D editor with object picking, transform gizmos, undo/redo, an environment inspector,
-  asset workflow, profiler, a project Input Map editor, and a shared visual design system.
+  asset workflow, profiler, a project Input Map editor, a shared visual design system, a central
+  command registry with a searchable Ctrl/Cmd+K palette, and persisted fixed-dock geometry/tabs.
 - A renderer with procedural sky/environment, analytic ambient, directional lighting, one filtered
   configurable shadow map, instanced meshes, glTF geometry, and base-colour textures.
 - A reusable input layer with named actions, serializable bindings, canonical physical keys,
@@ -34,7 +35,8 @@ foundations from incomplete product features and does not treat roadmap items as
    scene, and shadow passes on a discrete GPU. Adapter discovery, backend policy, and an explicit
    WARP software path were also exercised.
 4. **Credible editor foundation.** The hierarchy, inspectors, viewport, assets, console, profiler,
-   settings, Input Map, and MCP surfaces perform real work and share one visual language.
+   settings, Input Map, MCP, command palette, and fixed-dock surfaces perform real work and share
+   one visual language.
 5. **Honest platform boundary.** Windows is the current verified platform; the old Pi result is
    clearly labelled historical rather than presented as a current benchmark.
 
@@ -51,8 +53,8 @@ foundations from incomplete product features and does not treat roadmap items as
 - No generated full-text license bundle for all resolved transitive crates in release packaging.
 - No current Linux/macOS/Pi/ARM64 validation for the environment/shadow/input/graphics milestone.
 - No physical gamepad verification.
-- No central editor command registry, command palette, saved dock layout, multi-selection, rename,
-  or reparenting workflow.
+- No hierarchy multi-selection, dedicated rename/reparent workflow, user-rebindable editor shortcuts,
+  or true floating/reparentable docks and named workspaces.
 - No real separate editor/runtime play session or structured debugger.
 
 ## Architectural risks
@@ -72,7 +74,7 @@ foundations from incomplete product features and does not treat roadmap items as
 7. **Legacy renderer uncertainty.** wgpu's desktop GL path requires OpenGL 3.3+. A confirmed
    OpenGL 2.1-only target would require a separate renderer, not a settings change.
 
-## Current milestone outcome
+## Current increment and recent milestone outcomes
 
 The capability-driven graphics increment is real and narrow: CUBES now measures CPU/RAM capability,
 selects a native backend under an explicit policy, refuses to hide CPU rendering, reports the
@@ -80,18 +82,24 @@ selected adapter, and applies real shadow/FPS/VSync settings. Named quality pres
 macros; the detected hardware tier is advisory and does not rewrite projects. This does **not**
 establish native support for the requested i3 M370 / i3-370M-era machine.
 
-The editor reference increment is also real: CUBES has a cohesive visual system, a working Input Map
-editor, and a researched path toward commands, saved layouts, and generic properties. It does not
-yet have a command registry, saved fixed layout, multi-selection, or true docking.
+The editor reference increment is also real: CUBES now has a cohesive visual system, a working Input
+Map editor, a central command registry, a searchable Ctrl/Cmd+K palette, and a versioned fixed-dock
+layout. It still lacks hierarchy multi-selection/rename/reparenting, generic property descriptors,
+and true floating/reparentable docking.
+
+The current command-routing/fixed-dock increment is real: the visual system, Input Map editor, central
+command registry, searchable Ctrl/Cmd+K palette, and versioned fixed-dock layout all perform real
+work. Automated registry, palette-filtering, shortcut, text-input-safety, migration, and layout-
+persistence tests pass. The Windows pointer/keyboard acceptance pass and the stable local milestone
+commit are still pending.
 
 ## Recommended next sequence
 
-1. central command registry, searchable command palette, and versioned fixed-dock layout;
-2. hierarchy multi-selection, rename, and validated reparenting;
-3. a real editor/runtime play session with structured diagnostics;
-4. character capsule, gravity, ground detection, camera collision, and script APIs;
-5. formal import records and deterministic export;
-6. measured legacy-hardware compatibility, adding a separate renderer only if the exact target
+1. hierarchy multi-selection, rename, and validated reparenting;
+2. a real editor/runtime play session with structured diagnostics;
+3. character capsule, gravity, ground detection, camera collision, and script APIs;
+4. formal import records and deterministic export;
+5. measured legacy-hardware compatibility, adding a separate renderer only if the exact target
    proves incompatible with wgpu.
 
 Re-establish a current Pi/Linux build and benchmark before claiming that the environment, shadow,

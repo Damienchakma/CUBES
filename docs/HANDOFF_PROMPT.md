@@ -40,8 +40,8 @@ placeholder claims.
 
 - Repository: `C:\Users\damie\CUBES`
 - Branch: `main`
-- Inspect `git status` and `git log -3`; the capability-driven graphics work may be an uncommitted
-  milestone when this prompt is read.
+- Inspect `git status` and `git log -3`; the capability-driven graphics milestone is committed, and
+  the command/palette/fixed-dock slice is the current uncommitted increment in this working tree.
 - Rust validation toolchain: stable Rust `1.100.0`; workspace minimum is Rust `1.95`.
 - Cargo is not on the default shell `PATH` in this environment. In PowerShell use:
   `& "$env:USERPROFILE\.cargo\bin\cargo.exe" ...`
@@ -102,6 +102,14 @@ resolved source of truth. License/provenance details are in `docs/THIRD_PARTY_NO
 - Native resizable editor with hierarchy, Object/World inspectors, asset browser (including native
   file drops), console, profiler, status bar, and a searchable Editor Settings window with persisted
   per-user preferences.
+- Central editor command registry with stable IDs, enablement/execution, and a searchable Ctrl/Cmd+K
+  palette. Fixed accelerators use exact modifiers: Ctrl/Cmd+K and Ctrl/Cmd+S remain available while
+  a text field owns keyboard focus; undo/redo, Delete, and F are suppressed there. The palette itself
+  is available in play mode, but project-mutating commands are disabled.
+- Editor-preference schema 2 contains a separately versioned fixed-dock layout (currently fixed-dock
+  schema 1) that persists panel visibility, hierarchy/inspector widths, bottom height, and active
+  bottom/inspector tabs. Legacy top-level schema 1 preserves visibility, recent-project, and MCP
+  data and receives safe layout defaults.
 - Scene creation/open/save, hierarchy search, add/duplicate/delete/focus, visibility/lock toggles,
   and Move/Rotate/Scale gizmos.
 - Viewport selection uses a shared renderer-compatible camera, inverse-view-projection rays, an
@@ -214,8 +222,8 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline before the capability-driven graphics slice passed all four
-commands. Re-run and record the new result before committing.
+The last fully recorded baseline passed all four commands with 122 tests after the command/palette/
+fixed-dock slice. Re-run and record the new result before each commit.
 
 Useful focused probes:
 
@@ -238,8 +246,8 @@ Useful focused probes:
 - No skeletal animation, audio, particles, terrain, UI authoring runtime, or navigation.
 - No normal/ORM maps, texture compression, FBX, model editing, or animation interchange.
 - No Roblox or Blender export and no deterministic game export/package workflow.
-- No central editor command registry, command palette, saved panel layout/workspace, true docking,
-  multi-selection, hierarchy rename, or reparenting.
+- No hierarchy multi-selection, dedicated rename/reparent workflow, user-rebindable editor shortcuts,
+  true floating/reparentable docking, or named workspaces.
 - No real separate editor/runtime play session, structured debugger, or remote runtime inspection.
 - No current i3-370M-era build, launch, API/driver evidence, compatibility claim, or 60 FPS result.
 - Internal render scale, dynamic resolution, output resolution, and MSAA are not applied.
@@ -247,16 +255,12 @@ Useful focused probes:
 
 ## Recommended next move
 
-1. Inspect `git status` and the partial diff; finish and validate the capability-driven graphics
-   milestone.
-2. Create/reconcile the Godot research, feature-matrix, compatibility, product-identity, third-party
-   notice, and upstream-tracking documents.
-3. Run the full fmt/check/test/Clippy suite and real adapter probes; record the exact test count.
-4. Review the diff and create an organized local milestone commit without pushing.
-5. Continue with the central command registry, searchable command palette, and versioned fixed-dock
-   layout.
-6. Then add hierarchy multi-selection/rename/reparenting, a real runtime play session, and the
-   character/physics/script-API slice.
+1. Inspect `git status` and the partial diff; complete the Windows palette/layout acceptance pass
+   for the implemented command-registry, command-palette, and versioned fixed-dock slice.
+2. Re-run the full fmt/check/test/Clippy suite and record the exact test count.
+3. Review the diff and create an organized local milestone commit without pushing.
+4. Add hierarchy multi-selection, dedicated rename, and validated reparenting.
+5. Then add a real runtime play session and the character/physics/script-API slice.
 
 ## Reference files
 

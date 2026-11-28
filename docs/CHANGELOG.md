@@ -7,6 +7,13 @@ milestone validation rather than a stable release.
 
 ### Added
 
+- Central editor command registry with stable command IDs, titles, categories, centralized
+  enablement, one execution path, and conflict-checked fixed keyboard accelerators.
+- Searchable Ctrl/Cmd+K command palette that remains available in play mode while project-mutating
+  commands are disabled there.
+- Editor-preference schema 2 with a separately versioned fixed-dock layout (currently fixed-dock
+  schema 1) for hierarchy/inspector widths, bottom height, and active bottom/inspector tabs; legacy
+  top-level schema 1 preserves visibility, recent-project, and MCP data with safe layout defaults.
 - Typed project graphics backend and quality-preset settings with legacy-safe defaults, validation,
   and concrete Legacy/Low/Balanced/High/Ultra/Custom renderer values.
 - Capability-based hardware Tier A–D classification using physical CPU cores when available and
@@ -70,6 +77,14 @@ milestone validation rather than a stable release.
 
 ### Changed
 
+- Menus, toolbar actions, repeated hierarchy/inspector/bottom-panel actions, play controls, and
+  welcome/template actions now route through the shared command registry. Fixed accelerators use
+  exact modifiers: Ctrl/Cmd+K and Ctrl/Cmd+S work while a text field owns focus, while undo/redo,
+  Delete, and F are suppressed there. Matched accelerators are consumed so Ctrl+K cannot also
+  trigger egui's "delete to end of paragraph" action in a focused field.
+- Fixed hierarchy/inspector/bottom-panel dimensions, active tabs, and visibility now persist per
+  user. Dimension changes use a 300 ms debounce; visibility/tab changes save on the next editor
+  frame; writes are atomic, and a final save runs when the editor closes.
 - New projects now target the host OS/architecture instead of hardcoded `linux-arm64`.
 - Output resolution, window resolution, internal render scale, and UI scale are separate project
   settings. New defaults are 1920×1080 output, 1280×720 window, and unit render/UI scales.
@@ -149,7 +164,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 98 tests.
+- `cargo test --workspace --no-fail-fast` passed with 122 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in
@@ -195,9 +210,11 @@ milestone validation rather than a stable release.
   UI.
 - No physical Explorer drag was delivered to winit in this environment; drop logic has deterministic
   coverage, and `.gltf` external dependencies still need separate imports.
-- Editor preferences are per-user only; there is no full project settings editor, editor layout
-  persistence, command palette, icon set, multiple workspaces, or backup-count policy yet. Per-user
-  gameplay binding overrides are also absent.
+- Editor preferences are per-user only; the fixed-dock layout and command palette are implemented,
+  but there is no full project settings editor, true floating/reparentable docking, named workspace,
+  icon set, or backup-count policy yet. Per-user gameplay binding overrides are also absent.
+- The command palette, fixed accelerators, and fixed-dock persistence have automated coverage, but
+  the full Windows pointer/keyboard acceptance pass for this slice has not yet been recorded.
 - First-person translation has no capsule, gravity, or world collision.
 - Input rebinding captures physical keyboard keys and edits stored mouse/gamepad bindings; live
   gamepad capture was not hardware-verified.

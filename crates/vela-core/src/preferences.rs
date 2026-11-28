@@ -10,7 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const PREFERENCES_FILE: &str = "editor-preferences.json";
-const CURRENT_SCHEMA_VERSION: u32 = 1;
+const CURRENT_SCHEMA_VERSION: u32 = 2;
+const FIXED_DOCK_SCHEMA_VERSION: u32 = 1;
 const MAX_RECENT_PROJECTS: usize = 12;
 const MIN_UI_SCALE: f32 = 0.5;
 const MAX_UI_SCALE: f32 = 3.0;
@@ -30,6 +31,118 @@ impl McpTransport {
         match self {
             Self::Stdio => "stdio",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BottomDockTab {
+    #[default]
+    Assets,
+    Console,
+    Profiler,
+}
+
+impl<'de> Deserialize<'de> for BottomDockTab {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = Option::<String>::deserialize(deserializer)?;
+        Ok(match value.as_deref() {
+            Some("console") => Self::Console,
+            Some("profiler") => Self::Profiler,
+            _ => Self::Assets,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InspectorDockTab {
+    #[default]
+    Object,
+    World,
+}
+
+impl<'de> Deserialize<'de> for InspectorDockTab {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = Option::<String>::deserialize(deserializer)?;
+        Ok(match value.as_deref() {
+            Some("world") => Self::World,
+            _ => Self::Object,
+        })
+    }
+}
+
+/// Versioned geometry and active-tab state for the editor's fixed docks.
+///
+/// This is per-user editor state. Project files do not contain it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FixedDockLayout {
+    pub schema_version: u32,
+    pub hierarchy_width: f32,
+    pub inspector_width: f32,
+    pub bottom_height: f32,
+    pub bottom_tab: BottomDockTab,
+    pub inspector_tab: InspectorDockTab,
+}
+
+impl FixedDockLayout {
+    pub const MIN_PANEL_WIDTH: f32 = 96.0;
+    pub const MAX_PANEL_WIDTH: f32 = 960.0;
+    pub const MIN_BOTTOM_HEIGHT: f32 = 100.0;
+    pub const MAX_BOTTOM_HEIGHT: f32 = 720.0;
+
+    pub fn validate(&mut self) {
+        if self.schema_version > FIXED_DOCK_SCHEMA_VERSION {
+            *self = Self::default();
+            return;
+        }
+        self.schema_version = FIXED_DOCK_SCHEMA_VERSION;
+        self.hierarchy_width = clamp_finite(
+            self.hierarchy_width,
+            270.0,
+            Self::MIN_PANEL_WIDTH,
+            Self::MAX_PANEL_WIDTH,
+        );
+        self.inspector_width = clamp_finite(
+            self.inspector_width,
+            320.0,
+            Self::MIN_PANEL_WIDTH,
+            Self::MAX_PANEL_WIDTH,
+        );
+        self.bottom_height = clamp_finite(
+            self.bottom_height,
+            190.0,
+            Self::MIN_BOTTOM_HEIGHT,
+            Self::MAX_BOTTOM_HEIGHT,
+        );
+    }
+}
+
+impl Default for FixedDockLayout {
+    fn default() -> Self {
+        Self {
+            schema_version: FIXED_DOCK_SCHEMA_VERSION,
+            hierarchy_width: 270.0,
+            inspector_width: 320.0,
+            bottom_height: 190.0,
+            bottom_tab: BottomDockTab::Assets,
+            inspector_tab: InspectorDockTab::Object,
+        }
+    }
+}
+
+fn clamp_finite(value: f32, default: f32, minimum: f32, maximum: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(minimum, maximum)
+    } else {
+        default
     }
 }
 
@@ -104,8 +217,19 @@ pub struct EditorPreferences {
     pub show_status_bar: bool,
     pub autosave_enabled: bool,
     pub autosave_interval_seconds: u32,
+    #[serde(default, deserialize_with = "deserialize_fixed_dock_layout")]
+    pub layout: FixedDockLayout,
     pub recent_projects: Vec<String>,
     pub mcp_servers: Vec<McpServerConfig>,
+}
+
+fn deserialize_fixed_dock_layout<'de, D>(
+    deserializer: D,
+) -> std::result::Result<FixedDockLayout, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<FixedDockLayout>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 impl Default for EditorPreferences {
@@ -120,6 +244,7 @@ impl Default for EditorPreferences {
             show_status_bar: true,
             autosave_enabled: false,
             autosave_interval_seconds: 120,
+            layout: FixedDockLayout::default(),
             recent_projects: Vec::new(),
             mcp_servers: Vec::new(),
         }
@@ -155,10 +280,15 @@ impl EditorPreferences {
     }
 
     pub fn load_from(path: &Path) -> Result<Self> {
+        Ok(Self::load_from_with_migration(path)?.0)
+    }
+
+    /// Loads preferences and reports whether an older root schema was upgraded in memory.
+    pub fn load_from_with_migration(path: &Path) -> Result<(Self, bool)> {
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default());
+                return Ok((Self::default(), false));
             }
             Err(source) => {
                 return Err(Error::Io {
@@ -169,10 +299,11 @@ impl EditorPreferences {
         };
         let mut preferences: Self = serde_json::from_slice(&bytes)?;
         if preferences.schema_version > CURRENT_SCHEMA_VERSION {
-            return Ok(Self::default());
+            return Ok((Self::default(), false));
         }
+        let migrated = preferences.schema_version < CURRENT_SCHEMA_VERSION;
         preferences.validate();
-        Ok(preferences)
+        Ok((preferences, migrated))
     }
 
     pub fn save(&self) -> Result<()> {
@@ -195,6 +326,7 @@ impl EditorPreferences {
         self.autosave_interval_seconds = self
             .autosave_interval_seconds
             .clamp(MIN_AUTOSAVE_SECONDS, MAX_AUTOSAVE_SECONDS);
+        self.layout.validate();
         let mut seen = Vec::new();
         self.recent_projects.retain(|path| {
             if path.is_empty() || seen.contains(path) {
@@ -350,6 +482,150 @@ mod tests {
     }
 
     #[test]
+    fn legacy_preferences_keep_visibility_and_gain_layout_defaults() {
+        let path = temp_path("legacy-v1.json");
+        fs::write(
+            &path,
+            br#"{
+                "schemaVersion": 1,
+                "darkTheme": false,
+                "uiScale": 1.25,
+                "showHierarchy": false,
+                "showInspector": true,
+                "showBottomPanel": false,
+                "showStatusBar": true,
+                "recentProjects": ["C:/projects/demo"],
+                "mcpServers": [{
+                    "id": "mcp-1",
+                    "name": "Local tools",
+                    "transport": "stdio",
+                    "command": "cargo",
+                    "arguments": [],
+                    "workingDirectory": "",
+                    "environmentKeys": [],
+                    "enabled": true,
+                    "trusted": true
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        let (preferences, migrated) = EditorPreferences::load_from_with_migration(&path).unwrap();
+        assert!(migrated);
+        assert_eq!(preferences.schema_version, CURRENT_SCHEMA_VERSION);
+        assert!(!preferences.dark_theme);
+        assert_eq!(preferences.ui_scale, 1.25);
+        assert!(!preferences.show_hierarchy);
+        assert!(preferences.show_inspector);
+        assert!(!preferences.show_bottom_panel);
+        assert!(preferences.show_status_bar);
+        assert_eq!(preferences.layout, FixedDockLayout::default());
+        assert_eq!(
+            preferences.recent_projects,
+            vec!["C:/projects/demo".to_owned()]
+        );
+        assert_eq!(preferences.mcp_servers.len(), 1);
+        assert_eq!(preferences.mcp_servers[0].name, "Local tools");
+        assert!(preferences.mcp_servers[0].enabled);
+
+        preferences.save_to(&path).unwrap();
+        let value = serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["schemaVersion"], CURRENT_SCHEMA_VERSION);
+        assert!(value.get("layout").is_some());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn fixed_dock_layout_round_trips_and_clamps_invalid_values() {
+        let path = temp_path("layout-round-trip.json");
+        let mut preferences = EditorPreferences::default();
+        preferences.layout.hierarchy_width = 333.0;
+        preferences.layout.inspector_width = 444.0;
+        preferences.layout.bottom_height = 222.0;
+        preferences.layout.bottom_tab = BottomDockTab::Profiler;
+        preferences.layout.inspector_tab = InspectorDockTab::World;
+        preferences.save_to(&path).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(loaded.layout.hierarchy_width, 333.0);
+        assert_eq!(loaded.layout.inspector_width, 444.0);
+        assert_eq!(loaded.layout.bottom_height, 222.0);
+        assert_eq!(loaded.layout.bottom_tab, BottomDockTab::Profiler);
+        assert_eq!(loaded.layout.inspector_tab, InspectorDockTab::World);
+
+        let mut invalid = loaded.clone();
+        invalid.layout.hierarchy_width = f32::NAN;
+        invalid.layout.inspector_width = 10_000.0;
+        invalid.layout.bottom_height = -5.0;
+        invalid.validate();
+        assert_eq!(
+            invalid.layout.hierarchy_width,
+            FixedDockLayout::default().hierarchy_width
+        );
+        assert_eq!(
+            invalid.layout.inspector_width,
+            FixedDockLayout::MAX_PANEL_WIDTH
+        );
+        assert_eq!(
+            invalid.layout.bottom_height,
+            FixedDockLayout::MIN_BOTTOM_HEIGHT
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn future_fixed_dock_version_resets_only_the_layout() {
+        let path = temp_path("future-layout.json");
+        let mut value = serde_json::to_value(EditorPreferences::default()).unwrap();
+        value["darkTheme"] = serde_json::json!(false);
+        value["layout"]["schemaVersion"] = serde_json::json!(999);
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert!(!loaded.dark_theme);
+        assert_eq!(loaded.layout, FixedDockLayout::default());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn unknown_fixed_dock_tabs_use_safe_defaults() {
+        let path = temp_path("unknown-layout-tab.json");
+        let mut value = serde_json::to_value(EditorPreferences::default()).unwrap();
+        value["layout"]["bottomTab"] = serde_json::json!("future-tab");
+        value["layout"]["inspectorTab"] = serde_json::json!("future-tab");
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(loaded.layout.bottom_tab, BottomDockTab::Assets);
+        assert_eq!(loaded.layout.inspector_tab, InspectorDockTab::Object);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn null_layout_fields_use_safe_defaults() {
+        let path = temp_path("null-layout-fields.json");
+        let mut value = serde_json::to_value(EditorPreferences::default()).unwrap();
+        value["layout"] = serde_json::Value::Null;
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(loaded.layout, FixedDockLayout::default());
+        assert_eq!(loaded.schema_version, CURRENT_SCHEMA_VERSION);
+        fs::remove_file(path).unwrap();
+
+        let path = temp_path("null-layout-tabs.json");
+        let mut value = serde_json::to_value(EditorPreferences::default()).unwrap();
+        value["layout"]["bottomTab"] = serde_json::Value::Null;
+        value["layout"]["inspectorTab"] = serde_json::Value::Null;
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(loaded.layout.bottom_tab, BottomDockTab::Assets);
+        assert_eq!(loaded.layout.inspector_tab, InspectorDockTab::Object);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn recent_projects_are_deduplicated_and_bounded() {
         let root = temp_path("recent");
         fs::create_dir_all(&root).unwrap();
@@ -418,12 +694,14 @@ mod tests {
         let path = temp_path("future.json");
         let mut value = serde_json::to_value(EditorPreferences::default()).unwrap();
         value["schemaVersion"] = serde_json::json!(9999);
-        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let bytes = serde_json::to_vec(&value).unwrap();
+        fs::write(&path, &bytes).unwrap();
 
         assert_eq!(
             EditorPreferences::load_from(&path).unwrap(),
             EditorPreferences::default()
         );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
         fs::remove_file(path).unwrap();
     }
 }

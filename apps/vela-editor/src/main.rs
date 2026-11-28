@@ -4,6 +4,7 @@
 )]
 
 mod app;
+mod commands;
 mod design;
 mod state;
 mod ui;

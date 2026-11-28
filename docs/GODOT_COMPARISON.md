@@ -26,15 +26,15 @@ Interaction counts below are estimates from source/UI inspection, not instrument
 
 ## Editor layout comparison
 
-| Area | Godot 4.7.2 | CUBES before this slice | CUBES after this slice |
+| Area | Godot 4.7.2 | CUBES baseline | Current CUBES |
 |---|---|---|---|
 | Startup / project manager | Dedicated Project Manager with project list, import, create, scan, and export-template configuration | Native project modal and recent-project menu | Same workflows, now using shared tokens and clearer actions |
-| Main shell | Menu bar, workspace switcher, play controls, left Scene dock, central viewport, right Inspector, FileSystem dock, bottom panels | File/Edit/Help menu, toolbar, Scene, Inspector, viewport, bottom panel, status bar | 48 px toolbar, consistent panel headers, shared buttons/tabs/status pills; no fake workspace switcher |
+| Main shell | Menu bar, workspace switcher, play controls, left Scene dock, central viewport, right Inspector, FileSystem dock, bottom panels | File/Edit/Help menu, toolbar, Scene, Inspector, viewport, bottom panel, status bar | Shared visual language, central command registry, searchable Ctrl/Cmd+K palette, and persisted fixed-dock geometry/tabs; no fake workspace switcher |
 | Hierarchy | Scene tree with search, add-node dialog, incremental `NodeCache`, central selection | Rebuilt rows each frame; search, add, visibility, lock, duplicate, delete, focus | Same behavior with structured header, full-width search, empty state, consistent spacing |
 | Inspector | Property editor with reusable `EditorProperty`, inspector plugins, revert, category groups | Hand-written Object/World inspector with separators | Shared sections, labelled fields, empty state, consistent tabs and headings |
 | Viewport | Perspective/orthographic, grid, gizmo toolbar, local/global, snap, camera navigation | Perspective, grid, orbit/pan/zoom, translate/rotate/scale, focus, picking, gizmos | Unchanged behavior; toolbar now matches the rest of the application |
 | Bottom panel | Output, Debugger, Audio, Animation, Shader Editor | Assets, Console, Profiler | Consistent tab treatment, clearer empty states, profiler metrics unchanged |
-| Docking | `EditorDockManager`: named slots, floating docks, persisted layouts | Fixed egui side/bottom panels, resizable and hideable | Still fixed; layout persistence and true docking remain future work |
+| Docking | `EditorDockManager`: named slots, floating docks, persisted layouts | Fixed egui side/bottom panels, resizable and hideable | Editor-preference schema 2 contains a separately versioned fixed-dock layout (currently schema 1) that persists visibility, dimensions, and active tabs; floating/reparentable docks and named workspaces remain future work |
 
 ## Interaction comparison
 
@@ -51,9 +51,9 @@ Interaction counts below are estimates from source/UI inspection, not instrument
 | Run the game | Play button/F6; separate editor and game windows (1–2) | Play button toggles a preview mode (1–2) | CUBES play mode is not yet a true runtime instance |
 | Inspect a runtime error | Debugger stack/variables and Output errors (2–5) | Console text log (0–2) | No structured debugger or remote inspection |
 | Change project settings | Project Settings dialog, many typed pages (2–5) | Editor Settings → Project page exposes a small subset (2–4) | CUBES lacks full project configuration UI |
-| Configure editor preferences | Editor → Editor Settings, searchable categories (2–4) | File → Editor settings, searchable categories (2–4) | Comparable basics; no layout/font/logging/performance pages yet |
+| Configure editor preferences | Editor → Editor Settings, searchable categories (2–4) | File → Editor settings, searchable categories (2–4) | Theme/scale/visibility and a versioned fixed-dock layout persist; font/logging/performance pages and named workspaces are absent |
 | Export a project | Project → Export → preset → Export (3–6) | Not implemented | Major gap |
-| Dock a panel | Drag dock to slot or float (1–3) | Show/hide and resize fixed panels (2–3) | No true docking or saved layouts |
+| Dock a panel | Drag dock to slot or float (1–3) | Show/hide and resize fixed panels (2–3) | Fixed geometry/tabs are saved; there is no true floating or reparentable docking |
 
 ## Settings comparison
 
@@ -63,7 +63,7 @@ does the same with `EditorPreferences` and `ProjectManifest`, which is the right
 physical keys, mouse, gamepad, deadzone, sensitivity, conflict validation, and rebinding. CUBES's
 MCP registry is also per-user and stores environment variable names only, never secret values.
 
-Remaining settings gaps: font size, workspace, layout, viewport navigation, logging, performance
+Remaining settings gaps: font size, named workspaces, viewport navigation, logging, performance
 overlay, output/internal resolution, texture filtering/compression, anti-aliasing, post-processing,
 physics, scripting, audio, export presets, and platform configuration. Backend selection,
 renderer-wide shadows, and shadow-map size are applied in the editor/runtime; VSync and frame cap
@@ -142,9 +142,9 @@ Legend: **P0** next blocker, **P1** high, **P2** medium, **P3** later.
 | Feature | Godot | CUBES | Gap | Priority |
 |---|---|---|---|---|
 | Standalone project manager | Yes | No; in-editor modals | No project browser/scan | P2 |
-| Cohesive editor visual system | Yes | Partial after redesign | No icon set, full typography scale, or theme inheritance | P0 |
-| Saved dock layout / workspaces | Yes | No | No layout persistence or true docking | P1 |
-| Command palette / shortcut registry | Yes | No; scattered shortcuts | No central commands | P1 |
+| Cohesive editor visual system | Yes | Implemented after redesign | No coherent icon set or full typography scale | P1 |
+| Saved dock layout / workspaces | Yes | Versioned fixed-dock geometry, visibility, and tabs | No floating docking or named workspaces | P1 |
+| Command palette / shortcut registry | Yes | Central registry, palette, and fixed accelerators | Contextual payload commands and user rebinding remain | P1 |
 | Multi-selection, rename, reparent | Yes | No | Hierarchy still basic | P1 |
 | Generic component inspector | Yes | No; hand-written | No property descriptors or search/revert | P1 |
 | GLB hierarchy/material/animation import | Yes | First primitive only | Major import gap | P1 |
@@ -164,7 +164,8 @@ Legend: **P0** next blocker, **P1** high, **P2** medium, **P3** later.
 ## What CUBES should adopt from Godot
 
 1. Stable separation of user preferences, project data, and runtime state.
-2. Central selection and command/history services before multi-selection or docking.
+2. Central selection and history services before multi-selection; the command registry and palette
+   now provide the editor-action boundary those services can build on.
 3. Property descriptors for the inspector instead of ever-growing hand-written panels.
 4. Formal import records with dependencies and generated-cache separation.
 5. Capability checks and graceful backend/feature degradation.

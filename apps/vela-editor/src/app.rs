@@ -15,7 +15,7 @@ use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
-use winit::keyboard::{Key, PhysicalKey};
+use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
 pub struct EditorApplication {
@@ -63,8 +63,14 @@ impl ApplicationHandler for EditorApplication {
         };
         let redraw = matches!(event, WindowEvent::RedrawRequested);
         app.handle_window_event(&event, event_loop);
-        if redraw && let Err(error) = app.draw() {
-            log::error!("editor draw failed: {error:#}");
+        if redraw {
+            if let Err(error) = app.draw() {
+                log::error!("editor draw failed: {error:#}");
+            }
+            if app.state.close_requested {
+                app.state.save_preferences_now();
+                event_loop.exit();
+            }
         }
     }
 
@@ -257,7 +263,10 @@ impl EditorApp {
     pub fn handle_window_event(&mut self, event: &WindowEvent, event_loop: &ActiveEventLoop) {
         let _ = self.egui_state.on_window_event(&self.window, event);
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.state.save_preferences_now();
+                event_loop.exit();
+            }
             WindowEvent::DroppedFile(path) => {
                 self.state.drop_files(std::slice::from_ref(path));
             }
@@ -278,20 +287,11 @@ impl EditorApp {
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
-                if event.state.is_pressed() && !event.repeat =>
+                if event.state.is_pressed() && !event.repeat && self.state.input_capture =>
             {
-                if self.state.input_capture {
-                    if let PhysicalKey::Code(code) = event.physical_key {
-                        self.state
-                            .capture_input_key(vela_input::KeyboardKey::new(format!("{code:?}")));
-                    }
-                    return;
-                }
-                if event.logical_key == Key::Named(winit::keyboard::NamedKey::Save)
-                    && let Err(error) = self.state.save_scene()
-                {
+                if let PhysicalKey::Code(code) = event.physical_key {
                     self.state
-                        .log(crate::state::LogLevel::Error, error.to_string());
+                        .capture_input_key(vela_input::KeyboardKey::new(format!("{code:?}")));
                 }
             }
             _ => {}
@@ -311,7 +311,6 @@ impl EditorApp {
 
         self.update_play_preview();
         self.autosave_if_due(now);
-        self.state.save_preferences_if_dirty();
         self.poll_mcp_sessions();
         self.apply_mcp_requests();
         let ui_scale = self
@@ -334,6 +333,7 @@ impl EditorApp {
             } = self;
             egui_context.run_ui(raw_input, |root| ui::show(root, state))
         };
+        self.state.save_preferences_if_dirty();
 
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,

@@ -89,9 +89,9 @@ scalable answer.
 
 Godot routes editor actions through command/history infrastructure and central selection state.
 
-**CUBES lesson:** menus, toolbar buttons, keyboard shortcuts, and a future command palette should
-share one registry and one execution path. A later selection service can then replace the current
-single `Option<EntityId>` without rewriting every action.
+**CUBES lesson:** menus, toolbar buttons, keyboard shortcuts, and the command palette should share
+one registry and one execution path. CUBES now implements that boundary; a later selection service
+can replace the current single `Option<EntityId>` without rewriting every action.
 
 ### Rendering and compatibility
 
@@ -135,8 +135,9 @@ The following reference behaviors are worth reproducing in an original CUBES vis
 - an import surface that distinguishes source assets from generated metadata;
 - a real runtime/debug boundary rather than a cosmetic play toggle.
 
-The current CUBES design system implements the visual-language portion. Command routing, saved
-layouts, generic properties, formal imports, and a real editor/runtime session remain open.
+The current CUBES design system, command routing, searchable palette, and versioned fixed-dock
+layout are implemented. Generic properties, formal imports, and a real editor/runtime session
+remain open.
 
 ## Ideas deliberately not copied
 
