@@ -97,11 +97,10 @@ inline rename, and validated batch reparenting with one-checkpoint undo.
 
 ## Recommended next sequence
 
-1. multi-node property editing and gizmo transforms;
-2. a real editor/runtime play session with structured diagnostics;
-3. character capsule, gravity, ground detection, camera collision, and script APIs;
-4. formal import records and deterministic export;
-5. measured legacy-hardware compatibility, adding a separate renderer only if the exact target
+1. a real editor/runtime play session with structured diagnostics;
+2. character capsule, gravity, ground detection, camera collision, and script APIs;
+3. formal import records and deterministic export;
+4. measured legacy-hardware compatibility, adding a separate renderer only if the exact target
    proves incompatible with wgpu.
 
 Re-establish a current Pi/Linux build and benchmark before claiming that the environment, shadow,

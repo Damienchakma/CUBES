@@ -120,7 +120,8 @@ resolved source of truth. License/provenance details are in `docs/THIRD_PARTY_NO
   are consumed so text fields keep their contents.
 - The inspector uses typed property descriptors for filtering, collapsible sections, and per-property
   revert actions with one undo checkpoint each. Specialised widgets remain for colours, vectors, and
-  enums; multi-node property editing is not implemented.
+  enums. Inspector setters, component add/remove, and gizmo drags apply to the whole selection with
+  one undo step, and differing values show "(mixed)".
 - Viewport selection uses a shared renderer-compatible camera, inverse-view-projection rays, an
   8 px projected-hull near-miss tolerance, and imported glTF vertex bounds. A 4 px gesture
   threshold separates click selection from orbit/gizmo drags; empty space clears selection.
@@ -231,8 +232,8 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline passed all four commands with 137 tests after the generic-inspector
-increment. Re-run and record the new result before each commit.
+The last fully recorded baseline passed all four commands with 140 tests after the multi-node
+editing increment. Re-run and record the new result before each commit.
 
 Useful focused probes:
 
@@ -269,8 +270,8 @@ Useful focused probes:
    for the implemented command-registry, command-palette, and versioned fixed-dock slice.
 2. Re-run the full fmt/check/test/Clippy suite and record the exact test count.
 3. Review the diff and create an organized local milestone commit without pushing.
-4. Add multi-node property editing and gizmo transforms, then a real editor/runtime play session.
-5. Then add the character/physics/script-API slice.
+4. Add a real editor/runtime play session, then the character/physics/script-API slice.
+5. Keep extending the property registry as new components gain real runtime consumers.
 
 ## Reference files
 

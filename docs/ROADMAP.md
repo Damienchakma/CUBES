@@ -39,7 +39,8 @@ documentation. Hardware-tier and gameplay gaps remain explicitly listed below.
   bottom-most status bar using the shared panel frame.
 - [x] Typed property descriptors driving the inspector filter, collapsible sections, and per-property
   revert actions with one undo checkpoint each.
-- [ ] Multi-node property editing (the inspector currently edits the primary selection only).
+- [x] Multi-node property editing, component changes, and relative gizmo transforms across the
+  selection with one undo checkpoint each.
 - [ ] Record the Windows pointer/keyboard acceptance pass for the new interactions.
 - [ ] Create a stable local milestone commit after the final validation suite.
 

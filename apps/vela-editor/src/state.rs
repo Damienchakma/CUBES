@@ -17,6 +17,30 @@ use vela_scene::{
     SceneError, SkyMode, ToneMappingMode, Transform, WorldEnvironment,
 };
 
+fn mark_if_mixed<T: PartialEq>(
+    scene: &Scene,
+    ids: &[EntityId],
+    key: PropertyKey,
+    mut get: impl FnMut(&Scene, EntityId) -> Option<T>,
+    result: &mut BTreeSet<PropertyKey>,
+) {
+    let values: Vec<Option<T>> = ids.iter().map(|id| get(scene, *id)).collect();
+    // A property only compares when every selected node actually has it.
+    if values.iter().any(|value| value.is_none()) {
+        return;
+    }
+    let Some(primary) = values[0].as_ref() else {
+        return;
+    };
+    if values
+        .iter()
+        .skip(1)
+        .any(|value| value.as_ref() != Some(primary))
+    {
+        result.insert(key);
+    }
+}
+
 type DuplicateSource = (
     EntityId,
     String,
@@ -110,11 +134,13 @@ impl GizmoAxis {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct GizmoDrag {
     pub tool: TransformTool,
     pub axis: GizmoAxis,
     pub start_transform: TransformSnapshot,
+    /// Starting transforms of every selected entity, so a drag can move the whole selection.
+    pub start_transforms: Vec<(EntityId, TransformSnapshot)>,
     pub start_pointer: egui::Pos2,
 }
 
@@ -1094,8 +1120,7 @@ impl EditorState {
             .map(|transform| transform.w_axis.truncate())
     }
 
-    pub fn selected_transform_snapshot(&self) -> Option<TransformSnapshot> {
-        let id = self.selected?;
+    pub fn transform_snapshot_for(&self, id: EntityId) -> Option<TransformSnapshot> {
         let entity = self.scene.entities.get(&id)?;
         let transform = match entity.components.get(&ComponentKind::Transform) {
             Some(Component::Transform(transform)) => *transform,
@@ -1109,21 +1134,82 @@ impl EditorState {
         })
     }
 
+    pub fn selected_transform_snapshot(&self) -> Option<TransformSnapshot> {
+        self.transform_snapshot_for(self.selected?)
+    }
+
+    pub fn selection_transform_snapshots(&self) -> Vec<(EntityId, TransformSnapshot)> {
+        self.selection_ids()
+            .into_iter()
+            .filter_map(|id| {
+                self.transform_snapshot_for(id)
+                    .map(|snapshot| (id, snapshot))
+            })
+            .collect()
+    }
+
+    fn transform_from_snapshot(snapshot: TransformSnapshot) -> Transform {
+        Transform {
+            translation: Vec3::from_array(snapshot.translation),
+            rotation: Quat::from_euler(
+                EulerRot::XYZ,
+                snapshot.rotation_degrees[0].to_radians(),
+                snapshot.rotation_degrees[1].to_radians(),
+                snapshot.rotation_degrees[2].to_radians(),
+            ),
+            scale: Vec3::from_array(snapshot.scale),
+        }
+    }
+
     pub fn apply_gizmo_drag(&mut self, drag: GizmoDrag, axis_delta: f32, rotation_delta: f32) {
-        let mut snapshot = drag.start_transform;
+        let mut primary = drag.start_transform;
         match drag.tool {
             TransformTool::Translate => {
-                snapshot.translation[drag.axis.index()] += axis_delta;
+                primary.translation[drag.axis.index()] += axis_delta;
             }
             TransformTool::Scale => {
                 let index = drag.axis.index();
-                snapshot.scale[index] = (snapshot.scale[index] + axis_delta).max(0.01);
+                primary.scale[index] = (primary.scale[index] + axis_delta).max(0.01);
             }
             TransformTool::Rotate => {
-                snapshot.rotation_degrees[drag.axis.index()] += rotation_delta.to_degrees();
+                primary.rotation_degrees[drag.axis.index()] += rotation_delta.to_degrees();
             }
         }
-        self.apply_transform(snapshot);
+        let delta = Self::transform_from_snapshot(primary).local_matrix()
+            * Self::transform_from_snapshot(drag.start_transform)
+                .local_matrix()
+                .inverse();
+        let Some(primary_id) = self.selected else {
+            return;
+        };
+        let starts = if drag.start_transforms.is_empty() {
+            vec![(primary_id, drag.start_transform)]
+        } else {
+            drag.start_transforms
+        };
+        for (id, start) in starts {
+            let matrix = delta * Self::transform_from_snapshot(start).local_matrix();
+            let (scale, rotation, translation) = matrix.to_scale_rotation_translation();
+            let (rx, ry, rz) = rotation.to_euler(EulerRot::XYZ);
+            self.set_transform_for(
+                id,
+                TransformSnapshot {
+                    translation: translation_array(translation),
+                    rotation_degrees: [rx.to_degrees(), ry.to_degrees(), rz.to_degrees()],
+                    scale: scale_array(scale),
+                },
+            );
+        }
+        self.dirty = true;
+    }
+
+    fn set_transform_for(&mut self, id: EntityId, snapshot: TransformSnapshot) {
+        let transform = Self::transform_from_snapshot(snapshot);
+        if let Ok(Component::Transform(current)) =
+            self.scene.component_mut(id, ComponentKind::Transform)
+        {
+            *current = transform;
+        }
     }
 
     pub fn open_project(&mut self, path: &Path) -> Result<()> {
@@ -1429,27 +1515,193 @@ impl EditorState {
         })
     }
 
-    pub fn apply_transform(&mut self, snapshot: TransformSnapshot) {
-        let Some(id) = self.selected else {
-            return;
-        };
-        let rotation = Quat::from_euler(
-            EulerRot::XYZ,
-            snapshot.rotation_degrees[0].to_radians(),
-            snapshot.rotation_degrees[1].to_radians(),
-            snapshot.rotation_degrees[2].to_radians(),
-        );
-        let transform = Transform {
-            translation: Vec3::from_array(snapshot.translation),
-            rotation,
-            scale: Vec3::from_array(snapshot.scale),
-        };
-        if let Ok(Component::Transform(current)) =
-            self.scene.component_mut(id, ComponentKind::Transform)
-        {
-            *current = transform;
+    /// Applies a mutation to every selected entity. Callers take the undo checkpoint before this
+    /// so a whole selection gesture stays one undo step.
+    fn for_each_selected(&mut self, mut apply: impl FnMut(&mut Scene, EntityId) -> bool) -> bool {
+        let ids = self.selection_ids();
+        let mut any_changed = false;
+        for id in ids {
+            any_changed |= apply(&mut self.scene, id);
+        }
+        if any_changed {
             self.dirty = true;
         }
+        any_changed
+    }
+
+    pub fn apply_transform(&mut self, snapshot: TransformSnapshot) {
+        let transform = Self::transform_from_snapshot(snapshot);
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Transform(current)) =
+                scene.component_mut(id, ComponentKind::Transform)
+            {
+                *current = transform;
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    /// Properties whose values differ across the current selection, like Godot's "mixed" fields.
+    pub fn mixed_properties(&self) -> BTreeSet<PropertyKey> {
+        use PropertyKey as K;
+        let mut result = BTreeSet::new();
+        let ids = self.selection_ids();
+        if ids.len() < 2 {
+            return result;
+        }
+        let scene = &self.scene;
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Visible,
+            |scene, id| scene.entity(id).ok().map(|entity| entity.visible),
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Locked,
+            |scene, id| scene.entity(id).ok().map(|entity| entity.locked),
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Position,
+            |scene, id| {
+                scene
+                    .component(id, ComponentKind::Transform)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Transform(transform) => Some(transform.translation),
+                        _ => None,
+                    })
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Rotation,
+            |scene, id| {
+                scene
+                    .component(id, ComponentKind::Transform)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Transform(transform) => Some(transform.rotation),
+                        _ => None,
+                    })
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Scale,
+            |scene, id| {
+                scene
+                    .component(id, ComponentKind::Transform)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Transform(transform) => Some(transform.scale),
+                        _ => None,
+                    })
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::MeshPrimitive,
+            |scene, id| {
+                scene.component(id, ComponentKind::Mesh).ok().and_then(
+                    |component| match component {
+                        Component::Mesh(mesh) => {
+                            Some((mesh.primitive, mesh.asset.clone(), mesh.visible))
+                        }
+                        _ => None,
+                    },
+                )
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::MaterialColor,
+            |scene, id| {
+                scene
+                    .component(id, ComponentKind::Material)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Material(material) => Some((
+                            material.base_color,
+                            material.metallic,
+                            material.roughness,
+                            material.base_color_texture.clone(),
+                        )),
+                        _ => None,
+                    })
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::LightIntensity,
+            |scene, id| {
+                scene
+                    .component(id, ComponentKind::Light)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Light(light) => {
+                            Some((light.light_type, light.intensity, light.color, light.range))
+                        }
+                        _ => None,
+                    })
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Fov,
+            |scene, id| {
+                scene.component(id, ComponentKind::Camera).ok().and_then(
+                    |component| match component {
+                        Component::Camera(camera) => {
+                            Some((camera.controller, camera.vertical_fov_degrees))
+                        }
+                        _ => None,
+                    },
+                )
+            },
+            &mut result,
+        );
+        mark_if_mixed(
+            scene,
+            &ids,
+            K::Mass,
+            |scene, id| {
+                scene
+                    .component(id, ComponentKind::Physics)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Physics(physics) => Some((
+                            physics.body_type,
+                            physics.mass,
+                            physics.friction,
+                            physics.restitution,
+                            physics.is_trigger,
+                        )),
+                        _ => None,
+                    })
+            },
+            &mut result,
+        );
+        result
     }
 
     /// True when a property differs from the typed default in its descriptor.
@@ -1820,13 +2072,16 @@ impl EditorState {
 
     pub fn set_mesh(&mut self, mesh: MeshComponent) {
         self.checkpoint();
-        if let Some(id) = self.selected
-            && let Ok(Component::Mesh(current)) = self.scene.component_mut(id, ComponentKind::Mesh)
-            && *current != mesh
-        {
-            *current = mesh;
-            self.dirty = true;
-        }
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Mesh(current)) = scene.component_mut(id, ComponentKind::Mesh)
+                && *current != mesh
+            {
+                *current = mesh.clone();
+                true
+            } else {
+                false
+            }
+        });
     }
 
     pub fn set_imported_material(&mut self, id: EntityId, base_color: [f32; 4], texture: String) {
@@ -1869,81 +2124,107 @@ impl EditorState {
 
     pub fn set_material(&mut self, material: MaterialComponent) {
         self.checkpoint();
-        if let Some(id) = self.selected
-            && let Ok(Component::Material(current)) =
-                self.scene.component_mut(id, ComponentKind::Material)
-        {
-            *current = material;
-            self.dirty = true;
-        }
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Material(current)) =
+                scene.component_mut(id, ComponentKind::Material)
+            {
+                *current = material.clone();
+                true
+            } else {
+                false
+            }
+        });
     }
 
     pub fn set_light(&mut self, light: LightComponent) {
         self.checkpoint();
-        if let Some(id) = self.selected
-            && let Ok(Component::Light(current)) =
-                self.scene.component_mut(id, ComponentKind::Light)
-        {
-            *current = light;
-            self.dirty = true;
-        }
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Light(current)) = scene.component_mut(id, ComponentKind::Light) {
+                *current = light;
+                true
+            } else {
+                false
+            }
+        });
     }
 
     pub fn set_camera(&mut self, camera: CameraComponent) {
         self.checkpoint();
-        if let Some(id) = self.selected
-            && let Ok(Component::Camera(current)) =
-                self.scene.component_mut(id, ComponentKind::Camera)
-        {
-            *current = camera;
-            self.dirty = true;
-        }
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Camera(current)) = scene.component_mut(id, ComponentKind::Camera)
+                && (current.vertical_fov_degrees != camera.vertical_fov_degrees
+                    || current.controller != camera.controller)
+            {
+                *current = camera;
+                true
+            } else {
+                false
+            }
+        });
     }
 
     pub fn set_physics(&mut self, physics: PhysicsComponent) {
         self.checkpoint();
-        if let Some(id) = self.selected
-            && let Ok(Component::Physics(current)) =
-                self.scene.component_mut(id, ComponentKind::Physics)
-        {
-            *current = physics;
-            self.dirty = true;
-        }
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Physics(current)) = scene.component_mut(id, ComponentKind::Physics)
+            {
+                *current = physics;
+                true
+            } else {
+                false
+            }
+        });
     }
 
     pub fn add_component(&mut self, kind: ComponentKind) {
-        self.checkpoint();
-        let Some(id) = self.selected else {
+        if kind == ComponentKind::Transform {
             return;
-        };
-        let component = match kind {
-            ComponentKind::Material => Component::Material(MaterialComponent::default()),
-            ComponentKind::Camera => Component::Camera(CameraComponent::default()),
-            ComponentKind::Light => Component::Light(LightComponent::default()),
-            ComponentKind::Physics => Component::Physics(PhysicsComponent::default()),
-            ComponentKind::Mesh => Component::Mesh(MeshComponent::default()),
-            ComponentKind::Script => Component::Script(vela_scene::ScriptComponent {
-                path: "scripts/main.lua".to_owned(),
-                enabled: true,
-            }),
-            ComponentKind::AudioSource => {
-                Component::AudioSource(vela_scene::AudioSourceComponent::default())
+        }
+        self.checkpoint();
+        let mut count = 0;
+        for id in self.selection_ids() {
+            let component = match kind {
+                ComponentKind::Material => Component::Material(MaterialComponent::default()),
+                ComponentKind::Camera => Component::Camera(CameraComponent::default()),
+                ComponentKind::Light => Component::Light(LightComponent::default()),
+                ComponentKind::Physics => Component::Physics(PhysicsComponent::default()),
+                ComponentKind::Mesh => Component::Mesh(MeshComponent::default()),
+                ComponentKind::Script => Component::Script(vela_scene::ScriptComponent {
+                    path: "scripts/main.lua".to_owned(),
+                    enabled: true,
+                }),
+                ComponentKind::AudioSource => {
+                    Component::AudioSource(vela_scene::AudioSourceComponent::default())
+                }
+                ComponentKind::Transform => unreachable!(),
+            };
+            if self.scene.add_component(id, component).is_ok() {
+                count += 1;
             }
-            ComponentKind::Transform => return,
-        };
-        if self.scene.add_component(id, component).is_ok() {
+        }
+        if count > 0 {
             self.dirty = true;
-            self.log(LogLevel::Info, format!("Added {} component", kind.as_str()));
+            self.log(
+                LogLevel::Info,
+                format!("Added {} component to {count} nodes", kind.as_str()),
+            );
         }
     }
 
     pub fn remove_component(&mut self, kind: ComponentKind) {
         self.checkpoint();
-        let Some(id) = self.selected else {
-            return;
-        };
-        if self.scene.remove_component(id, kind).is_ok() {
+        let mut count = 0;
+        for id in self.selection_ids() {
+            if self.scene.remove_component(id, kind).is_ok() {
+                count += 1;
+            }
+        }
+        if count > 0 {
             self.dirty = true;
+            self.log(
+                LogLevel::Info,
+                format!("Removed {} component from {count} nodes", kind.as_str()),
+            );
         }
     }
 
@@ -2466,6 +2747,104 @@ mod tests {
     }
 
     #[test]
+    fn inspector_edits_apply_to_the_whole_selection_with_one_checkpoint() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state
+            .scene
+            .entities
+            .values()
+            .filter(|entity| entity.components.contains_key(&ComponentKind::Material))
+            .map(|entity| entity.id)
+            .take(2)
+            .collect();
+        assert_eq!(ids.len(), 2);
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        let original: Vec<f32> = ids
+            .iter()
+            .map(
+                |id| match state.scene.component(*id, ComponentKind::Material) {
+                    Ok(Component::Material(material)) => material.roughness,
+                    _ => -1.0,
+                },
+            )
+            .collect();
+        let before = state.undo_stack.len();
+
+        state.set_material(MaterialComponent {
+            roughness: 0.9,
+            ..MaterialComponent::default()
+        });
+
+        assert_eq!(state.undo_stack.len(), before + 1);
+        for id in &ids {
+            let roughness = match state.scene.component(*id, ComponentKind::Material) {
+                Ok(Component::Material(material)) => material.roughness,
+                _ => -1.0,
+            };
+            assert_eq!(roughness, 0.9);
+        }
+        assert!(state.undo());
+        for (id, original) in ids.iter().zip(original) {
+            let roughness = match state.scene.component(*id, ComponentKind::Material) {
+                Ok(Component::Material(material)) => material.roughness,
+                _ => -1.0,
+            };
+            assert_eq!(roughness, original);
+        }
+    }
+
+    #[test]
+    fn gizmo_drag_moves_every_selected_entity_by_the_same_delta() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state.scene.entities.keys().copied().take(2).collect();
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        let starts = state.selection_transform_snapshots();
+        state.checkpoint();
+        let drag = GizmoDrag {
+            tool: TransformTool::Translate,
+            axis: GizmoAxis::X,
+            start_transform: starts[0].1,
+            start_transforms: starts.clone(),
+            start_pointer: egui::Pos2::ZERO,
+        };
+
+        state.apply_gizmo_drag(drag, 1.5, 0.0);
+
+        for (id, start) in &starts {
+            let current = state.transform_snapshot_for(*id).unwrap();
+            assert!((current.translation[0] - start.translation[0] - 1.5).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn mixed_properties_reports_values_that_differ_across_selection() {
+        use crate::properties::PropertyKey as K;
+
+        let mut state = EditorState::default();
+        let first = state.scene.create_entity("First");
+        let second = state.scene.create_entity("Second");
+        let ids = [first, second];
+        state.selected_ids = ids.into_iter().collect();
+        state.selected = Some(first);
+        assert!(state.mixed_properties().is_empty());
+
+        if let Some(Component::Transform(transform)) = state
+            .scene
+            .entity_mut(ids[1])
+            .unwrap()
+            .components
+            .get_mut(&ComponentKind::Transform)
+        {
+            transform.translation.x = 7.0;
+        }
+        let mixed = state.mixed_properties();
+        assert!(mixed.contains(&K::Position));
+        assert!(!mixed.contains(&K::Rotation));
+    }
+
+    #[test]
     fn property_revert_restores_defaults_with_one_checkpoint() {
         use crate::properties::PropertyKey as K;
 
@@ -2809,6 +3188,7 @@ mod tests {
             tool: TransformTool::Translate,
             axis: GizmoAxis::X,
             start_transform: start,
+            start_transforms: Vec::new(),
             start_pointer: egui::Pos2::ZERO,
         };
         state.apply_gizmo_drag(drag, 0.5, 0.0);
@@ -2828,6 +3208,7 @@ mod tests {
                 tool: TransformTool::Scale,
                 axis: GizmoAxis::X,
                 start_transform: start,
+                start_transforms: Vec::new(),
                 start_pointer: egui::Pos2::ZERO,
             },
             0.5,
@@ -2843,6 +3224,7 @@ mod tests {
                 tool: TransformTool::Rotate,
                 axis: GizmoAxis::Y,
                 start_transform: start,
+                start_transforms: Vec::new(),
                 start_pointer: egui::Pos2::ZERO,
             },
             0.0,

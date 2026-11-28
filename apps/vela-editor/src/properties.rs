@@ -4,7 +4,7 @@
 //! They do not own widget code: the inspector still uses specialised egui widgets for colours,
 //! vectors, and enums, but visibility, labels, and revert state come from one registry.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PropertyKey {
     // Object
     Visible,

@@ -17,7 +17,7 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 137 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 140 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
 | Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
@@ -68,6 +68,7 @@ physical wheel event is not claimed as manually verified in this milestone.
 | Scene tree interactions | Ctrl/Cmd-click toggles and Shift-click ranges, F2/context rename, drag-to-reparent with batch cycle validation, ancestor-preserving filter, disclosure triangles, and undoable visibility/lock toggles; original vector icons for core controls |
 | Editor icons | Font-independent egui shapes for transform tools, undo/redo, play controls, theme, node types, visibility, and lock; the icon set is intentionally small, not a complete Godot-style library |
 | Inspector properties | Typed descriptor registry drives filtering, collapsible sections, labels, and per-property revert to defaults with one undo checkpoint each; specialised widgets remain for colours, vectors, and enums |
+| Multi-node editing | Inspector setters, component add/remove, and gizmo drags apply to all selected entities with one undo checkpoint; differing values show "(mixed)" in the inspector |
 | Scene serialization and hierarchy | Scene unit tests and editor/runtime use |
 | Editor viewport selection | Shared renderer camera and inverse projection; 8 px projected-hull tolerance; imported-mesh vertex bounds; click-versus-drag release handling |
 | Empty-space selection | Clicking empty viewport space clears the current selection |

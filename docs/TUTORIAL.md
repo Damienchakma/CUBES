@@ -40,7 +40,8 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - Use the Material color picker and sliders to edit base color, metallic, and roughness.
 - The Inspector has a property filter: type a term such as "rough" or "sky" to keep only matching
   sections. Each changed property shows a small undo icon; click it to revert that property to its
-  typed default as one undo step. The Inspector edits the primary node when several are selected.
+  typed default as one undo step. When several nodes are selected, Inspector edits and gizmo drags
+  apply to all of them as one undo step; values that differ between nodes are labelled "(mixed)".
 - Use the World inspector to edit the procedural sky, ambient light, exposure, tone mapping, and fog.
 - In the Light inspector, disable `Cast shadows` for a directional light when needed.
 - In the Camera inspector, choose Fixed or First person controller behaviour.

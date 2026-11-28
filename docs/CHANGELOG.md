@@ -23,6 +23,9 @@ milestone validation rather than a stable release.
   that registry rather than hand-written per-panel logic.
 - Per-property revert actions for node flags, transform, mesh, material, light, camera, physics, and
   world environment, each as one undoable action against the typed default.
+- Multi-node editing: inspector setters and component add/remove apply to the whole selection with
+  one undo checkpoint; gizmo drags apply a relative delta to every selected entity from its own
+  starting transform. Differing values are labelled "(mixed)" in the inspector.
 - Batch parent validation in `Scene` (`can_set_parent`, `can_reparent_many`, `reparent_many`) that
   rejects self/descendant cycles, missing parents, and cycles formed only by combining changes.
 - Typed project graphics backend and quality-preset settings with legacy-safe defaults, validation,
@@ -183,7 +186,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 137 tests.
+- `cargo test --workspace --no-fail-fast` passed with 140 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

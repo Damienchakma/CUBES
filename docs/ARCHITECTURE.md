@@ -97,7 +97,8 @@ history. Batch operations (rename, delete, duplicate, visibility/lock, reparent)
 checkpoint each. `apps/vela-editor/src/properties.rs` holds typed property descriptors (label,
 section, editor kind, search text, default); the inspector uses them for filtering, collapsible
 sections, and per-property revert, while specialised egui widgets remain for colours, vectors, and
-enums. Multi-node property editing is not implemented.
+enums. Inspector setters and gizmo drags iterate the selection set so one edit covers every selected
+entity with a single undo checkpoint.
 
 Viewport picking uses the same `Camera::view_projection`/`inverse_view_projection` path as the
 renderer. Exact primitive/imported-mesh bounds are intersected first; an 8 px projected-hull

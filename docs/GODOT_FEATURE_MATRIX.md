@@ -52,11 +52,11 @@ Priority values use **P0** for the next coherent blocker, **P1** for high-value 
 |---|---|---|---|---|---|
 | Scene hierarchy | Yes | Serializable parent/child scene graph and hierarchy panel | Complete | Preserve cycle and deletion semantics | — |
 | Scene tree search | Yes | Hierarchy filter retains matching ancestors | Complete | Improve large-tree behavior | P2 |
-| Multi-selection | Yes | Ctrl/Cmd-click toggles, Shift-click ranges, viewport additive picking | Complete | Multi-node gizmo transforms and snapping remain separate work | P1 |
+| Multi-selection | Yes | Ctrl/Cmd-click toggles, Shift-click ranges, viewport additive picking | Complete | Transform snapping remains separate work | P1 |
 | Rename inline | Yes | F2/right-click inline rename and one-checkpoint inspector commit | Complete | Batch rename patterns are intentionally identical names only | P1 |
 | Reparent entity | Yes | Drag-to-reparent with batch cycle/missing-parent validation | Complete | World-pose preservation on reparent is not implemented | P1 |
 | Sibling ordering | Yes | Deterministic entity-id order | Planned | Explicit ordered sibling model if authoring requires it | P2 |
-| Generic property inspector | Yes | Typed descriptors drive filter, collapsible sections, labels, and per-property revert | Partial | Multi-node property editing and inspector plugins remain | P1 |
+| Generic property inspector | Yes | Typed descriptors drive filter, collapsible sections, labels, revert, and mixed-value display on the whole selection | Partial | Inspector plugins and per-property multi-edit of differing values remain | P1 |
 | Inspector plugins | Yes | Not implemented | Planned | Add after stable property metadata and extension boundary | P2 |
 | Transform editing | Yes | Move/Rotate/Scale tools and gizmos | Complete | Add snapping and multi-axis workflows | P1 |
 | Viewport picking | Yes | Renderer-aligned ray/hull picking with near-miss tolerance | Complete | Add occlusion and drag semantics refinements | P2 |

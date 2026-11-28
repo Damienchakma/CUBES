@@ -11,6 +11,7 @@ use egui::{
 use glam::{Vec3, Vec4Swizzles};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+
 use vela_core::{
     BottomDockTab, FixedDockLayout, GraphicsBackend, GraphicsPreset, InspectorDockTab,
     RenderSettings,
@@ -278,6 +279,18 @@ fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &s
         commands::execute(CommandRequest::new(id), state, ui.ctx());
     }
     clicked
+}
+
+fn mixed_label(
+    mixed: &BTreeSet<properties::PropertyKey>,
+    key: properties::PropertyKey,
+    label: &str,
+) -> String {
+    if mixed.contains(&key) {
+        format!("{label} (mixed)")
+    } else {
+        label.to_owned()
+    }
 }
 
 fn revert_tooltip(key: properties::PropertyKey) -> String {
@@ -663,6 +676,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         return;
     };
 
+    let mixed = state.mixed_properties();
     design::panel_heading(
         ui,
         &snapshot.name.clone(),
@@ -703,7 +717,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::Position;
             let ((changed, drag_started), revert) = design::property_row(
                 ui,
-                "Position",
+                &mixed_label(&mixed, key, "Position"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| vector3_editor(ui, "", &mut snapshot.transform.translation),
@@ -717,7 +731,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::Rotation;
             let ((changed, drag_started), revert) = design::property_row(
                 ui,
-                "Rotation °",
+                &mixed_label(&mixed, key, "Rotation °"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| vector3_editor(ui, "", &mut snapshot.transform.rotation_degrees),
@@ -731,7 +745,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::Scale;
             let ((changed, drag_started), revert) = design::property_row(
                 ui,
-                "Scale",
+                &mixed_label(&mixed, key, "Scale"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| vector3_editor(ui, "", &mut snapshot.transform.scale),
@@ -823,7 +837,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::MaterialColor;
             let (changed, revert) = design::property_row(
                 ui,
-                "Base color",
+                &mixed_label(&mixed, key, "Base color"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
@@ -940,7 +954,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::LightIntensity;
             let (changed, revert) = design::property_row(
                 ui,
-                "Intensity",
+                &mixed_label(&mixed, key, "Intensity"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
@@ -990,7 +1004,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::Fov;
             let (changed, revert) = design::property_row(
                 ui,
-                "Field of view",
+                &mixed_label(&mixed, key, "Field of view"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
@@ -1544,6 +1558,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                                 scale: [1.0; 3],
                             },
                         ),
+                        start_transforms: state.selection_transform_snapshots(),
                         start_pointer: pointer,
                     });
                 }
@@ -1567,7 +1582,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 }
             }
 
-            if let Some(drag) = state.gizmo_drag {
+            if let Some(drag) = state.gizmo_drag.clone() {
                 if let Some(origin) = state.gizmo_origin() {
                     let center = world_to_screen(origin, &camera, rect, aspect);
                     if drag.tool == TransformTool::Rotate {
