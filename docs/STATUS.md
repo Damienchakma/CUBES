@@ -1,5 +1,10 @@
 # CUBES feature status
 
+> The editor is undergoing a documented subsystem-by-subsystem reconstruction. See
+> [RECONSTRUCTION_PROGRESS.md](RECONSTRUCTION_PROGRESS.md) and
+> [RECONSTRUCTION_FEATURE_MATRIX.md](RECONSTRUCTION_FEATURE_MATRIX.md) for the current state.
+> The tables below are the previous validated baseline, not claims of reconstruction completion.
+
 Last current-tree validation: **2026-11-28 on Windows 11 x86_64**.
 
 Status labels:
