@@ -89,6 +89,16 @@ milestone validation rather than a stable release.
   `.glb`/`.gltf` drops create selected mesh entities, and unsupported files are reported.
 - `docs/TESTING.md`, `docs/ROADMAP.md`, and `docs/CHANGELOG.md`.
 
+### Fixed
+
+- The editor scene pass now uses wgpu's top-left viewport origin instead of an OpenGL-style
+  bottom-origin calculation. This removes the black band above the 3D viewport and aligns the
+  rendered scene with the egui viewport rectangle.
+- The editor surface presentation mode follows the project `vsync` setting: `Fifo` when enabled and
+  `AutoNoVsync` when disabled, instead of always forcing `Fifo`.
+- The menu strip uses a slimmer frame and the toolbar/status-bar project labels truncate, preventing
+  the project name from colliding with adjacent controls at narrow window widths.
+
 ### Changed
 
 - The editor shell now has a separate menu strip (File, Edit, Project, View, Debug, Help) and a
@@ -186,7 +196,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 140 tests.
+- `cargo test --workspace --no-fail-fast` passed with 141 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

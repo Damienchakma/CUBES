@@ -163,7 +163,7 @@ impl EditorApp {
             .ok_or_else(|| anyhow!("selected adapter is not compatible with the window surface"))?;
         surface_config.format = format;
         surface_config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        surface_config.present_mode = wgpu::PresentMode::Fifo;
+        surface_config.present_mode = presentation_mode(project_render.vsync);
         surface_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
         surface_config.view_formats = vec![format];
         surface.configure(&gpu.device, &surface_config);
@@ -371,7 +371,8 @@ impl EditorApp {
         let bottom = viewport_pixels.max.y.min(surface_height);
         let width = (right - x).max(0.0);
         let height = (bottom - top).max(0.0);
-        let y = surface_height - bottom;
+        // wgpu viewport/scissor coordinates use a top-left origin, like WebGPU/D3D/Vulkan.
+        let y = top;
 
         {
             let mut scene_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -758,6 +759,14 @@ fn autosave_due(
         && elapsed >= Duration::from_secs(interval_seconds.into())
 }
 
+fn presentation_mode(vsync: bool) -> wgpu::PresentMode {
+    if vsync {
+        wgpu::PresentMode::Fifo
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
+}
+
 fn ui_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
     let ui_scale = if ui_scale.is_finite() {
         ui_scale.clamp(0.5, 3.0)
@@ -806,6 +815,12 @@ fn create_depth_texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_presentation_mode_follows_project_vsync() {
+        assert_eq!(presentation_mode(true), wgpu::PresentMode::Fifo);
+        assert_eq!(presentation_mode(false), wgpu::PresentMode::AutoNoVsync);
+    }
 
     #[test]
     fn ui_scale_combines_with_the_window_scale_factor_safely() {

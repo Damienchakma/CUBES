@@ -63,8 +63,8 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
 
 fn menu_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("menu_bar")
-        .exact_size(26.0)
-        .frame(design::panel_frame())
+        .exact_size(28.0)
+        .frame(design::menu_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.menu_button("File", |ui| {
@@ -159,7 +159,7 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                     .as_ref()
                     .map(|project| project.manifest().name.as_str())
                     .unwrap_or("Untitled Scene");
-                ui.label(RichText::new(project_name).strong());
+                ui.add(egui::Label::new(RichText::new(project_name).strong()).truncate());
                 if state.dirty {
                     ui.label(RichText::new("*").color(WARNING));
                 }
@@ -1784,7 +1784,7 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                     .as_ref()
                     .map(|project| project.manifest().name.as_str())
                     .unwrap_or("No project");
-                ui.label(RichText::new(project).strong().small());
+                ui.add(egui::Label::new(RichText::new(project).strong().small()).truncate());
                 if state.dirty {
                     design::status_pill(ui, "modified", WARNING);
                 }
@@ -1812,7 +1812,7 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                         .get(&id)
                         .map(|entity| entity.name.as_str())
                         .unwrap_or("Missing entity");
-                    ui.label(RichText::new(name).color(ACCENT).small());
+                    ui.add(egui::Label::new(RichText::new(name).color(ACCENT).small()).truncate());
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if !state.graphics.backend.is_empty() {

@@ -17,9 +17,10 @@ Status labels:
 |---|---|
 | `cargo fmt --all -- --check` | Pass |
 | `cargo check --workspace --all-targets` | Pass |
-| `cargo test --workspace --no-fail-fast` | Pass, 140 tests |
+| `cargo test --workspace --no-fail-fast` | Pass, 141 tests |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled |
+| Windows Vulkan benchmark | Pass, 512 instances, environment and shadows enabled (2624.83 FPS offscreen) |
+| Windowed editor frame rate | Display-refresh capped when project `vsync` is on; set `vsync: false` to use `AutoNoVsync`. This is presentation policy, not a renderer throughput regression |
 | Windows desktop installer | Pass; release build installed and Desktop shortcut launched a responsive editor window |
 | Windowed runtime smoke | Pass; RTX 3060 Ti selected and scene draw metrics logged |
 | Windowed software fallback | Pass; editor/runtime launched through Microsoft Basic Render Driver/D3D12, software was labelled, and the 30 FPS project cap produced a ~29.7 FPS runtime report with shadows disabled; not a performance benchmark |

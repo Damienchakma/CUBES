@@ -121,6 +121,11 @@ pub fn panel_frame() -> Frame {
     Frame::new().inner_margin(SPACING_SM)
 }
 
+/// Slim frame for the menu strip, so menu buttons fit without spilling into the toolbar.
+pub fn menu_frame() -> Frame {
+    Frame::new().inner_margin(egui::Margin::symmetric(8, 2))
+}
+
 pub fn surface_frame(dark: bool) -> Frame {
     Frame::new()
         .inner_margin(SPACING_SM)
