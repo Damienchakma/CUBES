@@ -108,14 +108,45 @@ required.
 ## Godot reference
 
 Godot Engine `4.7.2-stable`, commit
-`ed1daf0bf001b61586d9930840f2f1394092c079`, was inspected read-only as a UX and architecture
-reference. No Godot source, image, font, audio, sample project, or other substantial asset has
-been copied into CUBES.
+`ed1daf0bf001b61586d9930840f2f1394092c079`, is a technical reference. Verified reuse, modification,
+adaptation and Rust translation of eligible Godot source is permitted, subject to the conditions
+below. Every reused, modified or translated file is recorded in
+[UPSTREAM_CODE_TRACKING.md](UPSTREAM_CODE_TRACKING.md) with its exact upstream path and licence
+verification. No Godot image, font, audio, sample project or theme asset has been copied into CUBES.
 
-Godot's MIT attribution is retained in [GODOT_COMPARISON.md](GODOT_COMPARISON.md) as a research
-acknowledgement. It is not evidence that Godot code is part of CUBES. Godot licensing is
-file-specific; any future import must be recorded in [UPSTREAM_CODE_TRACKING.md](UPSTREAM_CODE_TRACKING.md)
-with the exact upstream file and license.
+The Godot root licence is MIT/Expat (`LICENSE.txt`, `COPYRIGHT.txt` catch-all `Files: *`). The
+required notice, which must accompany all copies or substantial portions of Godot-derived code, is:
+
+```text
+Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
+Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Godot's SVG editor icons fall under the same MIT catch-all. Bundled fonts do **not**:
+`thirdparty/fonts/Inter*.woff2`, `JetBrainsMono_Regular.woff2`, `NotoSans*.woff2`,
+`OpenSans*.woff2` and `Vazirmatn*.woff2` are OFL-1.1 with per-font notices;
+`DroidSans*.woff2` is Apache-2.0. Each requires its own copyright line and full licence text if
+bundled. Third-party C libraries under `thirdparty/` (ThorVG, FreeType, HarfBuzz, ICU, zlib, zstd,
+Brotli, libpng, libjpeg-turbo, libwebp, ENet, Wslay, PCRE2, msdfgen) carry their individual
+licences and are not covered by Godot's MIT grant.
 
 The Godot logo is separately licensed under CC-BY-4.0, copyright 2017 Andrea Calabró. It is not
 used in CUBES. Any future logo use must include the applicable attribution, licence

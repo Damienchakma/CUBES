@@ -39,21 +39,39 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 
 ## Session log
 
-### 2026-11-28 — audit phase started
+### 2026-11-28 — audit phase
 
 - Launched two read-only audits: (1) CUBES editor subsystem-by-subsystem implementation status,
   (2) Godot 4.7.2 source architecture for editor shell/docking, scene tree, inspector, filesystem,
-  bottom docks, plus licence/third-party audit.
+  bottom docks, plus licence/third-party audit and reuse-path recommendations.
 - Created this progress document and the state-based feature matrix.
-- No source changes in this phase yet; no feature marked Complete from this session.
+- Updated the implementation policy to allow verified Godot source reuse, FFI or Rust translation
+  with per-file attribution (`5df99fe`).
+- CUBES audit returned. It identified four architecture blockers: parallel selection state,
+  closed component enum, full-scene undo snapshots, and no render overlay hook. The matrix was
+  updated with exact evidence and honest states. No row is Complete from this session.
+- Godot source/licence audit returned. Root `LICENSE.txt` and `COPYRIGHT.txt` confirm MIT/Expat for
+  studied editor C++; SVG icons are MIT, but bundled fonts are OFL-1.1/Apache-2.0 and third-party C
+  libraries have their own licences. Full notice text is in
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); per-subsystem reuse decisions are in
+  [UPSTREAM_CODE_TRACKING.md](UPSTREAM_CODE_TRACKING.md). Direct C++ reuse and FFI were rejected on
+  dependency/ABI grounds; Rust translation of state machines, schemas and algorithms is the chosen
+  path for editor subsystems.
+- Implemented the first editor-core slice: property modified/revert now act on all selected nodes,
+  and `locked` blocks picking, inspector/gizmo/component edits while remaining toggleable. Tests
+  added; full suite passes at 143 tests.
 
 ## Next action
 
-1. Merge audit findings into the feature matrix with exact evidence paths.
-2. Choose the first rebuild subsystem: FileSystem/asset browser and resource model, because it is a
-   prerequisite for professional asset workflows, bottom docks, import metadata, and drag/drop.
-3. Implement its foundation end-to-end, add automated tests, run the editor with a real project,
-   then update this document and the matrix with the observed state.
+1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so
+   the duplicated default matches in `state.rs` can be removed and new components appear in the
+   inspector without hand-wiring.
+2. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,
+   gizmo drags and MCP mutations.
+3. Add a minimal 3D overlay pass so selection outlines, collider/nav/skeleton debug and 3D gizmos
+   have a real render hook instead of 2D strokes.
+4. Then rebuild the FileSystem/asset resource model using the Godot cache/diff/dependency design as
+   a Rust translation, with attribution recorded.
 
 ## Validation checklist for every subsystem
 

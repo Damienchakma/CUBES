@@ -89,6 +89,12 @@ milestone validation rather than a stable release.
   `.glb`/`.gltf` drops create selected mesh entities, and unsupported files are reported.
 - `docs/TESTING.md`, `docs/ROADMAP.md`, and `docs/CHANGELOG.md`.
 
+### Added
+
+- Editor-core reconstruction slice: property revert and modified-state now cover every selected
+  entity instead of only the primary selection; locked nodes are protected from inspector edits,
+  gizmo transforms, component changes and viewport picking while their flags remain editable.
+
 ### Fixed
 
 - The editor scene pass now uses wgpu's top-left viewport origin instead of an OpenGL-style
@@ -196,7 +202,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 141 tests.
+- `cargo test --workspace --no-fail-fast` passed with 143 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

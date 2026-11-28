@@ -4,39 +4,55 @@ State vocabulary: **Not researched** → **Researched** → **Architecture desig
 → **Integrated** → **Tested** → **Complete**. A state means the *whole row*, not a visual stub.
 `Tested` requires automated tests; `Complete` additionally requires a recorded live workflow check.
 
-Godot reference: pinned 4.7.2-stable source outside this repository. Evidence paths are filled in
-from the audit; empty evidence means work has not been verified.
+Godot reference: pinned 4.7.2-stable source outside this repository. The CUBES audit was completed
+2026-11-28 by reading the current Rust sources; evidence below points at the implementation.
 
 | Subsystem | State | CUBES evidence | Godot reference | Gap / next step |
 |---|---|---|---|---|
-| Editor shell, docking and workspaces | Tested | `apps/vela-editor/src/ui.rs` fixed side/bottom panels; `crates/vela-core/src/preferences.rs` schema 2 | `editor/docks/editor_dock_manager.*`, `editor/editor_node.cpp` | Fixed slots only; no floating/reparentable docks or named workspaces |
-| Scene hierarchy and node editing | Tested | `ui.rs` scene tree; `state.rs` selection set; `crates/vela-scene/src/scene.rs` parent validation | `editor/docks/scene_tree_dock.*`, `scene_tree_editor.*` | No Add Node dialog, node-type registry, paste/duplicate branch, or scene root model |
-| Inspector and property system | Tested | `apps/vela-editor/src/properties.rs`, `state.rs::property_is_modified/revert_property` | `editor/inspector/editor_inspector.*`, `editor/editor_properties.cpp` | No inspector plugins, per-type property hints, or differing-value multi-edit |
-| Filesystem / asset browser / resources | Integrated | `ui.rs::asset_browser`, `crates/vela-assets` import copy/checksum | `editor/docks/filesystem_dock.*`, `editor/file_system/editor_file_system.*` | No project-relative tree, folders/import metadata/dependency tracking; rebuild next |
-| 3D viewport, camera and gizmos | Tested | `ui.rs::viewport_panel`, `state.rs` camera/picking/gizmo, `app.rs` viewport scissor | `editor/plugins/spatial_editor_plugin.*`, `editor/plugins/gizmos/*` | No snapping, local/global space, view gizmo, ortho views or grid settings |
-| Bottom docks: output/debugger | Integrated | `ui.rs::console`, `mcp_log`, profiler grid | `editor/plugins/output_editor_plugin.*`, `editor/plugins/debugger_plugin.*` | Not real Output/Debugger docks; no structured diagnostics or dock tabs |
-| Animation timeline / dope sheet / graph | Not researched | — | `editor/plugins/animation_editor_plugin.*`, `editor/animation/*` | Research then design a CUBES-native animation resource |
-| Skeleton and rigging | Not researched | — | `scene/3d/skeleton*`, `editor/plugins/skeleton_editor_plugin.*` | Research; no skeletal data in CUBES scene format |
-| Physics debugging / collision editing | Researched | `PhysicsComponent` serialised but no runtime consumer | `editor/plugins/gizmos/*`, `scene/3d/physics_*` | No runtime physics, no debug draw or collision editing |
-| Material and shader editing | Researched | Base colour/metallic/roughness/emissive/texture in `MaterialComponent`; no shader system | `editor/shader_editor_plugin.cpp`, `servers/rendering/*` | No shader resources, graph/text editor, or material resource system |
-| Lighting and environment | Tested | `WorldEnvironment`, sky/fog/ambient/shadow controls | `scene/3d/light_*`, `servers/rendering/environment/*` | One directional shadow; no local lights, IBL, reflection probes or post stack |
-| Audio authoring | Researched | `AudioSourceComponent` serialised, no consumer | `editor/plugins/audio_stream_editor_plugin.*`, `scene/audio/*` | No playback/buses/import |
-| UI/control authoring | Not researched | — | `editor/plugins/control_editor_plugin.*`, `scene/gui/*` | No gameplay UI runtime |
-| Navigation and terrain | Not researched | — | `editor/plugins/navigation_editor_plugin.*`, `scene/3d/navigation_*` | No navigation meshes or terrain resources |
-| Particles | Not researched | — | `editor/plugins/particles_editor_plugin.*`, `scene/particles/*` | No particle system |
-| Profiler and debugger | Integrated | `ui.rs::profiler` CPU FPS/draw counters; MCP log | `editor/plugins/profiler_plugin.*`, `editor/debugger/*` | No capture history, GPU timings, breakpoints or remote runtime inspection |
-| Project settings and input mapping | Tested | `ui.rs::settings_window`, `input_settings`, `project_settings`; `vela-core` | `editor/project_settings_editor.cpp`, `core/input/*` | No per-user binding overrides or plugin settings |
-| Build and export | Not researched | Desktop installer only | `editor/export/*` | No deterministic game export/presets |
-| Command palette, shortcuts, context menus | Tested | `commands.rs`, palette, scene-tree context menu | `editor/editor_command_palette.*`, `editor/shortcut/*` | Shortcuts fixed; no user rebinding or global context-menu registry |
-| MCP integration | Tested | `crates/vela-mcp` sandboxed stdio lifecycle; editor settings | No Godot equivalent | Preserve as CUBES-specific capability |
-| Scripting | Researched | `crates/vela-scripting` Lua hooks; no script editor | `editor/plugins/script_editor_plugin.*`, `modules/gdscript/*`, `modules/mono/*` | No script editor/API; do not copy GDScript/C# compatibility |
+| Editor shell, docking and workspaces | Tested | `ui.rs:28-272` menu/toolbar; fixed side/bottom panels; `preferences.rs:86-140` schema 2; `state.rs:525-626` persistence | `editor/docks/editor_dock_manager.*`, `editor/editor_node.cpp` | Fixed slots only; no floating/reparentable docks, tabs or named workspaces. Modal flags are ad-hoc |
+| Scene hierarchy and node editing | Tested | `scene.rs:190-400` create/delete/parent validation; `state.rs:796-879` selection; `ui.rs:402-620` tree UI; tests `state.rs:2662-2930`, `scene.rs:427-508` | `editor/docks/scene_tree_dock.*`, `scene_tree_editor.*` | `locked` now blocks viewport picking and authoring edits; no sibling order, node catalog, cut/paste, prefab/subscene, layers/tags; reparent loses world pose |
+| Inspector and property system | Tested | `properties.rs:8-353` 37 descriptors; `state.rs:1470-2230` snapshot/mixed/modified/revert/setters; `ui.rs:669-1274` widgets; `design.rs:220-255` property rows | `editor/inspector/editor_inspector.*`, `editor/editor_properties.cpp` | Revert/modified now cover the whole selection; still a primary-only displayed snapshot, duplicated default matches, no plugin API, typed get/set hooks, resource/node path editors or script-variable section |
+| Filesystem / asset browser / resources | Implemented | `vela-assets/src/lib.rs:6-124` import/copy/checksum; `state.rs:2253-2412` import/drop; `ui.rs:1373-1422` flat list | `editor/docks/filesystem_dock.*`, `editor/file_system/editor_file_system.*` | No UID/`.import` record, dependency graph, reimport, folders, metadata, previews or drag-from-browser; raw string references |
+| 3D viewport, camera and gizmos | Implemented | `state.rs:1014-1204` picking/gizmo; `ui.rs:1516-1694` viewport; `app.rs:338-435` scissor render; `renderer.rs` grid | `editor/plugins/spatial_editor_plugin.*`, `editor/plugins/gizmos/*` | No snapping, local/world space, multi-axis handles, view cube, ortho presets, outline or object-ID buffer; gizmos are 2D egui strokes |
+| Bottom docks: output/debugger/animation/audio | Researched | `ui.rs:1317-1470` three tabs; `state.rs:203-224` logs/stats | `editor/plugins/output_editor_plugin.*`, `debugger_plugin.*` | No debugger, animation or audio dock; console has no filter/search/clear/timestamps; profiler has no history |
+| Animation / timeline / dope sheet / graph | Not researched | None; `PlayMode` is a preview switch, not an animation player | `editor/plugins/animation_editor_plugin.*`, `editor/animation/*` | Entire subsystem missing |
+| Skeleton and rigging | Not researched | `gltf.rs:22-26` explicitly drops skins/morphs/animations | `scene/3d/skeleton*`, `editor/plugins/skeleton_editor_plugin.*` | No bone data or skinning shader |
+| Physics debugging / collision editing | Researched | `components.rs:236-275` data; `runtime/main.rs:524-570` toy floor integrator | `editor/plugins/gizmos/*`, `scene/3d/physics_*` | No wireframes, collider gizmos, contacts, broad-phase or trigger handling; capsule half-height ignored |
+| Material and shader editing | Researched | `components.rs:139-158`; `renderer.rs:55-65` fixed uniforms; WGSL via `include_str!` | `editor/shader_editor_plugin.cpp`, `servers/rendering/*` | No material resource, sharing, preview, slots beyond base texture, shader editor or hot reload |
+| Lighting and environment | Integrated | `environment.rs:6-100`; `scene_adapter.rs:86-112`; `ui.rs:1121-1274`; tests in `scene.rs`, `environment.rs`, `scene_adapter.rs` | `scene/3d/light_*`, `servers/rendering/environment/*` | Point/spot lights are authorable but skipped by renderer; no IBL/local shadows/cascades/post stack |
+| Audio authoring | Researched | `vela-assets` classifies audio; `components.rs:284-302` write-only `AudioSourceComponent` | `editor/plugins/audio_stream_editor_plugin.*`, `scene/audio/*` | No decoding, playback, buses, import preview or inspector rows for audio |
+| UI/control authoring | Not researched | None; egui is editor-only | `editor/plugins/control_editor_plugin.*`, `scene/gui/*` | Entire subsystem missing |
+| Navigation and terrain | Not researched | None | `editor/plugins/navigation_editor_plugin.*`, `scene/3d/navigation_*` | Entire subsystem missing |
+| Particles | Not researched | None; no renderer pass | `editor/plugins/particles_editor_plugin.*`, `scene/particles/*` | Entire subsystem missing |
+| Profiler and debugger | Integrated | `ui.rs:1442-1470`; `app.rs:486-502`; MCP log | `editor/plugins/profiler_plugin.*`, `editor/debugger/*` | Instantaneous counters only; no history/GPU timing/breakpoints/remote inspection |
+| Project settings and input mapping | Integrated | `project.rs:14-456`; `vela-input/src/lib.rs`; `ui.rs:1842-2638`; tests `state.rs:3529-3670` | `editor/project_settings_editor.cpp`, `core/input/*` | Several render fields inert; no per-user gameplay binding overrides or editor shortcut rebinding |
+| Build and export | Researched | `vela-cli` has hardware/new/inspect only; desktop installer is editor-only | `editor/export/*` | No presets, dependency resolver, packaging or relaunch test |
+| Command palette / shortcuts / context menus | Tested | `commands.rs:12-1282`; `ui.rs:274-321,548-600,2849-2982` | `editor/editor_command_palette.*`, `editor/shortcut/*` | Fixed accelerators, substring-only search, one context menu; no rebinding or dynamic commands |
+| MCP integration | Tested | `vela-mcp/src/server.rs:21-442`; `client.rs`; editor settings `ui.rs:2638-2838`; tests in `crates/vela-mcp/tests` | No equivalent | CUBES-specific; keep sandbox/trust, add typed mutations and undo integration later |
+| Scripting | Implemented | `vela-scripting/src/lib.rs:15-87`; `runtime/main.rs:830-857`; inert `ScriptComponent` | `editor/plugins/script_editor_plugin.*`, `modules/gdscript/*`, `modules/mono/*` | No editor, diagnostics, attach workflow, gameplay API or reload; path/enabled fields unused |
 
-## Reconstruction order
+## Architectural blockers from the audit
 
-1. Filesystem/asset browser and resource model (foundation for assets, import, drag/drop, docks).
-2. Editor shell/docking/workspaces (named layouts, real dock slots, persistence).
-3. Scene/node model and inspector completion (node registry, contextual editors, plugins).
-4. Bottom docks and structured diagnostics.
-5. Animation/rigging/physics/material/audio/UI/navigation/particles/export, in that order.
+1. **Parallel selection state**: `selected: Option<EntityId>` plus `selected_ids` plus `selection_anchor`
+   (`state.rs:273-276`). Inspector snapshot, revert, gizmo origin, focus, status bar and rename still
+   read the primary only. Locked nodes remain editable.
+2. **Closed component enum**: `Component` has 8 fixed variants (`components.rs:52-61`) with no
+   schema/metadata; adding a subsystem requires edits in the model, properties, UI, state and adapter.
+3. **Undo is a full `Scene` clone** (`state.rs:881-923`), so no typed transactions, coalescing or
+   non-scene editor history.
+4. **No render overlay hook**: scene and egui share one swapchain (`app.rs:338-435`); selection is a
+   colour tint, gizmos are 2D strokes, and there is nowhere to draw collider/nav/skeleton/outline
+   overlays without a render-target abstraction.
 
-Each row's state will be updated in the same commit as its implementation and validation evidence.
+## Reconstruction order (revised from audit)
+
+1. **Editor core vertical slice**: unify selection, make `PropertyDescriptor` own typed
+   get/set/default/validate, replace full-scene snapshots with typed transactions, add a minimal
+   3D overlay pass. This unblocks scene, inspector, viewport, physics, materials, audio and MCP.
+2. Filesystem/asset resource model (UID, `.import` records, dependency graph, folder tree, drag/drop).
+3. Dock/workspace framework with named persistent layouts.
+4. Real editor/runtime play session and render-target abstraction.
+5. Bottom docks, animation/rigging, physics debugging, materials/shaders, audio, UI, nav, particles,
+   export — each researched, designed, implemented, integrated, tested, then marked Complete.
+
+Every state change is committed with its evidence and validation result.

@@ -232,8 +232,8 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline passed all four commands with 141 tests after the viewport-bound
-and presentation-mode fixes. Re-run and record the new result before each commit.
+The last fully recorded baseline passed all four commands with 143 tests after the editor-core
+selection/lock slice. Re-run and record the new result before each commit.
 
 Useful focused probes:
 

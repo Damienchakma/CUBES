@@ -1051,7 +1051,7 @@ impl EditorState {
         let mut nearest: Option<(f32, u8, EntityId)> = None;
 
         for entity in self.scene.entities.values() {
-            if !entity.visible {
+            if !entity.visible || entity.locked {
                 continue;
             }
             let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
@@ -1204,6 +1204,9 @@ impl EditorState {
     }
 
     fn set_transform_for(&mut self, id: EntityId, snapshot: TransformSnapshot) {
+        if self.scene.entity(id).is_ok_and(|entity| entity.locked) {
+            return;
+        }
         let transform = Self::transform_from_snapshot(snapshot);
         if let Ok(Component::Transform(current)) =
             self.scene.component_mut(id, ComponentKind::Transform)
@@ -1521,6 +1524,10 @@ impl EditorState {
         let ids = self.selection_ids();
         let mut any_changed = false;
         for id in ids {
+            // A locked node is authoring-protected; its visibility/lock flags remain editable.
+            if self.scene.entity(id).is_ok_and(|entity| entity.locked) {
+                continue;
+            }
             any_changed |= apply(&mut self.scene, id);
         }
         if any_changed {
@@ -1704,12 +1711,15 @@ impl EditorState {
         result
     }
 
-    /// True when a property differs from the typed default in its descriptor.
+    /// True when any selected entity has a non-default value for this property.
     pub fn property_is_modified(&self, key: PropertyKey) -> bool {
+        self.selection_ids()
+            .into_iter()
+            .any(|id| self.property_is_modified_for(id, key))
+    }
+
+    fn property_is_modified_for(&self, id: EntityId, key: PropertyKey) -> bool {
         use PropertyKey as K;
-        let Some(id) = self.selected else {
-            return false;
-        };
         let Ok(entity) = self.scene.entity(id) else {
             return false;
         };
@@ -1829,13 +1839,62 @@ impl EditorState {
         }
     }
 
-    /// Restores one property to its typed default as a single undoable action.
+    /// Restores one property to its typed default on every selected entity as one undo step.
     pub fn revert_property(&mut self, key: PropertyKey) {
         if !self.property_is_modified(key) {
             return;
         }
         self.checkpoint();
-        if let Some(id) = self.selected {
+        let is_world = matches!(
+            key,
+            PropertyKey::SkyMode
+                | PropertyKey::SkyTopColor
+                | PropertyKey::SkyHorizonColor
+                | PropertyKey::SkyBottomColor
+                | PropertyKey::SunDisc
+                | PropertyKey::AmbientColor
+                | PropertyKey::AmbientIntensity
+                | PropertyKey::Exposure
+                | PropertyKey::ToneMapping
+                | PropertyKey::FogColor
+                | PropertyKey::FogDensity
+        );
+        let ids = self.selection_ids();
+        if is_world {
+            if let Some(id) = ids.first() {
+                self.revert_property_for(*id, key);
+            }
+        } else {
+            for id in ids {
+                self.revert_property_for(id, key);
+            }
+        }
+        self.dirty = true;
+        self.log(
+            LogLevel::Info,
+            format!("Reverted {} on selected nodes", key.descriptor().label),
+        );
+    }
+
+    fn revert_property_for(&mut self, id: EntityId, key: PropertyKey) {
+        let world = matches!(
+            key,
+            PropertyKey::SkyMode
+                | PropertyKey::SkyTopColor
+                | PropertyKey::SkyHorizonColor
+                | PropertyKey::SkyBottomColor
+                | PropertyKey::SunDisc
+                | PropertyKey::AmbientColor
+                | PropertyKey::AmbientIntensity
+                | PropertyKey::Exposure
+                | PropertyKey::ToneMapping
+                | PropertyKey::FogColor
+                | PropertyKey::FogDensity
+        );
+        if !world && self.scene.entity(id).is_ok_and(|entity| entity.locked) {
+            return;
+        }
+        {
             let world = matches!(
                 key,
                 PropertyKey::SkyMode
@@ -1984,11 +2043,6 @@ impl EditorState {
                 }
             }
         }
-        self.dirty = true;
-        self.log(
-            LogLevel::Info,
-            format!("Reverted {}", key.descriptor().label),
-        );
     }
 
     /// Renames every selected entity as one undoable action.
@@ -2183,6 +2237,9 @@ impl EditorState {
         self.checkpoint();
         let mut count = 0;
         for id in self.selection_ids() {
+            if self.scene.entity(id).is_ok_and(|entity| entity.locked) {
+                continue;
+            }
             let component = match kind {
                 ComponentKind::Material => Component::Material(MaterialComponent::default()),
                 ComponentKind::Camera => Component::Camera(CameraComponent::default()),
@@ -2215,6 +2272,9 @@ impl EditorState {
         self.checkpoint();
         let mut count = 0;
         for id in self.selection_ids() {
+            if self.scene.entity(id).is_ok_and(|entity| entity.locked) {
+                continue;
+            }
             if self.scene.remove_component(id, kind).is_ok() {
                 count += 1;
             }
@@ -2842,6 +2902,55 @@ mod tests {
         let mixed = state.mixed_properties();
         assert!(mixed.contains(&K::Position));
         assert!(!mixed.contains(&K::Rotation));
+    }
+
+    #[test]
+    fn locked_nodes_are_protected_from_inspector_and_gizmo_edits() {
+        let mut state = EditorState::default();
+        let ids: Vec<EntityId> = state
+            .scene
+            .entities
+            .values()
+            .filter(|entity| entity.components.contains_key(&ComponentKind::Material))
+            .map(|entity| entity.id)
+            .take(2)
+            .collect();
+        assert_eq!(ids.len(), 2);
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        state.scene.entity_mut(ids[1]).unwrap().locked = true;
+        let original_locked_roughness = match state.scene.component(ids[1], ComponentKind::Material)
+        {
+            Ok(Component::Material(material)) => material.roughness,
+            _ => -1.0,
+        };
+
+        state.set_material(MaterialComponent {
+            roughness: 0.9,
+            ..MaterialComponent::default()
+        });
+        let roughness = |id| match state.scene.component(id, ComponentKind::Material) {
+            Ok(Component::Material(material)) => material.roughness,
+            _ => -1.0,
+        };
+        assert_eq!(roughness(ids[0]), 0.9);
+        assert_eq!(roughness(ids[1]), original_locked_roughness);
+
+        let starts = state.selection_transform_snapshots();
+        let drag = GizmoDrag {
+            tool: TransformTool::Translate,
+            axis: GizmoAxis::X,
+            start_transform: starts[0].1,
+            start_transforms: starts.clone(),
+            start_pointer: egui::Pos2::ZERO,
+        };
+        state.apply_gizmo_drag(drag, 1.0, 0.0);
+        let translation_x = |id| match state.scene.component(id, ComponentKind::Transform) {
+            Ok(Component::Transform(transform)) => transform.translation.x,
+            _ => f32::NAN,
+        };
+        assert!((translation_x(ids[0]) - starts[0].1.translation[0] - 1.0).abs() < 0.001);
+        assert!((translation_x(ids[1]) - starts[1].1.translation[0]).abs() < 0.001);
     }
 
     #[test]

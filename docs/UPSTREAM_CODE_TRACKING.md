@@ -52,14 +52,18 @@ file or imported header block that preserves the required licence text.
 
 | Subsystem / upstream path | Licence verified | Decision | Attribution | Status |
 |---|---|---|---|---|
-| Editor shell / `editor/docks/editor_dock_manager.*` | Pending file-level audit | Pending | Pending | Researched |
-| Scene tree / `editor/docks/scene_tree_dock.*` | Pending | Pending | Pending | Researched |
-| Inspector / `editor/inspector/editor_inspector.*` | Pending | Pending | Pending | Researched |
-| FileSystem / `editor/docks/filesystem_dock.*` | Pending | Pending | Pending | Researched |
-| Output/Debugger / `editor/plugins/output_editor_plugin.*` | Pending | Pending | Pending | Not researched |
+| Editor shell / `editor/docks/editor_dock_manager.*` | MIT: `LICENSE.txt:1-20`, `COPYRIGHT.txt:42-46`, per-file headers 1-29 | Rust translation of dock state machine and config schema; reference-only for widget tree. No stable C ABI; `libeditor` depends on `EditorNode`, `Variant`, `Callable`, generated headers | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) MIT block | Researched |
+| Scene tree / `editor/docks/scene_tree_dock.*`, `editor/scene/scene_tree_editor.*` | MIT: per-file headers + catch-all | Rust translation of `NodeCache`, selection/filter, rename/reparent transactions; reference-only for `Tree` widgets | MIT block; icons MIT if reused | Researched |
+| Inspector / `editor/inspector/editor_inspector.*`, `editor_properties.*`, `editor_property_name_processor.*` | MIT: per-file headers + catch-all; name tables are Godot-authored MIT data | Rust translation of descriptor tree, plugin protocol, filter, revert and name processing; reference-only for widgets | MIT block; add "Property-name tables derived from Godot Engine" if tables ported | Researched |
+| FileSystem / `editor/docks/filesystem_dock.*`, `editor/file_system/editor_file_system.*`, `core/io/resource_loader.*` | MIT: per-file headers + catch-all | Rust translation of cache/diff/dependency/import-metadata model; reference-only for loader/importer framework | MIT block; font notices only if Godot fonts bundled | Researched |
+| Output/Debugger/Profiler / `editor/editor_log.*`, `editor/debugger/*` | MIT: per-file headers + catch-all | Rust translation of log coalescing/filter, message router, remote-object façade and profiler ring buffer; reference-only for transport and rendering | MIT block; ENet/Wslay notices only if linked | Researched |
 
-Godot root sources are MIT, but `COPYRIGHT.txt`, per-file headers, and bundled third-party assets
-must be checked before any row becomes `reuse` or `translate`.
+Root MIT code may be translated with notice preservation. Fonts and third-party C libraries are
+not covered by Godot's MIT grant and require their own notices
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Direct C++ reuse and FFI into `libeditor` were
+evaluated and rejected for these subsystems on engineering grounds: no stable C ABI, heavy
+`Node`/`Variant`/`Callable`/singleton coupling, generated headers and full-engine build
+requirements — not because reuse was forbidden.
 
 ## Reference integrity and copy audit
 
