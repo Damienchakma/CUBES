@@ -11,9 +11,13 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 - CUBES stays an original native Rust engine: winit + wgpu + egui, `vela-*` crates,
   `project.vela.json`, `*.velascene`, `vela://` resources, `vela_*` MCP tools, sandboxing and
   atomic writes. Existing projects and preferences must keep loading with safe defaults.
-- Godot's MIT licence permits reuse with attribution, but **assets, fonts, icons and themes have
-  separate licences**. Only verified-permissive source ideas are translated into original Rust.
-  No Godot source file, image, icon, font or theme is copied into this repository.
+- Godot's MIT licence permits reuse, modification and translation subject to notice preservation.
+  The implementation policy is now to inspect actual source files, verify each file's licence and
+  dependencies, and choose direct C++ reuse, C++/Rust FFI, or Rust translation per subsystem based
+  on engineering merit. The fastest maintainable path is preferred over artificial reinvention.
+- Assets, fonts, icons and themes are audited separately; never assume they share Godot's MIT
+  licence. Every reused, modified or translated upstream item is recorded in
+  [UPSTREAM_CODE_TRACKING.md](UPSTREAM_CODE_TRACKING.md) with attribution and required notices.
 - Every tool must have a real underlying system. No decorative buttons or synthetic capabilities.
 
 ## Required state vocabulary

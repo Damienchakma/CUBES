@@ -2,12 +2,33 @@
 
 ## Purpose
 
-CUBES is original code. This document records external references used for research, interoperability
-planning, and dependency provenance. It is a review aid, not a list of copied subsystems.
+CUBES is an independent product with its own identity, project format and overall architecture. This
+document records external references, verified licences, and **every** upstream file that is reused,
+modified, adapted, or translated into Rust. Reuse is permitted where the licence and engineering
+analysis support it; it is not prohibited merely because CUBES is a Rust engine.
 
-A reference belongs in this document when it can influence implementation. Any future direct
-copying, adaptation, generated asset use, or vendored source must be recorded explicitly with its
-license, the exact upstream revision, the imported files, and local modifications.
+A reference belongs in this document when it can influence implementation. Any direct copying,
+adaptation, generated asset use, FFI integration, or vendored source must be recorded explicitly with
+its licence, exact upstream revision, imported files, and local modifications.
+
+## Reuse and translation policy
+
+For each candidate subsystem:
+
+1. Inspect the actual Godot source files, not only screenshots or summaries.
+2. Verify the root licence **and** the specific file/directory notice and dependencies.
+3. Choose a path: direct C++ reuse, a C++/Rust FFI boundary, or a Rust translation. Record why.
+4. Prefer direct reuse where it is technically practical, legally permitted and maintainable.
+5. Prefer Rust translation where it gives a real ownership, integration or portability advantage.
+6. Preserve required copyright and licence text verbatim in the imported file or notice bundle.
+7. Record every reused, modified or translated upstream item in the decision table below.
+8. Audit bundled assets, fonts, icons and themes separately; never assume they share Godot's MIT
+   licence.
+9. Do not import a subsystem blindly: understand its Godot-specific assumptions and dependencies
+   first.
+
+The fastest maintainable path is preferred over artificial reinvention. Independence is preserved
+by the product identity, formats and architecture, not by refusing verified open-source reuse.
 
 ## Engine and product references
 
@@ -22,6 +43,23 @@ Godot's MIT license text and attribution are reproduced in
 it is not a claim that Godot code is part of CUBES. Godot licensing is file-specific, so a future
 import must be checked against both the root license and the target file's entry in
 `COPYRIGHT.txt`. The separately licensed Godot logo was not copied or used.
+
+## Reuse decision log
+
+Each row is filled when a subsystem is studied. `Decision` is one of `reuse`, `FFI`, `translate`,
+`reference-only` or `rejected`, with a short engineering reason. `Attribution` points to the notice
+file or imported header block that preserves the required licence text.
+
+| Subsystem / upstream path | Licence verified | Decision | Attribution | Status |
+|---|---|---|---|---|
+| Editor shell / `editor/docks/editor_dock_manager.*` | Pending file-level audit | Pending | Pending | Researched |
+| Scene tree / `editor/docks/scene_tree_dock.*` | Pending | Pending | Pending | Researched |
+| Inspector / `editor/inspector/editor_inspector.*` | Pending | Pending | Pending | Researched |
+| FileSystem / `editor/docks/filesystem_dock.*` | Pending | Pending | Pending | Researched |
+| Output/Debugger / `editor/plugins/output_editor_plugin.*` | Pending | Pending | Pending | Not researched |
+
+Godot root sources are MIT, but `COPYRIGHT.txt`, per-file headers, and bundled third-party assets
+must be checked before any row becomes `reuse` or `translate`.
 
 ## Reference integrity and copy audit
 
@@ -106,8 +144,9 @@ Before adding external code, assets, fonts, audio, models, or documentation:
 1. **Identify the exact source.** Record URL, project, version/tag, commit, and file checksum.
 2. **Read the license.** Confirm permitted use, attribution, source-disclosure, and notice-file
    obligations; check the target file's own header because upstream licensing can be file-specific.
-3. **Prefer an original implementation.** Use the reference to understand behavior, not to rename
-   or mechanically translate source.
+3. **Choose and justify the integration path.** Direct reuse, FFI, or Rust translation; record the
+   engineering and licence reasoning in the decision table. Never rely on "it is Rust" as the only
+   reason to reject reuse.
 4. **Keep the boundary narrow.** Import only files needed for the feature and preserve their license
    headers.
 5. **Record provenance.** Add the source to this document and to third-party notices.

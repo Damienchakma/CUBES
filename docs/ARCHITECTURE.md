@@ -3,6 +3,16 @@
 CUBES is a Rust workspace. The editor, runtime, tools, and reusable engine systems are separate
 crates, but they share the same scene, project, renderer, and input formats.
 
+## Upstream reuse policy
+
+Godot 4.7.2 is a functional and architectural reference, and verified reuse of eligible upstream
+code is allowed. For each subsystem the reconstruction inspects the actual source, verifies the
+file-level licence and dependencies, then chooses direct C++ reuse, a C++/Rust FFI boundary, or a
+Rust translation. The decision is recorded in
+[UPSTREAM_CODE_TRACKING.md](UPSTREAM_CODE_TRACKING.md) with attribution; assets, fonts, icons and
+themes are audited separately. CUBES remains independent through its product identity, formats and
+overall architecture, not by refusing useful open-source implementations.
+
 ## Workspace boundaries
 
 | Crate/app | Responsibility |
