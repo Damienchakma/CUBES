@@ -69,6 +69,26 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   right-drag + W/A/S/D/Q/E with Shift for speed. Transform shortcuts yield while navigating.
 - Full suite passes at 144 tests.
 
+### 2026-11-29 — camera navigation and FileSystem resource model
+
+- **Camera navigation fixed and matched to Godot.** Right-drag orbit was dead code (it was gated on
+  a left-button drag flag), wheel-up zoomed out, middle-drag panned in world axes, and the fly keys
+  only worked while the right button was held. Now: right-drag orbits, middle-drag pans along the
+  camera axes, wheel-up zooms in, and hovering the viewport is enough to fly with W/A/S/D/Q/E
+  (Shift is faster). W/E/R tool shortcuts yield while the pointer is over the viewport, matching
+  Godot's viewport key priority. A right-handed camera basis (`forward`/`right`/`up`) is unit
+  tested, and navigation drags that leave the viewport keep working.
+- **FileSystem/asset resource model implemented as a Rust translation of Godot's design**
+  (`crates/vela-assets/src/filesystem.rs`): stable `uid://` identifiers derived from the path,
+  Godot-style `.import` sidecars (`[remap]`/`[deps]`/`[params]`), a directory cache persisted to
+  `.vela/filesystem_cache.json`, checksum/mtime diffing that reuses unchanged files, and real
+  dependency tracking — GLB and glTF containers report their external buffers and textures, and
+  JSON project files report the assets they mention.
+- **FileSystem dock rebuilt** on that database: folder tree with expand/collapse, filter, file
+  count, dependency counts, import status, `Rescan` (Ctrl+R), and double-click to add a model to
+  the scene. Imports refresh the database automatically.
+- Full suite passes at 153 tests; fmt, workspace check and Clippy `-D warnings` are clean.
+
 ## Next action
 
 1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so
@@ -78,8 +98,8 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
    gizmo drags and MCP mutations.
 3. Add a minimal 3D overlay pass so selection outlines, collider/nav/skeleton debug and 3D gizmos
    have a real render hook instead of 2D strokes.
-4. Then rebuild the FileSystem/asset resource model using the Godot cache/diff/dependency design as
-   a Rust translation, with attribution recorded.
+4. Finish the resource model: run real importers (texture/model import steps), write `.import`
+   sidecars on import, open scenes from the FileSystem dock and drag assets into the viewport.
 
 ## Validation checklist for every subsystem
 

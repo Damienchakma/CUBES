@@ -1,4 +1,4 @@
-use crate::commands::{self, CommandId, CommandRequest};
+use crate::commands::{self, CommandId, CommandOutcome, CommandRequest};
 use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
 use crate::properties;
 use crate::state::{
@@ -1372,39 +1372,150 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
-    design::search_field(ui, &mut state.asset_search, "Filter assets...");
+    ui.horizontal(|ui| {
+        design::search_field(ui, &mut state.asset_search, "Filter files...");
+        command_button(ui, state, CommandId::RescanAssetDatabase, "Rescan");
+    });
     ui.horizontal(|ui| {
         ui.label(RichText::new("Import").weak());
         ui.add(
             egui::TextEdit::singleline(&mut state.asset_import_path)
                 .hint_text("Path to file...")
-                .desired_width((ui.available_width() - 72.0).max(80.0)),
+                .desired_width((ui.available_width() - 160.0).max(80.0)),
         );
         command_button(ui, state, CommandId::ImportAsset, "Import");
     });
     design::separator(ui);
+    let Some(cache) = state.assets.clone() else {
+        design::empty_state(
+            ui,
+            "No project files",
+            "Open a project and press Rescan to list its files.",
+        );
+        return;
+    };
+    let query = state.asset_search.to_ascii_lowercase();
+    let file_count = cache.files().len();
     egui::ScrollArea::vertical().show(ui, |ui| {
-        let files = state.asset_files();
-        if files.is_empty() {
+        if file_count == 0 {
             design::empty_state(
                 ui,
-                "No assets yet",
+                "No project files",
                 "Drop a file into the editor or use Import to add one.",
             );
         }
-        let query = state.asset_search.to_ascii_lowercase();
-        for file in files {
-            let name = file.file_name().unwrap_or_default().to_string_lossy();
-            if !query.is_empty() && !name.to_ascii_lowercase().contains(&query) {
-                continue;
-            }
-            ui.horizontal(|ui| {
-                ui.label(asset_icon(&name));
-                ui.label(name);
-                ui.label(RichText::new(file.display().to_string()).weak().small());
+        let root = cache.directories.get("").cloned().unwrap_or_default();
+        draw_asset_directory(ui, state, &root, 0, &query);
+    });
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!("{file_count} files")).weak().small());
+        if let Some(selected) = state.selected_asset.as_ref() {
+            ui.label(RichText::new(selected.clone()).weak().small());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                command_button(ui, state, CommandId::OpenSelectedAsset, "Open");
             });
         }
     });
+}
+
+/// Draws one directory of the FileSystem dock and recurses into its children.
+fn draw_asset_directory(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    directory: &vela_assets::DirectoryCache,
+    depth: usize,
+    query: &str,
+) {
+    let mut directories = directory.dirs.values().collect::<Vec<_>>();
+    directories.sort_by(|a, b| a.path.cmp(&b.path));
+    for child in directories {
+        let child_path = child.path.clone();
+        let expanded = state.expanded_asset_dirs.contains(&child_path);
+        let has_match = !query.is_empty()
+            && (child_path.to_ascii_lowercase().contains(query)
+                || child
+                    .files
+                    .values()
+                    .any(|file| file.path.to_ascii_lowercase().contains(query)));
+        if query.is_empty() || has_match {
+            ui.horizontal(|ui| {
+                ui.add_space(depth as f32 * 12.0);
+                let arrow = if expanded { "v" } else { ">" };
+                if ui
+                    .small_button(arrow)
+                    .on_hover_text("Expand or collapse this folder")
+                    .clicked()
+                {
+                    state.toggle_asset_dir(&child_path);
+                }
+                ui.label(asset_icon("folder"));
+                ui.label(RichText::new(
+                    child_path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(child_path.as_str())
+                        .to_owned(),
+                ));
+            });
+        }
+        if expanded || !query.is_empty() {
+            draw_asset_directory(ui, state, child, depth + 1, query);
+        }
+    }
+
+    let mut files = directory.files.values().collect::<Vec<_>>();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    for file in files {
+        if !query.is_empty() && !file.path.to_ascii_lowercase().contains(query) {
+            continue;
+        }
+        let selected = state.selected_asset.as_deref() == Some(file.path.as_str());
+        let name = file
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(file.path.as_str())
+            .to_owned();
+        let response = ui
+            .horizontal(|ui| {
+                ui.add_space(depth as f32 * 12.0);
+                ui.label(asset_icon(&name));
+                ui.label(RichText::new(name.clone()));
+                if !file.dependencies.is_empty() {
+                    ui.label(
+                        RichText::new(format!("{} deps", file.dependencies.len()))
+                            .weak()
+                            .small(),
+                    );
+                }
+                if !file.import_valid {
+                    ui.label(RichText::new("not imported").weak().small());
+                }
+            })
+            .response;
+        if selected {
+            ui.painter().rect_filled(
+                response.rect,
+                2.0,
+                Color32::from_rgba_unmultiplied(84, 148, 255, 38),
+            );
+        }
+        if response.clicked() {
+            state.select_asset(&file.path);
+        }
+        if response.double_clicked() {
+            state.select_asset(&file.path);
+            let outcome = commands::execute(
+                CommandRequest::new(CommandId::OpenSelectedAsset),
+                state,
+                ui.ctx(),
+            );
+            if let CommandOutcome::Failed(message) = outcome {
+                state.log(LogLevel::Warning, message);
+            }
+        }
+    }
 }
 
 fn asset_icon(name: &str) -> &'static str {
@@ -1414,10 +1525,11 @@ fn asset_icon(name: &str) -> &'static str {
         .unwrap_or_default()
         .to_ascii_lowercase();
     match extension.as_str() {
-        "gltf" | "glb" | "obj" => "M",
-        "png" | "jpg" | "jpeg" | "webp" | "ktx2" => "T",
-        "wav" | "ogg" | "mp3" => "A",
-        "lua" => "S",
+        "gltf" | "glb" | "obj" | "fbx" => "M",
+        "png" | "jpg" | "jpeg" | "webp" | "ktx2" | "bmp" | "tga" => "T",
+        "wav" | "ogg" | "mp3" | "flac" => "A",
+        "lua" | "gd" | "rs" => "S",
+        "velascene" | "tscn" => "C",
         _ => "F",
     }
 }
@@ -1534,6 +1646,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         }
         if state.viewport_press_active()
             || state.gizmo_drag.is_some()
+            || state.viewport_navigation_active()
             || (!context.egui_wants_pointer_input() && pointer_in_viewport)
         {
             let (
@@ -1543,7 +1656,11 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 primary_released,
                 primary_down,
                 right_down,
+                right_pressed,
+                right_released,
                 middle_down,
+                middle_pressed,
+                middle_released,
             ) = context.input(|input| {
                 (
                     input.pointer.delta(),
@@ -1552,12 +1669,25 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     input.pointer.button_released(PointerButton::Primary),
                     input.pointer.button_down(PointerButton::Primary),
                     input.pointer.secondary_down(),
+                    input.pointer.button_pressed(PointerButton::Secondary),
+                    input.pointer.button_released(PointerButton::Secondary),
                     input.pointer.button_down(PointerButton::Middle),
+                    input.pointer.button_pressed(PointerButton::Middle),
+                    input.pointer.button_released(PointerButton::Middle),
                 )
             });
             let pointer = pointer
                 .or_else(|| state.viewport_pointer())
                 .unwrap_or_default();
+
+            // Right/middle presses inside the viewport claim the mouse for camera navigation so
+            // a drag that leaves the viewport keeps working instead of snapping back.
+            if (right_pressed || middle_pressed) && pointer_in_viewport {
+                state.begin_viewport_navigation();
+            }
+            if (right_released || middle_released) && !right_down && !middle_down {
+                state.end_viewport_navigation();
+            }
 
             if primary_pressed && state.gizmo_drag.is_none() {
                 state.begin_viewport_press(pointer);
@@ -1622,36 +1752,39 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     }
                 }
             } else {
-                // Godot-style navigation: right-drag orbits, middle-drag pans, wheel zooms.
-                if (right_down || primary_down) && state.viewport_dragging() {
-                    state
-                        .camera
-                        .orbit(delta.x * 0.008, delta.y * 0.008, -delta.y * 0.01);
+                // Godot-style navigation: right-drag orbits, middle-drag pans, wheel zooms in.
+                if right_down {
+                    state.camera.orbit(delta.x * 0.008, delta.y * 0.008, 0.0);
+                }
+                if middle_down {
+                    let mut target = state.camera_target;
+                    state.camera.pan(&mut target, delta.x, delta.y);
+                    state.camera_target = target;
                 }
                 if zoom.abs() > 0.001 {
                     state.camera.zoom(zoom);
                 }
-                if middle_down {
-                    state.camera_target.x -= delta.x * 0.02;
-                    state.camera_target.y += delta.y * 0.02;
-                }
-                if right_down && !context.egui_wants_keyboard_input() {
-                    let (forward, right, up, fast) = context.input(|input| {
-                        (
-                            (input.key_down(Key::W) as i32 - input.key_down(Key::S) as i32) as f32,
-                            (input.key_down(Key::D) as i32 - input.key_down(Key::A) as i32) as f32,
-                            (input.key_down(Key::E) as i32 - input.key_down(Key::Q) as i32) as f32,
-                            input.modifiers.shift,
-                        )
-                    });
-                    if forward != 0.0 || right != 0.0 || up != 0.0 {
-                        let mut target = state.camera_target;
-                        state
-                            .camera
-                            .fly(&mut target, forward, right, up, frame_dt, fast);
-                        state.camera_target = target;
-                    }
-                }
+            }
+        }
+
+        // Godot-style fly keys: hovering the viewport is enough, no mouse button required.
+        // They stay out of the way while a text field owns the keyboard or a gizmo is dragging.
+        if pointer_in_viewport && state.gizmo_drag.is_none() && !context.egui_wants_keyboard_input()
+        {
+            let (forward, right, up, fast) = context.input(|input| {
+                (
+                    (input.key_down(Key::W) as i32 - input.key_down(Key::S) as i32) as f32,
+                    (input.key_down(Key::D) as i32 - input.key_down(Key::A) as i32) as f32,
+                    (input.key_down(Key::E) as i32 - input.key_down(Key::Q) as i32) as f32,
+                    input.modifiers.shift,
+                )
+            });
+            if forward != 0.0 || right != 0.0 || up != 0.0 {
+                let mut target = state.camera_target;
+                state
+                    .camera
+                    .fly(&mut target, forward, right, up, frame_dt, fast);
+                state.camera_target = target;
             }
         }
 

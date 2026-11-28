@@ -46,10 +46,11 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
 - In the Light inspector, disable `Cast shadows` for a directional light when needed.
 - In the Camera inspector, choose Fixed or First person controller behaviour.
 - Use Add in the hierarchy to create an empty object, cube, plane, camera, or light.
-- Right-drag in the viewport to orbit, middle-drag to pan, and scroll to zoom. Hold the right mouse
-  button and use W/S to move forward/back, A/D to strafe, Q/E for down/up, and Shift to move faster.
-  `F` focuses the primary selection,
-  `Delete` removes the whole selection, and `F6`/`F8` start and stop the play preview.
+- Right-drag in the viewport to orbit, middle-drag to pan, and scroll (wheel up) to zoom in. Hover the
+  viewport and use W/S to move forward/back, A/D to strafe, Q/E for down/up, and Shift to move
+  faster — no mouse button has to be held. While the pointer is over the viewport, W/E/R do not
+  switch transform tools, matching Godot; use the toolbar to change tools. `F` focuses the primary
+  selection, `Delete` removes the whole selection, and `F6`/`F8` start and stop the play preview.
 - Press Ctrl+K (Command+K on macOS) to open the searchable command palette. Search matches command
   titles, categories, and stable command IDs; whitespace-separated terms are combined and every term
   must match. Use the arrow keys to choose, Enter to run, and Escape to dismiss. The palette remains
@@ -126,6 +127,13 @@ press Import. Supported extensions are `png`, `jpg`, `jpeg`, `webp`, `ktx2`, `gl
 repeated name gets a numeric suffix instead of overwriting the existing asset. Dropped `.glb` and
 `.gltf` files also create a selected scene entity; other supported assets only appear in the Assets
 browser. Unsupported drops are reported in the Console.
+
+The Assets tab is a project FileSystem: it lists the project tree with expandable folders, a
+filter, dependency counts and import status, and it is backed by a cached scan of the project
+(`Rescan`, or Ctrl+R, refreshes it). Every file has a stable `uid://` identifier, and the scan
+records the assets each file depends on — a GLB reports the buffers and textures it uses, so a
+changed texture is visible as a dependency change. Double-click a `.glb`/`.gltf` entry to add it to
+the scene, or select it and press `Open`.
 
 For `gltf` and `glb`, the first mesh primitive is loaded to the GPU and rendered. Importing a model
 while an object is selected assigns the new asset to that object's Mesh component. You can also type

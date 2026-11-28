@@ -232,8 +232,9 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline passed all four commands with 144 tests after the GLB texture and
-viewport navigation fixes. Re-run and record the new result before each commit.
+The last fully recorded baseline passed all four commands with 153 tests after the Godot-style
+camera navigation fix and the FileSystem/asset resource model. Re-run and record the new result
+before each commit.
 
 Useful focused probes:
 

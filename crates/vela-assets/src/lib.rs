@@ -3,6 +3,12 @@
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 
+pub mod filesystem;
+
+pub use filesystem::{
+    AssetUid, DirectoryCache, FileCache, FileSystemCache, ImportRecord, ScanChanges,
+};
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedAsset {
@@ -36,6 +42,29 @@ pub enum AssetError {
     Image(String),
     #[error("glTF import failed: {0}")]
     Gltf(String),
+    #[error("asset cache error: {0}")]
+    Cache(String),
+}
+
+/// Writes a file through a temporary file in the same directory, then renames it into place.
+///
+/// This keeps readers from observing a half-written file when the editor refreshes the project
+/// filesystem cache.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AssetError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "asset".to_owned());
+    let temporary = path.with_file_name(format!(".{file_name}.tmp"));
+    std::fs::write(&temporary, bytes)?;
+    if path.exists() {
+        std::fs::remove_file(path)?;
+    }
+    std::fs::rename(&temporary, path)?;
+    Ok(())
 }
 
 pub fn import_asset(source: &Path) -> Result<ImportedAsset, AssetError> {

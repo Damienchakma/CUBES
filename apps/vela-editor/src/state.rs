@@ -159,6 +159,17 @@ impl Default for EditorCamera {
     }
 }
 
+/// Orthonormal camera directions used by viewport fly and pan navigation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraBasis {
+    /// Unit vector the camera looks along, from the camera towards the orbit target.
+    pub forward: Vec3,
+    /// Unit vector pointing to the camera's right.
+    pub right: Vec3,
+    /// Unit vector pointing to the camera's up.
+    pub up: Vec3,
+}
+
 impl EditorCamera {
     pub fn orbit(&mut self, delta_yaw: f32, delta_pitch: f32, delta_distance: f32) {
         let Self::Orbit {
@@ -171,8 +182,27 @@ impl EditorCamera {
         *distance = (*distance + delta_distance).clamp(0.5, 100.0);
     }
 
-    /// Moves the orbit target along the camera's horizontal forward/right axes and world up.
-    /// Used by right-button + WASD viewport navigation.
+    /// Camera directions in world space.
+    ///
+    /// The orbit camera sits at `target + offset`, so `forward` points from the camera back at
+    /// the target. `right` and `up` complete a right-handed basis, matching the renderer.
+    pub fn basis(&self) -> CameraBasis {
+        let Self::Orbit { yaw, pitch, .. } = self;
+        let offset = Vec3::new(
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
+        );
+        let forward = -offset.normalize();
+        let right = forward.cross(Vec3::Y).normalize();
+        let up = right.cross(forward).normalize();
+        CameraBasis { forward, right, up }
+    }
+
+    /// Moves the camera rig (camera and orbit target together) along the view directions.
+    ///
+    /// This mirrors Godot's viewport fly keys: `W`/`S` move along the view direction including
+    /// pitch, `A`/`D` strafe along the camera's right axis, and `Q`/`E` move along world up.
     pub fn fly(
         &mut self,
         target: &mut Vec3,
@@ -182,19 +212,37 @@ impl EditorCamera {
         delta_seconds: f32,
         fast: bool,
     ) {
-        let Self::Orbit { yaw, distance, .. } = self;
-        let speed = (*distance * 0.8 + 0.5) * delta_seconds * if fast { 3.0 } else { 1.0 };
-        let forward_vector = Vec3::new(-yaw.cos(), 0.0, -yaw.sin());
-        let right_vector = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
-        *target += (forward_vector * forward + right_vector * right + Vec3::Y * up) * speed;
+        let basis = self.basis();
+        let speed = self.fly_speed() * delta_seconds * if fast { 4.0 } else { 1.0 };
+        *target += (basis.forward * forward + basis.right * right + Vec3::Y * up) * speed;
     }
 
+    /// Pans the orbit target along the camera's right/up axes, like Godot's middle-drag pan.
+    pub fn pan(&mut self, target: &mut Vec3, delta_x: f32, delta_y: f32) {
+        let basis = self.basis();
+        let scale = self.pan_scale();
+        *target += basis.right * (-delta_x * scale) + basis.up * (delta_y * scale);
+    }
+
+    /// Zooms towards the orbit target. Positive `delta` zooms in, matching a wheel-up gesture.
     pub fn zoom(&mut self, delta: f32) {
-        let scale = (1.0 + delta * 0.15).clamp(0.5, 2.0);
+        let scale = (1.0 - delta * 0.15).clamp(0.5, 2.0);
         let current_distance = match self {
             Self::Orbit { distance, .. } => *distance,
         };
         self.orbit(0.0, 0.0, current_distance * (scale - 1.0));
+    }
+
+    fn fly_speed(&self) -> f32 {
+        match self {
+            Self::Orbit { distance, .. } => 4.0 + distance * 0.25,
+        }
+    }
+
+    fn pan_scale(&self) -> f32 {
+        match self {
+            Self::Orbit { distance, .. } => distance * 0.0018 + 0.01,
+        }
     }
 
     pub fn position(&self, target: Vec3) -> Vec3 {
@@ -321,6 +369,12 @@ pub struct EditorState {
     pub input_validation: Option<String>,
     pub asset_search: String,
     pub asset_import_path: String,
+    /// Scanned project filesystem, following Godot's editor file system cache design.
+    pub assets: Option<vela_assets::FileSystemCache>,
+    /// Project-relative path of the asset selected in the FileSystem dock.
+    pub selected_asset: Option<String>,
+    /// Expanded directories in the FileSystem dock.
+    pub expanded_asset_dirs: BTreeSet<String>,
     pub logs: Vec<LogEntry>,
     pub dirty: bool,
     pub dark_theme: bool,
@@ -354,6 +408,8 @@ pub struct EditorState {
     viewport_press_origin: Option<egui::Pos2>,
     viewport_last_pointer: Option<egui::Pos2>,
     viewport_dragging: bool,
+    /// True while the viewport owns the mouse for camera navigation (right or middle drag).
+    viewport_navigation: bool,
     environment_edit_active: bool,
     environment_edit_checkpointed: bool,
 }
@@ -421,6 +477,9 @@ impl Default for EditorState {
             input_validation: None,
             asset_search: String::new(),
             asset_import_path: String::new(),
+            assets: None,
+            selected_asset: None,
+            expanded_asset_dirs: BTreeSet::new(),
             logs: Vec::new(),
             dirty: false,
             dark_theme: true,
@@ -455,6 +514,7 @@ impl Default for EditorState {
             viewport_press_origin: None,
             viewport_last_pointer: None,
             viewport_dragging: false,
+            viewport_navigation: false,
             environment_edit_active: false,
             environment_edit_checkpointed: false,
         }
@@ -998,8 +1058,18 @@ impl EditorState {
         self.viewport_last_pointer
     }
 
-    pub fn viewport_dragging(&self) -> bool {
-        self.viewport_dragging
+    /// Claims the mouse for camera navigation after a right/middle press inside the viewport.
+    pub fn begin_viewport_navigation(&mut self) {
+        self.viewport_navigation = true;
+    }
+
+    /// Releases the mouse back to the editor once the navigation button is released.
+    pub fn end_viewport_navigation(&mut self) {
+        self.viewport_navigation = false;
+    }
+
+    pub fn viewport_navigation_active(&self) -> bool {
+        self.viewport_navigation
     }
 
     pub fn update_viewport_pointer(&mut self, pointer: egui::Pos2) -> bool {
@@ -1257,6 +1327,12 @@ impl EditorState {
         self.environment_edit_checkpointed = false;
         self.remember_project(path);
         self.log(LogLevel::Info, "Project opened");
+        if let Err(error) = self.refresh_asset_database() {
+            self.log(
+                LogLevel::Warning,
+                format!("Project files could not be scanned: {error}"),
+            );
+        }
         Ok(())
     }
 
@@ -1283,6 +1359,12 @@ impl EditorState {
         self.environment_edit_checkpointed = false;
         self.remember_project(path);
         self.log(LogLevel::Info, format!("Created project '{name}'"));
+        if let Err(error) = self.refresh_asset_database() {
+            self.log(
+                LogLevel::Warning,
+                format!("Project files could not be scanned: {error}"),
+            );
+        }
         Ok(())
     }
 
@@ -2357,6 +2439,12 @@ impl EditorState {
                 asset.kind, asset.checksum
             ),
         );
+        if let Err(error) = self.refresh_asset_database() {
+            self.log(
+                LogLevel::Warning,
+                format!("Project files could not be rescanned: {error}"),
+            );
+        }
         Ok((asset, relative))
     }
 
@@ -2478,14 +2566,68 @@ impl EditorState {
         );
     }
 
-    pub fn asset_files(&self) -> Vec<PathBuf> {
-        let Some(project) = &self.project else {
-            return Vec::new();
+    /// Rescans the project filesystem and stores the result in the editor cache.
+    ///
+    /// The scan reuses checksums for unchanged files, reports what changed since the previous
+    /// scan and keeps the cache in the project's `.vela` directory.
+    pub fn refresh_asset_database(&mut self) -> Result<String, String> {
+        let Some(project) = self.project.as_ref() else {
+            return Err("open a project before scanning project files".to_owned());
         };
-        let mut files = Vec::new();
-        collect_files(&project.paths().assets_dir(), &mut files, 0);
-        files.sort();
-        files
+        let root = project.paths().root().to_path_buf();
+        let cache_path = project.paths().cache_dir().join("filesystem_cache.json");
+        let previous = vela_assets::FileSystemCache::load_from(&cache_path);
+        let cache = vela_assets::FileSystemCache::scan(&root, previous.as_ref())
+            .map_err(|error| error.to_string())?;
+        let changes = previous
+            .as_ref()
+            .map(|previous| cache.diff(previous))
+            .unwrap_or_default();
+        cache
+            .save_to(&cache_path)
+            .map_err(|error| error.to_string())?;
+        let file_count = cache.files().len();
+        self.assets = Some(cache);
+        Ok(format!(
+            "Scanned {file_count} project files ({} added, {} changed, {} removed)",
+            changes.added.len(),
+            changes.modified.len(),
+            changes.removed.len()
+        ))
+    }
+
+    /// Selects an asset in the FileSystem dock.
+    pub fn select_asset(&mut self, path: &str) {
+        self.selected_asset = Some(path.to_owned());
+    }
+
+    /// Toggles a directory in the FileSystem dock.
+    pub fn toggle_asset_dir(&mut self, path: &str) {
+        if !self.expanded_asset_dirs.remove(path) {
+            self.expanded_asset_dirs.insert(path.to_owned());
+        }
+    }
+
+    /// Opens the selected asset: models are added to the scene, scenes are loaded.
+    pub fn open_selected_asset(&mut self) -> Result<String, String> {
+        let Some(path) = self.selected_asset.clone() else {
+            return Err("select an asset first".to_owned());
+        };
+        let extension = Path::new(&path)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match extension.as_str() {
+            "glb" | "gltf" => {
+                self.add_dropped_model(&path);
+                Ok(format!("Added '{path}' to the scene"))
+            }
+            "velascene" | "tscn" => Err(format!(
+                "Opening scenes from the FileSystem dock is not wired up yet: '{path}'"
+            )),
+            _ => Err(format!("'{path}' cannot be opened directly")),
+        }
     }
 }
 
@@ -2709,23 +2851,6 @@ fn mark_welcome_seen() {
     }
 }
 
-fn collect_files(path: &Path, output: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 8 || output.len() >= 2_000 {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_files(&path, output, depth + 1);
-        } else {
-            output.push(path);
-        }
-    }
-}
-
 fn translation_array(value: Vec3) -> [f32; 3] {
     [value.x, value.y, value.z]
 }
@@ -2739,25 +2864,67 @@ mod tests {
     use super::*;
 
     #[test]
-    fn viewport_fly_moves_along_camera_axes() {
+    fn viewport_fly_moves_along_the_camera_view_directions() {
         let mut camera = EditorCamera::Orbit {
             yaw: 0.0,
             pitch: 0.4,
             distance: 10.0,
         };
-        let mut target = Vec3::ZERO;
-        camera.fly(&mut target, 1.0, 0.0, 0.0, 0.1, false);
-        assert!(target.x < 0.0);
-        assert_eq!(target.z, 0.0);
-        let forward = target;
+        let basis = camera.basis();
+
+        let mut forward_target = Vec3::ZERO;
+        camera.fly(&mut forward_target, 1.0, 0.0, 0.0, 0.1, false);
+        assert!(forward_target.dot(basis.forward) > 0.0);
+        assert!(forward_target.x < 0.0);
+
+        let mut right_target = Vec3::ZERO;
+        camera.fly(&mut right_target, 0.0, 1.0, 0.0, 0.1, false);
+        assert!(right_target.dot(basis.right) > 0.0);
+
+        let mut up_target = Vec3::ZERO;
+        camera.fly(&mut up_target, 0.0, 0.0, 1.0, 0.1, false);
+        assert!(up_target.y > 0.0);
+
+        let mut slow_target = Vec3::ZERO;
+        let mut fast_target = Vec3::ZERO;
+        camera.fly(&mut slow_target, 1.0, 0.0, 0.0, 0.1, false);
+        camera.fly(&mut fast_target, 1.0, 0.0, 0.0, 0.1, true);
+        assert!(fast_target.length() > slow_target.length());
+    }
+
+    #[test]
+    fn camera_basis_is_orthonormal_and_right_handed() {
+        let camera = EditorCamera::Orbit {
+            yaw: 0.72,
+            pitch: 0.48,
+            distance: 10.0,
+        };
+        let basis = camera.basis();
+        assert!((basis.forward.length() - 1.0).abs() < 1e-5);
+        assert!((basis.right.length() - 1.0).abs() < 1e-5);
+        assert!((basis.up.length() - 1.0).abs() < 1e-5);
+        assert!(basis.forward.dot(basis.right).abs() < 1e-5);
+        assert!(basis.forward.dot(basis.up).abs() < 1e-5);
+        assert!(basis.right.dot(basis.up).abs() < 1e-5);
+        assert!((basis.right.cross(basis.forward).dot(basis.up) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn viewport_pan_moves_along_the_camera_right_and_up_axes() {
+        let mut camera = EditorCamera::Orbit {
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 10.0,
+        };
+        let basis = camera.basis();
 
         let mut target = Vec3::ZERO;
-        camera.fly(&mut target, 0.0, 1.0, 0.0, 0.1, false);
-        assert!(target.z < 0.0);
+        camera.pan(&mut target, 10.0, 0.0);
+        assert!(target.dot(basis.right) < 0.0);
 
         let mut target = Vec3::ZERO;
-        camera.fly(&mut target, 1.0, 0.0, 0.0, 0.1, true);
-        assert!(target.x < forward.x);
+        camera.pan(&mut target, 0.0, 10.0);
+        assert!(target.dot(basis.up) > 0.0);
     }
 
     #[test]
@@ -3174,11 +3341,12 @@ mod tests {
         let mut camera = EditorCamera::default();
         let EditorCamera::Orbit { distance, .. } = camera;
         let before = distance;
-        camera.zoom(-1.0);
+        // Wheel up (positive scroll delta) zooms in, wheel down zooms out.
+        camera.zoom(1.0);
         let EditorCamera::Orbit { distance, .. } = camera;
         assert!(distance < before);
         let zoomed_in = distance;
-        camera.zoom(1.0);
+        camera.zoom(-1.0);
         let EditorCamera::Orbit { distance, .. } = camera;
         assert!(distance > zoomed_in);
     }
@@ -3428,6 +3596,57 @@ mod tests {
     }
 
     #[test]
+    fn project_file_scan_lists_assets_and_reports_changes() {
+        let (root, mut state) = open_drop_test_project("scan");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(root.join("assets/logo.png"), b"png").unwrap();
+
+        let summary = state.refresh_asset_database().unwrap();
+        assert!(summary.contains("project files"));
+
+        let cache = state
+            .assets
+            .as_ref()
+            .expect("scan should fill the database");
+        let paths = cache
+            .files()
+            .iter()
+            .map(|file| file.path.clone())
+            .collect::<Vec<_>>();
+        assert!(paths.iter().any(|path| path.ends_with("logo.png")));
+
+        // A second scan reports no changes and a new file is reported as added.
+        let summary = state.refresh_asset_database().unwrap();
+        assert!(summary.contains("0 added"));
+        std::fs::write(root.join("assets/second.png"), b"png2").unwrap();
+        let summary = state.refresh_asset_database().unwrap();
+        assert!(summary.contains("1 added"));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn opening_a_selected_model_adds_it_to_the_scene() {
+        let (root, mut state) = open_drop_test_project("open-asset");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(root.join("assets/robot.glb"), b"glb").unwrap();
+        state.refresh_asset_database().unwrap();
+        let before = state.scene.entities.len();
+
+        state.select_asset("assets/robot.glb");
+        state.open_selected_asset().unwrap();
+
+        assert_eq!(state.scene.entities.len(), before + 1);
+        let id = state.selected.expect("the model should be selected");
+        assert!(matches!(
+            state.scene.entity(id).unwrap().components.get(&ComponentKind::Mesh),
+            Some(Component::Mesh(mesh)) if mesh.asset.as_deref() == Some("assets/robot.glb")
+        ));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn dropping_a_model_imports_it_and_adds_a_selected_scene_entity() {
         let (root, mut state) = open_drop_test_project("model");
         let incoming = root.join("incoming");
@@ -3487,7 +3706,18 @@ mod tests {
         state.drop_files(&[source]);
 
         assert_eq!(state.scene.entities.len(), before);
-        assert!(state.asset_files().is_empty());
+        let tracked = state
+            .assets
+            .as_ref()
+            .map(|cache| {
+                cache
+                    .files()
+                    .iter()
+                    .map(|file| file.path.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        assert!(!tracked.iter().any(|path| path.contains("notes.txt")));
         assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Console);
         assert!(
             state
@@ -3532,13 +3762,18 @@ mod tests {
         state.drop_files(&[source]);
 
         let names = state
-            .asset_files()
-            .iter()
-            .filter_map(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect::<Vec<_>>();
-        assert!(names.contains(&"robot.glb".to_owned()));
-        assert!(names.contains(&"robot (2).glb".to_owned()));
+            .assets
+            .as_ref()
+            .map(|cache| {
+                cache
+                    .files()
+                    .iter()
+                    .map(|file| file.path.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        assert!(names.iter().any(|path| path.ends_with("robot.glb")));
+        assert!(names.iter().any(|path| path.ends_with("robot (2).glb")));
         assert_eq!(
             std::fs::read(root.join("assets/robot.glb")).unwrap(),
             b"first"

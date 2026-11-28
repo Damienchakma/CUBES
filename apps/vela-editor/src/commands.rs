@@ -18,6 +18,8 @@ pub enum CommandId {
     OpenSettings,
     CloseEditor,
     ImportAsset,
+    RescanAssetDatabase,
+    OpenSelectedAsset,
     Undo,
     Redo,
     DuplicateSelected,
@@ -65,6 +67,8 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::OpenSettings,
     CommandId::CloseEditor,
     CommandId::ImportAsset,
+    CommandId::RescanAssetDatabase,
+    CommandId::OpenSelectedAsset,
     CommandId::Undo,
     CommandId::Redo,
     CommandId::DuplicateSelected,
@@ -112,6 +116,8 @@ impl CommandId {
             Self::OpenSettings => "file.open_settings",
             Self::CloseEditor => "file.close_editor",
             Self::ImportAsset => "assets.import",
+            Self::RescanAssetDatabase => "assets.rescan",
+            Self::OpenSelectedAsset => "assets.open_selected",
             Self::Undo => "edit.undo",
             Self::Redo => "edit.redo",
             Self::DuplicateSelected => "edit.duplicate_selected",
@@ -244,6 +250,10 @@ const SCALE_TOOL_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::R),
     allow_in_text_input: false,
 };
+const RESCAN_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::R),
+    allow_in_text_input: false,
+};
 const PLAY_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::F6),
     allow_in_text_input: false,
@@ -317,6 +327,22 @@ pub static COMMANDS: &[CommandSpec] = &[
         shortcuts: &[],
         show_in_palette: true,
         is_enabled: asset_import_enabled,
+    },
+    CommandSpec {
+        id: CommandId::RescanAssetDatabase,
+        title: "Rescan Project Files",
+        category: CommandCategory::Assets,
+        shortcuts: &[RESCAN_SHORTCUT],
+        show_in_palette: true,
+        is_enabled: project_save_enabled,
+    },
+    CommandSpec {
+        id: CommandId::OpenSelectedAsset,
+        title: "Open Selected Asset",
+        category: CommandCategory::Assets,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: asset_selection_enabled,
     },
     CommandSpec {
         id: CommandId::Undo,
@@ -688,6 +714,20 @@ pub fn execute(
                 Err(error) => CommandOutcome::Failed(error.to_string()),
             }
         }
+        CommandId::RescanAssetDatabase => match state.refresh_asset_database() {
+            Ok(summary) => {
+                state.log(LogLevel::Info, summary);
+                CommandOutcome::Executed
+            }
+            Err(error) => CommandOutcome::Failed(error.to_string()),
+        },
+        CommandId::OpenSelectedAsset => match state.open_selected_asset() {
+            Ok(message) => {
+                state.log(LogLevel::Info, message);
+                CommandOutcome::Executed
+            }
+            Err(error) => CommandOutcome::Failed(error.to_string()),
+        },
         CommandId::Undo => {
             if state.undo() {
                 CommandOutcome::Executed
@@ -878,10 +918,19 @@ pub fn handle_shortcuts(context: &Context, state: &mut EditorState) -> bool {
         return false;
     }
     let wants_keyboard_input = context.egui_wants_keyboard_input();
-    let navigating_viewport = context.input(|input| input.pointer.secondary_down());
+    // Godot gives the 3D viewport priority while the mouse hovers it: W/A/S/D/Q/E fly the
+    // camera, so the W/E/R transform-tool shortcuts yield until the pointer leaves the
+    // viewport. The toolbar buttons remain available for switching tools.
+    let viewport_has_pointer = context
+        .input(|input| input.pointer.latest_pos())
+        .is_some_and(|p| {
+            p.x >= state.viewport_rect.min.x
+                && p.x <= state.viewport_rect.max.x
+                && p.y >= state.viewport_rect.min.y
+                && p.y <= state.viewport_rect.max.y
+        });
     for command in COMMANDS {
-        // W/E/R are also viewport fly keys while right-dragging.
-        if navigating_viewport
+        if viewport_has_pointer
             && matches!(
                 command.id,
                 CommandId::TransformMove | CommandId::TransformRotate | CommandId::TransformScale
@@ -940,6 +989,10 @@ fn project_save_enabled(state: &EditorState) -> bool {
 
 fn asset_import_enabled(state: &EditorState) -> bool {
     editing_enabled(state) && state.project.is_some() && !state.asset_import_path.trim().is_empty()
+}
+
+fn asset_selection_enabled(state: &EditorState) -> bool {
+    editing_enabled(state) && state.selected_asset.is_some()
 }
 
 fn undo_enabled(state: &EditorState) -> bool {
@@ -1007,6 +1060,8 @@ mod tests {
             "file.open_settings",
             "file.close_editor",
             "assets.import",
+            "assets.rescan",
+            "assets.open_selected",
             "edit.undo",
             "edit.redo",
             "edit.duplicate_selected",

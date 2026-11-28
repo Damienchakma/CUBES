@@ -7,6 +7,16 @@ milestone validation rather than a stable release.
 
 ### Added
 
+- Godot-style project resource model in `vela-assets`: stable `uid://` identifiers, `.import`
+  sidecars using Godot's `[remap]`/`[deps]`/`[params]` layout, a directory cache persisted to
+  `.vela/filesystem_cache.json`, checksum/mtime diffing that reuses unchanged files, and real
+  dependency tracking for GLB/glTF buffers and textures.
+- FileSystem dock rebuilt on that database: expandable folder tree, filter, file count, dependency
+  counts, import status, `Rescan` (Ctrl+R), and double-click to add a model to the scene. Imports
+  and project opens refresh the database automatically.
+- Right-handed camera basis (`forward`/`right`/`up`) driving viewport navigation, with unit tests
+  for fly, pan and zoom directions.
+
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.
 - Searchable Ctrl/Cmd+K command palette that remains available in play mode while project-mutating
@@ -100,9 +110,12 @@ milestone validation rather than a stable release.
 - glTF/GLB base-colour textures now resolve through the texture's `source` image instead of using
   the texture index against the image list. Models whose texture and image indices differed loaded
   without textures; a regression test now covers that case.
-- The 3D viewport supports Godot-style navigation: right-drag orbits, middle-drag pans, wheel zooms,
-  and holding right mouse with W/A/S/D (Q/E vertical, Shift faster) flies the camera. W/E/R transform
-  shortcuts are suppressed while navigating so they do not fight the fly keys.
+- The 3D viewport now uses Godot's navigation scheme: right-drag orbits (the old code gated
+  orbiting on a left-button drag flag, so right-drag did nothing), middle-drag pans along the
+  camera's own axes, wheel-up zooms in (it used to zoom out), and hovering the viewport is enough to
+  fly with W/A/S/D (Q/E vertical, Shift faster) — no mouse button has to be held. W/E/R transform
+  shortcuts yield while the pointer is over the viewport, and navigation drags that leave the
+  viewport keep working.
 - The editor scene pass now uses wgpu's top-left viewport origin instead of an OpenGL-style
   bottom-origin calculation. This removes the black band above the 3D viewport and aligns the
   rendered scene with the egui viewport rectangle.
@@ -208,7 +221,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 144 tests.
+- `cargo test --workspace --no-fail-fast` passed with 153 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in
