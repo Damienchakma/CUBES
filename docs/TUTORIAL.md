@@ -71,7 +71,9 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
   rendering is always labelled.
 - Ctrl+1/2/3 switch the Assets, Console (Output), and Profiler bottom tabs. The Output shows UTC
   timestamps and type filters with counts, supports search and Clear, and collapses repeated
-  messages. The profiler draws a rolling frame-time graph. The profiler reports actual FPS, frame time,
+  messages. The profiler draws a rolling frame-time graph and reports per-frame UI, 3D render and
+  overlay CPU times. Use a release build for normal work: an unoptimized debug build can drop from
+  180 to ~48 FPS when the inspector fills with properties. The profiler reports actual FPS, frame time,
   draw calls, triangles, instances, and graphics adapter. Hierarchy/inspector widths, bottom height,
   active tabs, and panel visibility are stored per user and restored on the next editor start.
 - The editor uses one shared visual language across the toolbar, hierarchy, inspector, bottom panel,

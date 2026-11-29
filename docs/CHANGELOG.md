@@ -38,6 +38,7 @@ milestone validation rather than a stable release.
   `get_entity`, `get_world`, `set_entity`, `set_world` and `validate`. Inspector modified/revert now
   call these hooks instead of duplicated per-component matches in editor state, and asset text
   fields reject absolute or `..` paths inline.
+- Profiler now reports per-frame UI, 3D render and overlay CPU times alongside the frame-time graph.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.
@@ -129,6 +130,8 @@ milestone validation rather than a stable release.
 
 ### Fixed
 
+- The 3D overlay no longer rewrites its vertex buffer every frame when the selection is unchanged.
+- Debug-only `CUBES_SELECT` preselection now survives opening the startup project.
 - glTF/GLB base-colour textures now resolve through the texture's `source` image instead of using
   the texture index against the image list. Models whose texture and image indices differed loaded
   without textures; a regression test now covers that case.

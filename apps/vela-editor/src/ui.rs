@@ -1674,6 +1674,15 @@ fn profiler(ui: &mut Ui, state: &EditorState) {
             ui.strong("Frame time");
             ui.label(format!("{:.2} ms", stats.frame_time_milliseconds));
             ui.end_row();
+            ui.strong("UI CPU time");
+            ui.label(format!("{:.2} ms", stats.ui_time_milliseconds));
+            ui.end_row();
+            ui.strong("3D render CPU time");
+            ui.label(format!("{:.2} ms", stats.render_time_milliseconds));
+            ui.end_row();
+            ui.strong("Overlay CPU time");
+            ui.label(format!("{:.2} ms", stats.overlay_time_milliseconds));
+            ui.end_row();
             ui.strong("Draw calls");
             ui.label(stats.draw_calls.to_string());
             ui.end_row();

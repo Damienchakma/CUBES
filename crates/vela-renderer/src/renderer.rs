@@ -119,6 +119,8 @@ pub struct SceneRenderer {
     overlay_buffer: wgpu::Buffer,
     overlay_capacity: usize,
     overlay_vertex_count: usize,
+    /// Last uploaded lines; unchanged selections skip the per-frame GPU write entirely.
+    overlay_uploaded: Vec<OverlayLine>,
     meshes: HashMap<MeshKey, MeshGpu>,
     grid: MeshGpu,
 }
@@ -603,6 +605,7 @@ impl SceneRenderer {
             overlay_buffer,
             overlay_capacity,
             overlay_vertex_count: 0,
+            overlay_uploaded: Vec::new(),
             meshes,
             grid,
         }
@@ -615,6 +618,11 @@ impl SceneRenderer {
         queue: &wgpu::Queue,
         lines: &[OverlayLine],
     ) {
+        if lines == self.overlay_uploaded {
+            return;
+        }
+        self.overlay_uploaded.clear();
+        self.overlay_uploaded.extend_from_slice(lines);
         let required_vertices = lines.len() * 2;
         if required_vertices > self.overlay_capacity {
             self.overlay_capacity = required_vertices.next_power_of_two();

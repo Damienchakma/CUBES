@@ -286,6 +286,12 @@ pub enum LogLevel {
 pub struct PerformanceStats {
     pub frames_per_second: f32,
     pub frame_time_milliseconds: f32,
+    /// CPU time spent building the egui interface (including the inspector) this frame.
+    pub ui_time_milliseconds: f32,
+    /// CPU time spent recording the 3D scene render pass this frame.
+    pub render_time_milliseconds: f32,
+    /// CPU time spent building and uploading the 3D overlay this frame.
+    pub overlay_time_milliseconds: f32,
     pub draw_calls: u32,
     pub shadow_draw_calls: u32,
     pub triangles: u32,
@@ -1386,6 +1392,16 @@ impl EditorState {
         self.project = Some(project);
         self.scene = scene;
         self.clear_selection();
+        // The debug-only CUBES_SELECT preselection must survive loading the startup project.
+        if let Some(id) = std::env::var("CUBES_SELECT")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(EntityId)
+            && self.scene.entity(id).is_ok()
+        {
+            self.selected = Some(id);
+            self.selected_ids.insert(id);
+        }
         self.dirty = false;
         self.undo_stack.clear();
         self.redo_stack.clear();

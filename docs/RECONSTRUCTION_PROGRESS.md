@@ -122,6 +122,17 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   Asset path fields reject absolute and `..` paths inline.
 - Full suite passes at 163 tests.
 
+### 2026-11-29 — selection FPS investigation
+
+- A reported 180 → 48 FPS drop on selection was reproduced in the **debug** build (61 MB binary,
+  unoptimized egui/inspector code). The **release** build stays at 180 FPS / 5.56 ms with Player
+  Cube selected and the overlay visible: UI 0.28 ms, 3D render 0.09 ms, overlay 0.00 ms after
+  caching, 5 draw calls. This was not a renderer regression.
+- The overlay now skips the GPU upload when the line set is unchanged, and the profiler shows the
+  per-frame CPU breakdown so this can be diagnosed without guesswork.
+- The installed Start-menu shortcut was updated from the 11/27 build to the current optimized
+  release so the normal launch path gets the fast binary.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

@@ -326,6 +326,7 @@ impl EditorApp {
             self.egui_context.set_pixels_per_point(pixels_per_point);
         }
         let raw_input = self.egui_state.take_egui_input(&self.window);
+        let ui_start = Instant::now();
         let output = {
             let EditorApp {
                 egui_context,
@@ -334,6 +335,7 @@ impl EditorApp {
             } = self;
             egui_context.run_ui(raw_input, |root| ui::show(root, state))
         };
+        let ui_time_ms = ui_start.elapsed().as_secs_f32() * 1_000.0;
         self.state.save_preferences_if_dirty();
 
         let frame = match self.surface.get_current_texture() {
@@ -374,6 +376,8 @@ impl EditorApp {
         let height = (bottom - top).max(0.0);
         // wgpu viewport/scissor coordinates use a top-left origin, like WebGPU/D3D/Vulkan.
         let y = top;
+        let mut overlay_time_ms = 0.0;
+        let mut render_time_ms = 0.0;
 
         {
             let mut scene_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -422,6 +426,7 @@ impl EditorApp {
                     .map(|project| project.manifest().render.effective_values().shadows_enabled)
                     .unwrap_or(true);
                 self.load_asset_meshes();
+                let overlay_start = Instant::now();
                 let overlay_lines = if editing {
                     self.selection_outlines()
                 } else {
@@ -432,7 +437,9 @@ impl EditorApp {
                     &self.gpu.queue,
                     &overlay_lines,
                 );
+                overlay_time_ms = overlay_start.elapsed().as_secs_f32() * 1_000.0;
                 let instances = self.render_instances();
+                let render_start = Instant::now();
                 self.metrics = self.scene_renderer.render(
                     &mut scene_pass,
                     &self.gpu.device,
@@ -442,6 +449,7 @@ impl EditorApp {
                     &instances,
                     &context,
                 );
+                render_time_ms = render_start.elapsed().as_secs_f32() * 1_000.0;
             }
         }
 
@@ -506,6 +514,9 @@ impl EditorApp {
                 0.0
             },
             frame_time_milliseconds: frame_time,
+            ui_time_milliseconds: ui_time_ms,
+            render_time_milliseconds: render_time_ms,
+            overlay_time_milliseconds: overlay_time_ms,
             draw_calls: self.metrics.draw_calls,
             shadow_draw_calls: self.metrics.shadow_draw_calls,
             triangles: self.metrics.triangles,
