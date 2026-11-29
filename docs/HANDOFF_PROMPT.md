@@ -232,9 +232,9 @@ Run from `C:\Users\damie\CUBES`:
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy --workspace --all-targets -- -D warnings
 ```
 
-The last fully recorded baseline passed all four commands with 155 tests after the Godot-style
-camera navigation fix, the FileSystem/asset resource model and the Output/Profiler dock upgrade.
-Re-run and record the new result before each commit.
+The last fully recorded baseline passed all four commands with 158 tests after the Godot-style
+camera fix, FileSystem and Output/Profiler docks, and multi-primitive glTF import. Re-run and record
+the new result before each commit.
 
 Useful focused probes:
 

@@ -19,31 +19,144 @@ pub struct ImportedMesh {
     pub texture: Option<ImportedTexture>,
 }
 
+/// One mesh primitive from a glTF file, including its own material and texture.
+#[derive(Clone, Debug)]
+pub struct ImportedPrimitive {
+    pub name: String,
+    pub data: MeshData,
+    pub base_color: [f32; 4],
+    pub texture: Option<ImportedTexture>,
+}
+
+/// All mesh primitives in a glTF file, in traversal order.
+#[derive(Clone, Debug)]
+pub struct ImportedScene {
+    pub primitives: Vec<ImportedPrimitive>,
+}
+
+/// Loads every mesh primitive from a glTF 2.0 file.
+///
+/// Node transforms (including ancestors) are baked into the vertices, so each primitive can be
+/// instanced as an independent scene entity with an identity transform. Each primitive keeps its
+/// own material and base-colour texture. Skins, morph targets and animations are still not imported.
+pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
+    let (document, buffers, _images) = gltf::import(path)?;
+    let base_dir = path.parent().unwrap_or(Path::new("."));
+    let mut nodes = Vec::new();
+    for scene in document.scenes() {
+        for root in scene.nodes() {
+            collect_mesh_nodes(root, Mat4::IDENTITY, &mut nodes);
+        }
+    }
+    if nodes.is_empty() {
+        // Some files have nodes outside a declared scene; fall back to the node list.
+        for node in document.nodes() {
+            if node.mesh().is_some() {
+                nodes.push((node, Mat4::IDENTITY));
+            }
+        }
+    }
+
+    let mut primitives = Vec::new();
+    for (node, world_transform) in nodes {
+        let Some(mesh) = node.mesh() else {
+            continue;
+        };
+        let name = mesh
+            .name()
+            .or_else(|| node.name())
+            .unwrap_or("mesh")
+            .to_owned();
+        for primitive in mesh.primitives() {
+            if let Some(imported) =
+                read_primitive(path, &primitive, &buffers, base_dir, world_transform, &name)?
+            {
+                primitives.push(imported);
+            }
+        }
+    }
+    if primitives.is_empty() {
+        return Err(RendererError::EmptyAsset(path.display().to_string()));
+    }
+    Ok(ImportedScene { primitives })
+}
+
 /// Loads the first usable mesh primitive from a glTF 2.0 file.
 ///
-/// Node transforms are baked into the vertices. The first primitive's base-colour factor and texture
-/// are returned for material setup. Skins, morph targets, animations, and multiple primitives are
-/// not imported by this pipeline slice.
+/// Kept as the simple entry point for callers that only need one mesh.
 pub fn load_gltf_mesh(path: &Path) -> Result<ImportedMesh, RendererError> {
-    let (document, buffers, _images) = gltf::import(path)?;
-    let node_transform = document
-        .nodes()
-        .find(|node| node.mesh().is_some())
-        .map(|node| Mat4::from_cols_array_2d(&node.transform().matrix()))
-        .unwrap_or(Mat4::IDENTITY);
-
-    let mesh = document
-        .meshes()
-        .find(|mesh| mesh.primitives().next().is_some())
-        .ok_or_else(|| RendererError::EmptyAsset(path.display().to_string()))?;
-    let primitive = mesh
-        .primitives()
+    let scene = load_gltf_scene(path)?;
+    let first = scene
+        .primitives
+        .into_iter()
         .next()
         .ok_or_else(|| RendererError::EmptyAsset(path.display().to_string()))?;
+    Ok(ImportedMesh {
+        data: first.data,
+        base_color: first.base_color,
+        texture: first.texture,
+    })
+}
+
+/// Loads one primitive by index. Asset keys use `path#index` to address it.
+pub fn load_gltf_primitive(path: &Path, index: usize) -> Result<ImportedPrimitive, RendererError> {
+    let scene = load_gltf_scene(path)?;
+    let count = scene.primitives.len();
+    scene
+        .primitives
+        .into_iter()
+        .nth(index)
+        .ok_or_else(|| RendererError::PrimitiveOutOfRange {
+            path: path.display().to_string(),
+            index,
+            count,
+        })
+}
+
+/// Number of importable mesh primitives in a glTF file.
+pub fn gltf_primitive_count(path: &Path) -> Result<usize, RendererError> {
+    Ok(load_gltf_scene(path)?.primitives.len())
+}
+
+/// Splits an asset key such as `assets/robot.glb#2` into its path and primitive index.
+///
+/// A key without a fragment addresses primitive 0, so existing projects keep working.
+pub fn split_asset_key(asset: &str) -> (&str, usize) {
+    if let Some((path, index)) = asset.rsplit_once('#')
+        && let Ok(index) = index.parse::<usize>()
+    {
+        return (path, index);
+    }
+    (asset, 0)
+}
+
+fn collect_mesh_nodes<'a>(
+    node: gltf::Node<'a>,
+    parent: Mat4,
+    output: &mut Vec<(gltf::Node<'a>, Mat4)>,
+) {
+    let local = Mat4::from_cols_array_2d(&node.transform().matrix());
+    let world = parent * local;
+    if node.mesh().is_some() {
+        output.push((node.clone(), world));
+    }
+    for child in node.children() {
+        collect_mesh_nodes(child, world, output);
+    }
+}
+
+fn read_primitive(
+    path: &Path,
+    primitive: &gltf::Primitive<'_>,
+    buffers: &[gltf::buffer::Data],
+    base_dir: &Path,
+    world_transform: Mat4,
+    name: &str,
+) -> Result<Option<ImportedPrimitive>, RendererError> {
     let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
-    let positions = reader
-        .read_positions()
-        .ok_or_else(|| RendererError::MissingVertexData(path.display().to_string()))?;
+    let Some(positions) = reader.read_positions() else {
+        return Ok(None);
+    };
     let normals = reader.read_normals();
     let tex_coords = reader
         .read_tex_coords(0)
@@ -57,8 +170,8 @@ pub fn load_gltf_mesh(path: &Path) -> Result<ImportedMesh, RendererError> {
             .and_then(|reader| reader.clone().nth(index))
             .unwrap_or([0.0, 1.0, 0.0]);
         let uv = tex_coords.get(index).copied().unwrap_or([0.0, 0.0]);
-        let world_position = node_transform.transform_point3(glam::Vec3::from_array(position));
-        let world_normal = node_transform
+        let world_position = world_transform.transform_point3(glam::Vec3::from_array(position));
+        let world_normal = world_transform
             .transform_vector3(glam::Vec3::from_array(normal))
             .normalize_or_zero();
         data.vertices.push(Vertex {
@@ -77,25 +190,19 @@ pub fn load_gltf_mesh(path: &Path) -> Result<ImportedMesh, RendererError> {
         return Err(RendererError::EmptyAsset(path.display().to_string()));
     }
 
-    let material = primitive.material();
-    let pbr = material.pbr_metallic_roughness();
-    let base_color = pbr.base_color_factor();
+    let pbr = primitive.material().pbr_metallic_roughness();
     // A glTF texture index is an index into `document.textures()`, not into `images()`.
     // The image is resolved through the texture's `source` field; using the texture index
     // against `images()` silently picks the wrong image (or none) whenever the two differ.
-    let texture = pbr.base_color_texture().and_then(|info| {
-        decode_image(
-            info.texture().source(),
-            &buffers,
-            path.parent().unwrap_or(Path::new(".")),
-        )
-    });
-
-    Ok(ImportedMesh {
+    let texture = pbr
+        .base_color_texture()
+        .and_then(|info| decode_image(info.texture().source(), buffers, base_dir));
+    Ok(Some(ImportedPrimitive {
+        name: name.to_owned(),
         data,
-        base_color,
+        base_color: pbr.base_color_factor(),
         texture,
-    })
+    }))
 }
 
 fn decode_image(
@@ -262,6 +369,63 @@ mod tests {
         assert_eq!(texture.key, "tex.png");
         assert_eq!((texture.width, texture.height), (2, 2));
         assert_eq!(texture.rgba.len(), 16);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_every_primitive_with_its_own_material() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-gltf-primitives-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let bin = [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        std::fs::write(root.join("tri.bin"), &bin).unwrap();
+        let manifest = r#"{
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [0] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "meshes": [ { "name": "parts", "primitives": [
+    { "attributes": { "POSITION": 0 }, "material": 0, "mode": 4 },
+    { "attributes": { "POSITION": 0 }, "material": 1, "mode": 4 }
+  ] } ],
+  "materials": [
+    { "pbrMetallicRoughness": { "baseColorFactor": [1.0, 0.0, 0.0, 1.0] } },
+    { "pbrMetallicRoughness": { "baseColorFactor": [0.0, 0.0, 1.0, 1.0] } }
+  ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] }
+  ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
+  "buffers": [ { "uri": "tri.bin", "byteLength": 36 } ]
+}"#;
+        let path = root.join("parts.gltf");
+        std::fs::write(&path, manifest).unwrap();
+
+        assert_eq!(gltf_primitive_count(&path).unwrap(), 2);
+        let scene = load_gltf_scene(&path).unwrap();
+        assert_eq!(scene.primitives.len(), 2);
+        assert_eq!(scene.primitives[0].base_color, [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(scene.primitives[1].base_color, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(scene.primitives[1].name, "parts");
+        assert_eq!(load_gltf_primitive(&path, 1).unwrap().base_color[2], 1.0);
+        assert!(matches!(
+            load_gltf_primitive(&path, 2),
+            Err(RendererError::PrimitiveOutOfRange {
+                index: 2,
+                count: 2,
+                ..
+            })
+        ));
 
         std::fs::remove_dir_all(root).unwrap();
     }

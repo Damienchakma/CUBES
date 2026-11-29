@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
     BackendPolicy, GpuContext, ImportedTexture, RenderInstance, RenderMetrics, SceneRenderContext,
-    SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
+    SceneRenderer, load_gltf_primitive, scene_camera, split_asset_key, write_rgba_png,
 };
 use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -529,14 +529,15 @@ impl EditorApp {
                 if self.loaded_assets.contains(asset) {
                     return None;
                 }
-                let path = project.paths().resolve_existing(asset);
-                Some((asset.clone(), entity.id, path))
+                let (path_part, primitive_index) = split_asset_key(asset);
+                let path = project.paths().resolve_existing(path_part);
+                Some((asset.clone(), entity.id, path, primitive_index))
             })
             .collect::<Vec<_>>();
-        for (asset, id, path) in requested {
+        for (asset, id, path, primitive_index) in requested {
             self.loaded_assets.insert(asset.clone());
             let result = path.map_err(anyhow::Error::from).and_then(|path| {
-                let imported = load_gltf_mesh(&path)?;
+                let imported = load_gltf_primitive(&path, primitive_index)?;
                 self.scene_renderer
                     .load_asset_mesh(&self.gpu.device, &asset, &imported.data);
                 let mut bounds_min = Vec3::splat(f32::INFINITY);

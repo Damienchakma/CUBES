@@ -21,6 +21,12 @@ milestone validation rather than a stable release.
 - Profiler frame-time history: a fixed 240-sample ring buffer rendered as a graph with average and
   peak values, alongside the existing frame/draw/instance counters.
 - Ctrl+1/2/3 shortcuts for the Assets, Console and Profiler bottom tabs.
+- Full multi-primitive glTF/GLB import: every mesh primitive is loaded with its own transform,
+  material and texture and addressed by the stable `path#index` key. Dropping a multi-primitive
+  model creates one scene entity per primitive, and both the editor and runtime resolve indexed
+  assets.
+- `.gltf` imports now copy their external buffers and textures into the project, with path-traversal
+  validation, so models with separate `.bin`/image files render instead of loading empty.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.
@@ -226,7 +232,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 155 tests.
+- `cargo test --workspace --no-fail-fast` passed with 158 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

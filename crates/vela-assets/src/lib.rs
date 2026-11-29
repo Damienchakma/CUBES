@@ -113,8 +113,60 @@ pub fn import_asset_into(
     std::fs::create_dir_all(destination_dir)?;
     let destination = unique_destination(destination_dir, name)?;
     std::fs::copy(source, &destination)?;
+    let is_gltf = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("gltf"));
+    if is_gltf {
+        copy_gltf_dependencies(source, destination_dir)?;
+    }
     asset.imported_path = destination.display().to_string();
     Ok(asset)
+}
+
+/// Copies the external buffers and images a `.gltf` file references.
+///
+/// The relative URIs are preserved, so the imported manifest resolves its dependencies from the
+/// project's assets directory without rewriting. Data URIs are already self-contained.
+fn copy_gltf_dependencies(source: &Path, destination_dir: &Path) -> Result<(), AssetError> {
+    let text = std::fs::read_to_string(source)?;
+    let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Ok(());
+    };
+    let mut uris = Vec::new();
+    for key in ["buffers", "images"] {
+        if let Some(entries) = document.get(key).and_then(serde_json::Value::as_array) {
+            for entry in entries {
+                if let Some(uri) = entry.get("uri").and_then(serde_json::Value::as_str) {
+                    uris.push(uri.to_owned());
+                }
+            }
+        }
+    }
+    let source_dir = source.parent().unwrap_or(Path::new("."));
+    for uri in uris {
+        if uri.starts_with("data:") {
+            continue;
+        }
+        let relative = Path::new(&uri);
+        if relative.is_absolute()
+            || relative
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(AssetError::InvalidName(uri));
+        }
+        let dependency = source_dir.join(relative);
+        let target = destination_dir.join(relative);
+        if !path_taken(&dependency) {
+            return Err(AssetError::Missing(dependency.display().to_string()));
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&dependency, &target)?;
+    }
+    Ok(())
 }
 
 /// Returns a free sibling path so repeated drops never overwrite an existing project asset.
@@ -182,6 +234,42 @@ mod tests {
                 .unwrap()
                 .checksum,
             asset.checksum
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn gltf_import_copies_external_dependencies() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-assets-gltf-deps-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join("source/textures")).unwrap();
+        let manifest = r#"{
+  "asset": { "version": "2.0" },
+  "buffers": [ { "uri": "mesh.bin", "byteLength": 4 } ],
+  "images": [ { "uri": "textures/albedo.png" } ]
+}"#;
+        std::fs::write(root.join("source/model.gltf"), manifest).unwrap();
+        std::fs::write(root.join("source/mesh.bin"), b"bin").unwrap();
+        std::fs::write(root.join("source/textures/albedo.png"), b"png").unwrap();
+
+        let imported =
+            import_asset_into(&root.join("source/model.gltf"), &root.join("assets")).unwrap();
+        let assets = PathBuf::from(imported.imported_path);
+        assert!(assets.exists());
+        assert!(assets.parent().unwrap().join("mesh.bin").exists());
+        assert!(
+            assets
+                .parent()
+                .unwrap()
+                .join("textures/albedo.png")
+                .exists()
         );
 
         std::fs::remove_dir_all(root).unwrap();

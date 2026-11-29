@@ -137,9 +137,12 @@ records the assets each file depends on — a GLB reports the buffers and textur
 changed texture is visible as a dependency change. Double-click a `.glb`/`.gltf` entry to add it to
 the scene, or select it and press `Open`.
 
-For `gltf` and `glb`, the first mesh primitive is loaded to the GPU and rendered. Importing a model
-while an object is selected assigns the new asset to that object's Mesh component. You can also type
-a project-relative path such as `assets/model.gltf` into the Mesh → Asset field in the Inspector.
+For `gltf` and `glb`, every mesh primitive is loaded to the GPU and rendered; a model with several
+primitives becomes several scene entities, each with its own material and texture. `.gltf` files
+also copy their external `.bin` and image files into the project. Importing a model while an object
+is selected assigns the new asset to that object's Mesh component. You can also type a
+project-relative path such as `assets/model.gltf` (or `assets/model.gltf#1` for a specific
+primitive) into the Mesh → Asset field in the Inspector.
 glTF geometry and base-colour textures are applied automatically. The Inspector also has a Material
 → Texture field for project-relative texture paths. glTF skins, animations, normal maps, and ORM maps
 are not imported yet. Audio files are stored and listed but not yet used by the runtime.

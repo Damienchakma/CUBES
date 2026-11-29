@@ -12,7 +12,8 @@ use vela_core::{EntityId, Project, RenderSettings};
 use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, RenderInstance, RenderMetrics,
-    SceneRenderContext, SceneRenderer, load_gltf_mesh, scene_camera, write_rgba_png,
+    SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera, split_asset_key,
+    write_rgba_png,
 };
 use vela_scene::{
     BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, MaterialComponent,
@@ -607,14 +608,15 @@ impl RuntimeSession {
                 if self.loaded_assets.contains(asset) {
                     return None;
                 }
-                let path = self.project.paths().resolve_existing(asset);
-                Some((asset.clone(), entity.id, path))
+                let (path_part, primitive_index) = split_asset_key(asset);
+                let path = self.project.paths().resolve_existing(path_part);
+                Some((asset.clone(), entity.id, path, primitive_index))
             })
             .collect::<Vec<_>>();
-        for (asset, id, path) in requested {
+        for (asset, id, path, primitive_index) in requested {
             self.loaded_assets.insert(asset.clone());
             let result = path.map_err(anyhow::Error::from).and_then(|path| {
-                let imported = load_gltf_mesh(&path)?;
+                let imported = load_gltf_primitive(&path, primitive_index)?;
                 self.renderer
                     .load_asset_mesh(&self.gpu.device, &asset, &imported.data);
                 if let Some(texture) = imported.texture {

@@ -98,6 +98,14 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   showed the filtered/timestamped Output, Ctrl+3 showed the frame-time graph and counters.
 - Full suite passes at 155 tests.
 
+### 2026-11-29 — multi-primitive glTF import
+
+- `vela-renderer` now imports every mesh primitive with its node world transform baked in, its own
+  PBR material and base-colour texture. `path#index` keys address individual primitives; the editor
+  and runtime both resolve them, so one dropped model becomes one entity per primitive.
+- `.gltf` imports copy external buffers/images into the project, with traversal validation. A test
+  that previously exposed the missing dependencies now covers multi-primitive instancing too.
+
 ## Next action
 
 1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so

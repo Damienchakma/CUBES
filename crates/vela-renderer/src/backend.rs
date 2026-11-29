@@ -158,6 +158,12 @@ pub enum RendererError {
     EmptyAsset(String),
     #[error("glTF asset is missing required vertex data: {0}")]
     MissingVertexData(String),
+    #[error("glTF primitive {index} is out of range for {path} ({count} primitives)")]
+    PrimitiveOutOfRange {
+        path: String,
+        index: usize,
+        count: usize,
+    },
 }
 
 impl GpuContext {

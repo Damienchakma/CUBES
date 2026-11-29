@@ -2583,35 +2583,61 @@ impl EditorState {
         }
     }
 
+    /// Adds every mesh primitive of a model to the scene, each as its own entity.
+    ///
+    /// Primitives are addressed by `path#index`; a single-primitive model keeps the plain path so
+    /// old scenes keep loading.
     fn add_dropped_model(&mut self, asset: &str) {
         self.checkpoint();
-        let name = Path::new(asset)
+        let base_name = Path::new(asset)
             .file_stem()
             .and_then(|name| name.to_str())
             .filter(|name| !name.is_empty())
             .unwrap_or("Imported model")
             .to_owned();
-        let id = self.scene.create_entity(name);
-        let _ = self.scene.add_component(
-            id,
-            Component::Mesh(MeshComponent {
-                asset: Some(asset.to_owned()),
-                ..MeshComponent::default()
-            }),
-        );
-        let _ = self
-            .scene
-            .add_component(id, Component::Material(MaterialComponent::default()));
-        if let Ok(Component::Transform(transform)) =
-            self.scene.component_mut(id, ComponentKind::Transform)
-        {
-            transform.translation = self.camera_target;
+        let count = self
+            .project
+            .as_ref()
+            .and_then(|project| project.paths().resolve_existing(asset).ok())
+            .and_then(|path| vela_renderer::gltf_primitive_count(&path).ok())
+            .unwrap_or(1);
+        let mut first_id = None;
+        for index in 0..count {
+            let asset_key = if count == 1 {
+                asset.to_owned()
+            } else {
+                format!("{asset}#{index}")
+            };
+            let name = if count == 1 {
+                base_name.clone()
+            } else {
+                format!("{base_name} #{index}")
+            };
+            let id = self.scene.create_entity(name);
+            let _ = self.scene.add_component(
+                id,
+                Component::Mesh(MeshComponent {
+                    asset: Some(asset_key),
+                    ..MeshComponent::default()
+                }),
+            );
+            let _ = self
+                .scene
+                .add_component(id, Component::Material(MaterialComponent::default()));
+            if let Ok(Component::Transform(transform)) =
+                self.scene.component_mut(id, ComponentKind::Transform)
+            {
+                transform.translation = self.camera_target;
+            }
+            if first_id.is_none() {
+                first_id = Some(id);
+            }
         }
-        self.selected = Some(id);
+        self.selected = first_id;
         self.dirty = true;
         self.log(
             LogLevel::Info,
-            format!("Added model '{asset}' to the scene as entity {id}"),
+            format!("Added {count} mesh primitive(s) from '{asset}' to the scene"),
         );
     }
 
@@ -3732,6 +3758,50 @@ mod tests {
     }
 
     #[test]
+    fn dropping_a_multi_primitive_model_creates_one_entity_per_primitive() {
+        let (root, mut state) = open_drop_test_project("multi-primitive");
+        let incoming = root.join("incoming");
+        std::fs::create_dir_all(&incoming).unwrap();
+        // An embedded data URI keeps the imported file self-contained; external .bin files are
+        // not copied by the import step yet.
+        let manifest = r#"{
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [0] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "meshes": [ { "name": "parts", "primitives": [
+    { "attributes": { "POSITION": 0 }, "mode": 4 },
+    { "attributes": { "POSITION": 0 }, "mode": 4 }
+  ] } ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] }
+  ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
+  "buffers": [ { "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36 } ]
+}"#;
+        let source = incoming.join("parts.gltf");
+        std::fs::write(&source, manifest).unwrap();
+        let before = state.scene.entities.len();
+
+        state.drop_files(std::slice::from_ref(&source));
+
+        assert_eq!(state.scene.entities.len(), before + 2);
+        let assets = state
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| match entity.components.get(&ComponentKind::Mesh) {
+                Some(Component::Mesh(mesh)) => mesh.asset.clone(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(assets.iter().any(|asset| asset == "assets/parts.gltf#0"));
+        assert!(assets.iter().any(|asset| asset == "assets/parts.gltf#1"));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn dropping_a_model_imports_it_and_adds_a_selected_scene_entity() {
         let (root, mut state) = open_drop_test_project("model");
         let incoming = root.join("incoming");
@@ -3752,12 +3822,11 @@ mod tests {
         assert!(state.dirty);
         assert!(state.can_undo());
         assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Assets);
-        assert!(
-            state
-                .logs
-                .iter()
-                .any(|entry| entry.message.contains("Added model 'assets/robot.glb'"))
-        );
+        assert!(state.logs.iter().any(|entry| {
+            entry
+                .message
+                .contains("Added 1 mesh primitive(s) from 'assets/robot.glb'")
+        }));
 
         assert!(state.undo());
         assert!(state.scene.entity(id).is_err());
