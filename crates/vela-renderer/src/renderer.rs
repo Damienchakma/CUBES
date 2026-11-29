@@ -86,8 +86,17 @@ struct MeshGpu {
     local_max: [f32; 3],
 }
 
+/// A single line drawn in the 3D overlay pass, in world space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayLine {
+    pub start: [f32; 3],
+    pub end: [f32; 3],
+    pub color: [f32; 4],
+}
+
 pub struct SceneRenderer {
     pipeline: wgpu::RenderPipeline,
+    overlay_pipeline: wgpu::RenderPipeline,
     environment_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -107,6 +116,9 @@ pub struct SceneRenderer {
     shadow_instance_buffer: wgpu::Buffer,
     shadow_instance_capacity: usize,
     grid_instance_buffer: wgpu::Buffer,
+    overlay_buffer: wgpu::Buffer,
+    overlay_capacity: usize,
+    overlay_vertex_count: usize,
     meshes: HashMap<MeshKey, MeshGpu>,
     grid: MeshGpu,
 }
@@ -131,6 +143,10 @@ impl SceneRenderer {
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-shadow-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/shadow.wgsl").into()),
+        });
+        let overlay_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vela-overlay-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/overlay.wgsl").into()),
         });
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -476,6 +492,54 @@ impl SceneRenderer {
             cache: None,
         });
 
+        let overlay_layout = wgpu::VertexBufferLayout {
+            array_stride: (std::mem::size_of::<f32>() * 7) as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x4,
+            ],
+        };
+        let overlay_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-overlay-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &overlay_shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(overlay_layout)],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &overlay_shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let meshes = [
             PrimitiveKind::Cube,
             PrimitiveKind::Sphere,
@@ -506,8 +570,17 @@ impl SceneRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
 
+        let overlay_capacity = 256;
+        let overlay_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-overlay-lines"),
+            size: (overlay_capacity * std::mem::size_of::<f32>() * 7) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         Self {
             pipeline,
+            overlay_pipeline,
             environment_pipeline,
             grid_pipeline,
             shadow_pipeline,
@@ -527,9 +600,42 @@ impl SceneRenderer {
             shadow_instance_buffer,
             shadow_instance_capacity: instance_capacity,
             grid_instance_buffer,
+            overlay_buffer,
+            overlay_capacity,
+            overlay_vertex_count: 0,
             meshes,
             grid,
         }
+    }
+
+    /// Uploads world-space lines for the next frame's overlay pass.
+    pub fn set_overlay_lines(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        lines: &[OverlayLine],
+    ) {
+        let required_vertices = lines.len() * 2;
+        if required_vertices > self.overlay_capacity {
+            self.overlay_capacity = required_vertices.next_power_of_two();
+            self.overlay_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("vela-overlay-lines"),
+                size: (self.overlay_capacity * std::mem::size_of::<f32>() * 7) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        let mut vertices = Vec::with_capacity(required_vertices * 7);
+        for line in lines {
+            vertices.extend_from_slice(&line.start);
+            vertices.extend_from_slice(&line.color);
+            vertices.extend_from_slice(&line.end);
+            vertices.extend_from_slice(&line.color);
+        }
+        if !vertices.is_empty() {
+            queue.write_buffer(&self.overlay_buffer, 0, bytemuck::cast_slice(&vertices));
+        }
+        self.overlay_vertex_count = required_vertices;
     }
 
     /// Uploads an imported mesh under a stable project-relative key.
@@ -792,6 +898,14 @@ impl SceneRenderer {
             metrics.draw_calls += 1;
             metrics.triangles += mesh.index_count / 3 * count;
             metrics.instances += count;
+        }
+
+        if self.overlay_vertex_count > 0 {
+            render_pass.set_pipeline(&self.overlay_pipeline);
+            render_pass.set_bind_group(0, &self.bind_group, &[]);
+            render_pass.set_vertex_buffer(0, self.overlay_buffer.slice(..));
+            render_pass.draw(0..self.overlay_vertex_count as u32, 0..1);
+            metrics.draw_calls += 1;
         }
         metrics
     }

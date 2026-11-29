@@ -135,7 +135,8 @@ filter, dependency counts and import status, and it is backed by a cached scan o
 (`Rescan`, or Ctrl+R, refreshes it). Every file has a stable `uid://` identifier, and the scan
 records the assets each file depends on — a GLB reports the buffers and textures it uses, so a
 changed texture is visible as a dependency change. Double-click a `.glb`/`.gltf` entry to add it to
-the scene, or select it and press `Open`.
+the scene, or select it and press `Open`. Double-clicking a `.velascene` opens it as the current
+scene; unsaved changes must be saved first.
 
 For `gltf` and `glb`, every mesh primitive is loaded to the GPU and rendered; a model with several
 primitives becomes several scene entities, each with its own material and texture. `.gltf` files

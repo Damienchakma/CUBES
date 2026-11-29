@@ -15,7 +15,7 @@ pub use gltf::{
     load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
 };
 pub use mesh::{Mesh, MeshData, Vertex};
-pub use renderer::{RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png};
+pub use renderer::{OverlayLine, RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png};
 pub use scene_adapter::{
     DirectionalLight, SceneRenderContext, scene_camera, scene_directional_light,
 };

@@ -106,6 +106,15 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 - `.gltf` imports copy external buffers/images into the project, with traversal validation. A test
   that previously exposed the missing dependencies now covers multi-primitive instancing too.
 
+### 2026-11-29 — scene opening and 3D overlay pass
+
+- Double-clicking a scene in the FileSystem dock now loads it; unsaved changes block the switch
+  instead of being discarded.
+- Added a dedicated wgpu line pipeline and overlay vertex buffer to `SceneRenderer`. The editor
+  uploads a world-space bounding box for every selected node, drawn after the scene with depth
+  testing and no depth writes. Live verification on Windows: selecting Ground drew the cyan outline
+  and increased draw calls from 4 to 5.
+
 ## Next action
 
 1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so

@@ -1277,6 +1277,28 @@ impl EditorState {
         self.transform_snapshot_for(self.selected?)
     }
 
+    /// Local-space bounds of the current selection, used by the 3D overlay pass.
+    pub fn selection_local_bounds(&self) -> Vec<(EntityId, Vec3, Vec3)> {
+        self.selection_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let entity = self.scene.entity(id).ok()?;
+                let bounds = match entity.components.get(&ComponentKind::Mesh) {
+                    Some(Component::Mesh(mesh)) => mesh
+                        .asset
+                        .as_deref()
+                        .and_then(|asset| self.asset_bounds.get(asset).copied())
+                        .unwrap_or_else(|| LocalBounds::primitive(mesh.primitive)),
+                    _ => LocalBounds {
+                        min: Vec3::splat(-0.25),
+                        max: Vec3::splat(0.25),
+                    },
+                };
+                Some((id, bounds.min, bounds.max))
+            })
+            .collect()
+    }
+
     pub fn selection_transform_snapshots(&self) -> Vec<(EntityId, TransformSnapshot)> {
         self.selection_ids()
             .into_iter()
@@ -2683,6 +2705,32 @@ impl EditorState {
         }
     }
 
+    /// Opens a scene from the project, replacing the current one.
+    pub fn open_scene(&mut self, path: &str) -> Result<(), String> {
+        if self.dirty {
+            return Err("save the current scene before opening another one".to_owned());
+        }
+        let resolved = {
+            let project = self
+                .project
+                .as_ref()
+                .ok_or_else(|| "open a project before opening a scene".to_owned())?;
+            project
+                .paths()
+                .resolve_existing(path)
+                .map_err(|error| error.to_string())?
+        };
+        let scene = Scene::load(&resolved)
+            .map_err(|error| format!("could not open scene '{path}': {error}"))?;
+        self.scene = scene;
+        self.clear_selection();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.dirty = false;
+        self.log(LogLevel::Info, format!("Opened scene '{path}'"));
+        Ok(())
+    }
+
     /// Opens the selected asset: models are added to the scene, scenes are loaded.
     pub fn open_selected_asset(&mut self) -> Result<String, String> {
         let Some(path) = self.selected_asset.clone() else {
@@ -2695,12 +2743,13 @@ impl EditorState {
             .to_ascii_lowercase();
         match extension.as_str() {
             "glb" | "gltf" => {
+                if self.play_mode != PlayMode::Editing {
+                    return Err("stop play mode before adding a model".to_owned());
+                }
                 self.add_dropped_model(&path);
                 Ok(format!("Added '{path}' to the scene"))
             }
-            "velascene" | "tscn" => Err(format!(
-                "Opening scenes from the FileSystem dock is not wired up yet: '{path}'"
-            )),
+            "velascene" | "tscn" => self.open_scene(&path).map(|()| format!("Opened '{path}'")),
             _ => Err(format!("'{path}' cannot be opened directly")),
         }
     }
@@ -3671,6 +3720,27 @@ mod tests {
     }
 
     #[test]
+    fn selection_local_bounds_cover_meshes_and_empty_nodes() {
+        let mut state = EditorState::default();
+        let mesh = state.scene.create_entity("Mesh".to_owned());
+        state
+            .scene
+            .add_component(mesh, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+        let empty = state.scene.create_entity("Empty".to_owned());
+        state.selected = Some(mesh);
+        state.selected_ids.insert(mesh);
+        state.selected_ids.insert(empty);
+
+        let bounds = state.selection_local_bounds();
+        assert_eq!(bounds.len(), 2);
+        assert_eq!(bounds[0].0, mesh);
+        assert_eq!(bounds[0].1, Vec3::splat(-1.0));
+        assert_eq!(bounds[1].0, empty);
+        assert_eq!(bounds[1].2, Vec3::splat(0.25));
+    }
+
+    #[test]
     fn console_coalesces_identical_consecutive_messages() {
         let mut state = EditorState::default();
         state.log(LogLevel::Info, "engine ready");
@@ -3732,6 +3802,30 @@ mod tests {
         std::fs::write(root.join("assets/second.png"), b"png2").unwrap();
         let summary = state.refresh_asset_database().unwrap();
         assert!(summary.contains("1 added"));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn opening_a_scene_from_the_file_system_replaces_the_current_scene() {
+        let (root, mut state) = open_drop_test_project("open-scene");
+        let scene_path = root.join("scenes/other.velascene");
+        let mut scene = Scene::default();
+        let entity = scene.create_entity("Only".to_owned());
+        scene.save(&scene_path).unwrap();
+        state.refresh_asset_database().unwrap();
+
+        state.select_asset("scenes/other.velascene");
+        state.open_selected_asset().unwrap();
+
+        assert_eq!(state.scene.entities.len(), 1);
+        assert!(state.scene.entity(entity).is_ok());
+        assert!(!state.dirty);
+        assert!(state.undo_stack.is_empty());
+
+        // Unsaved changes are never silently discarded.
+        state.dirty = true;
+        assert!(state.open_scene("scenes/other.velascene").is_err());
 
         std::fs::remove_dir_all(&root).unwrap();
     }

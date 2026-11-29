@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, GpuContext, ImportedTexture, RenderInstance, RenderMetrics, SceneRenderContext,
-    SceneRenderer, load_gltf_primitive, scene_camera, split_asset_key, write_rgba_png,
+    BackendPolicy, GpuContext, ImportedTexture, OverlayLine, RenderInstance, RenderMetrics,
+    SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera, split_asset_key,
+    write_rgba_png,
 };
 use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -421,6 +422,16 @@ impl EditorApp {
                     .map(|project| project.manifest().render.effective_values().shadows_enabled)
                     .unwrap_or(true);
                 self.load_asset_meshes();
+                let overlay_lines = if editing {
+                    self.selection_outlines()
+                } else {
+                    Vec::new()
+                };
+                self.scene_renderer.set_overlay_lines(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &overlay_lines,
+                );
                 let instances = self.render_instances();
                 self.metrics = self.scene_renderer.render(
                     &mut scene_pass,
@@ -578,6 +589,50 @@ impl EditorApp {
                 );
             }
         }
+    }
+
+    /// World-space bounding boxes around the selected nodes, drawn in the 3D overlay pass.
+    fn selection_outlines(&self) -> Vec<OverlayLine> {
+        const EDGES: [(usize, usize); 12] = [
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
+        ];
+        const COLOR: [f32; 4] = [0.37, 0.86, 0.89, 1.0];
+        let mut lines = Vec::new();
+        for (id, min, max) in self.state.selection_local_bounds() {
+            let Ok(world) = self.state.scene.world_transform(id) else {
+                continue;
+            };
+            let corners = [
+                Vec3::new(min.x, min.y, min.z),
+                Vec3::new(max.x, min.y, min.z),
+                Vec3::new(max.x, min.y, max.z),
+                Vec3::new(min.x, min.y, max.z),
+                Vec3::new(min.x, max.y, min.z),
+                Vec3::new(max.x, max.y, min.z),
+                Vec3::new(max.x, max.y, max.z),
+                Vec3::new(min.x, max.y, max.z),
+            ]
+            .map(|point| world.transform_point3(point).to_array());
+            for (start, end) in EDGES {
+                lines.push(OverlayLine {
+                    start: corners[start],
+                    end: corners[end],
+                    color: COLOR,
+                });
+            }
+        }
+        lines
     }
 
     fn render_instances(&self) -> Vec<RenderInstance> {

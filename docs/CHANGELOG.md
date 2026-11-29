@@ -27,6 +27,11 @@ milestone validation rather than a stable release.
   assets.
 - `.gltf` imports now copy their external buffers and textures into the project, with path-traversal
   validation, so models with separate `.bin`/image files render instead of loading empty.
+- Double-clicking a scene in the FileSystem dock opens it, with an unsaved-changes guard so edits
+  are never discarded silently.
+- A real 3D overlay pass in `vela-renderer`: world-space line primitives with their own pipeline and
+  vertex buffer. The editor uses it to draw a cyan bounding box around every selected node instead
+  of relying on 2D strokes.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.
@@ -232,7 +237,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 158 tests.
+- `cargo test --workspace --no-fail-fast` passed with 160 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in
