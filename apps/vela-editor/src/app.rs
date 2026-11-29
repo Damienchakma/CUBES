@@ -659,6 +659,10 @@ impl EditorApp {
                 (&material.metallic_roughness_texture, false, false),
                 (&material.occlusion_texture, false, false),
                 (&material.emissive_texture, true, false),
+                (&material.splat_texture, false, false),
+                (&material.layer1_texture, true, false),
+                (&material.layer2_texture, true, false),
+                (&material.layer3_texture, true, false),
             ] {
                 if let Some(path) = path.as_ref()
                     && !self.scene_renderer.has_asset_texture(path)
@@ -782,8 +786,13 @@ impl EditorApp {
                     metallic_roughness: material.metallic_roughness_texture.clone(),
                     occlusion: material.occlusion_texture.clone(),
                     emissive: material.emissive_texture.clone(),
+                    splat: material.splat_texture.clone(),
+                    layer1: material.layer1_texture.clone(),
+                    layer2: material.layer2_texture.clone(),
+                    layer3: material.layer3_texture.clone(),
                 },
                 emissive_factor: material.emissive_factor,
+                splat_blend: material.splat_texture.is_some(),
                 alpha_cutout: material.alpha_cutout,
                 alpha_threshold: material.alpha_threshold,
             });

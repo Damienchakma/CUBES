@@ -55,6 +55,12 @@ milestone validation rather than a stable release.
   instances, grass/detail patches, prefab instances and materials into a portable CUBES scene.
 - Runtime terrain-following collision from the imported 16-bit heightmap, camera entity caching,
   one-time material texture loading and camera-relative instance culling.
+- GPU terrain splatmap blending with the original 4 Unity terrain layers and 512x512 splat weights.
+- Full grass density restored from the original 209,686 detail objects (104,553 cards at 1:2), with
+  original patch distribution, a spatial entity grid and distance-based grass LOD.
+- Fixed disappearing terrain: culling now uses real mesh bounding spheres and the terrain is always
+  included; fixed grass patch normalization and triangle winding. Physics bodies and clear colour
+  are cached instead of rescanning 114k entities each frame.
 - Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized

@@ -47,6 +47,9 @@ impl FromStr for ComponentKind {
     }
 }
 
+// Material carries PBR maps for the forest environment; boxing it would break the serialized
+// scene format and every component matcher, so the size trade-off is intentional.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", content = "properties", rename_all = "camelCase")]
 pub enum Component {
@@ -167,6 +170,15 @@ pub struct MaterialComponent {
     /// Alpha discard threshold used when `alpha_cutout` is enabled.
     #[serde(default = "default_alpha_threshold")]
     pub alpha_threshold: f32,
+    /// Terrain splatmap: R=layer1, G=layer2, B=layer3, implicit layer0 = 1 - sum.
+    #[serde(default)]
+    pub splat_texture: Option<String>,
+    #[serde(default)]
+    pub layer1_texture: Option<String>,
+    #[serde(default)]
+    pub layer2_texture: Option<String>,
+    #[serde(default)]
+    pub layer3_texture: Option<String>,
 }
 
 impl Default for MaterialComponent {
@@ -184,6 +196,10 @@ impl Default for MaterialComponent {
             emissive_factor: [0.0; 3],
             alpha_cutout: false,
             alpha_threshold: default_alpha_threshold(),
+            splat_texture: None,
+            layer1_texture: None,
+            layer2_texture: None,
+            layer3_texture: None,
         }
     }
 }

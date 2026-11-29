@@ -152,6 +152,13 @@ struct RuntimeSession {
     authored_textures_loaded: bool,
     /// Original Unity heightmap (16-bit samples) used for first-person terrain collision.
     terrain_heights: Option<(usize, usize, Vec<u16>)>,
+    /// Spatial index of renderable entities; avoids scanning 100k+ entities each frame.
+    mesh_grid: HashMap<(i32, i32), Vec<EntityId>>,
+    /// Mesh assets are loaded once; the scene is static during a runtime session.
+    mesh_assets_loaded: bool,
+    /// Cached dynamic physics bodies and camera clear colour (scene is static in runtime).
+    physics_bodies: Vec<(EntityId, f32, f32, f32)>,
+    clear_color: wgpu::Color,
     cursor_grabbed: bool,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
@@ -279,6 +286,10 @@ impl RuntimeSession {
             camera_entity: None,
             authored_textures_loaded: false,
             terrain_heights: None,
+            mesh_grid: HashMap::new(),
+            mesh_assets_loaded: false,
+            physics_bodies: Vec::new(),
+            clear_color: wgpu::Color::BLACK,
             cursor_grabbed: false,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
@@ -297,6 +308,58 @@ impl RuntimeSession {
                 Some((width as usize, height as usize, image.as_raw().clone()));
             log::info!("loaded terrain heightmap {width}x{height} for ground collision");
         }
+        for entity in session.scene.entities.values() {
+            if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
+                continue;
+            }
+            if let Ok(world) = session.scene.world_transform(entity.id) {
+                let position = world.w_axis.truncate();
+                let cell = (
+                    (position.x / 32.0).floor() as i32,
+                    (position.z / 32.0).floor() as i32,
+                );
+                session.mesh_grid.entry(cell).or_default().push(entity.id);
+            }
+        }
+        for entity in session.scene.entities.values() {
+            let Some(Component::Physics(physics)) = entity.components.get(&ComponentKind::Physics)
+            else {
+                continue;
+            };
+            if physics.body_type != BodyType::Dynamic {
+                continue;
+            }
+            let half_height = match physics.collider {
+                ColliderShape::Box { half_extents } => half_extents[1],
+                ColliderShape::Sphere { radius } | ColliderShape::Capsule { radius, .. } => radius,
+            };
+            session.physics_bodies.push((
+                entity.id,
+                half_height,
+                physics.restitution,
+                physics.friction.min(1.0),
+            ));
+        }
+        session.clear_color = {
+            let color = session
+                .scene
+                .entities
+                .values()
+                .find_map(
+                    |entity| match entity.components.get(&ComponentKind::Camera) {
+                        Some(Component::Camera(camera)) => Some(camera.clear_color),
+                        _ => None,
+                    },
+                )
+                .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            wgpu::Color {
+                r: color[0] as f64,
+                g: color[1] as f64,
+                b: color[2] as f64,
+                a: color[3] as f64,
+            }
+        };
+        log::info!("spatial index built: {} cells", session.mesh_grid.len());
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
         }
@@ -559,33 +622,7 @@ impl RuntimeSession {
         }
 
         let floor = -1.0;
-        let bodies = self
-            .scene
-            .entities
-            .values()
-            .filter_map(|entity| {
-                let Component::Physics(physics) = entity.components.get(&ComponentKind::Physics)?
-                else {
-                    return None;
-                };
-                if physics.body_type != BodyType::Dynamic {
-                    return None;
-                }
-                let half_height = match physics.collider {
-                    ColliderShape::Box { half_extents } => half_extents[1],
-                    ColliderShape::Sphere { radius } | ColliderShape::Capsule { radius, .. } => {
-                        radius
-                    }
-                };
-                Some((
-                    entity.id,
-                    half_height,
-                    physics.restitution,
-                    physics.friction.min(1.0),
-                ))
-            })
-            .collect::<Vec<_>>();
-        for (id, half_height, restitution, friction) in bodies {
+        for (id, half_height, restitution, friction) in self.physics_bodies.clone() {
             let velocity = self.velocities.entry(id).or_default();
             velocity.y -= 9.81 * delta;
             let velocity = *velocity;
@@ -616,21 +653,13 @@ impl RuntimeSession {
     }
 
     fn clear_color(&self) -> wgpu::Color {
-        for entity in self.scene.entities.values() {
-            if let Some(Component::Camera(camera)) = entity.components.get(&ComponentKind::Camera) {
-                let color = camera.clear_color;
-                return wgpu::Color {
-                    r: color[0] as f64,
-                    g: color[1] as f64,
-                    b: color[2] as f64,
-                    a: color[3] as f64,
-                };
-            }
-        }
-        wgpu::Color::BLACK
+        self.clear_color
     }
 
     fn load_asset_meshes(&mut self) {
+        if self.mesh_assets_loaded {
+            return;
+        }
         let root = self.project.paths().root().to_path_buf();
         let requested = self
             .scene
@@ -748,6 +777,7 @@ impl RuntimeSession {
                 log::warn!("Could not load mesh '{asset}' for entity {id}: {error}");
             }
         }
+        self.mesh_assets_loaded = true;
     }
 
     /// Uploads PNG textures referenced directly by authored Material components.
@@ -769,6 +799,10 @@ impl RuntimeSession {
                 (&material.metallic_roughness_texture, false, false),
                 (&material.occlusion_texture, false, false),
                 (&material.emissive_texture, true, false),
+                (&material.splat_texture, false, false),
+                (&material.layer1_texture, true, false),
+                (&material.layer2_texture, true, false),
+                (&material.layer3_texture, true, false),
             ] {
                 if let Some(path) = path.as_ref()
                     && !self.renderer.has_asset_texture(path)
@@ -799,53 +833,140 @@ impl RuntimeSession {
 
     fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
-        for entity in self.scene.entities.values() {
-            if !entity.visible {
-                continue;
+        let center = (
+            (camera.position.x / 32.0).floor() as i32,
+            (camera.position.z / 32.0).floor() as i32,
+        );
+        const CELL_RADIUS: i32 = 5;
+        for dx in -CELL_RADIUS..=CELL_RADIUS {
+            for dz in -CELL_RADIUS..=CELL_RADIUS {
+                let Some(ids) = self.mesh_grid.get(&(center.0 + dx, center.1 + dz)) else {
+                    continue;
+                };
+                for id in ids {
+                    let entity = match self.scene.entity(*id) {
+                        Ok(entity) => entity,
+                        Err(_) => continue,
+                    };
+                    if !entity.visible {
+                        continue;
+                    }
+                    let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh)
+                    else {
+                        continue;
+                    };
+                    if !mesh.visible {
+                        continue;
+                    }
+                    let Ok(model) = self.scene.world_transform(entity.id) else {
+                        continue;
+                    };
+                    // Camera-relative culling using the mesh's real bounding sphere. Using only the
+                    // entity translation culled the 1 km terrain as soon as the player walked away from
+                    // the world origin.
+                    let (center, radius) = mesh
+                        .asset
+                        .as_deref()
+                        .and_then(|key| self.renderer.mesh_bounds_sphere(key))
+                        .map(|(center, radius)| {
+                            (
+                                model.transform_point3(center),
+                                radius * model.x_axis.length(),
+                            )
+                        })
+                        .unwrap_or((model.w_axis.truncate(), 1.5));
+                    let to_instance = center - camera.position;
+                    let distance = to_instance.length();
+                    let is_grass = mesh
+                        .asset
+                        .as_deref()
+                        .is_some_and(|asset| asset.contains("grass"));
+                    let max_distance = if is_grass { 45.0 } else { 420.0 };
+                    if distance > max_distance + radius
+                        || (distance > 14.0 + radius
+                            && to_instance.dot(camera.target - camera.position)
+                                < distance * 0.16 - radius)
+                    {
+                        continue;
+                    }
+                    let material = match entity.components.get(&ComponentKind::Material) {
+                        Some(Component::Material(material)) => material.clone(),
+                        _ => Default::default(),
+                    };
+                    instances.push(RenderInstance {
+                        primitive: mesh.primitive,
+                        asset: mesh.asset.clone(),
+                        texture: material.base_color_texture.clone(),
+                        model,
+                        base_color: material.base_color,
+                        metallic: material.metallic,
+                        roughness: material.roughness,
+                        emissive: material.emissive[0],
+                        cast_shadow: mesh.cast_shadow,
+                        maps: MaterialTextures {
+                            base_color: material.base_color_texture.clone(),
+                            normal: material.normal_texture.clone(),
+                            metallic_roughness: material.metallic_roughness_texture.clone(),
+                            occlusion: material.occlusion_texture.clone(),
+                            emissive: material.emissive_texture.clone(),
+                            splat: material.splat_texture.clone(),
+                            layer1: material.layer1_texture.clone(),
+                            layer2: material.layer2_texture.clone(),
+                            layer3: material.layer3_texture.clone(),
+                        },
+                        emissive_factor: material.emissive_factor,
+                        splat_blend: material.splat_texture.is_some(),
+                        alpha_cutout: material.alpha_cutout,
+                        alpha_threshold: material.alpha_threshold,
+                    });
+                }
             }
+        }
+        // Large terrain meshes are indexed at the origin; always include them regardless of grid radius.
+        for entity in self.scene.entities.values() {
             let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
                 continue;
             };
-            if !mesh.visible {
-                continue;
-            }
-            let Ok(model) = self.scene.world_transform(entity.id) else {
-                continue;
-            };
-            // Camera-relative culling: dense forests are mostly outside the view frustum.
-            let to_instance = model.w_axis.truncate() - camera.position;
-            let distance = to_instance.length();
-            if distance > 420.0
-                || (distance > 14.0
-                    && to_instance.dot(camera.target - camera.position) < distance * 0.16)
+            if !entity.visible
+                || !mesh
+                    .asset
+                    .as_deref()
+                    .is_some_and(|asset| asset.contains("terrain"))
             {
                 continue;
             }
-            let material = match entity.components.get(&ComponentKind::Material) {
-                Some(Component::Material(material)) => material.clone(),
-                _ => Default::default(),
-            };
-            instances.push(RenderInstance {
-                primitive: mesh.primitive,
-                asset: mesh.asset.clone(),
-                texture: material.base_color_texture.clone(),
-                model,
-                base_color: material.base_color,
-                metallic: material.metallic,
-                roughness: material.roughness,
-                emissive: material.emissive[0],
-                cast_shadow: mesh.cast_shadow,
-                maps: MaterialTextures {
-                    base_color: material.base_color_texture.clone(),
-                    normal: material.normal_texture.clone(),
-                    metallic_roughness: material.metallic_roughness_texture.clone(),
-                    occlusion: material.occlusion_texture.clone(),
-                    emissive: material.emissive_texture.clone(),
-                },
-                emissive_factor: material.emissive_factor,
-                alpha_cutout: material.alpha_cutout,
-                alpha_threshold: material.alpha_threshold,
-            });
+            if let Ok(model) = self.scene.world_transform(entity.id) {
+                let material = match entity.components.get(&ComponentKind::Material) {
+                    Some(Component::Material(material)) => material.clone(),
+                    _ => Default::default(),
+                };
+                instances.push(RenderInstance {
+                    primitive: mesh.primitive,
+                    asset: mesh.asset.clone(),
+                    texture: material.base_color_texture.clone(),
+                    model,
+                    base_color: material.base_color,
+                    metallic: material.metallic,
+                    roughness: material.roughness,
+                    emissive: material.emissive[0],
+                    cast_shadow: mesh.cast_shadow,
+                    maps: MaterialTextures {
+                        base_color: material.base_color_texture.clone(),
+                        normal: material.normal_texture.clone(),
+                        metallic_roughness: material.metallic_roughness_texture.clone(),
+                        occlusion: material.occlusion_texture.clone(),
+                        emissive: material.emissive_texture.clone(),
+                        splat: material.splat_texture.clone(),
+                        layer1: material.layer1_texture.clone(),
+                        layer2: material.layer2_texture.clone(),
+                        layer3: material.layer3_texture.clone(),
+                    },
+                    emissive_factor: material.emissive_factor,
+                    splat_blend: material.splat_texture.is_some(),
+                    alpha_cutout: material.alpha_cutout,
+                    alpha_threshold: material.alpha_threshold,
+                });
+            }
         }
         instances
     }

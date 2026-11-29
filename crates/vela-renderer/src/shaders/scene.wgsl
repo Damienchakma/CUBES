@@ -26,6 +26,7 @@ struct VertexInput {
     @location(7) base_color: vec4<f32>,
     @location(8) material: vec4<f32>,
     @location(9) emissive_factor: vec4<f32>,
+    @location(10) splat_mode: f32,
 };
 
 struct VertexOutput {
@@ -36,6 +37,7 @@ struct VertexOutput {
     @location(3) base_color: vec4<f32>,
     @location(4) material: vec4<f32>,
     @location(5) emissive_factor: vec4<f32>,
+    @location(6) splat_mode: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -45,6 +47,10 @@ struct VertexOutput {
 @group(1) @binding(3) var metallic_roughness_texture: texture_2d<f32>;
 @group(1) @binding(4) var occlusion_texture: texture_2d<f32>;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
+@group(1) @binding(6) var splat_texture: texture_2d<f32>;
+@group(1) @binding(7) var layer1_texture: texture_2d<f32>;
+@group(1) @binding(8) var layer2_texture: texture_2d<f32>;
+@group(1) @binding(9) var layer3_texture: texture_2d<f32>;
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
 @group(2) @binding(1) var shadow_sampler: sampler_comparison;
 
@@ -65,6 +71,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     output.base_color = input.base_color;
     output.material = input.material;
     output.emissive_factor = input.emissive_factor;
+    output.splat_mode = input.splat_mode;
     return output;
 }
 
@@ -174,7 +181,18 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (input.material.w > 0.0 && texel.a < input.material.w) {
         discard;
     }
-    let base_color = input.base_color.rgb * texel.rgb;
+    var albedo = texel.rgb;
+    if (input.splat_mode > 0.5) {
+        // Unity stores layers 1..3 in RGB; layer 0 occupies the remaining weight.
+        let splat_uv = input.world_position.xz / 1000.0 + vec2<f32>(0.5);
+        let weights = textureSample(splat_texture, base_color_sampler, splat_uv).rgb;
+        let w0 = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
+        let l1 = textureSample(layer1_texture, base_color_sampler, uv).rgb;
+        let l2 = textureSample(layer2_texture, base_color_sampler, uv).rgb;
+        let l3 = textureSample(layer3_texture, base_color_sampler, uv).rgb;
+        albedo = texel.rgb * w0 + l1 * weights.r + l2 * weights.g + l3 * weights.b;
+    }
+    let base_color = input.base_color.rgb * albedo;
     let f0 = mix(vec3<f32>(0.04), base_color, metallic);
 
     let light_length = length(globals.light_direction.xyz);

@@ -192,6 +192,22 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   directory. Measured ~59 FPS on RTX 3060 Ti / Ryzen 5 5600; 8 draw calls, ~73k visible triangles,
   ~2,568 visible instances after culling from 35,808 authored entities.
 
+### 2026-11-29 — visual fidelity restoration
+
+- Terrain disappearance root cause: camera-relative culling used entity translation, so the 1 km
+  terrain (origin-centred) vanished once the player walked away. Culling now uses the mesh's real
+  bounding sphere and terrain is always submitted. Fixed the terrain winding (triangles faced down).
+- Restored original terrain appearance with GPU splatmap blending: Bark, Forest Ground, Grass and
+  Mud layers plus the original 512x512 splatmap; corrected Unity channel-to-layer mapping.
+- Restored grass density from 209,686 original detail objects to 104,553 cards (1:2), fixed patch
+  normalization that had scattered grass up to 31 km outside the terrain, and placed spawn at the
+  original Unity camera position (934.12, 25.35, 185.61) where the original grass is dense.
+- Performance: spatial entity grid, one-time mesh/material loads, cached physics bodies and clear
+  colour, distance grass LOD. Measured ~56 FPS at the dense original spawn on RTX 3060 Ti with
+  1,840 visible instances / 47k triangles; earlier sparse viewpoints held ~59 FPS.
+- Visual verification captures: `docs/screenshots/nature-forest-fidelity.png` and
+  `nature-forest-fidelity-walk.png`.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

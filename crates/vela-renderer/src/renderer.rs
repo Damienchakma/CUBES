@@ -35,6 +35,7 @@ struct InstanceVertex {
     base_color: [f32; 4],
     material: [f32; 4],
     emissive_factor: [f32; 4],
+    splat_mode: f32,
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -45,6 +46,10 @@ pub struct MaterialTextures {
     pub metallic_roughness: Option<String>,
     pub occlusion: Option<String>,
     pub emissive: Option<String>,
+    pub splat: Option<String>,
+    pub layer1: Option<String>,
+    pub layer2: Option<String>,
+    pub layer3: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -78,6 +83,7 @@ pub struct RenderInstance {
     pub emissive_factor: [f32; 3],
     pub alpha_cutout: bool,
     pub alpha_threshold: f32,
+    pub splat_blend: bool,
 }
 
 impl Default for RenderInstance {
@@ -96,6 +102,7 @@ impl Default for RenderInstance {
             emissive_factor: [0.0; 3],
             alpha_cutout: false,
             alpha_threshold: 0.35,
+            splat_blend: false,
         }
     }
 }
@@ -147,7 +154,9 @@ pub struct SceneRenderer {
     textures: HashMap<String, wgpu::Texture>,
     default_view: wgpu::TextureView,
     neutral_normal_view: wgpu::TextureView,
+    black_view: wgpu::TextureView,
     _neutral_normal: wgpu::Texture,
+    _default_black: wgpu::Texture,
     _shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
     shadow_map_size: u32,
@@ -266,6 +275,46 @@ impl SceneRenderer {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 6,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 7,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 8,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 9,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
         let shadow_bind_group_layout =
@@ -359,6 +408,18 @@ impl SceneRenderer {
             false,
             false,
         );
+        let default_black = create_texture_gpu(
+            device,
+            queue,
+            "vela-black-texture",
+            &[0, 0, 0, 255],
+            1,
+            1,
+            false,
+            false,
+            false,
+        );
+        let default_black_view = default_black.create_view(&wgpu::TextureViewDescriptor::default());
         let default_texture_view =
             default_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let neutral_normal_view =
@@ -389,6 +450,22 @@ impl SceneRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&default_black_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
                     resource: wgpu::BindingResource::TextureView(&default_texture_view),
                 },
             ],
@@ -452,6 +529,7 @@ impl SceneRenderer {
                 7 => Float32x4,
                 8 => Float32x4,
                 9 => Float32x4,
+                10 => Float32,
             ],
         };
 
@@ -722,6 +800,7 @@ impl SceneRenderer {
             model: Mat4::IDENTITY.to_cols_array_2d(),
             base_color: [0.22, 0.25, 0.31, 1.0],
             material: [0.0, 1.0, 0.0, 0.0],
+            splat_mode: 0.0,
             emissive_factor: [0.0; 4],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -752,9 +831,11 @@ impl SceneRenderer {
             material_bind_groups: HashMap::new(),
             texture_views: HashMap::new(),
             textures: HashMap::new(),
-            default_view: default_texture_view,
+            default_view: default_texture_view.clone(),
             neutral_normal_view,
+            black_view: default_black_view,
             _neutral_normal: neutral_normal,
+            _default_black: default_black,
             _shadow_texture: shadow_texture,
             shadow_view,
             shadow_map_size,
@@ -823,6 +904,16 @@ impl SceneRenderer {
 
     pub fn has_asset_mesh(&self, key: &str) -> bool {
         self.meshes.contains_key(&MeshKey::Asset(key.to_owned()))
+    }
+
+    /// Local-space bounding sphere used for correct camera-relative culling.
+    pub fn mesh_bounds_sphere(&self, key: &str) -> Option<(Vec3, f32)> {
+        let mesh = self.meshes.get(&MeshKey::Asset(key.to_owned()))?;
+        let minimum = Vec3::from_array(mesh.local_min);
+        let maximum = Vec3::from_array(mesh.local_max);
+        let center = (minimum + maximum) * 0.5;
+        let radius = (maximum - minimum).length() * 0.5;
+        Some((center, radius))
     }
 
     /// Uploads a decoded sRGB colour texture with mipmaps (base colour / emissive).
@@ -943,6 +1034,10 @@ impl SceneRenderer {
         let orm = lookup(&maps.metallic_roughness, &self.default_view);
         let occlusion = lookup(&maps.occlusion, &self.default_view);
         let emissive = lookup(&maps.emissive, &self.default_view);
+        let splat = lookup(&maps.splat, &self.black_view);
+        let layer1 = lookup(&maps.layer1, &self.default_view);
+        let layer2 = lookup(&maps.layer2, &self.default_view);
+        let layer3 = lookup(&maps.layer3, &self.default_view);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-material-bind-group"),
             layout: &self.texture_bind_group_layout,
@@ -970,6 +1065,22 @@ impl SceneRenderer {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&emissive),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&splat),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(&layer1),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(&layer2),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(&layer3),
                 },
             ],
         });
@@ -1046,6 +1157,7 @@ impl SceneRenderer {
                         0.0
                     },
                 ],
+                splat_mode: f32::from(instance.splat_blend),
                 emissive_factor: [
                     instance.emissive_factor[0],
                     instance.emissive_factor[1],
