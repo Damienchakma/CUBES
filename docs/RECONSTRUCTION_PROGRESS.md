@@ -89,6 +89,15 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   the scene. Imports refresh the database automatically.
 - Full suite passes at 153 tests; fmt, workspace check and Clippy `-D warnings` are clean.
 
+### 2026-11-29 — Output and Profiler docks
+
+- Output dock now has UTC timestamps, Info/Warning/Error filters with counts, full-text search, a
+  Clear button, run-length coalescing of identical consecutive messages and a 10,000-line cap.
+- Profiler has a fixed 240-sample frame-time history rendered as a graph with average/peak values.
+- Added Ctrl+1/2/3 shortcuts for Assets/Console/Profiler tabs; verified live on Windows: Ctrl+2
+  showed the filtered/timestamped Output, Ctrl+3 showed the frame-time graph and counters.
+- Full suite passes at 155 tests.
+
 ## Next action
 
 1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so

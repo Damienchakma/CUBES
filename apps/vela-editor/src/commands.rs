@@ -250,6 +250,18 @@ const SCALE_TOOL_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::NONE, Key::R),
     allow_in_text_input: false,
 };
+const ASSETS_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::Num1),
+    allow_in_text_input: false,
+};
+const CONSOLE_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::Num2),
+    allow_in_text_input: false,
+};
+const PROFILER_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::Num3),
+    allow_in_text_input: false,
+};
 const RESCAN_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::R),
     allow_in_text_input: false,
@@ -492,7 +504,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::SelectAssetsTab,
         title: "Select Assets Tab",
         category: CommandCategory::View,
-        shortcuts: &[],
+        shortcuts: &[ASSETS_TAB_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -500,7 +512,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::SelectConsoleTab,
         title: "Select Console Tab",
         category: CommandCategory::View,
-        shortcuts: &[],
+        shortcuts: &[CONSOLE_TAB_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -508,7 +520,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::SelectProfilerTab,
         title: "Select Profiler Tab",
         category: CommandCategory::View,
-        shortcuts: &[],
+        shortcuts: &[PROFILER_TAB_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },

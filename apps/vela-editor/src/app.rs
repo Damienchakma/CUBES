@@ -488,7 +488,7 @@ impl EditorApp {
         } else {
             self.frame_times.iter().sum::<f32>() / self.frame_times.len() as f32
         };
-        self.state.performance = crate::state::PerformanceStats {
+        let performance = crate::state::PerformanceStats {
             frames_per_second: if frame_time > 0.0 {
                 1_000.0 / frame_time
             } else {
@@ -500,6 +500,7 @@ impl EditorApp {
             triangles: self.metrics.triangles,
             instances: self.metrics.instances,
         };
+        self.state.record_performance(performance);
 
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);

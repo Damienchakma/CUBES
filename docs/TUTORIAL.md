@@ -69,7 +69,9 @@ cargo run -p vela-editor -- --project /tmp/vela-demo
   expand at startup into concrete values, while `custom` keeps the individual values. Backend and
   shadow-resource changes take effect after restarting the editor/runtime. Explicit software
   rendering is always labelled.
-- The bottom tabs show Assets, Console, and Profiler. The profiler reports actual FPS, frame time,
+- Ctrl+1/2/3 switch the Assets, Console (Output), and Profiler bottom tabs. The Output shows UTC
+  timestamps and type filters with counts, supports search and Clear, and collapses repeated
+  messages. The profiler draws a rolling frame-time graph. The profiler reports actual FPS, frame time,
   draw calls, triangles, instances, and graphics adapter. Hierarchy/inspector widths, bottom height,
   active tabs, and panel visibility are stored per user and restored on the next editor start.
 - The editor uses one shared visual language across the toolbar, hierarchy, inspector, bottom panel,

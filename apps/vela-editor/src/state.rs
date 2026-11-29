@@ -270,6 +270,10 @@ impl EditorCamera {
 pub struct LogEntry {
     pub level: LogLevel,
     pub message: String,
+    /// Seconds since the editor started, used by the Output dock's timestamps.
+    pub timestamp: f64,
+    /// Number of times an identical message was emitted in a row.
+    pub count: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -369,6 +373,13 @@ pub struct EditorState {
     pub input_validation: Option<String>,
     pub asset_search: String,
     pub asset_import_path: String,
+    /// Output dock filter state.
+    pub console_search: String,
+    pub console_show_info: bool,
+    pub console_show_warning: bool,
+    pub console_show_error: bool,
+    /// Fixed-size history of frame measurements for the profiler graph.
+    pub frame_history: std::collections::VecDeque<PerformanceStats>,
     /// Scanned project filesystem, following Godot's editor file system cache design.
     pub assets: Option<vela_assets::FileSystemCache>,
     /// Project-relative path of the asset selected in the FileSystem dock.
@@ -477,6 +488,11 @@ impl Default for EditorState {
             input_validation: None,
             asset_search: String::new(),
             asset_import_path: String::new(),
+            console_search: String::new(),
+            console_show_info: true,
+            console_show_warning: true,
+            console_show_error: true,
+            frame_history: std::collections::VecDeque::with_capacity(240),
             assets: None,
             selected_asset: None,
             expanded_asset_dirs: BTreeSet::new(),
@@ -867,10 +883,43 @@ impl EditorState {
 
     pub fn log(&mut self, level: LogLevel, message: impl Into<String>) {
         let message = message.into();
-        if self.logs.len() >= 500 {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or_default();
+        // Godot-style run-length coalescing: identical consecutive messages share one row.
+        if let Some(last) = self.logs.last_mut()
+            && last.level == level
+            && last.message == message
+            && timestamp - last.timestamp < 1.0
+        {
+            last.count += 1;
+            last.timestamp = timestamp;
+            return;
+        }
+        if self.logs.len() >= 10_000 {
             self.logs.remove(0);
         }
-        self.logs.push(LogEntry { level, message });
+        self.logs.push(LogEntry {
+            level,
+            message,
+            timestamp,
+            count: 1,
+        });
+    }
+
+    /// Clears the Output dock.
+    pub fn clear_console(&mut self) {
+        self.logs.clear();
+    }
+
+    /// Appends a frame measurement to the profiler history, keeping a fixed-size window.
+    pub fn record_performance(&mut self, stats: PerformanceStats) {
+        self.performance = stats;
+        if self.frame_history.len() == self.frame_history.capacity() {
+            self.frame_history.pop_front();
+        }
+        self.frame_history.push_back(stats);
     }
 
     /// All selected entities in stable ID order. The primary selection is always first.
@@ -3593,6 +3642,42 @@ mod tests {
             ..EditorState::default()
         };
         (root, state)
+    }
+
+    #[test]
+    fn console_coalesces_identical_consecutive_messages() {
+        let mut state = EditorState::default();
+        state.log(LogLevel::Info, "engine ready");
+        state.log(LogLevel::Info, "engine ready");
+        state.log(LogLevel::Warning, "camera missing");
+        state.log(LogLevel::Info, "engine ready");
+
+        assert_eq!(state.logs.len(), 3);
+        assert_eq!(state.logs[0].count, 2);
+        assert_eq!(state.logs[0].message, "engine ready");
+        assert_eq!(state.logs[1].level, LogLevel::Warning);
+        assert_eq!(state.logs[2].count, 1);
+        state.clear_console();
+        assert!(state.logs.is_empty());
+    }
+
+    #[test]
+    fn profiler_history_keeps_a_fixed_window() {
+        let mut state = EditorState::default();
+        for index in 0..300 {
+            state.record_performance(PerformanceStats {
+                frame_time_milliseconds: index as f32,
+                ..PerformanceStats::default()
+            });
+        }
+        assert_eq!(state.frame_history.len(), state.frame_history.capacity());
+        assert_eq!(state.performance.frame_time_milliseconds, 299.0);
+        assert!(
+            state
+                .frame_history
+                .front()
+                .is_some_and(|frame| frame.frame_time_milliseconds > 0.0)
+        );
     }
 
     #[test]

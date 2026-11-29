@@ -16,6 +16,11 @@ milestone validation rather than a stable release.
   and project opens refresh the database automatically.
 - Right-handed camera basis (`forward`/`right`/`up`) driving viewport navigation, with unit tests
   for fly, pan and zoom directions.
+- Godot-style Output dock: UTC timestamps, per-level filters with counts, full-text search, clear,
+  run-length coalescing of repeated messages and a 10,000-line cap.
+- Profiler frame-time history: a fixed 240-sample ring buffer rendered as a graph with average and
+  peak values, alongside the existing frame/draw/instance counters.
+- Ctrl+1/2/3 shortcuts for the Assets, Console and Profiler bottom tabs.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.
@@ -221,7 +226,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 153 tests.
+- `cargo test --workspace --no-fail-fast` passed with 155 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

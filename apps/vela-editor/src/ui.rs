@@ -6,8 +6,8 @@ use crate::state::{
     TransformSnapshot, TransformTool,
 };
 use egui::{
-    Align, Align2, Color32, Context, Frame, Key, PointerButton, Pos2, Rect, RichText, Stroke, Ui,
-    vec2,
+    Align, Align2, Color32, Context, Frame, Key, PointerButton, Pos2, Rect, RichText, Sense, Shape,
+    Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::collections::BTreeSet;
@@ -1535,25 +1535,128 @@ fn asset_icon(name: &str) -> design::Icon {
 }
 
 fn console(ui: &mut Ui, state: &mut EditorState) {
+    let (infos, warnings, errors) = state.logs.iter().fold((0, 0, 0), |mut counts, entry| {
+        match entry.level {
+            LogLevel::Info => counts.0 += 1,
+            LogLevel::Warning => counts.1 += 1,
+            LogLevel::Error => counts.2 += 1,
+        }
+        counts
+    });
+    ui.horizontal(|ui| {
+        ui.toggle_value(&mut state.console_show_info, format!("Info {infos}"));
+        ui.toggle_value(
+            &mut state.console_show_warning,
+            format!("Warning {warnings}"),
+        );
+        ui.toggle_value(&mut state.console_show_error, format!("Error {errors}"));
+        let remaining = ui.available_width() - 56.0;
+        ui.add(
+            egui::TextEdit::singleline(&mut state.console_search)
+                .hint_text("Search output...")
+                .desired_width(remaining.max(80.0)),
+        );
+        if ui
+            .button("Clear")
+            .on_hover_text("Clear the Output dock")
+            .clicked()
+        {
+            state.clear_console();
+        }
+    });
+    design::separator(ui);
+    let query = state.console_search.to_ascii_lowercase();
     egui::ScrollArea::vertical()
         .stick_to_bottom(true)
         .show(ui, |ui| {
-            if state.logs.is_empty() {
-                design::empty_state(ui, "Console is clear", "Editor events appear here.");
-            }
+            let mut visible = 0;
             for entry in &state.logs {
+                let enabled = match entry.level {
+                    LogLevel::Info => state.console_show_info,
+                    LogLevel::Warning => state.console_show_warning,
+                    LogLevel::Error => state.console_show_error,
+                };
+                if !enabled
+                    || (!query.is_empty() && !entry.message.to_ascii_lowercase().contains(&query))
+                {
+                    continue;
+                }
+                visible += 1;
                 let color = match entry.level {
                     LogLevel::Info => ui.visuals().text_color(),
                     LogLevel::Warning => WARNING,
                     LogLevel::Error => ERROR,
                 };
-                ui.label(RichText::new(entry.message.clone()).color(color));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(log_time(entry.timestamp)).weak().small());
+                    ui.label(
+                        RichText::new(format!("{:?}", entry.level))
+                            .small()
+                            .color(color),
+                    );
+                    ui.label(RichText::new(entry.message.clone()).color(color));
+                    if entry.count > 1 {
+                        ui.label(RichText::new(format!("x{}", entry.count)).weak().small());
+                    }
+                });
+            }
+            if visible == 0 {
+                design::empty_state(
+                    ui,
+                    "No matching messages",
+                    "Adjust the type filters or search term.",
+                );
             }
         });
 }
 
+/// Formats a Unix timestamp as UTC `HH:MM:SS` for the Output dock.
+fn log_time(timestamp: f64) -> String {
+    let seconds = (timestamp as u64) % 86_400;
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        (seconds / 60) % 60,
+        seconds % 60
+    )
+}
+
 fn profiler(ui: &mut Ui, state: &EditorState) {
     let stats = state.performance;
+    let history: Vec<f32> = state
+        .frame_history
+        .iter()
+        .map(|frame| frame.frame_time_milliseconds)
+        .filter(|value| *value > 0.0)
+        .collect();
+    if history.len() > 1 {
+        let max = history.iter().copied().fold(0.0_f32, f32::max).max(1.0);
+        let available = ui.available_width();
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(available.min(640.0), 54.0), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 3.0, ui.visuals().code_bg_color);
+        let points: Vec<Pos2> = history
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                let x = rect.left() + index as f32 / (history.len() - 1) as f32 * rect.width();
+                let y = rect.bottom() - (value / max * rect.height()).clamp(0.0, rect.height());
+                Pos2::new(x, y)
+            })
+            .collect();
+        painter.add(Shape::line(points, Stroke::new(1.5, ACCENT)));
+        ui.label(
+            RichText::new(format!(
+                "frame time history: {:.2} ms avg · {:.2} ms peak · {} samples",
+                history.iter().sum::<f32>() / history.len() as f32,
+                max,
+                history.len()
+            ))
+            .weak()
+            .small(),
+        );
+    }
     egui::Grid::new("profiler-grid")
         .num_columns(2)
         .spacing([18.0, 6.0])

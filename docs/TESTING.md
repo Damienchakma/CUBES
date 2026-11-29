@@ -7,7 +7,7 @@ The current tree was validated on Windows 11 x86_64 on 2026-11-28:
 ```text
 cargo fmt --all -- --check                                      PASS
 cargo check --workspace --all-targets                           PASS
-cargo test --workspace --no-fail-fast                           PASS (153 tests)
+cargo test --workspace --no-fail-fast                           PASS (155 tests)
 cargo clippy --workspace --all-targets -- -D warnings           PASS
 cargo run --release -p vela-bench -- ... --backend vulkan       PASS
 ```
