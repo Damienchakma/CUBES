@@ -45,6 +45,9 @@ milestone validation rather than a stable release.
 - Texture uploads generate a full mip chain with a 2x2 box filter, so distant foliage no longer
   shimmers. Colour maps use sRGB; normal/ORM/AO maps use linear data textures.
 - glTF metallic/roughness factors are applied to the imported material.
+- Authored Material texture paths (PNG base colour/normal/ORM/AO/emissive) are now decoded and
+  uploaded by both editor and runtime, with project-sandbox validation.
+- Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.

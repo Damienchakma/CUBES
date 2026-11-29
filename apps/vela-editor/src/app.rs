@@ -426,6 +426,7 @@ impl EditorApp {
                     .map(|project| project.manifest().render.effective_values().shadows_enabled)
                     .unwrap_or(true);
                 self.load_asset_meshes();
+                self.load_authored_textures();
                 let overlay_start = Instant::now();
                 let overlay_lines = if editing {
                     self.selection_outlines()
@@ -634,6 +635,57 @@ impl EditorApp {
                 self.state.log(
                     crate::state::LogLevel::Error,
                     format!("Could not load mesh '{asset}' for entity {id}: {error}"),
+                );
+            }
+        }
+    }
+
+    /// Uploads PNG textures referenced directly by authored Material components.
+    fn load_authored_textures(&mut self) {
+        let Some(project) = self.state.project.as_ref() else {
+            return;
+        };
+        let root = project.paths().root().to_path_buf();
+        let mut requested = Vec::new();
+        for entity in self.state.scene.entities.values() {
+            let Some(Component::Material(material)) =
+                entity.components.get(&ComponentKind::Material)
+            else {
+                continue;
+            };
+            for (path, srgb) in [
+                (&material.base_color_texture, true),
+                (&material.normal_texture, false),
+                (&material.metallic_roughness_texture, false),
+                (&material.occlusion_texture, false),
+                (&material.emissive_texture, true),
+            ] {
+                if let Some(path) = path.as_ref()
+                    && !self.scene_renderer.has_asset_texture(path)
+                {
+                    requested.push((path.clone(), srgb));
+                }
+            }
+        }
+        for (path, srgb) in requested {
+            let resolved = root.join(&path).canonicalize().ok();
+            let Some(resolved) = resolved.filter(|candidate| candidate.starts_with(&root)) else {
+                self.state.log(
+                    crate::state::LogLevel::Warning,
+                    format!("Material texture '{path}' is missing or outside the project"),
+                );
+                continue;
+            };
+            if let Err(error) = self.scene_renderer.load_texture_file(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &path,
+                &resolved,
+                srgb,
+            ) {
+                self.state.log(
+                    crate::state::LogLevel::Warning,
+                    format!("Could not load material texture '{path}': {error}"),
                 );
             }
         }

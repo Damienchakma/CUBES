@@ -2058,18 +2058,35 @@ impl EditorState {
         emissive_factor: [f32; 3],
         maps: vela_renderer::MaterialTextures,
     ) {
-        let material = MaterialComponent {
-            base_color,
-            metallic,
-            roughness,
-            emissive_factor,
-            base_color_texture: maps.base_color,
-            normal_texture: maps.normal,
-            metallic_roughness_texture: maps.metallic_roughness,
-            occlusion_texture: maps.occlusion,
-            emissive_texture: maps.emissive,
-            ..MaterialComponent::default()
-        };
+        let mut material = self
+            .scene
+            .component(id, ComponentKind::Material)
+            .ok()
+            .and_then(|component| match component {
+                Component::Material(material) => Some(material.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        material.base_color = base_color;
+        material.metallic = metallic;
+        material.roughness = roughness;
+        material.emissive_factor = emissive_factor;
+        // Only override authored map paths when the imported material actually has that map.
+        if maps.base_color.is_some() {
+            material.base_color_texture = maps.base_color;
+        }
+        if maps.normal.is_some() {
+            material.normal_texture = maps.normal;
+        }
+        if maps.metallic_roughness.is_some() {
+            material.metallic_roughness_texture = maps.metallic_roughness;
+        }
+        if maps.occlusion.is_some() {
+            material.occlusion_texture = maps.occlusion;
+        }
+        if maps.emissive.is_some() {
+            material.emissive_texture = maps.emissive;
+        }
         if self
             .scene
             .entity(id)

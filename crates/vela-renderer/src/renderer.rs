@@ -820,6 +820,25 @@ impl SceneRenderer {
         self.texture_views.insert(key, view);
     }
 
+    /// Loads a texture referenced directly by an authored material property.
+    pub fn load_texture_file(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: &str,
+        path: &std::path::Path,
+        srgb: bool,
+    ) -> Result<(), String> {
+        if self.textures.contains_key(key) {
+            return Ok(());
+        }
+        let decoded = image::open(path).map_err(|error| error.to_string())?;
+        let rgba = decoded.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        self.upload_texture(device, queue, key, &rgba, width, height, srgb);
+        Ok(())
+    }
+
     /// Ensures all maps in a material are uploaded and creates its bind group.
     pub fn load_material_textures(&mut self, device: &wgpu::Device, maps: &MaterialTextures) {
         if self.material_bind_groups.contains_key(maps) {

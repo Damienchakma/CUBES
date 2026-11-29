@@ -141,6 +141,17 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 - Material bind group now carries all five maps with neutral defaults; colour maps are sRGB, data
   maps linear, and every upload has a full mip chain.
 
+### 2026-11-29 — Unity forest asset import
+
+- The downloaded "Forest Scene.zip" was a Unity project, not a glTF file. Blender converted five
+  FBX rock/bush models to GLB; the forest ground albedo/normal and a tiled ground mesh were used
+  directly. A CUBES project at `forest-walk` now contains 156 entities (procedural conifers,
+  converted rocks/bushes, textured ground, first-person camera).
+- Live runtime check: 59 FPS, 154 instances, 60,893 triangles, real ground texture visible, and
+  holding W moved the camera through the forest — first-person walking works.
+- Fixed two real gaps found during this work: authored PNG material paths were never uploaded to
+  the GPU, and GLB import cleared authored texture paths when the GLB had no embedded maps.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

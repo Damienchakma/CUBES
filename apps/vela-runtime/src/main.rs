@@ -15,10 +15,7 @@ use vela_renderer::{
     RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera,
     split_asset_key, write_rgba_png,
 };
-use vela_scene::{
-    BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, MaterialComponent,
-    Scene,
-};
+use vela_scene::{BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, Scene};
 use vela_scripting::ScriptRuntime;
 use winit::application::ApplicationHandler;
 use winit::event::{
@@ -472,6 +469,7 @@ impl RuntimeSession {
                 multiview_mask: None,
             });
             self.load_asset_meshes();
+            self.load_authored_textures();
             let instances = self.render_instances();
             let mut context = SceneRenderContext::from_scene(&self.scene, false);
             context.shadows_enabled = self.render.shadows_enabled;
@@ -679,25 +677,79 @@ impl RuntimeSession {
                         _ => None,
                     })
                     .unwrap_or_default();
-                let _ = self.scene.add_component(
-                    id,
-                    Component::Material(MaterialComponent {
-                        base_color: material.base_color,
-                        metallic: material.metallic_factor,
-                        roughness: material.roughness_factor,
-                        emissive_factor: material.emissive_factor,
-                        base_color_texture: maps.base_color,
-                        normal_texture: maps.normal,
-                        metallic_roughness_texture: maps.metallic_roughness,
-                        occlusion_texture: maps.occlusion,
-                        emissive_texture: maps.emissive,
-                        ..current
-                    }),
-                );
+                let mut merged = current;
+                merged.base_color = material.base_color;
+                merged.metallic = material.metallic_factor;
+                merged.roughness = material.roughness_factor;
+                merged.emissive_factor = material.emissive_factor;
+                if maps.base_color.is_some() {
+                    merged.base_color_texture = maps.base_color;
+                }
+                if maps.normal.is_some() {
+                    merged.normal_texture = maps.normal;
+                }
+                if maps.metallic_roughness.is_some() {
+                    merged.metallic_roughness_texture = maps.metallic_roughness;
+                }
+                if maps.occlusion.is_some() {
+                    merged.occlusion_texture = maps.occlusion;
+                }
+                if maps.emissive.is_some() {
+                    merged.emissive_texture = maps.emissive;
+                }
+                if let Ok(Component::Material(existing)) =
+                    self.scene.component_mut(id, ComponentKind::Material)
+                {
+                    *existing = merged;
+                } else {
+                    let _ = self.scene.add_component(id, Component::Material(merged));
+                }
                 Ok(())
             });
             if let Err(error) = result {
                 log::warn!("Could not load mesh '{asset}' for entity {id}: {error}");
+            }
+        }
+    }
+
+    /// Uploads PNG textures referenced directly by authored Material components.
+    fn load_authored_textures(&mut self) {
+        let root = self.project.paths().root().to_path_buf();
+        let mut requested = Vec::new();
+        for entity in self.scene.entities.values() {
+            let Some(Component::Material(material)) =
+                entity.components.get(&ComponentKind::Material)
+            else {
+                continue;
+            };
+            for (path, srgb) in [
+                (&material.base_color_texture, true),
+                (&material.normal_texture, false),
+                (&material.metallic_roughness_texture, false),
+                (&material.occlusion_texture, false),
+                (&material.emissive_texture, true),
+            ] {
+                if let Some(path) = path.as_ref()
+                    && !self.renderer.has_asset_texture(path)
+                {
+                    requested.push((path.clone(), srgb));
+                }
+            }
+        }
+        for (path, srgb) in requested {
+            let resolved = root.join(&path).canonicalize().ok();
+            let Some(resolved) = resolved.filter(|candidate| candidate.starts_with(&root)) else {
+                log::warn!("material texture '{path}' is missing or outside the project");
+                continue;
+            };
+            if let Err(error) = self.renderer.load_texture_file(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &path,
+                &resolved,
+                srgb,
+            ) {
+                log::warn!("could not load material texture '{path}': {error}");
             }
         }
     }
