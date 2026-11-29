@@ -139,6 +139,9 @@ fn shadow_visibility(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
 fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
     let exposed = max(color * globals.environment_params.x, vec3<f32>(0.0));
     let mode = globals.render_params.x;
+    if (mode < -0.5) {
+        return max(color, vec3<f32>(0.0));
+    }
     if (mode < 0.5) {
         return clamp(exposed, vec3<f32>(0.0), vec3<f32>(1.0));
     }
@@ -231,6 +234,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     mapped = mix(mapped, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
 
     let tone_mapped = apply_tone_mapping(mapped);
+    if (globals.render_params.x < -0.5) {
+        return vec4<f32>(tone_mapped, input.base_color.a * texel.a);
+    }
     let gamma = pow(max(tone_mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     return vec4<f32>(gamma, input.base_color.a * texel.a);
 }

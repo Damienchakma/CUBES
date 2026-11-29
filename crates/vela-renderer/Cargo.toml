@@ -16,3 +16,6 @@ thiserror.workspace = true
 wgpu.workspace = true
 vela-core.workspace = true
 vela-scene.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

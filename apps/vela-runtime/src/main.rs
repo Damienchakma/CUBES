@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use vela_core::{EntityId, Project, RenderSettings};
 use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton};
 use vela_renderer::{
-    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, RenderInstance,
-    RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera,
-    split_asset_key, write_rgba_png,
+    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, PostProcessor,
+    PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
+    load_gltf_primitive, scene_camera, split_asset_key, write_rgba_png,
 };
 use vela_scene::{BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, Scene};
 use vela_scripting::ScriptRuntime;
@@ -158,7 +158,8 @@ struct RuntimeSession {
     mesh_assets_loaded: bool,
     /// Cached dynamic physics bodies and camera clear colour (scene is static in runtime).
     physics_bodies: Vec<(EntityId, f32, f32, f32)>,
-    clear_color: wgpu::Color,
+    post: PostProcessor,
+    post_target: Option<PostTarget>,
     cursor_grabbed: bool,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
@@ -245,7 +246,7 @@ impl RuntimeSession {
         let renderer = SceneRenderer::new(
             &gpu.device,
             &gpu.queue,
-            format,
+            vela_renderer::HDR_FORMAT,
             depth_format,
             render.shadow_resolution,
         );
@@ -266,6 +267,7 @@ impl RuntimeSession {
             log::warn!("software rendering is active; performance will be substantially lower");
         }
         let frame_interval = frame_interval(render.target_fps);
+        let post = PostProcessor::new(&gpu.device, format);
         let mut session = Self {
             window,
             surface,
@@ -289,7 +291,8 @@ impl RuntimeSession {
             mesh_grid: HashMap::new(),
             mesh_assets_loaded: false,
             physics_bodies: Vec::new(),
-            clear_color: wgpu::Color::BLACK,
+            post,
+            post_target: None,
             cursor_grabbed: false,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
@@ -340,25 +343,6 @@ impl RuntimeSession {
                 physics.friction.min(1.0),
             ));
         }
-        session.clear_color = {
-            let color = session
-                .scene
-                .entities
-                .values()
-                .find_map(
-                    |entity| match entity.components.get(&ComponentKind::Camera) {
-                        Some(Component::Camera(camera)) => Some(camera.clear_color),
-                        _ => None,
-                    },
-                )
-                .unwrap_or([0.0, 0.0, 0.0, 1.0]);
-            wgpu::Color {
-                r: color[0] as f64,
-                g: color[1] as f64,
-                b: color[2] as f64,
-                a: color[3] as f64,
-            }
-        };
         log::info!("spatial index built: {} cells", session.mesh_grid.len());
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
@@ -519,7 +503,6 @@ impl RuntimeSession {
         self.last_frame = now;
 
         self.step(delta);
-        let clear_color = self.clear_color();
         let camera = self.camera();
 
         let frame = match self.surface.get_current_texture() {
@@ -536,6 +519,15 @@ impl RuntimeSession {
             }
             _ => return Ok(()),
         };
+        let width = self.surface_config.width.max(1);
+        let height = self.surface_config.height.max(1);
+        if self.post_target.as_ref().is_none_or(|target| {
+            let extents = target.hdr_view.texture().size();
+            extents.width != width || extents.height != height
+        }) {
+            self.post_target = Some(self.post.create_target(&self.gpu.device, width, height));
+        }
+        let hdr_view = &self.post_target.as_ref().expect("HDR target").hdr_view;
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -549,10 +541,10 @@ impl RuntimeSession {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-runtime-frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: hdr_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -584,6 +576,38 @@ impl RuntimeSession {
                 &context,
             )
         };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-runtime-post"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let target = self.post_target.as_ref().expect("HDR target");
+            self.post.set_params(
+                &self.gpu.queue,
+                self.render.exposure,
+                self.render.bloom_threshold,
+                if self.render.bloom {
+                    self.render.bloom_intensity
+                } else {
+                    0.0
+                },
+                width,
+                height,
+            );
+            self.post.render(&mut pass, target);
+        }
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
 
@@ -650,10 +674,6 @@ impl RuntimeSession {
 
     fn camera(&self) -> Camera {
         scene_camera(&self.scene).unwrap_or_default()
-    }
-
-    fn clear_color(&self) -> wgpu::Color {
-        self.clear_color
     }
 
     fn load_asset_meshes(&mut self) {

@@ -107,6 +107,15 @@ pub struct RenderSettings {
     pub shadow_resolution: u32,
     /// Reserved dynamic resolution factor; not applied by the current editor or runtime.
     pub dynamic_resolution_scale: f32,
+    /// HDR exposure multiplier used by the post-processing pass.
+    #[serde(default = "default_exposure")]
+    pub exposure: f32,
+    #[serde(default)]
+    pub bloom: bool,
+    #[serde(default = "default_bloom_threshold")]
+    pub bloom_threshold: f32,
+    #[serde(default = "default_bloom_intensity")]
+    pub bloom_intensity: f32,
     /// Extension fields written by other tools are retained when CUBES saves the manifest.
     #[serde(flatten, default)]
     pub extensions: BTreeMap<String, serde_json::Value>,
@@ -129,6 +138,10 @@ impl Default for RenderSettings {
             shadows_enabled: true,
             shadow_resolution: 1024,
             dynamic_resolution_scale: 1.0,
+            exposure: default_exposure(),
+            bloom: false,
+            bloom_threshold: default_bloom_threshold(),
+            bloom_intensity: default_bloom_intensity(),
             extensions: BTreeMap::new(),
         }
     }
@@ -146,6 +159,8 @@ impl RenderSettings {
                 self.msaa_samples = 1;
                 self.target_fps = 60;
                 self.vsync = true;
+                self.bloom = false;
+                self.exposure = 1.0;
             }
             GraphicsPreset::Low => {
                 self.shadows_enabled = true;
@@ -153,6 +168,8 @@ impl RenderSettings {
                 self.msaa_samples = 1;
                 self.target_fps = 60;
                 self.vsync = true;
+                self.bloom = false;
+                self.exposure = 1.0;
             }
             GraphicsPreset::Balanced => {
                 self.shadows_enabled = true;
@@ -160,6 +177,9 @@ impl RenderSettings {
                 self.msaa_samples = 1;
                 self.target_fps = 60;
                 self.vsync = true;
+                self.bloom = true;
+                self.bloom_intensity = 0.35;
+                self.exposure = 1.0;
             }
             GraphicsPreset::High => {
                 self.shadows_enabled = true;
@@ -167,6 +187,9 @@ impl RenderSettings {
                 self.msaa_samples = 1;
                 self.target_fps = 60;
                 self.vsync = true;
+                self.bloom = true;
+                self.bloom_intensity = 0.55;
+                self.exposure = 1.05;
             }
             GraphicsPreset::Ultra => {
                 self.shadows_enabled = true;
@@ -174,6 +197,9 @@ impl RenderSettings {
                 self.msaa_samples = 1;
                 self.target_fps = 120;
                 self.vsync = true;
+                self.bloom = true;
+                self.bloom_intensity = 0.7;
+                self.exposure = 1.1;
             }
             GraphicsPreset::Custom => {}
         }
@@ -208,6 +234,18 @@ impl RenderSettings {
         self.dynamic_resolution_scale =
             finite_scale(self.dynamic_resolution_scale, 1.0).clamp(0.25, 2.0);
     }
+}
+
+fn default_exposure() -> f32 {
+    1.0
+}
+
+fn default_bloom_threshold() -> f32 {
+    1.15
+}
+
+fn default_bloom_intensity() -> f32 {
+    0.55
 }
 
 fn finite_scale(value: f32, fallback: f32) -> f32 {

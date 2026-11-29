@@ -85,6 +85,9 @@ fn procedural_sky(direction: vec3<f32>) -> vec3<f32> {
 fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
     let exposed = max(color * globals.environment_params.x, vec3<f32>(0.0));
     let mode = globals.render_params.x;
+    if (mode < -0.5) {
+        return max(color, vec3<f32>(0.0));
+    }
     if (mode < 0.5) {
         return clamp(exposed, vec3<f32>(0.0), vec3<f32>(1.0));
     }
@@ -134,6 +137,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     color = color + vec3<f32>(1.0, 0.92, 0.76) * (sun_disc * sun_intensity + sun_glow);
 
     let mapped = apply_tone_mapping(color);
+    if (globals.render_params.x < -0.5) {
+        return vec4<f32>(mapped, 1.0);
+    }
     let gamma = pow(mapped, vec3<f32>(1.0 / 2.2));
     return vec4<f32>(gamma, 1.0);
 }

@@ -3783,6 +3783,7 @@ dependencies = [
  "gltf",
  "image",
  "log",
+ "pollster",
  "serde",
  "thiserror 2.0.21",
  "vela-core",

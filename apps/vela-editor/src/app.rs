@@ -214,6 +214,11 @@ impl EditorApp {
         state.graphics.driver_info = gpu.report.driver_info.clone();
         state.graphics.device_type = gpu.report.device_type.clone();
         state.graphics.discovered_backends = gpu.capabilities.discovered_backends.clone();
+        state.graphics.ray_query_supported = gpu.capabilities.ray_query_supported;
+        state.graphics.ray_tracing_pipeline_supported =
+            gpu.capabilities.ray_tracing_pipeline_supported;
+        state.graphics.acceleration_structure_supported =
+            gpu.capabilities.acceleration_structure_supported;
         state.graphics.is_software = gpu.report.is_software;
         match vela_platform::probe() {
             Ok(hardware) => {

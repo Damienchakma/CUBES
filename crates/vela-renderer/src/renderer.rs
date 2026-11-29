@@ -1,5 +1,6 @@
 use crate::camera::Camera;
 use crate::mesh::{Mesh, MeshData, Vertex};
+use crate::post::HDR_FORMAT;
 use crate::scene_adapter::SceneRenderContext;
 use crate::shadow::{SceneBounds, directional_light_matrix};
 use glam::{Mat4, Vec3};
@@ -139,6 +140,8 @@ pub struct OverlayLine {
 }
 
 pub struct SceneRenderer {
+    /// When rendering into an HDR target, skip the scene shader's tonemap/gamma.
+    target_is_hdr: bool,
     pipeline: wgpu::RenderPipeline,
     cutout_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
@@ -818,6 +821,7 @@ impl SceneRenderer {
         });
 
         Self {
+            target_is_hdr: color_format == HDR_FORMAT,
             pipeline,
             cutout_pipeline,
             overlay_pipeline,
@@ -1187,10 +1191,14 @@ impl SceneRenderer {
                 SkyMode::Procedural => 2.0,
             }
         };
-        let tone_mapping = match environment.tone_mapping {
-            ToneMappingMode::Linear => 0.0,
-            ToneMappingMode::Reinhard => 1.0,
-            ToneMappingMode::Aces => 2.0,
+        let tone_mapping = if self.target_is_hdr {
+            -1.0
+        } else {
+            match environment.tone_mapping {
+                ToneMappingMode::Linear => 0.0,
+                ToneMappingMode::Reinhard => 1.0,
+                ToneMappingMode::Aces => 2.0,
+            }
         };
         let globals = Globals {
             view_projection: view_projection.to_cols_array_2d(),

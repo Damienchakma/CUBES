@@ -5,6 +5,7 @@ mod camera;
 mod foliage;
 mod gltf;
 mod mesh;
+mod post;
 mod renderer;
 mod scene_adapter;
 mod shadow;
@@ -17,6 +18,7 @@ pub use gltf::{
     gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
 };
 pub use mesh::{Mesh, MeshData, Vertex};
+pub use post::{HDR_FORMAT, PostProcessor, PostTarget};
 pub use renderer::{
     MaterialTextures, OverlayLine, RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png,
 };

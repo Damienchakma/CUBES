@@ -311,6 +311,9 @@ pub struct GraphicsStatus {
     pub device_type: String,
     pub discovered_backends: Vec<String>,
     pub hardware_tier: String,
+    pub ray_query_supported: bool,
+    pub ray_tracing_pipeline_supported: bool,
+    pub acceleration_structure_supported: bool,
     pub is_software: bool,
 }
 

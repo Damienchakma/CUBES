@@ -1666,6 +1666,10 @@ fn console(ui: &mut Ui, state: &mut EditorState) {
         });
 }
 
+fn yes_no(value: bool) -> &'static str {
+    if value { "supported" } else { "unavailable" }
+}
+
 /// Formats a Unix timestamp as UTC `HH:MM:SS` for the Output dock.
 fn log_time(timestamp: f64) -> String {
     let seconds = (timestamp as u64) % 86_400;
@@ -2419,6 +2423,16 @@ fn project_settings(
                                 .small(),
                             );
                         }
+                        ui.label(
+                            RichText::new(format!(
+                                "Ray tracing: {} · Ray queries: {} · Acceleration structures: {}",
+                                yes_no(state.graphics.ray_tracing_pipeline_supported),
+                                yes_no(state.graphics.ray_query_supported),
+                                yes_no(state.graphics.acceleration_structure_supported)
+                            ))
+                            .weak()
+                            .small(),
+                        );
                         if state.graphics.is_software {
                             design::status_pill(ui, "Software rendering", WARNING);
                         }
@@ -2521,6 +2535,44 @@ fn project_settings(
                             .weak()
                             .small(),
                     );
+                    design::separator(ui);
+                    ui.label(RichText::new("HDR post-processing (runtime)").strong());
+                    if ui.checkbox(&mut render.bloom, "Bloom").changed() {
+                        render.preset = GraphicsPreset::Custom;
+                    }
+                    design::labelled_field(ui, "Exposure", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.exposure)
+                                .range(0.25..=4.0)
+                                .speed(0.01),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
+                    design::labelled_field(ui, "Bloom threshold", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.bloom_threshold)
+                                .range(0.1..=4.0)
+                                .speed(0.01),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
+                    design::labelled_field(ui, "Bloom intensity", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.bloom_intensity)
+                                .range(0.0..=2.0)
+                                .speed(0.01),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
                 });
             }
             if setting_visible(query, &["autosave", "backup", "save"]) {

@@ -61,6 +61,13 @@ milestone validation rather than a stable release.
 - Fixed disappearing terrain: culling now uses real mesh bounding spheres and the terrain is always
   included; fixed grass patch normalization and triangle winding. Physics bodies and clear colour
   are cached instead of rescanning 114k entities each frame.
+- Rendering architecture audit with measured wgpu/RTX 3060 Ti capabilities in
+  `docs/RENDERING_ARCHITECTURE_AUDIT.md` and a reusable capability probe example.
+- Optional ray-tracing device features are requested when the adapter advertises them, with a
+  raster fallback; capability flags are shown in editor Project Settings.
+- HDR render target in the standalone runtime with exposure, approximate bloom and ACES
+  filmic tonemapping in a configurable post pass. Scene shaders skip their own tonemap when
+  rendering into HDR, and editor Project Settings exposes exposure/bloom controls.
 - Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized

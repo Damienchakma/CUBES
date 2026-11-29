@@ -115,6 +115,15 @@ pub struct GraphicsCapabilities {
     pub adapter_count: u32,
     pub features: String,
     pub downlevel_flags: String,
+    /// Ray queries are available in WGSL on the created device.
+    #[serde(default)]
+    pub ray_query_supported: bool,
+    /// Ray-tracing pipelines are available on the created device.
+    #[serde(default)]
+    pub ray_tracing_pipeline_supported: bool,
+    /// Acceleration structures are available on the created device.
+    #[serde(default)]
+    pub acceleration_structure_supported: bool,
 }
 
 pub struct GpuContext {
@@ -231,10 +240,26 @@ impl GpuContext {
             });
         }
 
+        // Enable ray-tracing features when the adapter supports them. Everything remains optional:
+        // existing raster pipelines do not require any of these capabilities.
+        let adapter_features = adapter.features();
+        let advanced_features = wgpu::Features::EXPERIMENTAL_RAY_QUERY
+            | wgpu::Features::EXPERIMENTAL_RAY_TRACING_PIPELINES
+            | wgpu::Features::ACCELERATION_STRUCTURE_BINDING_ARRAY
+            | wgpu::Features::EXTENDED_ACCELERATION_STRUCTURE_VERTEX_FORMATS;
+        let required_features = adapter_features & advanced_features;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("vela-device"),
-                required_features: wgpu::Features::empty(),
+                required_features,
+                // wgpu requires an explicit opt-in for ray-tracing features.
+                experimental_features: if required_features.is_empty() {
+                    wgpu::ExperimentalFeatures::disabled()
+                } else {
+                    // SAFETY: only advertised adapter features are requested; wgpu marks the
+                    // ray-tracing APIs experimental but the calls use validated wgpu wrappers.
+                    unsafe { wgpu::ExperimentalFeatures::enabled() }
+                },
                 required_limits: adapter.limits(),
                 memory_hints: if is_software {
                     wgpu::MemoryHints::MemoryUsage
@@ -274,6 +299,15 @@ impl GpuContext {
             adapter_count,
             features: format!("{:?}", adapter.features()),
             downlevel_flags: format!("{:?}", adapter.get_downlevel_capabilities()),
+            ray_query_supported: device
+                .features()
+                .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
+            ray_tracing_pipeline_supported: device
+                .features()
+                .contains(wgpu::Features::EXPERIMENTAL_RAY_TRACING_PIPELINES),
+            acceleration_structure_supported: device
+                .features()
+                .contains(wgpu::Features::ACCELERATION_STRUCTURE_BINDING_ARRAY),
         };
 
         Ok(Self {
