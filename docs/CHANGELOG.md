@@ -27,6 +27,8 @@ milestone validation rather than a stable release.
   assets.
 - `.gltf` imports now copy their external buffers and textures into the project, with path-traversal
   validation, so models with separate `.bin`/image files render instead of loading empty.
+- Imports write a Godot-style `.import` sidecar with importer, resource type, UID and import status,
+  so the FileSystem dock can show which project files are actually imported.
 - Double-clicking a scene in the FileSystem dock opens it, with an unsaved-changes guard so edits
   are never discarded silently.
 - A real 3D overlay pass in `vela-renderer`: world-space line primitives with their own pipeline and

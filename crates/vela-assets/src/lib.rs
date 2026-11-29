@@ -1,6 +1,7 @@
 //! Asynchronous asset import and dependency tracking.
 
 use sha2::Digest;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod filesystem;
@@ -121,7 +122,38 @@ pub fn import_asset_into(
         copy_gltf_dependencies(source, destination_dir)?;
     }
     asset.imported_path = destination.display().to_string();
+    write_import_record(&destination, asset.kind)?;
     Ok(asset)
+}
+
+/// Writes a Godot-style `.import` sidecar next to an imported asset.
+///
+/// The sidecar records the importer, resource type and stable UID so the FileSystem dock can show
+/// import status and later importers can decide whether a source needs reimporting.
+fn write_import_record(destination: &Path, kind: AssetKind) -> Result<(), AssetError> {
+    let (importer, resource_type) = match kind {
+        AssetKind::Texture => ("texture", "Texture2D"),
+        AssetKind::Model => ("gltf", "Mesh"),
+        AssetKind::Audio => ("wav", "AudioStream"),
+        AssetKind::Scene => ("scene", "PackedScene"),
+        AssetKind::Script => ("script", "Script"),
+    };
+    let relative = destination
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .ok_or_else(|| AssetError::InvalidName(destination.display().to_string()))?;
+    let record = filesystem::ImportRecord {
+        importer: importer.to_owned(),
+        importer_version: 1,
+        resource_type: resource_type.to_owned(),
+        uid: AssetUid::for_path(&relative).as_str().to_owned(),
+        path: Some(relative.clone()),
+        valid: true,
+        source_file: relative.clone(),
+        dest_files: vec![relative],
+        params: BTreeMap::new(),
+    };
+    filesystem::write_import_sidecar(destination, &record)
 }
 
 /// Copies the external buffers and images a `.gltf` file references.
@@ -235,6 +267,12 @@ mod tests {
                 .checksum,
             asset.checksum
         );
+
+        let sidecar = filesystem::read_import_sidecar(&root.join("assets/level.lua")).unwrap();
+        assert_eq!(sidecar.importer, "script");
+        assert_eq!(sidecar.resource_type, "Script");
+        assert!(sidecar.valid);
+        assert!(sidecar.uid.starts_with("uid://"));
 
         std::fs::remove_dir_all(root).unwrap();
     }
