@@ -168,6 +168,25 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   streaks. Runtime ~59 FPS, 674 entities.
 - Full suite: 167 tests, fmt/check/Clippy/links clean.
 
+### 2026-11-29 — full Nature Forest environment reconstruction
+
+- Full source audit: 491 source files (3 scenes, 49 prefabs, 96 materials, 23 FBX, 5 OBJ, 47 PNG,
+  69 TGA, 53 TIF, 17 PSD), 2 TerrainData assets, 4 terrain layers, 1 splatmap.
+- Solved the tree-instance extraction with UnityPy `read_typetree()`: TerrainData exposes
+  **9,986 tree instances** across 4 prototypes plus **209,686 grass/detail objects** across 717
+  nonempty detail patches. All original tree positions/rotations/scales are imported.
+- Reusable importer `tools/forest/import_unity_environment.py` writes a portable 35,808-entity
+  CUBES scene with a JSON import report (`import_report.json`).
+- Terrain: original 1000x1000 m, 513x513 heightmap, full elevation range; ground texture/normal from
+  the pack. Fixed terrain winding (triangles faced down and were culled) and the Blender Y->-Z flip.
+- Runtime: camera entity cached, authored textures loaded once, camera-relative culling and a
+  16-bit heightmap for terrain-following collision. Measured ~59 FPS on RTX 3060 Ti with 2,567
+  visible instances and 74,024 triangles.
+- Visual verification: original spawn viewpoint and after walking 2.5 s forward — dense upright
+  conifers spanning the full landscape, ground visible, camera stays above hills.
+- Unsupported: post-processing Volume, ReflectionProbe, SpeedTree wind, splatmap blending (single
+  ground texture). No water exists in the source scene.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

@@ -51,6 +51,10 @@ milestone validation rather than a stable release.
   for foliage cards, and alpha-coverage-preserving mipmaps instead of dropping mip levels.
 - Shared atlas UV and billboard math with regression tests for all eight conifer cells and for
   ground-seated vertical cards.
+- Reusable Unity environment importer that converts TerrainData heightmaps, all 9,986 tree
+  instances, grass/detail patches, prefab instances and materials into a portable CUBES scene.
+- Runtime terrain-following collision from the imported 16-bit heightmap, camera entity caching,
+  one-time material texture loading and camera-relative instance culling.
 - Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized

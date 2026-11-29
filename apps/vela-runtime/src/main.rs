@@ -146,6 +146,12 @@ struct RuntimeSession {
     input: InputState,
     gamepad: Option<GamepadBackend>,
     camera_controller: Option<(EntityId, FirstPersonController)>,
+    /// Cached first-person camera id so the 35k-entity scene is not rescanned every frame.
+    camera_entity: Option<EntityId>,
+    /// All authored material textures are loaded once, not scanned every frame.
+    authored_textures_loaded: bool,
+    /// Original Unity heightmap (16-bit samples) used for first-person terrain collision.
+    terrain_heights: Option<(usize, usize, Vec<u16>)>,
     cursor_grabbed: bool,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
@@ -270,6 +276,9 @@ impl RuntimeSession {
             input: InputState::default(),
             gamepad,
             camera_controller: None,
+            camera_entity: None,
+            authored_textures_loaded: false,
+            terrain_heights: None,
             cursor_grabbed: false,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
@@ -280,6 +289,14 @@ impl RuntimeSession {
             report_metrics: RenderMetrics::default(),
             loaded_assets: HashSet::new(),
         };
+        let height_path = root.join("assets/terrain_height.png");
+        if let Ok(decoded) = image::open(&height_path) {
+            let image = decoded.to_luma16();
+            let (width, height) = image.dimensions();
+            session.terrain_heights =
+                Some((width as usize, height as usize, image.as_raw().clone()));
+            log::info!("loaded terrain heightmap {width}x{height} for ground collision");
+        }
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
         }
@@ -349,21 +366,38 @@ impl RuntimeSession {
         }
     }
 
+    /// Ground height at a world position, sampled from the imported Unity heightmap.
+    fn ground_height(&self, x: f32, z: f32) -> Option<f32> {
+        let (width, height, samples) = self.terrain_heights.as_ref()?;
+        let u = (x / 1000.0 + 0.5).clamp(0.0, 1.0);
+        let v = (z / 1000.0 + 0.5).clamp(0.0, 1.0);
+        let sx = ((u * (*width as f32 - 1.0)) as usize).min(width - 1);
+        let sz = ((v * (*height as f32 - 1.0)) as usize).min(height - 1);
+        let raw = samples[sz * width + sx] as f32;
+        Some((raw - 819.0) / 65535.0 * 600.0)
+    }
+
     fn update_first_person_camera(&mut self, delta: f32) {
-        let Some((id, world)) = self.scene.entities.values().find_map(|entity| {
-            let Some(Component::Camera(camera)) = entity.components.get(&ComponentKind::Camera)
-            else {
-                return None;
-            };
-            if camera.controller != CameraControllerMode::FirstPerson {
-                return None;
-            }
-            let world = self.scene.world_transform(entity.id).ok()?;
-            Some((entity.id, world))
-        }) else {
+        let id = self.camera_entity.unwrap_or_else(|| {
+            self.scene
+                .entities
+                .values()
+                .find(|entity| {
+                    matches!(
+                        entity.components.get(&ComponentKind::Camera),
+                        Some(Component::Camera(camera))
+                            if camera.controller == CameraControllerMode::FirstPerson
+                    )
+                })
+                .map(|entity| entity.id)
+                .unwrap_or_default()
+        });
+        let Some(world) = self.scene.world_transform(id).ok() else {
             self.camera_controller = None;
+            self.camera_entity = None;
             return;
         };
+        self.camera_entity = Some(id);
         let (_, rotation, translation) = world.to_scale_rotation_translation();
 
         let mut controller = match self.camera_controller {
@@ -385,8 +419,12 @@ impl RuntimeSession {
         };
         let sprinting = self.input.action_held(&self.input_map, "sprint");
         let speed = if sprinting { 7.0 } else { 4.0 };
-        let world_translation =
+        let mut world_translation =
             translation + controller.movement_direction(movement) * (speed * delta);
+        // Terrain collision: stay 1.8 m above the original Unity heightmap.
+        if let Some(ground) = self.ground_height(world_translation.x, world_translation.z) {
+            world_translation.y = ground + 1.8;
+        }
         let world_rotation = controller.rotation();
         let parent = self.scene.entity(id).ok().and_then(|entity| entity.parent);
         let parent_world = match parent {
@@ -470,7 +508,7 @@ impl RuntimeSession {
             });
             self.load_asset_meshes();
             self.load_authored_textures();
-            let instances = self.render_instances();
+            let instances = self.render_instances(&camera);
             let mut context = SceneRenderContext::from_scene(&self.scene, false);
             context.shadows_enabled = self.render.shadows_enabled;
             self.renderer.render(
@@ -714,6 +752,9 @@ impl RuntimeSession {
 
     /// Uploads PNG textures referenced directly by authored Material components.
     fn load_authored_textures(&mut self) {
+        if self.authored_textures_loaded {
+            return;
+        }
         let root = self.project.paths().root().to_path_buf();
         let mut requested = Vec::new();
         for entity in self.scene.entities.values() {
@@ -753,9 +794,10 @@ impl RuntimeSession {
                 log::warn!("could not load material texture '{path}': {error}");
             }
         }
+        self.authored_textures_loaded = true;
     }
 
-    fn render_instances(&self) -> Vec<RenderInstance> {
+    fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
         for entity in self.scene.entities.values() {
             if !entity.visible {
@@ -770,6 +812,15 @@ impl RuntimeSession {
             let Ok(model) = self.scene.world_transform(entity.id) else {
                 continue;
             };
+            // Camera-relative culling: dense forests are mostly outside the view frustum.
+            let to_instance = model.w_axis.truncate() - camera.position;
+            let distance = to_instance.length();
+            if distance > 420.0
+                || (distance > 14.0
+                    && to_instance.dot(camera.target - camera.position) < distance * 0.16)
+            {
+                continue;
+            }
             let material = match entity.components.get(&ComponentKind::Material) {
                 Some(Component::Material(material)) => material.clone(),
                 _ => Default::default(),

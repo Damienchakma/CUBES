@@ -3798,6 +3798,7 @@ dependencies = [
  "env_logger",
  "gilrs",
  "glam",
+ "image",
  "log",
  "pollster",
  "vela-core",
