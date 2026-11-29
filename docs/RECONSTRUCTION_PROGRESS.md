@@ -115,12 +115,16 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   testing and no depth writes. Live verification on Windows: selecting Ground drew the cyan outline
   and increased draw calls from 4 to 5.
 
+### 2026-11-29 — typed property descriptors
+
+- `properties.rs` now owns typed `PropertyValue` get/set/default/validate hooks for all 37 keys.
+  `state.rs` modified/revert delegate to them, deleting the duplicated per-component matches.
+  Asset path fields reject absolute and `..` paths inline.
+- Full suite passes at 163 tests.
+
 ## Next action
 
-1. Continue the editor-core slice: give `PropertyDescriptor` typed get/set/default/validate hooks so
-   the duplicated default matches in `state.rs` can be removed and new components appear in the
-   inspector without hand-wiring.
-2. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,
+1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,
    gizmo drags and MCP mutations.
 3. Add a minimal 3D overlay pass so selection outlines, collider/nav/skeleton debug and 3D gizmos
    have a real render hook instead of 2D strokes.

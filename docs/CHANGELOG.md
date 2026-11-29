@@ -32,6 +32,10 @@ milestone validation rather than a stable release.
 - A real 3D overlay pass in `vela-renderer`: world-space line primitives with their own pipeline and
   vertex buffer. The editor uses it to draw a cyan bounding box around every selected node instead
   of relying on 2D strokes.
+- Typed property hooks on the descriptor registry: `PropertyValue` plus `default_value`,
+  `get_entity`, `get_world`, `set_entity`, `set_world` and `validate`. Inspector modified/revert now
+  call these hooks instead of duplicated per-component matches in editor state, and asset text
+  fields reject absolute or `..` paths inline.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.
@@ -237,7 +241,7 @@ milestone validation rather than a stable release.
 
 - `cargo fmt --all -- --check` passed.
 - `cargo check --workspace --all-targets` passed.
-- `cargo test --workspace --no-fail-fast` passed with 160 tests.
+- `cargo test --workspace --no-fail-fast` passed with 163 tests.
 - `cargo clippy --workspace --all-targets -- -D warnings` passed.
 - Windows Vulkan benchmark completed at 1280×720 with 512 instances, 30 warmup frames, and 300
   measured frames (0.3810 ms average, 0.7891 ms p95); raw output is in

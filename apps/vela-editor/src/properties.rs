@@ -1,8 +1,15 @@
 //! Typed property descriptors used by the inspector.
 //!
-//! Descriptors carry the label, section, editor kind, search text, and a human-readable default.
-//! They do not own widget code: the inspector still uses specialised egui widgets for colours,
-//! vectors, and enums, but visibility, labels, and revert state come from one registry.
+//! Descriptors carry the label, section, editor kind, search text, a human-readable default and
+//! typed get/set hooks. They do not own widget code: the inspector still uses specialised egui
+//! widgets for colours, vectors and enums, but visibility, labels, defaults, modified state and
+//! revert all come from one registry.
+
+use vela_scene::{
+    BodyType, CameraComponent, CameraControllerMode, Component, ComponentKind, EntityRecord,
+    LightComponent, LightType, MaterialComponent, PhysicsComponent, PrimitiveKind, SkyMode,
+    ToneMappingMode, Transform, WorldEnvironment,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PropertyKey {
@@ -44,6 +51,64 @@ pub enum PropertyKey {
     ToneMapping,
     FogColor,
     FogDensity,
+}
+
+/// A typed property value, used by descriptor get/set/default/validate hooks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropertyValue {
+    Bool(bool),
+    Float(f32),
+    Vector3([f32; 3]),
+    Color([f32; 4]),
+    Quat([f32; 4]),
+    Choice(String),
+    Text(String),
+}
+
+impl PropertyValue {
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_float(&self) -> Option<f32> {
+        match self {
+            Self::Float(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_vector3(&self) -> Option<[f32; 3]> {
+        match self {
+            Self::Vector3(value) => Some(*value),
+            Self::Color([r, g, b, _]) => Some([*r, *g, *b]),
+            _ => None,
+        }
+    }
+
+    pub fn as_color4(&self) -> Option<[f32; 4]> {
+        match self {
+            Self::Color(value) => Some(*value),
+            Self::Vector3([r, g, b]) => Some([*r, *g, *b, 1.0]),
+            _ => None,
+        }
+    }
+
+    pub fn as_quat(&self) -> Option<[f32; 4]> {
+        match self {
+            Self::Quat(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Option<String> {
+        match self {
+            Self::Text(value) | Self::Choice(value) => Some(value.clone()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,6 +407,593 @@ impl PropertyKey {
     }
 }
 
+impl PropertyKey {
+    /// True when this property belongs to the world environment rather than a node.
+    pub fn is_world(self) -> bool {
+        self.descriptor().section == "World"
+    }
+
+    /// The typed default, taken from the same component defaults the inspector displays.
+    pub fn default_value(self) -> PropertyValue {
+        use PropertyKey as K;
+        match self {
+            K::Visible => PropertyValue::Bool(true),
+            K::Locked => PropertyValue::Bool(false),
+            K::Position => PropertyValue::Vector3(Transform::default().translation.to_array()),
+            K::Rotation => PropertyValue::Quat(Transform::default().rotation.to_array()),
+            K::Scale => PropertyValue::Vector3(Transform::default().scale.to_array()),
+            K::MeshPrimitive => PropertyValue::Choice(format!("{:?}", PrimitiveKind::default())),
+            K::MeshAsset => PropertyValue::Text(String::new()),
+            K::MeshVisible => PropertyValue::Bool(true),
+            K::CastShadow => PropertyValue::Bool(true),
+            K::MaterialColor => PropertyValue::Color(MaterialComponent::default().base_color),
+            K::Metallic => PropertyValue::Float(MaterialComponent::default().metallic),
+            K::Roughness => PropertyValue::Float(MaterialComponent::default().roughness),
+            K::Emissive => PropertyValue::Color([0.0, 0.0, 0.0, 1.0]),
+            K::BaseColorTexture => PropertyValue::Text(String::new()),
+            K::LightType => PropertyValue::Choice(format!("{:?}", LightType::default())),
+            K::LightColor => PropertyValue::Color([1.0, 0.92, 0.82, 1.0]),
+            K::LightIntensity => PropertyValue::Float(LightComponent::default().intensity),
+            K::LightRange => PropertyValue::Float(LightComponent::default().range),
+            K::CameraController => {
+                PropertyValue::Choice(format!("{:?}", CameraControllerMode::default()))
+            }
+            K::Fov => PropertyValue::Float(CameraComponent::default().vertical_fov_degrees),
+            K::PhysicsBody => PropertyValue::Choice(format!("{:?}", BodyType::default())),
+            K::Mass => PropertyValue::Float(PhysicsComponent::default().mass),
+            K::Friction => PropertyValue::Float(PhysicsComponent::default().friction),
+            K::Restitution => PropertyValue::Float(PhysicsComponent::default().restitution),
+            K::Trigger => PropertyValue::Bool(PhysicsComponent::default().is_trigger),
+            K::SkyMode => PropertyValue::Choice(format!("{:?}", SkyMode::default())),
+            K::SkyTopColor => PropertyValue::Color(rgba(WorldEnvironment::default().sky.top_color)),
+            K::SkyHorizonColor => {
+                PropertyValue::Color(rgba(WorldEnvironment::default().sky.horizon_color))
+            }
+            K::SkyBottomColor => {
+                PropertyValue::Color(rgba(WorldEnvironment::default().sky.bottom_color))
+            }
+            K::SunDisc => PropertyValue::Float(WorldEnvironment::default().sky.sun_disc_intensity),
+            K::AmbientColor => {
+                PropertyValue::Color(rgba(WorldEnvironment::default().ambient_color))
+            }
+            K::AmbientIntensity => {
+                PropertyValue::Float(WorldEnvironment::default().ambient_intensity)
+            }
+            K::Exposure => PropertyValue::Float(WorldEnvironment::default().exposure),
+            K::ToneMapping => {
+                PropertyValue::Choice(format!("{:?}", WorldEnvironment::default().tone_mapping))
+            }
+            K::FogColor => PropertyValue::Color(rgba(WorldEnvironment::default().fog_color)),
+            K::FogDensity => PropertyValue::Float(WorldEnvironment::default().fog_density),
+        }
+    }
+
+    /// Reads the current value from a node, if the owning component exists.
+    pub fn get_entity(
+        self,
+        entity: &EntityRecord,
+        environment: &WorldEnvironment,
+    ) -> Option<PropertyValue> {
+        use PropertyKey as K;
+        if self.is_world() {
+            return self.get_world(environment);
+        }
+        let component = |kind| entity.components.get(&kind);
+        match self {
+            K::Visible => Some(PropertyValue::Bool(entity.visible)),
+            K::Locked => Some(PropertyValue::Bool(entity.locked)),
+            K::Position | K::Rotation | K::Scale => {
+                let Some(Component::Transform(transform)) = component(ComponentKind::Transform)
+                else {
+                    return None;
+                };
+                match self {
+                    K::Position => Some(PropertyValue::Vector3(transform.translation.to_array())),
+                    K::Rotation => Some(PropertyValue::Quat(transform.rotation.to_array())),
+                    _ => Some(PropertyValue::Vector3(transform.scale.to_array())),
+                }
+            }
+            K::MeshPrimitive | K::MeshAsset | K::MeshVisible | K::CastShadow => {
+                let Some(Component::Mesh(mesh)) = component(ComponentKind::Mesh) else {
+                    return None;
+                };
+                match self {
+                    K::MeshPrimitive => {
+                        Some(PropertyValue::Choice(format!("{:?}", mesh.primitive)))
+                    }
+                    K::MeshAsset => {
+                        Some(PropertyValue::Text(mesh.asset.clone().unwrap_or_default()))
+                    }
+                    K::MeshVisible => Some(PropertyValue::Bool(mesh.visible)),
+                    _ => Some(PropertyValue::Bool(mesh.cast_shadow)),
+                }
+            }
+            K::MaterialColor | K::Metallic | K::Roughness | K::Emissive | K::BaseColorTexture => {
+                let Some(Component::Material(material)) = component(ComponentKind::Material) else {
+                    return None;
+                };
+                match self {
+                    K::MaterialColor => Some(PropertyValue::Color(material.base_color)),
+                    K::Metallic => Some(PropertyValue::Float(material.metallic)),
+                    K::Roughness => Some(PropertyValue::Float(material.roughness)),
+                    K::Emissive => Some(PropertyValue::Color(rgba(material.emissive))),
+                    _ => Some(PropertyValue::Text(
+                        material.base_color_texture.clone().unwrap_or_default(),
+                    )),
+                }
+            }
+            K::LightType | K::LightColor | K::LightIntensity | K::LightRange => {
+                let Some(Component::Light(light)) = component(ComponentKind::Light) else {
+                    return None;
+                };
+                match self {
+                    K::LightType => Some(PropertyValue::Choice(format!("{:?}", light.light_type))),
+                    K::LightColor => Some(PropertyValue::Color(rgba(light.color))),
+                    K::LightIntensity => Some(PropertyValue::Float(light.intensity)),
+                    _ => Some(PropertyValue::Float(light.range)),
+                }
+            }
+            K::CameraController | K::Fov => {
+                let Some(Component::Camera(camera)) = component(ComponentKind::Camera) else {
+                    return None;
+                };
+                match self {
+                    K::CameraController => {
+                        Some(PropertyValue::Choice(format!("{:?}", camera.controller)))
+                    }
+                    _ => Some(PropertyValue::Float(camera.vertical_fov_degrees)),
+                }
+            }
+            K::PhysicsBody | K::Mass | K::Friction | K::Restitution | K::Trigger => {
+                let Some(Component::Physics(physics)) = component(ComponentKind::Physics) else {
+                    return None;
+                };
+                match self {
+                    K::PhysicsBody => {
+                        Some(PropertyValue::Choice(format!("{:?}", physics.body_type)))
+                    }
+                    K::Mass => Some(PropertyValue::Float(physics.mass)),
+                    K::Friction => Some(PropertyValue::Float(physics.friction)),
+                    K::Restitution => Some(PropertyValue::Float(physics.restitution)),
+                    _ => Some(PropertyValue::Bool(physics.is_trigger)),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Reads the current value from the world environment.
+    pub fn get_world(self, environment: &WorldEnvironment) -> Option<PropertyValue> {
+        use PropertyKey as K;
+        match self {
+            K::SkyMode => Some(PropertyValue::Choice(format!("{:?}", environment.sky.mode))),
+            K::SkyTopColor => Some(PropertyValue::Color(rgba(environment.sky.top_color))),
+            K::SkyHorizonColor => Some(PropertyValue::Color(rgba(environment.sky.horizon_color))),
+            K::SkyBottomColor => Some(PropertyValue::Color(rgba(environment.sky.bottom_color))),
+            K::SunDisc => Some(PropertyValue::Float(environment.sky.sun_disc_intensity)),
+            K::AmbientColor => Some(PropertyValue::Color(rgba(environment.ambient_color))),
+            K::AmbientIntensity => Some(PropertyValue::Float(environment.ambient_intensity)),
+            K::Exposure => Some(PropertyValue::Float(environment.exposure)),
+            K::ToneMapping => Some(PropertyValue::Choice(format!(
+                "{:?}",
+                environment.tone_mapping
+            ))),
+            K::FogColor => Some(PropertyValue::Color(rgba(environment.fog_color))),
+            K::FogDensity => Some(PropertyValue::Float(environment.fog_density)),
+            _ => None,
+        }
+    }
+
+    /// Writes a typed value into a node. Returns false if the component or value type is missing.
+    pub fn set_entity(self, entity: &mut EntityRecord, value: PropertyValue) -> bool {
+        use PropertyKey as K;
+        if self.is_world() {
+            return false;
+        }
+        match self {
+            K::Visible => {
+                let Some(value) = value.as_bool() else {
+                    return false;
+                };
+                entity.visible = value;
+                true
+            }
+            K::Locked => {
+                let Some(value) = value.as_bool() else {
+                    return false;
+                };
+                entity.locked = value;
+                true
+            }
+            K::Position | K::Rotation | K::Scale => {
+                let Some(Component::Transform(transform)) =
+                    entity.components.get_mut(&ComponentKind::Transform)
+                else {
+                    return false;
+                };
+                match self {
+                    K::Position => match value.as_vector3() {
+                        Some(value) => {
+                            transform.translation = vela_scene_vec3(value);
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Rotation => match value.as_quat() {
+                        Some(value) => {
+                            transform.rotation = quat(value);
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_vector3() {
+                        Some(value) => {
+                            transform.scale = vela_scene_vec3(value);
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::MeshPrimitive | K::MeshAsset | K::MeshVisible | K::CastShadow => {
+                let Some(Component::Mesh(mesh)) = entity.components.get_mut(&ComponentKind::Mesh)
+                else {
+                    return false;
+                };
+                match self {
+                    K::MeshPrimitive => {
+                        match value.as_text().and_then(|text| parse_primitive(&text)) {
+                            Some(primitive) => {
+                                mesh.primitive = primitive;
+                                true
+                            }
+                            None => false,
+                        }
+                    }
+                    K::MeshAsset => match value.as_text() {
+                        Some(asset) => {
+                            mesh.asset = if asset.is_empty() { None } else { Some(asset) };
+                            true
+                        }
+                        None => false,
+                    },
+                    K::MeshVisible => match value.as_bool() {
+                        Some(visible) => {
+                            mesh.visible = visible;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_bool() {
+                        Some(cast_shadow) => {
+                            mesh.cast_shadow = cast_shadow;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::MaterialColor | K::Metallic | K::Roughness | K::Emissive | K::BaseColorTexture => {
+                let Some(Component::Material(material)) =
+                    entity.components.get_mut(&ComponentKind::Material)
+                else {
+                    return false;
+                };
+                match self {
+                    K::MaterialColor => match value.as_color4() {
+                        Some(color) => {
+                            material.base_color = color;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Metallic => match value.as_float() {
+                        Some(metallic) => {
+                            material.metallic = metallic;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Roughness => match value.as_float() {
+                        Some(roughness) => {
+                            material.roughness = roughness;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Emissive => match value.as_vector3() {
+                        Some(color) => {
+                            material.emissive = color;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_text() {
+                        Some(text) => {
+                            material.base_color_texture =
+                                if text.is_empty() { None } else { Some(text) };
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::LightType | K::LightColor | K::LightIntensity | K::LightRange => {
+                let Some(Component::Light(light)) =
+                    entity.components.get_mut(&ComponentKind::Light)
+                else {
+                    return false;
+                };
+                match self {
+                    K::LightType => {
+                        match value.as_text().and_then(|text| parse_light_type(&text)) {
+                            Some(light_type) => {
+                                light.light_type = light_type;
+                                true
+                            }
+                            None => false,
+                        }
+                    }
+                    K::LightColor => match value.as_vector3() {
+                        Some(color) => {
+                            light.color = color;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::LightIntensity => match value.as_float() {
+                        Some(intensity) => {
+                            light.intensity = intensity;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_float() {
+                        Some(range) => {
+                            light.range = range;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::CameraController | K::Fov => {
+                let Some(Component::Camera(camera)) =
+                    entity.components.get_mut(&ComponentKind::Camera)
+                else {
+                    return false;
+                };
+                match self {
+                    K::CameraController => {
+                        match value.as_text().and_then(|text| parse_controller(&text)) {
+                            Some(controller) => {
+                                camera.controller = controller;
+                                true
+                            }
+                            None => false,
+                        }
+                    }
+                    _ => match value.as_float() {
+                        Some(fov) => {
+                            camera.vertical_fov_degrees = fov;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::PhysicsBody | K::Mass | K::Friction | K::Restitution | K::Trigger => {
+                let Some(Component::Physics(physics)) =
+                    entity.components.get_mut(&ComponentKind::Physics)
+                else {
+                    return false;
+                };
+                match self {
+                    K::PhysicsBody => match value.as_text().and_then(|text| parse_body(&text)) {
+                        Some(body_type) => {
+                            physics.body_type = body_type;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Mass => match value.as_float() {
+                        Some(mass) => {
+                            physics.mass = mass;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Friction => match value.as_float() {
+                        Some(friction) => {
+                            physics.friction = friction;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::Restitution => match value.as_float() {
+                        Some(restitution) => {
+                            physics.restitution = restitution;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_bool() {
+                        Some(trigger) => {
+                            physics.is_trigger = trigger;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// Writes a typed value into the world environment.
+    pub fn set_world(self, environment: &mut WorldEnvironment, value: PropertyValue) -> bool {
+        use PropertyKey as K;
+        match self {
+            K::SkyMode => match value.as_text().and_then(|text| parse_sky_mode(&text)) {
+                Some(mode) => {
+                    environment.sky.mode = mode;
+                    true
+                }
+                None => false,
+            },
+            K::SkyTopColor | K::SkyHorizonColor | K::SkyBottomColor => {
+                let Some(color) = value.as_vector3() else {
+                    return false;
+                };
+                match self {
+                    K::SkyTopColor => environment.sky.top_color = color,
+                    K::SkyHorizonColor => environment.sky.horizon_color = color,
+                    _ => environment.sky.bottom_color = color,
+                }
+                true
+            }
+            K::SunDisc => match value.as_float() {
+                Some(intensity) => {
+                    environment.sky.sun_disc_intensity = intensity;
+                    true
+                }
+                None => false,
+            },
+            K::AmbientColor => match value.as_vector3() {
+                Some(color) => {
+                    environment.ambient_color = color;
+                    true
+                }
+                None => false,
+            },
+            K::AmbientIntensity => match value.as_float() {
+                Some(intensity) => {
+                    environment.ambient_intensity = intensity;
+                    true
+                }
+                None => false,
+            },
+            K::Exposure => match value.as_float() {
+                Some(exposure) => {
+                    environment.exposure = exposure;
+                    true
+                }
+                None => false,
+            },
+            K::ToneMapping => match value.as_text().and_then(|text| parse_tone_mapping(&text)) {
+                Some(mode) => {
+                    environment.tone_mapping = mode;
+                    true
+                }
+                None => false,
+            },
+            K::FogColor => match value.as_vector3() {
+                Some(color) => {
+                    environment.fog_color = color;
+                    true
+                }
+                None => false,
+            },
+            K::FogDensity => match value.as_float() {
+                Some(density) => {
+                    environment.fog_density = density;
+                    true
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Validates a textual value before it reaches a setter.
+    pub fn validate(self, text: &str) -> Option<String> {
+        if !matches!(self, Self::MeshAsset | Self::BaseColorTexture) {
+            return None;
+        }
+        if text.is_empty() {
+            return None;
+        }
+        let path = std::path::Path::new(text);
+        if path.is_absolute()
+            || path.components().any(|component| {
+                matches!(
+                    component,
+                    std::path::Component::ParentDir | std::path::Component::RootDir
+                )
+            })
+        {
+            return Some("asset path must stay inside the project".to_owned());
+        }
+        None
+    }
+}
+
+fn parse_primitive(text: &str) -> Option<PrimitiveKind> {
+    match text {
+        "Cube" => Some(PrimitiveKind::Cube),
+        "Sphere" => Some(PrimitiveKind::Sphere),
+        "Plane" => Some(PrimitiveKind::Plane),
+        "Cylinder" => Some(PrimitiveKind::Cylinder),
+        _ => None,
+    }
+}
+
+fn parse_light_type(text: &str) -> Option<LightType> {
+    match text {
+        "Directional" => Some(LightType::Directional),
+        "Point" => Some(LightType::Point),
+        "Spot" => Some(LightType::Spot),
+        _ => None,
+    }
+}
+
+fn parse_controller(text: &str) -> Option<CameraControllerMode> {
+    match text {
+        "Fixed" => Some(CameraControllerMode::Fixed),
+        "FirstPerson" => Some(CameraControllerMode::FirstPerson),
+        _ => None,
+    }
+}
+
+fn parse_body(text: &str) -> Option<BodyType> {
+    match text {
+        "Static" => Some(BodyType::Static),
+        "Dynamic" => Some(BodyType::Dynamic),
+        "Kinematic" => Some(BodyType::Kinematic),
+        _ => None,
+    }
+}
+
+fn parse_sky_mode(text: &str) -> Option<SkyMode> {
+    match text {
+        "Solid" => Some(SkyMode::Solid),
+        "Gradient" => Some(SkyMode::Gradient),
+        "Procedural" => Some(SkyMode::Procedural),
+        _ => None,
+    }
+}
+
+fn parse_tone_mapping(text: &str) -> Option<ToneMappingMode> {
+    match text {
+        "Linear" => Some(ToneMappingMode::Linear),
+        "Reinhard" => Some(ToneMappingMode::Reinhard),
+        "Aces" => Some(ToneMappingMode::Aces),
+        _ => None,
+    }
+}
+
+fn rgba(color: [f32; 3]) -> [f32; 4] {
+    [color[0], color[1], color[2], 1.0]
+}
+
+fn vela_scene_vec3(value: [f32; 3]) -> glam::Vec3 {
+    glam::Vec3::from_array(value)
+}
+
+fn quat(value: [f32; 4]) -> glam::Quat {
+    glam::Quat::from_array(value)
+}
+
 pub fn section_matches(section: &str, query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -356,6 +1008,7 @@ pub fn section_matches(section: &str, query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vela_scene::MeshComponent;
 
     #[test]
     fn every_property_key_has_one_descriptor() {
@@ -366,6 +1019,84 @@ mod tests {
             assert!(!descriptor.section.is_empty());
         }
         assert_eq!(keys.len(), PROPERTIES.len());
+    }
+
+    #[test]
+    fn descriptor_defaults_and_world_flags_are_consistent() {
+        for descriptor in PROPERTIES {
+            let _ = descriptor.key.default_value();
+            assert_eq!(descriptor.key.is_world(), descriptor.section == "World");
+        }
+    }
+
+    #[test]
+    fn typed_setters_round_trip_into_components() {
+        let mut entity = EntityRecord {
+            id: vela_core::EntityId(1),
+            name: "Test".to_owned(),
+            parent: None,
+            visible: true,
+            locked: false,
+            components: std::collections::BTreeMap::new(),
+        };
+        entity.components.insert(
+            ComponentKind::Transform,
+            Component::Transform(Transform::default()),
+        );
+        entity.components.insert(
+            ComponentKind::Mesh,
+            Component::Mesh(MeshComponent::default()),
+        );
+        entity.components.insert(
+            ComponentKind::Material,
+            Component::Material(MaterialComponent::default()),
+        );
+        entity.components.insert(
+            ComponentKind::Light,
+            Component::Light(LightComponent::default()),
+        );
+        let mut environment = WorldEnvironment::default();
+
+        let cases = [
+            (PropertyKey::Visible, PropertyValue::Bool(false)),
+            (
+                PropertyKey::Position,
+                PropertyValue::Vector3([1.0, 2.0, 3.0]),
+            ),
+            (
+                PropertyKey::MeshAsset,
+                PropertyValue::Text("assets/robot.glb".to_owned()),
+            ),
+            (
+                PropertyKey::MaterialColor,
+                PropertyValue::Color([1.0, 0.0, 0.0, 1.0]),
+            ),
+            (PropertyKey::LightIntensity, PropertyValue::Float(7.5)),
+        ];
+        for (key, value) in cases {
+            assert!(key.set_entity(&mut entity, value.clone()));
+            assert_eq!(key.get_entity(&entity, &environment), Some(value));
+        }
+
+        let sky = PropertyValue::Choice("Gradient".to_owned());
+        assert!(PropertyKey::SkyMode.set_world(&mut environment, sky.clone()));
+        assert_eq!(PropertyKey::SkyMode.get_world(&environment), Some(sky));
+    }
+
+    #[test]
+    fn asset_path_validation_rejects_traversal() {
+        assert!(
+            PropertyKey::MeshAsset
+                .validate("assets/robot.glb")
+                .is_none()
+        );
+        assert!(PropertyKey::MeshAsset.validate("../secret.glb").is_some());
+        assert!(
+            PropertyKey::BaseColorTexture
+                .validate("/tmp/tex.png")
+                .is_some()
+        );
+        assert!(PropertyKey::Roughness.validate("../anything").is_none());
     }
 
     #[test]

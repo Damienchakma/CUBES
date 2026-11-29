@@ -12,9 +12,8 @@ use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
-    BodyType, CameraComponent, CameraControllerMode, Component, ComponentKind, LightComponent,
-    LightType, MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene,
-    SceneError, SkyMode, ToneMappingMode, Transform, WorldEnvironment,
+    CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
+    PhysicsComponent, PrimitiveKind, Scene, SceneError, Transform, WorldEnvironment,
 };
 
 fn mark_if_mixed<T: PartialEq>(
@@ -1892,124 +1891,13 @@ impl EditorState {
     }
 
     fn property_is_modified_for(&self, id: EntityId, key: PropertyKey) -> bool {
-        use PropertyKey as K;
         let Ok(entity) = self.scene.entity(id) else {
             return false;
         };
-        let get = |kind: ComponentKind| entity.components.get(&kind);
-        let transform = get(ComponentKind::Transform).and_then(|component| match component {
-            Component::Transform(value) => Some(value),
-            _ => None,
-        });
-        let default_transform = Transform::default();
-
-        match key {
-            K::Visible => !entity.visible,
-            K::Locked => entity.locked,
-            K::Position | K::Rotation | K::Scale => {
-                let Some(transform) = transform else {
-                    return false;
-                };
-                match key {
-                    K::Position => transform.translation != default_transform.translation,
-                    K::Rotation => transform.rotation != default_transform.rotation,
-                    _ => transform.scale != default_transform.scale,
-                }
-            }
-            K::MeshPrimitive | K::MeshAsset | K::MeshVisible | K::CastShadow => {
-                let Some(Component::Mesh(mesh)) = get(ComponentKind::Mesh) else {
-                    return false;
-                };
-                let default = MeshComponent::default();
-                match key {
-                    K::MeshPrimitive => mesh.primitive != default.primitive,
-                    K::MeshAsset => mesh.asset != default.asset,
-                    K::MeshVisible => mesh.visible != default.visible,
-                    _ => mesh.cast_shadow != default.cast_shadow,
-                }
-            }
-            K::MaterialColor | K::Metallic | K::Roughness | K::Emissive | K::BaseColorTexture => {
-                let Some(Component::Material(material)) = get(ComponentKind::Material) else {
-                    return false;
-                };
-                let default = MaterialComponent::default();
-                match key {
-                    K::MaterialColor => material.base_color != default.base_color,
-                    K::Metallic => material.metallic != default.metallic,
-                    K::Roughness => material.roughness != default.roughness,
-                    K::Emissive => material.emissive != default.emissive,
-                    _ => material.base_color_texture != default.base_color_texture,
-                }
-            }
-            K::LightType | K::LightColor | K::LightIntensity | K::LightRange => {
-                let Some(Component::Light(light)) = get(ComponentKind::Light) else {
-                    return false;
-                };
-                let default = LightComponent::default();
-                match key {
-                    K::LightType => light.light_type != default.light_type,
-                    K::LightColor => light.color != default.color,
-                    K::LightIntensity => light.intensity != default.intensity,
-                    _ => light.range != default.range,
-                }
-            }
-            K::CameraController | K::Fov => {
-                let Some(Component::Camera(camera)) = get(ComponentKind::Camera) else {
-                    return false;
-                };
-                let default = CameraComponent::default();
-                match key {
-                    K::CameraController => camera.controller != default.controller,
-                    _ => camera.vertical_fov_degrees != default.vertical_fov_degrees,
-                }
-            }
-            K::PhysicsBody | K::Mass | K::Friction | K::Restitution | K::Trigger => {
-                let Some(Component::Physics(physics)) = get(ComponentKind::Physics) else {
-                    return false;
-                };
-                let default = PhysicsComponent::default();
-                match key {
-                    K::PhysicsBody => physics.body_type != default.body_type,
-                    K::Mass => physics.mass != default.mass,
-                    K::Friction => physics.friction != default.friction,
-                    K::Restitution => physics.restitution != default.restitution,
-                    _ => physics.is_trigger != default.is_trigger,
-                }
-            }
-            K::SkyMode
-            | K::SkyTopColor
-            | K::SkyHorizonColor
-            | K::SkyBottomColor
-            | K::SunDisc
-            | K::AmbientColor
-            | K::AmbientIntensity
-            | K::Exposure
-            | K::ToneMapping
-            | K::FogColor
-            | K::FogDensity => {
-                let environment = self.scene.environment.unwrap_or_default();
-                let default = WorldEnvironment::default();
-                match key {
-                    K::SkyMode => environment.sky.mode != default.sky.mode,
-                    K::SkyTopColor => environment.sky.top_color != default.sky.top_color,
-                    K::SkyHorizonColor => {
-                        environment.sky.horizon_color != default.sky.horizon_color
-                    }
-                    K::SkyBottomColor => environment.sky.bottom_color != default.sky.bottom_color,
-                    K::SunDisc => {
-                        environment.sky.sun_disc_intensity != default.sky.sun_disc_intensity
-                    }
-                    K::AmbientColor => environment.ambient_color != default.ambient_color,
-                    K::AmbientIntensity => {
-                        environment.ambient_intensity != default.ambient_intensity
-                    }
-                    K::Exposure => environment.exposure != default.exposure,
-                    K::ToneMapping => environment.tone_mapping != default.tone_mapping,
-                    K::FogColor => environment.fog_color != default.fog_color,
-                    _ => environment.fog_density != default.fog_density,
-                }
-            }
-        }
+        let fallback = WorldEnvironment::default();
+        let environment = self.scene.environment.as_ref().unwrap_or(&fallback);
+        key.get_entity(entity, environment)
+            .is_some_and(|value| value != key.default_value())
     }
 
     /// Restores one property to its typed default on every selected entity as one undo step.
@@ -2018,22 +1906,8 @@ impl EditorState {
             return;
         }
         self.checkpoint();
-        let is_world = matches!(
-            key,
-            PropertyKey::SkyMode
-                | PropertyKey::SkyTopColor
-                | PropertyKey::SkyHorizonColor
-                | PropertyKey::SkyBottomColor
-                | PropertyKey::SunDisc
-                | PropertyKey::AmbientColor
-                | PropertyKey::AmbientIntensity
-                | PropertyKey::Exposure
-                | PropertyKey::ToneMapping
-                | PropertyKey::FogColor
-                | PropertyKey::FogDensity
-        );
         let ids = self.selection_ids();
-        if is_world {
+        if key.is_world() {
             if let Some(id) = ids.first() {
                 self.revert_property_for(*id, key);
             }
@@ -2050,174 +1924,21 @@ impl EditorState {
     }
 
     fn revert_property_for(&mut self, id: EntityId, key: PropertyKey) {
-        let world = matches!(
-            key,
-            PropertyKey::SkyMode
-                | PropertyKey::SkyTopColor
-                | PropertyKey::SkyHorizonColor
-                | PropertyKey::SkyBottomColor
-                | PropertyKey::SunDisc
-                | PropertyKey::AmbientColor
-                | PropertyKey::AmbientIntensity
-                | PropertyKey::Exposure
-                | PropertyKey::ToneMapping
-                | PropertyKey::FogColor
-                | PropertyKey::FogDensity
-        );
-        if !world && self.scene.entity(id).is_ok_and(|entity| entity.locked) {
+        let is_world = key.is_world();
+        if !is_world && self.scene.entity(id).is_ok_and(|entity| entity.locked) {
             return;
         }
-        {
-            let world = matches!(
-                key,
-                PropertyKey::SkyMode
-                    | PropertyKey::SkyTopColor
-                    | PropertyKey::SkyHorizonColor
-                    | PropertyKey::SkyBottomColor
-                    | PropertyKey::SunDisc
-                    | PropertyKey::AmbientColor
-                    | PropertyKey::AmbientIntensity
-                    | PropertyKey::Exposure
-                    | PropertyKey::ToneMapping
-                    | PropertyKey::FogColor
-                    | PropertyKey::FogDensity
-            );
-            if world {
-                let default = WorldEnvironment::default();
-                let environment = self
-                    .scene
-                    .environment
-                    .get_or_insert_with(WorldEnvironment::default);
-                match key {
-                    PropertyKey::SkyMode => environment.sky.mode = SkyMode::Procedural,
-                    PropertyKey::SkyTopColor => environment.sky.top_color = default.sky.top_color,
-                    PropertyKey::SkyHorizonColor => {
-                        environment.sky.horizon_color = default.sky.horizon_color
-                    }
-                    PropertyKey::SkyBottomColor => {
-                        environment.sky.bottom_color = default.sky.bottom_color
-                    }
-                    PropertyKey::SunDisc => {
-                        environment.sky.sun_disc_intensity = default.sky.sun_disc_intensity
-                    }
-                    PropertyKey::AmbientColor => environment.ambient_color = default.ambient_color,
-                    PropertyKey::AmbientIntensity => {
-                        environment.ambient_intensity = default.ambient_intensity
-                    }
-                    PropertyKey::Exposure => environment.exposure = default.exposure,
-                    PropertyKey::ToneMapping => environment.tone_mapping = ToneMappingMode::Aces,
-                    PropertyKey::FogColor => environment.fog_color = default.fog_color,
-                    _ => environment.fog_density = default.fog_density,
-                }
-            } else if let Ok(entity) = self.scene.entity_mut(id) {
-                match key {
-                    PropertyKey::Visible => entity.visible = true,
-                    PropertyKey::Locked => entity.locked = false,
-                    PropertyKey::Position | PropertyKey::Rotation | PropertyKey::Scale => {
-                        if let Some(Component::Transform(transform)) =
-                            entity.components.get_mut(&ComponentKind::Transform)
-                        {
-                            let default = Transform::default();
-                            match key {
-                                PropertyKey::Position => {
-                                    transform.translation = default.translation
-                                }
-                                PropertyKey::Rotation => transform.rotation = default.rotation,
-                                _ => transform.scale = default.scale,
-                            }
-                        }
-                    }
-                    PropertyKey::MeshPrimitive
-                    | PropertyKey::MeshAsset
-                    | PropertyKey::MeshVisible
-                    | PropertyKey::CastShadow => {
-                        if let Some(Component::Mesh(mesh)) =
-                            entity.components.get_mut(&ComponentKind::Mesh)
-                        {
-                            let default = MeshComponent::default();
-                            match key {
-                                PropertyKey::MeshPrimitive => mesh.primitive = default.primitive,
-                                PropertyKey::MeshAsset => mesh.asset = default.asset,
-                                PropertyKey::MeshVisible => mesh.visible = default.visible,
-                                _ => mesh.cast_shadow = default.cast_shadow,
-                            }
-                        }
-                    }
-                    PropertyKey::MaterialColor
-                    | PropertyKey::Metallic
-                    | PropertyKey::Roughness
-                    | PropertyKey::Emissive
-                    | PropertyKey::BaseColorTexture => {
-                        if let Some(Component::Material(material)) =
-                            entity.components.get_mut(&ComponentKind::Material)
-                        {
-                            let default = MaterialComponent::default();
-                            match key {
-                                PropertyKey::MaterialColor => {
-                                    material.base_color = default.base_color
-                                }
-                                PropertyKey::Metallic => material.metallic = default.metallic,
-                                PropertyKey::Roughness => material.roughness = default.roughness,
-                                PropertyKey::Emissive => material.emissive = default.emissive,
-                                _ => material.base_color_texture = default.base_color_texture,
-                            }
-                        }
-                    }
-                    PropertyKey::LightType
-                    | PropertyKey::LightColor
-                    | PropertyKey::LightIntensity
-                    | PropertyKey::LightRange => {
-                        if let Some(Component::Light(light)) =
-                            entity.components.get_mut(&ComponentKind::Light)
-                        {
-                            let default = LightComponent::default();
-                            match key {
-                                PropertyKey::LightType => light.light_type = LightType::Directional,
-                                PropertyKey::LightColor => light.color = default.color,
-                                PropertyKey::LightIntensity => light.intensity = default.intensity,
-                                _ => light.range = default.range,
-                            }
-                        }
-                    }
-                    PropertyKey::CameraController | PropertyKey::Fov => {
-                        if let Some(Component::Camera(camera)) =
-                            entity.components.get_mut(&ComponentKind::Camera)
-                        {
-                            let default = CameraComponent::default();
-                            match key {
-                                PropertyKey::CameraController => {
-                                    camera.controller = CameraControllerMode::Fixed
-                                }
-                                _ => camera.vertical_fov_degrees = default.vertical_fov_degrees,
-                            }
-                        }
-                    }
-                    PropertyKey::PhysicsBody
-                    | PropertyKey::Mass
-                    | PropertyKey::Friction
-                    | PropertyKey::Restitution
-                    | PropertyKey::Trigger => {
-                        if let Some(Component::Physics(physics)) =
-                            entity.components.get_mut(&ComponentKind::Physics)
-                        {
-                            let default = PhysicsComponent::default();
-                            match key {
-                                PropertyKey::PhysicsBody => physics.body_type = BodyType::Dynamic,
-                                PropertyKey::Mass => physics.mass = default.mass,
-                                PropertyKey::Friction => physics.friction = default.friction,
-                                PropertyKey::Restitution => {
-                                    physics.restitution = default.restitution
-                                }
-                                _ => physics.is_trigger = default.is_trigger,
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
+        let value = key.default_value();
+        if is_world {
+            let environment = self
+                .scene
+                .environment
+                .get_or_insert_with(WorldEnvironment::default);
+            let _ = key.set_world(environment, value);
+        } else if let Ok(entity) = self.scene.entity_mut(id) {
+            let _ = key.set_entity(entity, value);
         }
     }
-
     /// Renames every selected entity as one undoable action.
     pub fn rename_selection(&mut self, name: String) {
         let name = name.trim();

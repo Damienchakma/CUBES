@@ -815,7 +815,11 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 state.property_is_modified(key),
                 |ui| {
                     let asset = mesh.asset.get_or_insert_with(String::new);
-                    ui.text_edit_singleline(asset).changed()
+                    let changed = ui.text_edit_singleline(asset).changed();
+                    if let Some(error) = key.validate(asset) {
+                        ui.label(RichText::new(error).color(ERROR).small());
+                    }
+                    changed
                 },
             );
             if revert {
@@ -913,6 +917,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 |ui| {
                     let mut texture = material.base_color_texture.clone().unwrap_or_default();
                     let changed = ui.text_edit_singleline(&mut texture).changed();
+                    if let Some(error) = key.validate(&texture) {
+                        ui.label(RichText::new(error).color(ERROR).small());
+                    }
                     if changed {
                         material.base_color_texture = if texture.is_empty() {
                             None
