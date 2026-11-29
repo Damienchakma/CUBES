@@ -47,6 +47,10 @@ milestone validation rather than a stable release.
 - glTF metallic/roughness factors are applied to the imported material.
 - Authored Material texture paths (PNG base colour/normal/ORM/AO/emissive) are now decoded and
   uploaded by both editor and runtime, with project-sandbox validation.
+- Alpha-cutout foliage: adjustable per-material discard threshold, a double-sided scene pipeline
+  for foliage cards, and alpha-coverage-preserving mipmaps instead of dropping mip levels.
+- Shared atlas UV and billboard math with regression tests for all eight conifer cells and for
+  ground-seated vertical cards.
 - Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
@@ -139,6 +143,11 @@ milestone validation rather than a stable release.
 
 ### Fixed
 
+- Forest trees no longer render as horizontal streaks. Root cause: Blender's glTF exporter flips V,
+  so billboard cards sampled the wrong atlas row upside down; additionally the cards were generated
+  in Z-up coordinates, prefab trees were scaled up to 4x and their rotations used non-unit
+  quaternions. Atlas cells now use an inset, trees are Y-up and ground-seated, and rotations are
+  unit quaternions.
 - The 3D overlay no longer rewrites its vertex buffer every frame when the selection is unchanged.
 - Debug-only `CUBES_SELECT` preselection now survives opening the startup project.
 - glTF/GLB base-colour textures now resolve through the texture's `source` image instead of using

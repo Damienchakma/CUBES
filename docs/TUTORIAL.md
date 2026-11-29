@@ -152,6 +152,10 @@ space and sampled by the renderer. Metallic/roughness factors and the five map p
 Material inspector and can be edited. Textures get a full mip chain, so large downloaded forest or
 foliage assets do not shimmer at a distance.
 
+Foliage cards use an adjustable alpha discard threshold and a double-sided cutout pipeline. The
+atlas debug mode ( `-forest-atlas-test --debug` ) renders one tree per cell with cell boundaries
+marked, which is useful when diagnosing UV problems.
+
 Photorealism still depends on the renderer's remaining gaps: there is no image-based lighting,
 point/spot/area lights or HDR post-processing yet, and glTF skins/morph targets/animations are not
 imported. Audio files are stored and listed but not yet used by the runtime.

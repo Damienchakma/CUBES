@@ -76,6 +76,8 @@ pub struct RenderInstance {
     /// Full glTF PBR map set. `texture` is kept as the base-colour alias for older callers.
     pub maps: MaterialTextures,
     pub emissive_factor: [f32; 3],
+    pub alpha_cutout: bool,
+    pub alpha_threshold: f32,
 }
 
 impl Default for RenderInstance {
@@ -92,6 +94,8 @@ impl Default for RenderInstance {
             cast_shadow: true,
             maps: MaterialTextures::default(),
             emissive_factor: [0.0; 3],
+            alpha_cutout: false,
+            alpha_threshold: 0.35,
         }
     }
 }
@@ -100,6 +104,7 @@ impl Default for RenderInstance {
 struct BatchKey {
     mesh: MeshKey,
     maps: MaterialTextures,
+    double_sided: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -128,6 +133,7 @@ pub struct OverlayLine {
 
 pub struct SceneRenderer {
     pipeline: wgpu::RenderPipeline,
+    cutout_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     environment_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
@@ -338,6 +344,8 @@ impl SceneRenderer {
             1,
             1,
             true,
+            false,
+            false,
         );
         // A neutral tangent-space normal so untextured meshes are not perturbed.
         let neutral_normal = create_texture_gpu(
@@ -347,6 +355,8 @@ impl SceneRenderer {
             &[128, 128, 255, 255],
             1,
             1,
+            false,
+            false,
             false,
         );
         let default_texture_view =
@@ -560,6 +570,47 @@ impl SceneRenderer {
             cache: None,
         });
 
+        // Double-sided variant for alpha-cutout foliage cards.
+        let cutout_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-foliage-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(vertex_layout.clone()), Some(instance_layout.clone())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("vela-grid-pipeline"),
             layout: Some(&pipeline_layout),
@@ -689,6 +740,7 @@ impl SceneRenderer {
 
         Self {
             pipeline,
+            cutout_pipeline,
             overlay_pipeline,
             environment_pipeline,
             grid_pipeline,
@@ -783,7 +835,20 @@ impl SceneRenderer {
         width: u32,
         height: u32,
     ) {
-        self.upload_texture(device, queue, key, rgba, width, height, true);
+        self.upload_texture(device, queue, key, rgba, width, height, true, true, false);
+    }
+
+    /// Uploads an sRGB alpha-cutout texture with coverage-preserving mipmaps.
+    pub fn load_cutout_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: impl Into<String>,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) {
+        self.upload_texture(device, queue, key, rgba, width, height, true, true, true);
     }
 
     /// Uploads a linear data texture with mipmaps (normal / ORM / AO).
@@ -796,7 +861,7 @@ impl SceneRenderer {
         width: u32,
         height: u32,
     ) {
-        self.upload_texture(device, queue, key, rgba, width, height, false);
+        self.upload_texture(device, queue, key, rgba, width, height, false, true, false);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -809,12 +874,24 @@ impl SceneRenderer {
         width: u32,
         height: u32,
         srgb: bool,
+        mipmaps: bool,
+        preserve_alpha: bool,
     ) {
         let key = key.into();
         if self.textures.contains_key(&key) {
             return;
         }
-        let texture = create_texture_gpu(device, queue, "asset-texture", rgba, width, height, srgb);
+        let texture = create_texture_gpu(
+            device,
+            queue,
+            "asset-texture",
+            rgba,
+            width,
+            height,
+            srgb,
+            mipmaps,
+            preserve_alpha,
+        );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.textures.insert(key.clone(), texture);
         self.texture_views.insert(key, view);
@@ -828,6 +905,7 @@ impl SceneRenderer {
         key: &str,
         path: &std::path::Path,
         srgb: bool,
+        cutout: bool,
     ) -> Result<(), String> {
         if self.textures.contains_key(key) {
             return Ok(());
@@ -835,7 +913,17 @@ impl SceneRenderer {
         let decoded = image::open(path).map_err(|error| error.to_string())?;
         let rgba = decoded.to_rgba8();
         let (width, height) = rgba.dimensions();
-        self.upload_texture(device, queue, key, &rgba, width, height, srgb);
+        self.upload_texture(
+            device,
+            queue,
+            key,
+            &rgba,
+            width,
+            height,
+            srgb,
+            true,
+            srgb && cutout,
+        );
         Ok(())
     }
 
@@ -940,7 +1028,11 @@ impl SceneRenderer {
                 maps.base_color = instance.texture.clone();
             }
             self.load_material_textures(device, &maps);
-            let key = BatchKey { mesh, maps };
+            let key = BatchKey {
+                mesh,
+                maps,
+                double_sided: instance.alpha_cutout,
+            };
             let vertex = InstanceVertex {
                 model: instance.model.to_cols_array_2d(),
                 base_color: instance.base_color,
@@ -948,7 +1040,11 @@ impl SceneRenderer {
                     instance.metallic,
                     instance.roughness.clamp(0.04, 1.0),
                     instance.emissive,
-                    0.0,
+                    if instance.alpha_cutout {
+                        instance.alpha_threshold.max(0.01)
+                    } else {
+                        0.0
+                    },
                 ],
                 emissive_factor: [
                     instance.emissive_factor[0],
@@ -1084,11 +1180,15 @@ impl SceneRenderer {
             metrics.draw_calls += 1;
         }
 
-        render_pass.set_pipeline(&self.pipeline);
         for (key, first_instance, count) in batches {
             let Some(mesh) = self.meshes.get(&key.mesh) else {
                 continue;
             };
+            if key.double_sided {
+                render_pass.set_pipeline(&self.cutout_pipeline);
+            } else {
+                render_pass.set_pipeline(&self.pipeline);
+            }
             let material_bind_group = self
                 .material_bind_groups
                 .get(&key.maps)
@@ -1209,6 +1309,7 @@ impl SceneRenderer {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_texture_gpu(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1217,8 +1318,14 @@ fn create_texture_gpu(
     width: u32,
     height: u32,
     srgb: bool,
+    mipmaps: bool,
+    preserve_alpha: bool,
 ) -> wgpu::Texture {
-    let levels = mip_levels(rgba, width, height);
+    let levels = if mipmaps {
+        mip_levels(rgba, width, height, preserve_alpha)
+    } else {
+        vec![(rgba.to_vec(), width, height)]
+    };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -1262,7 +1369,12 @@ fn create_texture_gpu(
 }
 
 /// Builds a complete mip chain with a 2x2 box filter, so distant foliage does not shimmer.
-fn mip_levels(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32)> {
+fn mip_levels(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    preserve_alpha: bool,
+) -> Vec<(Vec<u8>, u32, u32)> {
     let mut levels = vec![(rgba.to_vec(), width, height)];
     let (mut pixels, mut w, mut h) = (rgba.to_vec(), width, height);
     while w > 1 || h > 1 {
@@ -1272,6 +1384,8 @@ fn mip_levels(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32)> 
         for y in 0..next_h {
             for x in 0..next_w {
                 let mut sum = [0_u32; 4];
+                let mut covered = [0_u32; 3];
+                let mut covered_samples = 0_u32;
                 let mut samples = 0_u32;
                 for dy in 0..2 {
                     for dx in 0..2 {
@@ -1281,13 +1395,30 @@ fn mip_levels(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32)> 
                         for channel in 0..4 {
                             sum[channel] += pixels[index + channel] as u32;
                         }
+                        // Alpha-preserving downsample: average only the covered texels' colour
+                        // so thin needles do not acquire dark transparent fringes.
+                        if preserve_alpha && pixels[index + 3] > 8 {
+                            for channel in 0..3 {
+                                covered[channel] += pixels[index + channel] as u32;
+                            }
+                            covered_samples += 1;
+                        }
                         samples += 1;
                     }
                 }
                 let target = ((y * next_w + x) * 4) as usize;
-                for channel in 0..4 {
-                    next[target + channel] = (sum[channel] / samples) as u8;
+                for channel in 0..3 {
+                    next[target + channel] = covered[channel]
+                        .checked_div(covered_samples)
+                        .unwrap_or_else(|| sum[channel] / samples)
+                        as u8;
                 }
+                let average_alpha = sum[3] / samples;
+                next[target + 3] = if preserve_alpha {
+                    ((average_alpha * 4) / 3).min(255) as u8
+                } else {
+                    average_alpha as u8
+                };
             }
         }
         levels.push((next.clone(), next_w, next_h));

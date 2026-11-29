@@ -171,6 +171,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let metallic = clamp(input.material.x * orm.b, 0.0, 1.0);
     let roughness = clamp(input.material.y * orm.g, 0.04, 1.0);
     let texel = textureSample(base_color_texture, base_color_sampler, uv);
+    if (input.material.w > 0.0 && texel.a < input.material.w) {
+        discard;
+    }
     let base_color = input.base_color.rgb * texel.rgb;
     let f0 = mix(vec3<f32>(0.04), base_color, metallic);
 

@@ -722,21 +722,21 @@ impl RuntimeSession {
             else {
                 continue;
             };
-            for (path, srgb) in [
-                (&material.base_color_texture, true),
-                (&material.normal_texture, false),
-                (&material.metallic_roughness_texture, false),
-                (&material.occlusion_texture, false),
-                (&material.emissive_texture, true),
+            for (path, srgb, cutout) in [
+                (&material.base_color_texture, true, material.alpha_cutout),
+                (&material.normal_texture, false, false),
+                (&material.metallic_roughness_texture, false, false),
+                (&material.occlusion_texture, false, false),
+                (&material.emissive_texture, true, false),
             ] {
                 if let Some(path) = path.as_ref()
                     && !self.renderer.has_asset_texture(path)
                 {
-                    requested.push((path.clone(), srgb));
+                    requested.push((path.clone(), srgb, cutout));
                 }
             }
         }
-        for (path, srgb) in requested {
+        for (path, srgb, cutout) in requested {
             let resolved = root.join(&path).canonicalize().ok();
             let Some(resolved) = resolved.filter(|candidate| candidate.starts_with(&root)) else {
                 log::warn!("material texture '{path}' is missing or outside the project");
@@ -748,6 +748,7 @@ impl RuntimeSession {
                 &path,
                 &resolved,
                 srgb,
+                cutout,
             ) {
                 log::warn!("could not load material texture '{path}': {error}");
             }
@@ -791,6 +792,8 @@ impl RuntimeSession {
                     emissive: material.emissive_texture.clone(),
                 },
                 emissive_factor: material.emissive_factor,
+                alpha_cutout: material.alpha_cutout,
+                alpha_threshold: material.alpha_threshold,
             });
         }
         instances

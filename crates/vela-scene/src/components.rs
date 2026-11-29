@@ -103,6 +103,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_alpha_threshold() -> f32 {
+    0.35
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeshComponent {
@@ -157,6 +161,12 @@ pub struct MaterialComponent {
     pub emissive_texture: Option<String>,
     #[serde(default)]
     pub emissive_factor: [f32; 3],
+    /// Discard fragments with low alpha — used by foliage billboards and grass cards.
+    #[serde(default)]
+    pub alpha_cutout: bool,
+    /// Alpha discard threshold used when `alpha_cutout` is enabled.
+    #[serde(default = "default_alpha_threshold")]
+    pub alpha_threshold: f32,
 }
 
 impl Default for MaterialComponent {
@@ -172,6 +182,8 @@ impl Default for MaterialComponent {
             occlusion_texture: None,
             emissive_texture: None,
             emissive_factor: [0.0; 3],
+            alpha_cutout: false,
+            alpha_threshold: default_alpha_threshold(),
         }
     }
 }

@@ -152,6 +152,22 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 - Fixed two real gaps found during this work: authored PNG material paths were never uploaded to
   the GPU, and GLB import cleared authored texture paths when the GLB had no embedded maps.
 
+### 2026-11-29 — forest tree rendering fix
+
+- Audited the conifer atlas: 1024x1024, 4x2 cells of 256x512, trees upright with transparent side
+  padding (silhouettes occupy roughly 0.23-0.77 of each cell). Generated a diagnostic grid image.
+- **Root cause**: Blender's glTF exporter flips V. Cards were assigned Blender UVs as if they were
+  glTF UVs, so the bottom sampled v=0.5 (the row boundary) and the top v=1.0 — the wrong atlas row,
+  upside down. Secondary causes: Z-up geometry, giant prefab scales and non-unit rotation
+  quaternions in the generated scene.
+- Added `foliage.rs` with tested atlas-cell, card-UV and vertical-billboard math; a 0.006 UV inset;
+  an eight-tree diagnostic scene with a `--debug` atlas-cell-boundary mode; a double-sided cutout
+  pipeline; adjustable alpha threshold; and alpha-coverage-preserving mipmaps.
+- Visual verification: the eight-tree diagnostic renders eight upright, distinct conifers; the
+  rebuilt forest renders recognizable trees from two viewpoints after walking forward, with no
+  streaks. Runtime ~59 FPS, 674 entities.
+- Full suite: 167 tests, fmt/check/Clippy/links clean.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

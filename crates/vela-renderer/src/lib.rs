@@ -2,6 +2,7 @@
 
 mod backend;
 mod camera;
+mod foliage;
 mod gltf;
 mod mesh;
 mod renderer;
@@ -10,6 +11,7 @@ mod shadow;
 
 pub use backend::{AdapterReport, BackendPolicy, GpuContext, GraphicsCapabilities, RendererError};
 pub use camera::{Camera, CameraProjection};
+pub use foliage::{ATLAS_INSET, atlas_cell_uv, billboard_corners, card_uvs};
 pub use gltf::{
     ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture,
     gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
