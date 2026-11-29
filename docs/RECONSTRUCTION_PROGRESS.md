@@ -186,6 +186,11 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
   conifers spanning the full landscape, ground visible, camera stays above hills.
 - Unsupported: post-processing Volume, ReflectionProbe, SpeedTree wind, splatmap blending (single
   ground texture). No water exists in the source scene.
+- Final comparison captures are in `docs/screenshots/nature-forest-cubes.png` (spawn) and
+  `nature-forest-cubes-walked.png` (after walking); the earlier approximation is kept as
+  `forest-previous-approximation.png`. Reconstruction report: `import_report.json` in the project
+  directory. Measured ~59 FPS on RTX 3060 Ti / Ryzen 5 5600; 8 draw calls, ~73k visible triangles,
+  ~2,568 visible instances after culling from 35,808 authored entities.
 
 ## Next action
 
