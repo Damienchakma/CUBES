@@ -143,6 +143,20 @@ pub struct MaterialComponent {
     pub emissive: [f32; 3],
     #[serde(default)]
     pub base_color_texture: Option<String>,
+    /// Tangent-space normal map (linear data texture).
+    #[serde(default)]
+    pub normal_texture: Option<String>,
+    /// Packed occlusion (R), roughness (G), metallic (B) map (linear).
+    #[serde(default)]
+    pub metallic_roughness_texture: Option<String>,
+    /// Ambient occlusion map (linear).
+    #[serde(default)]
+    pub occlusion_texture: Option<String>,
+    /// Emissive colour map (sRGB).
+    #[serde(default)]
+    pub emissive_texture: Option<String>,
+    #[serde(default)]
+    pub emissive_factor: [f32; 3],
 }
 
 impl Default for MaterialComponent {
@@ -153,6 +167,11 @@ impl Default for MaterialComponent {
             roughness: 0.65,
             emissive: [0.0; 3],
             base_color_texture: None,
+            normal_texture: None,
+            metallic_roughness_texture: None,
+            occlusion_texture: None,
+            emissive_texture: None,
+            emissive_factor: [0.0; 3],
         }
     }
 }

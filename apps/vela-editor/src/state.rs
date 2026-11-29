@@ -2048,40 +2048,38 @@ impl EditorState {
         });
     }
 
-    pub fn set_imported_material(&mut self, id: EntityId, base_color: [f32; 4], texture: String) {
-        let mut changed = self
-            .scene
-            .entity(id)
-            .is_ok_and(|entity| !entity.components.contains_key(&ComponentKind::Material));
-        if !changed
-            && let Ok(Component::Material(material)) =
-                self.scene.component(id, ComponentKind::Material)
-        {
-            changed = material.base_color != base_color
-                || material.base_color_texture.as_deref() != Some(texture.as_str());
-        }
-        if !changed {
-            return;
-        }
-        self.checkpoint();
+    /// Applies a full imported PBR map set to one entity without creating an undo checkpoint.
+    pub fn set_imported_material_maps(
+        &mut self,
+        id: EntityId,
+        base_color: [f32; 4],
+        metallic: f32,
+        roughness: f32,
+        emissive_factor: [f32; 3],
+        maps: vela_renderer::MaterialTextures,
+    ) {
+        let material = MaterialComponent {
+            base_color,
+            metallic,
+            roughness,
+            emissive_factor,
+            base_color_texture: maps.base_color,
+            normal_texture: maps.normal,
+            metallic_roughness_texture: maps.metallic_roughness,
+            occlusion_texture: maps.occlusion,
+            emissive_texture: maps.emissive,
+            ..MaterialComponent::default()
+        };
         if self
             .scene
             .entity(id)
             .is_ok_and(|entity| !entity.components.contains_key(&ComponentKind::Material))
         {
-            let _ = self.scene.add_component(
-                id,
-                Component::Material(MaterialComponent {
-                    base_color,
-                    base_color_texture: Some(texture),
-                    ..MaterialComponent::default()
-                }),
-            );
-        } else if let Ok(Component::Material(material)) =
+            let _ = self.scene.add_component(id, Component::Material(material));
+        } else if let Ok(Component::Material(current)) =
             self.scene.component_mut(id, ComponentKind::Material)
         {
-            material.base_color = base_color;
-            material.base_color_texture = Some(texture);
+            *current = material;
         }
         self.dirty = true;
     }

@@ -250,6 +250,7 @@ fn benchmark_instances(count: usize) -> Vec<RenderInstance> {
             roughness: 0.5,
             emissive: 0.0,
             cast_shadow: true,
+            ..RenderInstance::default()
         });
     }
     instances

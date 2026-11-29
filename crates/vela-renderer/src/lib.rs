@@ -11,11 +11,13 @@ mod shadow;
 pub use backend::{AdapterReport, BackendPolicy, GpuContext, GraphicsCapabilities, RendererError};
 pub use camera::{Camera, CameraProjection};
 pub use gltf::{
-    ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture, gltf_primitive_count,
-    load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
+    ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture,
+    gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
 };
 pub use mesh::{Mesh, MeshData, Vertex};
-pub use renderer::{OverlayLine, RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png};
+pub use renderer::{
+    MaterialTextures, OverlayLine, RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png,
+};
 pub use scene_adapter::{
     DirectionalLight, SceneRenderContext, scene_camera, scene_directional_light,
 };

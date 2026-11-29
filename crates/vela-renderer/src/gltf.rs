@@ -12,20 +12,53 @@ pub struct ImportedTexture {
     pub source_path: Option<PathBuf>,
 }
 
+/// PBR maps decoded from one glTF material.
+#[derive(Clone, Debug)]
+pub struct ImportedMaterial {
+    pub base_color: [f32; 4],
+    pub metallic_factor: f32,
+    pub roughness_factor: f32,
+    /// Base colour (`baseColorTexture`) â€” sRGB.
+    pub texture: Option<ImportedTexture>,
+    /// Tangent-space normal map â€” linear.
+    pub normal_texture: Option<ImportedTexture>,
+    /// Packed occlusion (R), roughness (G), metallic (B) â€” linear.
+    pub metallic_roughness_texture: Option<ImportedTexture>,
+    /// Ambient occlusion â€” linear. glTF usually packs this in the ORM red channel.
+    pub occlusion_texture: Option<ImportedTexture>,
+    /// Emissive map â€” sRGB.
+    pub emissive_texture: Option<ImportedTexture>,
+    pub emissive_factor: [f32; 3],
+}
+
+impl Default for ImportedMaterial {
+    fn default() -> Self {
+        Self {
+            base_color: [1.0; 4],
+            metallic_factor: 1.0,
+            roughness_factor: 1.0,
+            texture: None,
+            normal_texture: None,
+            metallic_roughness_texture: None,
+            occlusion_texture: None,
+            emissive_texture: None,
+            emissive_factor: [0.0; 3],
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ImportedMesh {
     pub data: MeshData,
-    pub base_color: [f32; 4],
-    pub texture: Option<ImportedTexture>,
+    pub material: ImportedMaterial,
 }
 
-/// One mesh primitive from a glTF file, including its own material and texture.
+/// One mesh primitive from a glTF file, including its own material and textures.
 #[derive(Clone, Debug)]
 pub struct ImportedPrimitive {
     pub name: String,
     pub data: MeshData,
-    pub base_color: [f32; 4],
-    pub texture: Option<ImportedTexture>,
+    pub material: ImportedMaterial,
 }
 
 /// All mesh primitives in a glTF file, in traversal order.
@@ -93,8 +126,7 @@ pub fn load_gltf_mesh(path: &Path) -> Result<ImportedMesh, RendererError> {
         .ok_or_else(|| RendererError::EmptyAsset(path.display().to_string()))?;
     Ok(ImportedMesh {
         data: first.data,
-        base_color: first.base_color,
-        texture: first.texture,
+        material: first.material,
     })
 }
 
@@ -190,18 +222,37 @@ fn read_primitive(
         return Err(RendererError::EmptyAsset(path.display().to_string()));
     }
 
-    let pbr = primitive.material().pbr_metallic_roughness();
+    let material = primitive.material();
+    let pbr = material.pbr_metallic_roughness();
     // A glTF texture index is an index into `document.textures()`, not into `images()`.
     // The image is resolved through the texture's `source` field; using the texture index
     // against `images()` silently picks the wrong image (or none) whenever the two differ.
-    let texture = pbr
-        .base_color_texture()
-        .and_then(|info| decode_image(info.texture().source(), buffers, base_dir));
+    let decode = |texture: gltf::Texture<'_>| decode_image(texture.source(), buffers, base_dir);
+    let imported_material = ImportedMaterial {
+        base_color: pbr.base_color_factor(),
+        metallic_factor: pbr.metallic_factor(),
+        roughness_factor: pbr.roughness_factor(),
+        texture: pbr
+            .base_color_texture()
+            .and_then(|info| decode(info.texture())),
+        normal_texture: material
+            .normal_texture()
+            .and_then(|info| decode(info.texture())),
+        metallic_roughness_texture: pbr
+            .metallic_roughness_texture()
+            .and_then(|info| decode(info.texture())),
+        occlusion_texture: material
+            .occlusion_texture()
+            .and_then(|info| decode(info.texture())),
+        emissive_texture: material
+            .emissive_texture()
+            .and_then(|info| decode(info.texture())),
+        emissive_factor: material.emissive_factor(),
+    };
     Ok(Some(ImportedPrimitive {
         name: name.to_owned(),
         data,
-        base_color: pbr.base_color_factor(),
-        texture,
+        material: imported_material,
     }))
 }
 
@@ -301,8 +352,8 @@ mod tests {
         assert_eq!(mesh.data.vertices.len(), 3);
         assert_eq!(mesh.data.indices, vec![0, 1, 2]);
         assert_eq!(mesh.data.vertices[0].normal, [0.0, 0.0, 1.0]);
-        assert_eq!(mesh.base_color, [1.0, 1.0, 1.0, 1.0]);
-        assert!(mesh.texture.is_none());
+        assert_eq!(mesh.material.base_color, [1.0, 1.0, 1.0, 1.0]);
+        assert!(mesh.material.texture.is_none());
 
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -364,11 +415,73 @@ mod tests {
         std::fs::write(&path, manifest).unwrap();
 
         let imported = load_gltf_mesh(&path).unwrap();
-        assert_eq!(imported.base_color, [0.5, 0.25, 0.75, 1.0]);
-        let texture = imported.texture.unwrap();
+        assert_eq!(imported.material.base_color, [0.5, 0.25, 0.75, 1.0]);
+        let texture = imported.material.texture.unwrap();
         assert_eq!(texture.key, "tex.png");
         assert_eq!((texture.width, texture.height), (2, 2));
         assert_eq!(texture.rgba.len(), 16);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_all_pbr_maps_from_a_material() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-gltf-pbr-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["base", "normal", "orm", "ao", "emissive"] {
+            let bytes = [
+                255_u8, 128, 64, 255, 0, 0, 0, 255, 10, 20, 30, 255, 255, 255, 255, 255,
+            ];
+            crate::write_rgba_png(&root.join(format!("{name}.png")), &bytes, 2, 2).unwrap();
+        }
+        let bin = [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let bin = bin.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        std::fs::write(root.join("tri.bin"), &bin).unwrap();
+        let manifest = r#"{
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [0] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 }, "material": 0 } ] } ],
+  "materials": [ {
+    "pbrMetallicRoughness": {
+      "baseColorFactor": [0.8, 0.7, 0.6, 1.0],
+      "baseColorTexture": { "index": 0 },
+      "metallicRoughnessTexture": { "index": 1 }
+    },
+    "normalTexture": { "index": 2 },
+    "occlusionTexture": { "index": 3 },
+    "emissiveTexture": { "index": 4 },
+    "emissiveFactor": [0.1, 0.2, 0.3]
+  } ],
+  "textures": [ {"source":0}, {"source":1}, {"source":2}, {"source":3}, {"source":4} ],
+  "images": [ {"uri":"base.png"}, {"uri":"orm.png"}, {"uri":"normal.png"}, {"uri":"ao.png"}, {"uri":"emissive.png"} ],
+  "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] } ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
+  "buffers": [ { "uri": "tri.bin", "byteLength": 36 } ]
+}"#;
+        let path = root.join("pbr.gltf");
+        std::fs::write(&path, manifest).unwrap();
+
+        let mesh = load_gltf_mesh(&path).unwrap();
+        let pbr = &mesh.material;
+        assert_eq!(pbr.base_color, [0.8, 0.7, 0.6, 1.0]);
+        assert_eq!(pbr.texture.as_ref().unwrap().key, "base.png");
+        assert_eq!(pbr.normal_texture.as_ref().unwrap().key, "normal.png");
+        assert_eq!(
+            pbr.metallic_roughness_texture.as_ref().unwrap().key,
+            "orm.png"
+        );
+        assert_eq!(pbr.occlusion_texture.as_ref().unwrap().key, "ao.png");
+        assert_eq!(pbr.emissive_texture.as_ref().unwrap().key, "emissive.png");
+        assert_eq!(pbr.emissive_factor, [0.1, 0.2, 0.3]);
 
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -414,10 +527,19 @@ mod tests {
         assert_eq!(gltf_primitive_count(&path).unwrap(), 2);
         let scene = load_gltf_scene(&path).unwrap();
         assert_eq!(scene.primitives.len(), 2);
-        assert_eq!(scene.primitives[0].base_color, [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(scene.primitives[1].base_color, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(
+            scene.primitives[0].material.base_color,
+            [1.0, 0.0, 0.0, 1.0]
+        );
+        assert_eq!(
+            scene.primitives[1].material.base_color,
+            [0.0, 0.0, 1.0, 1.0]
+        );
         assert_eq!(scene.primitives[1].name, "parts");
-        assert_eq!(load_gltf_primitive(&path, 1).unwrap().base_color[2], 1.0);
+        assert_eq!(
+            load_gltf_primitive(&path, 1).unwrap().material.base_color[2],
+            1.0
+        );
         assert!(matches!(
             load_gltf_primitive(&path, 2),
             Err(RendererError::PrimitiveOutOfRange {

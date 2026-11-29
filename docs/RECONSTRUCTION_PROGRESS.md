@@ -133,6 +133,14 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 - The installed Start-menu shortcut was updated from the 11/27 build to the current optimized
   release so the normal launch path gets the fast binary.
 
+### 2026-11-29 — photorealistic asset support
+
+- Imported and rendered a GLB-style forest asset with base colour, normal, packed ORM, AO and
+  emissive maps. Live capture confirmed the colour texture renders, glTF metallic (0.20) and
+  roughness (0.80) factors reach the inspector, the shader compiles and the editor stays at 180 FPS.
+- Material bind group now carries all five maps with neutral defaults; colour maps are sRGB, data
+  maps linear, and every upload has a full mip chain.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

@@ -116,6 +116,7 @@ impl Scene {
                     roughness: 0.42,
                     emissive: [0.0; 3],
                     base_color_texture: None,
+                    ..crate::components::MaterialComponent::default()
                 }),
             );
             entity.components.insert(
@@ -149,6 +150,7 @@ impl Scene {
                     roughness: 0.9,
                     emissive: [0.0; 3],
                     base_color_texture: None,
+                    ..crate::components::MaterialComponent::default()
                 }),
             );
         }

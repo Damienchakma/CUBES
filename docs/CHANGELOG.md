@@ -39,6 +39,12 @@ milestone validation rather than a stable release.
   call these hooks instead of duplicated per-component matches in editor state, and asset text
   fields reject absolute or `..` paths inline.
 - Profiler now reports per-frame UI, 3D render and overlay CPU times alongside the frame-time graph.
+- Full glTF PBR map support: base colour, tangent-space normal, packed metallic/roughness, occlusion
+  and emissive maps are decoded per primitive, uploaded with the correct colour space, bound to the
+  scene shader and exposed in the Material inspector. A single bind group now carries all five maps.
+- Texture uploads generate a full mip chain with a 2x2 box filter, so distant foliage no longer
+  shimmers. Colour maps use sRGB; normal/ORM/AO maps use linear data textures.
+- glTF metallic/roughness factors are applied to the imported material.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized
   enablement, one execution path, and conflict-checked fixed keyboard accelerators.

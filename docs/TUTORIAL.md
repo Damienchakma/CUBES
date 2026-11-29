@@ -146,9 +146,15 @@ also copy their external `.bin` and image files into the project. Importing a mo
 is selected assigns the new asset to that object's Mesh component. You can also type a
 project-relative path such as `assets/model.gltf` (or `assets/model.gltf#1` for a specific
 primitive) into the Mesh → Asset field in the Inspector.
-glTF geometry and base-colour textures are applied automatically. The Inspector also has a Material
-→ Texture field for project-relative texture paths. glTF skins, animations, normal maps, and ORM maps
-are not imported yet. Audio files are stored and listed but not yet used by the runtime.
+glTF geometry and materials are applied automatically: base colour, normal, packed
+metallic/roughness, occlusion and emissive maps are all imported, uploaded with the correct colour
+space and sampled by the renderer. Metallic/roughness factors and the five map paths appear in the
+Material inspector and can be edited. Textures get a full mip chain, so large downloaded forest or
+foliage assets do not shimmer at a distance.
+
+Photorealism still depends on the renderer's remaining gaps: there is no image-based lighting,
+point/spot/area lights or HDR post-processing yet, and glTF skins/morph targets/animations are not
+imported. Audio files are stored and listed but not yet used by the runtime.
 
 ## 5. Use MCP
 

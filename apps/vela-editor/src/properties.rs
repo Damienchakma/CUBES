@@ -28,6 +28,10 @@ pub enum PropertyKey {
     Roughness,
     Emissive,
     BaseColorTexture,
+    NormalTexture,
+    MetallicRoughnessTexture,
+    OcclusionTexture,
+    EmissiveTexture,
     LightType,
     LightColor,
     LightIntensity,
@@ -225,6 +229,34 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
     PropertyDescriptor {
         key: PropertyKey::BaseColorTexture,
         label: "Base texture",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::NormalTexture,
+        label: "Normal map",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::MetallicRoughnessTexture,
+        label: "Metallic/roughness",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::OcclusionTexture,
+        label: "Occlusion map",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::EmissiveTexture,
+        label: "Emissive map",
         section: "Material",
         kind: PropertyKind::Text,
         default: "none",
@@ -430,7 +462,11 @@ impl PropertyKey {
             K::Metallic => PropertyValue::Float(MaterialComponent::default().metallic),
             K::Roughness => PropertyValue::Float(MaterialComponent::default().roughness),
             K::Emissive => PropertyValue::Color([0.0, 0.0, 0.0, 1.0]),
-            K::BaseColorTexture => PropertyValue::Text(String::new()),
+            K::BaseColorTexture
+            | K::NormalTexture
+            | K::MetallicRoughnessTexture
+            | K::OcclusionTexture
+            | K::EmissiveTexture => PropertyValue::Text(String::new()),
             K::LightType => PropertyValue::Choice(format!("{:?}", LightType::default())),
             K::LightColor => PropertyValue::Color([1.0, 0.92, 0.82, 1.0]),
             K::LightIntensity => PropertyValue::Float(LightComponent::default().intensity),
@@ -508,7 +544,15 @@ impl PropertyKey {
                     _ => Some(PropertyValue::Bool(mesh.cast_shadow)),
                 }
             }
-            K::MaterialColor | K::Metallic | K::Roughness | K::Emissive | K::BaseColorTexture => {
+            K::MaterialColor
+            | K::Metallic
+            | K::Roughness
+            | K::Emissive
+            | K::BaseColorTexture
+            | K::NormalTexture
+            | K::MetallicRoughnessTexture
+            | K::OcclusionTexture
+            | K::EmissiveTexture => {
                 let Some(Component::Material(material)) = component(ComponentKind::Material) else {
                     return None;
                 };
@@ -518,7 +562,15 @@ impl PropertyKey {
                     K::Roughness => Some(PropertyValue::Float(material.roughness)),
                     K::Emissive => Some(PropertyValue::Color(rgba(material.emissive))),
                     _ => Some(PropertyValue::Text(
-                        material.base_color_texture.clone().unwrap_or_default(),
+                        match self {
+                            K::NormalTexture => &material.normal_texture,
+                            K::MetallicRoughnessTexture => &material.metallic_roughness_texture,
+                            K::OcclusionTexture => &material.occlusion_texture,
+                            K::EmissiveTexture => &material.emissive_texture,
+                            _ => &material.base_color_texture,
+                        }
+                        .clone()
+                        .unwrap_or_default(),
                     )),
                 }
             }
@@ -673,7 +725,15 @@ impl PropertyKey {
                     },
                 }
             }
-            K::MaterialColor | K::Metallic | K::Roughness | K::Emissive | K::BaseColorTexture => {
+            K::MaterialColor
+            | K::Metallic
+            | K::Roughness
+            | K::Emissive
+            | K::BaseColorTexture
+            | K::NormalTexture
+            | K::MetallicRoughnessTexture
+            | K::OcclusionTexture
+            | K::EmissiveTexture => {
                 let Some(Component::Material(material)) =
                     entity.components.get_mut(&ComponentKind::Material)
                 else {
@@ -710,8 +770,16 @@ impl PropertyKey {
                     },
                     _ => match value.as_text() {
                         Some(text) => {
-                            material.base_color_texture =
-                                if text.is_empty() { None } else { Some(text) };
+                            let value = if text.is_empty() { None } else { Some(text) };
+                            match self {
+                                K::NormalTexture => material.normal_texture = value,
+                                K::MetallicRoughnessTexture => {
+                                    material.metallic_roughness_texture = value
+                                }
+                                K::OcclusionTexture => material.occlusion_texture = value,
+                                K::EmissiveTexture => material.emissive_texture = value,
+                                _ => material.base_color_texture = value,
+                            }
                             true
                         }
                         None => false,
@@ -907,7 +975,15 @@ impl PropertyKey {
 
     /// Validates a textual value before it reaches a setter.
     pub fn validate(self, text: &str) -> Option<String> {
-        if !matches!(self, Self::MeshAsset | Self::BaseColorTexture) {
+        if !matches!(
+            self,
+            Self::MeshAsset
+                | Self::BaseColorTexture
+                | Self::NormalTexture
+                | Self::MetallicRoughnessTexture
+                | Self::OcclusionTexture
+                | Self::EmissiveTexture
+        ) {
             return None;
         }
         if text.is_empty() {

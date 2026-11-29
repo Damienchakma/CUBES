@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, GpuContext, ImportedTexture, OverlayLine, RenderInstance, RenderMetrics,
-    SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera, split_asset_key,
-    write_rgba_png,
+    BackendPolicy, GpuContext, ImportedTexture, MaterialTextures, OverlayLine, RenderInstance,
+    RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera,
+    split_asset_key, write_rgba_png,
 };
 use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -569,8 +569,20 @@ impl EditorApp {
                     bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
                 }
                 self.state.set_asset_bounds(&asset, bounds_min, bounds_max);
-                if let Some(texture) = imported.texture {
-                    let key = texture_key(&root, &texture);
+                let material = imported.material;
+                let entries = [
+                    ("base", material.texture, true),
+                    ("normal", material.normal_texture, false),
+                    ("orm", material.metallic_roughness_texture, false),
+                    ("ao", material.occlusion_texture, false),
+                    ("emissive", material.emissive_texture, true),
+                ];
+                let mut maps = MaterialTextures::default();
+                for (role, texture, srgb) in entries {
+                    let Some(texture) = texture else {
+                        continue;
+                    };
+                    let key = format!("{role}-{}", texture_key(&root, &texture));
                     if let Some(parent) = Path::new(&key).parent() {
                         let _ = std::fs::create_dir_all(root.join(parent));
                     }
@@ -580,17 +592,42 @@ impl EditorApp {
                         texture.width,
                         texture.height,
                     );
-                    self.scene_renderer.load_texture(
-                        &self.gpu.device,
-                        &self.gpu.queue,
-                        &key,
-                        &texture.rgba,
-                        texture.width,
-                        texture.height,
-                    );
-                    self.state
-                        .set_imported_material(id, imported.base_color, key);
+                    if srgb {
+                        self.scene_renderer.load_texture(
+                            &self.gpu.device,
+                            &self.gpu.queue,
+                            &key,
+                            &texture.rgba,
+                            texture.width,
+                            texture.height,
+                        );
+                    } else {
+                        self.scene_renderer.load_data_texture(
+                            &self.gpu.device,
+                            &self.gpu.queue,
+                            &key,
+                            &texture.rgba,
+                            texture.width,
+                            texture.height,
+                        );
+                    }
+                    match role {
+                        "base" => maps.base_color = Some(key),
+                        "normal" => maps.normal = Some(key),
+                        "orm" => maps.metallic_roughness = Some(key),
+                        "ao" => maps.occlusion = Some(key),
+                        "emissive" => maps.emissive = Some(key),
+                        _ => {}
+                    }
                 }
+                self.state.set_imported_material_maps(
+                    id,
+                    material.base_color,
+                    material.metallic_factor,
+                    material.roughness_factor,
+                    material.emissive_factor,
+                    maps,
+                );
                 Ok(())
             });
             if let Err(error) = result {
@@ -686,6 +723,14 @@ impl EditorApp {
                 roughness: material.roughness,
                 emissive: if selected { 0.18 } else { 0.0 },
                 cast_shadow: mesh.cast_shadow,
+                maps: MaterialTextures {
+                    base_color: material.base_color_texture.clone(),
+                    normal: material.normal_texture.clone(),
+                    metallic_roughness: material.metallic_roughness_texture.clone(),
+                    occlusion: material.occlusion_texture.clone(),
+                    emissive: material.emissive_texture.clone(),
+                },
+                emissive_factor: material.emissive_factor,
             });
         }
         instances

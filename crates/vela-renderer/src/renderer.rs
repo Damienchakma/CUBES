@@ -34,6 +34,17 @@ struct InstanceVertex {
     model: [[f32; 4]; 4],
     base_color: [f32; 4],
     material: [f32; 4],
+    emissive_factor: [f32; 4],
+}
+
+/// The PBR map set bound to one material. Missing maps use neutral defaults.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MaterialTextures {
+    pub base_color: Option<String>,
+    pub normal: Option<String>,
+    pub metallic_roughness: Option<String>,
+    pub occlusion: Option<String>,
+    pub emissive: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,12 +73,33 @@ pub struct RenderInstance {
     pub roughness: f32,
     pub emissive: f32,
     pub cast_shadow: bool,
+    /// Full glTF PBR map set. `texture` is kept as the base-colour alias for older callers.
+    pub maps: MaterialTextures,
+    pub emissive_factor: [f32; 3],
+}
+
+impl Default for RenderInstance {
+    fn default() -> Self {
+        Self {
+            primitive: PrimitiveKind::default(),
+            asset: None,
+            texture: None,
+            model: Mat4::IDENTITY,
+            base_color: [1.0; 4],
+            metallic: 0.0,
+            roughness: 0.65,
+            emissive: 0.0,
+            cast_shadow: true,
+            maps: MaterialTextures::default(),
+            emissive_factor: [0.0; 3],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct BatchKey {
     mesh: MeshKey,
-    texture: Option<String>,
+    maps: MaterialTextures,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -104,8 +136,12 @@ pub struct SceneRenderer {
     texture_bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     default_texture_bind_group: wgpu::BindGroup,
-    texture_bind_groups: HashMap<String, wgpu::BindGroup>,
+    material_bind_groups: HashMap<MaterialTextures, wgpu::BindGroup>,
+    texture_views: HashMap<String, wgpu::TextureView>,
     textures: HashMap<String, wgpu::Texture>,
+    default_view: wgpu::TextureView,
+    neutral_normal_view: wgpu::TextureView,
+    _neutral_normal: wgpu::Texture,
     _shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
     shadow_map_size: u32,
@@ -182,6 +218,46 @@ impl SceneRenderer {
                         binding: 1,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 5,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
                         count: None,
                     },
                 ],
@@ -261,9 +337,22 @@ impl SceneRenderer {
             &[255, 255, 255, 255],
             1,
             1,
+            true,
+        );
+        // A neutral tangent-space normal so untextured meshes are not perturbed.
+        let neutral_normal = create_texture_gpu(
+            device,
+            queue,
+            "vela-neutral-normal",
+            &[128, 128, 255, 255],
+            1,
+            1,
+            false,
         );
         let default_texture_view =
             default_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let neutral_normal_view =
+            neutral_normal.create_view(&wgpu::TextureViewDescriptor::default());
         let default_texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-default-texture-bind-group"),
             layout: &texture_bind_group_layout,
@@ -275,6 +364,22 @@ impl SceneRenderer {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&neutral_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
                 },
             ],
         });
@@ -336,6 +441,7 @@ impl SceneRenderer {
                 6 => Float32x4,
                 7 => Float32x4,
                 8 => Float32x4,
+                9 => Float32x4,
             ],
         };
 
@@ -565,6 +671,7 @@ impl SceneRenderer {
             model: Mat4::IDENTITY.to_cols_array_2d(),
             base_color: [0.22, 0.25, 0.31, 1.0],
             material: [0.0, 1.0, 0.0, 0.0],
+            emissive_factor: [0.0; 4],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid-instance"),
@@ -590,8 +697,12 @@ impl SceneRenderer {
             texture_bind_group_layout,
             sampler,
             default_texture_bind_group,
-            texture_bind_groups: HashMap::new(),
+            material_bind_groups: HashMap::new(),
+            texture_views: HashMap::new(),
             textures: HashMap::new(),
+            default_view: default_texture_view,
+            neutral_normal_view,
+            _neutral_normal: neutral_normal,
             _shadow_texture: shadow_texture,
             shadow_view,
             shadow_map_size,
@@ -662,7 +773,7 @@ impl SceneRenderer {
         self.meshes.contains_key(&MeshKey::Asset(key.to_owned()))
     }
 
-    /// Uploads a decoded RGBA8 texture under a stable project-relative key.
+    /// Uploads a decoded sRGB colour texture with mipmaps (base colour / emissive).
     pub fn load_texture(
         &mut self,
         device: &wgpu::Device,
@@ -672,32 +783,94 @@ impl SceneRenderer {
         width: u32,
         height: u32,
     ) {
+        self.upload_texture(device, queue, key, rgba, width, height, true);
+    }
+
+    /// Uploads a linear data texture with mipmaps (normal / ORM / AO).
+    pub fn load_data_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: impl Into<String>,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) {
+        self.upload_texture(device, queue, key, rgba, width, height, false);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upload_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: impl Into<String>,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        srgb: bool,
+    ) {
         let key = key.into();
-        if self.texture_bind_groups.contains_key(&key) {
+        if self.textures.contains_key(&key) {
             return;
         }
-        let texture = create_texture_gpu(device, queue, "asset-texture", rgba, width, height);
+        let texture = create_texture_gpu(device, queue, "asset-texture", rgba, width, height, srgb);
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.textures.insert(key.clone(), texture);
+        self.texture_views.insert(key, view);
+    }
+
+    /// Ensures all maps in a material are uploaded and creates its bind group.
+    pub fn load_material_textures(&mut self, device: &wgpu::Device, maps: &MaterialTextures) {
+        if self.material_bind_groups.contains_key(maps) {
+            return;
+        }
+        let lookup = |key: &Option<String>, default: &wgpu::TextureView| {
+            key.as_ref()
+                .and_then(|key| self.texture_views.get(key))
+                .unwrap_or(default)
+                .clone()
+        };
+        let base = lookup(&maps.base_color, &self.default_view);
+        let normal = lookup(&maps.normal, &self.neutral_normal_view);
+        let orm = lookup(&maps.metallic_roughness, &self.default_view);
+        let occlusion = lookup(&maps.occlusion, &self.default_view);
+        let emissive = lookup(&maps.emissive, &self.default_view);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("vela-asset-texture-bind-group"),
+            label: Some("vela-material-bind-group"),
             layout: &self.texture_bind_group_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: wgpu::BindingResource::TextureView(&base),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&normal),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&orm),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&occlusion),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&emissive),
+                },
             ],
         });
-        self.textures.insert(key.clone(), texture);
-        self.texture_bind_groups.insert(key, bind_group);
+        self.material_bind_groups.insert(maps.clone(), bind_group);
     }
 
     pub fn has_asset_texture(&self, key: &str) -> bool {
-        self.texture_bind_groups.contains_key(key)
+        self.textures.contains_key(key)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -743,10 +916,12 @@ impl SceneRenderer {
                 .as_ref()
                 .map(|path| MeshKey::Asset(path.clone()))
                 .unwrap_or(MeshKey::Primitive(instance.primitive));
-            let key = BatchKey {
-                mesh,
-                texture: instance.texture.clone(),
-            };
+            let mut maps = instance.maps.clone();
+            if maps.base_color.is_none() {
+                maps.base_color = instance.texture.clone();
+            }
+            self.load_material_textures(device, &maps);
+            let key = BatchKey { mesh, maps };
             let vertex = InstanceVertex {
                 model: instance.model.to_cols_array_2d(),
                 base_color: instance.base_color,
@@ -755,6 +930,12 @@ impl SceneRenderer {
                     instance.roughness.clamp(0.04, 1.0),
                     instance.emissive,
                     0.0,
+                ],
+                emissive_factor: [
+                    instance.emissive_factor[0],
+                    instance.emissive_factor[1],
+                    instance.emissive_factor[2],
+                    instance.emissive,
                 ],
             };
             if shadows_requested && instance.cast_shadow {
@@ -889,12 +1070,11 @@ impl SceneRenderer {
             let Some(mesh) = self.meshes.get(&key.mesh) else {
                 continue;
             };
-            let texture_bind_group = key
-                .texture
-                .as_ref()
-                .and_then(|texture| self.texture_bind_groups.get(texture))
+            let material_bind_group = self
+                .material_bind_groups
+                .get(&key.maps)
                 .unwrap_or(&self.default_texture_bind_group);
-            render_pass.set_bind_group(1, texture_bind_group, &[]);
+            render_pass.set_bind_group(1, material_bind_group, &[]);
             render_pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             render_pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
@@ -926,7 +1106,7 @@ impl SceneRenderer {
         capacity: &mut usize,
     ) -> Vec<(BatchKey, u32, u32)> {
         let mut keys = grouped.keys().cloned().collect::<Vec<_>>();
-        keys.sort_by_key(|key| (key.mesh.label(), key.texture.clone().unwrap_or_default()));
+        keys.sort_by_key(|key| (key.mesh.label(), format!("{:?}", key.maps)));
         let mut upload = Vec::new();
         let mut batches = Vec::new();
         for key in keys {
@@ -1017,7 +1197,9 @@ fn create_texture_gpu(
     rgba: &[u8],
     width: u32,
     height: u32,
+    srgb: bool,
 ) -> wgpu::Texture {
+    let levels = mip_levels(rgba, width, height);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -1025,33 +1207,74 @@ fn create_texture_gpu(
             height,
             depth_or_array_layers: 1,
         },
-        mip_level_count: 1,
+        mip_level_count: levels.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format: if srgb {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        },
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
+    for (level, (pixels, level_width, level_height)) in levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(level_width * 4),
+                rows_per_image: Some(*level_height),
+            },
+            wgpu::Extent3d {
+                width: *level_width,
+                height: *level_height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
     texture
+}
+
+/// Builds a complete mip chain with a 2x2 box filter, so distant foliage does not shimmer.
+fn mip_levels(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32)> {
+    let mut levels = vec![(rgba.to_vec(), width, height)];
+    let (mut pixels, mut w, mut h) = (rgba.to_vec(), width, height);
+    while w > 1 || h > 1 {
+        let next_w = (w / 2).max(1);
+        let next_h = (h / 2).max(1);
+        let mut next = vec![0_u8; (next_w * next_h * 4) as usize];
+        for y in 0..next_h {
+            for x in 0..next_w {
+                let mut sum = [0_u32; 4];
+                let mut samples = 0_u32;
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let sx = (x * 2 + dx).min(w - 1);
+                        let sy = (y * 2 + dy).min(h - 1);
+                        let index = ((sy * w + sx) * 4) as usize;
+                        for channel in 0..4 {
+                            sum[channel] += pixels[index + channel] as u32;
+                        }
+                        samples += 1;
+                    }
+                }
+                let target = ((y * next_w + x) * 4) as usize;
+                for channel in 0..4 {
+                    next[target + channel] = (sum[channel] / samples) as u8;
+                }
+            }
+        }
+        levels.push((next.clone(), next_w, next_h));
+        (pixels, w, h) = (next, next_w, next_h);
+    }
+    levels
 }
 
 /// Persists decoded RGBA pixels as a PNG so imported textures survive project reloads.

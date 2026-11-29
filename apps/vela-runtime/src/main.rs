@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use vela_core::{EntityId, Project, RenderSettings};
 use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton};
 use vela_renderer::{
-    BackendPolicy, Camera, GpuContext, ImportedTexture, RenderInstance, RenderMetrics,
-    SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera, split_asset_key,
-    write_rgba_png,
+    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, RenderInstance,
+    RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera,
+    split_asset_key, write_rgba_png,
 };
 use vela_scene::{
     BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, MaterialComponent,
@@ -619,8 +619,20 @@ impl RuntimeSession {
                 let imported = load_gltf_primitive(&path, primitive_index)?;
                 self.renderer
                     .load_asset_mesh(&self.gpu.device, &asset, &imported.data);
-                if let Some(texture) = imported.texture {
-                    let key = texture_key(&root, &texture);
+                let material = imported.material;
+                let entries = [
+                    ("base", material.texture, true),
+                    ("normal", material.normal_texture, false),
+                    ("orm", material.metallic_roughness_texture, false),
+                    ("ao", material.occlusion_texture, false),
+                    ("emissive", material.emissive_texture, true),
+                ];
+                let mut maps = MaterialTextures::default();
+                for (role, texture, srgb) in entries {
+                    let Some(texture) = texture else {
+                        continue;
+                    };
+                    let key = format!("{role}-{}", texture_key(&root, &texture));
                     if let Some(parent) = Path::new(&key).parent() {
                         let _ = std::fs::create_dir_all(root.join(parent));
                     }
@@ -630,32 +642,58 @@ impl RuntimeSession {
                         texture.width,
                         texture.height,
                     );
-                    self.renderer.load_texture(
-                        &self.gpu.device,
-                        &self.gpu.queue,
-                        &key,
-                        &texture.rgba,
-                        texture.width,
-                        texture.height,
-                    );
-                    let material = self
-                        .scene
-                        .component(id, ComponentKind::Material)
-                        .ok()
-                        .and_then(|component| match component {
-                            Component::Material(material) => Some(material.clone()),
-                            _ => None,
-                        })
-                        .unwrap_or_default();
-                    let _ = self.scene.add_component(
-                        id,
-                        Component::Material(MaterialComponent {
-                            base_color: imported.base_color,
-                            base_color_texture: Some(key),
-                            ..material
-                        }),
-                    );
+                    if srgb {
+                        self.renderer.load_texture(
+                            &self.gpu.device,
+                            &self.gpu.queue,
+                            &key,
+                            &texture.rgba,
+                            texture.width,
+                            texture.height,
+                        );
+                    } else {
+                        self.renderer.load_data_texture(
+                            &self.gpu.device,
+                            &self.gpu.queue,
+                            &key,
+                            &texture.rgba,
+                            texture.width,
+                            texture.height,
+                        );
+                    }
+                    match role {
+                        "base" => maps.base_color = Some(key),
+                        "normal" => maps.normal = Some(key),
+                        "orm" => maps.metallic_roughness = Some(key),
+                        "ao" => maps.occlusion = Some(key),
+                        "emissive" => maps.emissive = Some(key),
+                        _ => {}
+                    }
                 }
+                let current = self
+                    .scene
+                    .component(id, ComponentKind::Material)
+                    .ok()
+                    .and_then(|component| match component {
+                        Component::Material(material) => Some(material.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                let _ = self.scene.add_component(
+                    id,
+                    Component::Material(MaterialComponent {
+                        base_color: material.base_color,
+                        metallic: material.metallic_factor,
+                        roughness: material.roughness_factor,
+                        emissive_factor: material.emissive_factor,
+                        base_color_texture: maps.base_color,
+                        normal_texture: maps.normal,
+                        metallic_roughness_texture: maps.metallic_roughness,
+                        occlusion_texture: maps.occlusion,
+                        emissive_texture: maps.emissive,
+                        ..current
+                    }),
+                );
                 Ok(())
             });
             if let Err(error) = result {
@@ -693,6 +731,14 @@ impl RuntimeSession {
                 roughness: material.roughness,
                 emissive: material.emissive[0],
                 cast_shadow: mesh.cast_shadow,
+                maps: MaterialTextures {
+                    base_color: material.base_color_texture.clone(),
+                    normal: material.normal_texture.clone(),
+                    metallic_roughness: material.metallic_roughness_texture.clone(),
+                    occlusion: material.occlusion_texture.clone(),
+                    emissive: material.emissive_texture.clone(),
+                },
+                emissive_factor: material.emissive_factor,
             });
         }
         instances

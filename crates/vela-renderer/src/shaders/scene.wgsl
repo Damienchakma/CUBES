@@ -25,6 +25,7 @@ struct VertexInput {
     @location(6) model_3: vec4<f32>,
     @location(7) base_color: vec4<f32>,
     @location(8) material: vec4<f32>,
+    @location(9) emissive_factor: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -34,11 +35,16 @@ struct VertexOutput {
     @location(2) uv: vec2<f32>,
     @location(3) base_color: vec4<f32>,
     @location(4) material: vec4<f32>,
+    @location(5) emissive_factor: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(1) var base_color_sampler: sampler;
+@group(1) @binding(2) var normal_texture: texture_2d<f32>;
+@group(1) @binding(3) var metallic_roughness_texture: texture_2d<f32>;
+@group(1) @binding(4) var occlusion_texture: texture_2d<f32>;
+@group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
 @group(2) @binding(1) var shadow_sampler: sampler_comparison;
 
@@ -58,6 +64,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     output.uv = input.uv;
     output.base_color = input.base_color;
     output.material = input.material;
+    output.emissive_factor = input.emissive_factor;
     return output;
 }
 
@@ -145,11 +152,25 @@ fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let normal = normalize(input.normal);
+    let uv = input.uv;
+    var normal = normalize(input.normal);
+    // Tangent-space normal mapping using screen-space derivatives; no vertex tangents needed.
+    let dp1 = dpdx(input.world_position);
+    let dp2 = dpdy(input.world_position);
+    let duv1 = dpdx(uv);
+    let duv2 = dpdy(uv);
+    let determinant = duv1.x * duv2.y - duv2.x * duv1.y;
+    if (abs(determinant) > 0.00000001) {
+        let tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) / determinant);
+        let bitangent = normalize((dp2 * duv1.x - dp1 * duv2.x) / determinant);
+        let sampled = textureSample(normal_texture, base_color_sampler, uv).xyz * 2.0 - 1.0;
+        normal = normalize(tangent * sampled.x + bitangent * sampled.y + normal * sampled.z);
+    }
     let view_direction = normalize(globals.camera_position.xyz - input.world_position);
-    let metallic = clamp(input.material.x, 0.0, 1.0);
-    let roughness = clamp(input.material.y, 0.04, 1.0);
-    let texel = textureSample(base_color_texture, base_color_sampler, input.uv);
+    let orm = textureSample(metallic_roughness_texture, base_color_sampler, uv);
+    let metallic = clamp(input.material.x * orm.b, 0.0, 1.0);
+    let roughness = clamp(input.material.y * orm.g, 0.04, 1.0);
+    let texel = textureSample(base_color_texture, base_color_sampler, uv);
     let base_color = input.base_color.rgb * texel.rgb;
     let f0 = mix(vec3<f32>(0.04), base_color, metallic);
 
@@ -177,8 +198,11 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
         direct = (diffuse + specular) * globals.light_color.rgb * normal_dot_light * visibility;
     }
 
-    let ambient = base_color * globals.ambient_color.rgb;
-    let emissive = base_color * max(input.material.z, 0.0);
+    let ao = textureSample(occlusion_texture, base_color_sampler, uv).r;
+    let ambient = base_color * globals.ambient_color.rgb * ao;
+    let emissive_map = textureSample(emissive_texture, base_color_sampler, uv).rgb;
+    let emissive = input.emissive_factor.rgb * emissive_map
+        + base_color * max(input.emissive_factor.w, 0.0);
     var mapped = ambient + direct + emissive;
 
     let distance_to_camera = length(globals.camera_position.xyz - input.world_position);

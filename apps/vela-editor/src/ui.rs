@@ -936,6 +936,55 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             if changed {
                 state.set_material(material.clone());
             }
+
+            macro_rules! pbr_map_row {
+                ($key:expr, $label:expr, $field:ident) => {{
+                    let key = $key;
+                    let (changed, revert) = design::property_row(
+                        ui,
+                        $label,
+                        &revert_tooltip(key),
+                        state.property_is_modified(key),
+                        |ui| {
+                            let mut value = material.$field.clone().unwrap_or_default();
+                            let changed = ui.text_edit_singleline(&mut value).changed();
+                            if let Some(error) = key.validate(&value) {
+                                ui.label(RichText::new(error).color(ERROR).small());
+                            }
+                            if changed {
+                                material.$field = if value.is_empty() { None } else { Some(value) };
+                            }
+                            changed
+                        },
+                    );
+                    if revert {
+                        state.revert_property(key);
+                    }
+                    if changed {
+                        state.set_material(material.clone());
+                    }
+                }};
+            }
+            pbr_map_row!(
+                properties::PropertyKey::NormalTexture,
+                "Normal map",
+                normal_texture
+            );
+            pbr_map_row!(
+                properties::PropertyKey::MetallicRoughnessTexture,
+                "Metallic/roughness map",
+                metallic_roughness_texture
+            );
+            pbr_map_row!(
+                properties::PropertyKey::OcclusionTexture,
+                "Occlusion map",
+                occlusion_texture
+            );
+            pbr_map_row!(
+                properties::PropertyKey::EmissiveTexture,
+                "Emissive map",
+                emissive_texture
+            );
         });
     }
 
