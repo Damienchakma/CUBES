@@ -1449,7 +1449,7 @@ fn draw_asset_directory(
                 {
                     state.toggle_asset_dir(&child_path);
                 }
-                ui.label(asset_icon("folder"));
+                design::draw_icon(ui, design::Icon::Folder, ui.visuals().text_color());
                 ui.label(RichText::new(
                     child_path
                         .rsplit('/')
@@ -1480,7 +1480,7 @@ fn draw_asset_directory(
         let response = ui
             .horizontal(|ui| {
                 ui.add_space(depth as f32 * 12.0);
-                ui.label(asset_icon(&name));
+                design::draw_icon(ui, asset_icon(&name), ui.visuals().text_color());
                 ui.label(RichText::new(name.clone()));
                 if !file.dependencies.is_empty() {
                     ui.label(
@@ -1518,19 +1518,19 @@ fn draw_asset_directory(
     }
 }
 
-fn asset_icon(name: &str) -> &'static str {
+fn asset_icon(name: &str) -> design::Icon {
     let extension = std::path::Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
     match extension.as_str() {
-        "gltf" | "glb" | "obj" | "fbx" => "M",
-        "png" | "jpg" | "jpeg" | "webp" | "ktx2" | "bmp" | "tga" => "T",
-        "wav" | "ogg" | "mp3" | "flac" => "A",
-        "lua" | "gd" | "rs" => "S",
-        "velascene" | "tscn" => "C",
-        _ => "F",
+        "gltf" | "glb" | "obj" | "fbx" => design::Icon::Cube,
+        "png" | "jpg" | "jpeg" | "webp" | "ktx2" | "bmp" | "tga" => design::Icon::Node,
+        "wav" | "ogg" | "mp3" | "flac" => design::Icon::Light,
+        "lua" | "gd" | "rs" => design::Icon::Node,
+        "velascene" | "tscn" => design::Icon::Camera,
+        _ => design::Icon::Node,
     }
 }
 

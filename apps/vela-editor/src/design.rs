@@ -5,8 +5,8 @@
 //! without introducing a new UI framework.
 
 use egui::{
-    Button, Color32, Context, CornerRadius, FontId, Frame, Pos2, RichText, Sense, Shape, Stroke,
-    TextStyle, Theme, Ui, vec2,
+    Button, Color32, Context, CornerRadius, FontId, Frame, Painter, Pos2, Rect, RichText, Sense,
+    Shape, Stroke, TextStyle, Theme, Ui, vec2,
 };
 
 pub const SPACING_XS: f32 = 4.0;
@@ -272,6 +272,7 @@ pub enum Icon {
     Camera,
     Light,
     Node,
+    Folder,
 }
 
 /// An 18×18 clickable icon with a tooltip. Returns true when enabled and clicked.
@@ -284,9 +285,17 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabl
     } else {
         ui.visuals().weak_text_color()
     };
+    let painter = ui.painter_at(rect);
+    paint_icon_shape(&painter, rect, icon, strong);
+
+    let response = response.on_hover_text(tooltip);
+    enabled && response.clicked()
+}
+
+/// Paints an icon shape centred in `rect`.
+fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) {
     let stroke = Stroke::new(1.4, strong);
     let center = rect.center();
-    let painter = ui.painter_at(rect);
     let point = |x: f32, y: f32| Pos2::new(center.x + x, center.y + y);
     let line = |a: Pos2, b: Pos2| Shape::line_segment([a, b], stroke);
 
@@ -424,10 +433,21 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabl
                 egui::StrokeKind::Inside,
             ));
         }
+        Icon::Folder => {
+            painter.add(line(point(-7.0, -5.0), point(-1.0, -5.0)));
+            painter.add(line(point(-1.0, -5.0), point(1.0, -2.0)));
+            painter.add(line(point(1.0, -2.0), point(7.0, -2.0)));
+            painter.add(line(point(7.0, -2.0), point(7.0, 6.0)));
+            painter.add(line(point(7.0, 6.0), point(-7.0, 6.0)));
+            painter.add(line(point(-7.0, 6.0), point(-7.0, -5.0)));
+        }
     }
+}
 
-    let response = response.on_hover_text(tooltip);
-    enabled && response.clicked()
+/// Paints a small, non-interactive icon used by list rows.
+pub fn draw_icon(ui: &mut Ui, icon: Icon, color: Color32) {
+    let (rect, _response) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+    paint_icon_shape(&ui.painter_at(rect), rect, icon, color);
 }
 
 #[cfg(test)]
