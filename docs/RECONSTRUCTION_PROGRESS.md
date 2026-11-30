@@ -208,6 +208,15 @@ A subsystem is only **Complete** when its real workflow has been exercised, not 
 - Visual verification captures: `docs/screenshots/nature-forest-fidelity.png` and
   `nature-forest-fidelity-walk.png`.
 
+### 2026-11-30 — one-click forest playback
+
+- The rendered Nature Forest project was moved from temp storage to a permanent
+  `projects/Nature Forest` directory with the complete asset set (~142 MB).
+- Added `Play Nature Forest.bat`, `Edit Nature Forest.bat` and `Play In Editor.bat`. The Start-menu
+  shortcut now launches the forest directly. The editor accepts `--play` to open a project and
+  enter play mode immediately.
+- Verified the Play launcher opens "Nature Forest - CUBES" runtime window from the permanent path.
+
 ## Next action
 
 1. Replace full-scene undo snapshots with typed transactions shared by scene edits, inspector edits,

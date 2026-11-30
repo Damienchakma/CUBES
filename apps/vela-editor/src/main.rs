@@ -29,8 +29,10 @@ fn run() -> Result<()> {
     let event_loop = EventLoop::new().context("winit event loop could not be created")?;
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
 
-    let project_path = parse_project_argument(std::env::args().skip(1));
-    let mut application = EditorApplication::new(project_path);
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let project_path = parse_project_argument(arguments.iter().cloned());
+    let auto_play = arguments.iter().any(|value| value == "--play");
+    let mut application = EditorApplication::new(project_path, auto_play);
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.take_error() {
         return Err(error);

@@ -68,6 +68,8 @@ milestone validation rather than a stable release.
 - HDR render target in the standalone runtime with exposure, approximate bloom and ACES
   filmic tonemapping in a configurable post pass. Scene shaders skip their own tonemap when
   rendering into HDR, and editor Project Settings exposes exposure/bloom controls.
+- The Nature Forest is now a permanent project in `projects/Nature Forest` with one-click Play,
+  Edit and Play-in-Editor launchers. The editor supports `--play` to start directly in play mode.
 - Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized

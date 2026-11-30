@@ -22,14 +22,16 @@ use winit::window::{Window, WindowId};
 pub struct EditorApplication {
     app: Option<EditorApp>,
     project_path: Option<PathBuf>,
+    auto_play: bool,
     init_error: Option<anyhow::Error>,
 }
 
 impl EditorApplication {
-    pub fn new(project_path: Option<PathBuf>) -> Self {
+    pub fn new(project_path: Option<PathBuf>, auto_play: bool) -> Self {
         Self {
             app: None,
             project_path,
+            auto_play,
             init_error: None,
         }
     }
@@ -45,7 +47,12 @@ impl ApplicationHandler for EditorApplication {
             return;
         }
         match pollster::block_on(EditorApp::new(event_loop, self.project_path.take())) {
-            Ok(app) => self.app = Some(app),
+            Ok(mut app) => {
+                if self.auto_play {
+                    app.state.set_play_mode(crate::state::PlayMode::Playing);
+                }
+                self.app = Some(app);
+            }
             Err(error) => {
                 self.init_error = Some(error);
                 event_loop.exit();
