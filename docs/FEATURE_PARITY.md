@@ -1,0 +1,24 @@
+# Godot feature parity matrix
+
+Status: **Not started / In progress / Implemented / Tested / Verified**.
+See `RECONSTRUCTION_FEATURE_MATRIX.md` for the older detailed evidence table.
+
+| Area | CUBES | Godot reference | Status |
+|---|---|---|---|
+| Editor shell/docks/palette/shortcuts | fixed docks, palette, command registry | editor dock manager, command palette | Verified |
+| Scene tree/hierarchy/reparent | multi-select, rename, reparent, lock | scene tree editor | Verified |
+| Inspector/typed properties | descriptor get/set/default/validate, revert | editor inspector | Verified |
+| FileSystem/import | UID cache, `.import`, dependencies, folder tree | EditorFileSystem | Tested |
+| Viewport/gizmos/navigation | orbit/pan/fly, gizmos, world overlay | spatial editor | Verified |
+| Output/profiler | filters, search, CPU timing | editor log/debugger | Tested |
+| Animation player/timeline/keyframes | none | AnimationPlayer | Not started |
+| Skeleton/rigging | none | Skeleton3D | Not started |
+| Real physics | toy integrator + play-demo terrain collision | RigidBody/CharacterBody | In progress |
+| Script editor/diagnostics/debugger | Lua runtime, no editor/debugger | GDScript editor | In progress |
+| Navigation mesh/terrain tools | none | NavigationRegion3D | Not started |
+| Particles | none | GPUParticles3D | Not started |
+| Export presets/packaging | none | EditorExportPlatform | Not started |
+| HDR/post | bloom+ACES in runtime | rendering server | Tested |
+| Ray tracing | capability reporting only | raytracing in Godot 4.3+ | Not implemented |
+
+The intent is original Rust implementations with equivalent workflows, not a Godot clone.

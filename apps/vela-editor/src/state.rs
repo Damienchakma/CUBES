@@ -12,8 +12,9 @@ use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
-    CameraComponent, Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent,
-    PhysicsComponent, PrimitiveKind, Scene, SceneError, Transform, WorldEnvironment,
+    CameraComponent, CameraControllerMode, Component, ComponentKind, LightComponent,
+    MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
+    Transform, WorldEnvironment,
 };
 
 fn mark_if_mixed<T: PartialEq>(
@@ -282,6 +283,30 @@ pub enum LogLevel {
     Error,
 }
 
+/// Play-mode character state, driven by editor input and the terrain heightmap.
+#[derive(Clone, Debug)]
+pub struct PlayDemo {
+    pub player: EntityId,
+    pub camera: EntityId,
+    pub velocity: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub grounded: bool,
+}
+
+impl PlayDemo {
+    pub fn new(player: EntityId, camera: EntityId, yaw: f32) -> Self {
+        Self {
+            player,
+            camera,
+            velocity: Vec3::ZERO,
+            yaw,
+            pitch: 0.18,
+            grounded: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PerformanceStats {
     pub frames_per_second: f32,
@@ -410,6 +435,10 @@ pub struct EditorState {
     pub performance: PerformanceStats,
     pub graphics: GraphicsStatus,
     pub play_backup: Option<Scene>,
+    /// Play-mode demo player (third-person character + camera follow).
+    pub play_demo: Option<PlayDemo>,
+    /// Original terrain heightmap for play-mode ground collision.
+    pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
     pub show_welcome: bool,
     pub show_help: bool,
     pub show_templates: bool,
@@ -520,6 +549,8 @@ impl Default for EditorState {
             performance: PerformanceStats::default(),
             graphics: GraphicsStatus::default(),
             play_backup: None,
+            play_demo: None,
+            terrain_heights: None,
             show_welcome: !welcome_marker_exists(),
             show_help: false,
             show_templates: false,
@@ -1053,6 +1084,7 @@ impl EditorState {
 
     fn restore_scene(&mut self, scene: Scene) {
         self.scene = scene;
+        self.load_terrain_heightmap();
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
         self.prune_selection();
@@ -1064,12 +1096,15 @@ impl EditorState {
             PlayMode::Editing => {
                 if let Some(scene) = self.play_backup.take() {
                     self.scene = scene;
+                    self.load_terrain_heightmap();
                 }
+                self.play_demo = None;
                 self.play_mode = PlayMode::Editing;
             }
             PlayMode::Playing => {
                 if self.play_mode == PlayMode::Editing {
                     self.play_backup = Some(self.scene.clone());
+                    self.spawn_play_demo();
                 }
                 self.play_mode = PlayMode::Playing;
             }
@@ -1317,6 +1352,170 @@ impl EditorState {
             .collect()
     }
 
+    /// Creates the visible player and follow camera used while Play mode is active.
+    pub fn spawn_play_demo(&mut self) {
+        let camera_id = self.scene.entities.values().find_map(|entity| {
+            matches!(
+                entity.components.get(&ComponentKind::Camera),
+                Some(Component::Camera(camera))
+                    if camera.controller == CameraControllerMode::FirstPerson
+            )
+            .then_some(entity.id)
+        });
+        let Some(camera_id) = camera_id else {
+            return;
+        };
+        let camera_transform = self
+            .scene
+            .world_transform(camera_id)
+            .unwrap_or(Mat4::IDENTITY);
+        let (_, rotation, position) = camera_transform.to_scale_rotation_translation();
+        let forward = rotation * Vec3::NEG_Z;
+        let ground = self
+            .ground_height(position.x + forward.x * 4.0, position.z + forward.z * 4.0)
+            .unwrap_or(0.0);
+
+        let player_id = self.scene.create_entity("Player".to_owned());
+        let player_position = Vec3::new(
+            position.x + forward.x * 4.0,
+            ground + 1.1,
+            position.z + forward.z * 4.0,
+        );
+        let _ = self.scene.add_component(
+            player_id,
+            Component::Transform(Transform {
+                translation: player_position,
+                rotation: Quat::IDENTITY,
+                scale: Vec3::splat(0.55),
+            }),
+        );
+        let _ = self
+            .scene
+            .add_component(player_id, Component::Mesh(MeshComponent::default()));
+        let _ = self.scene.add_component(
+            player_id,
+            Component::Material(MaterialComponent {
+                base_color: [0.95, 0.45, 0.18, 1.0],
+                ..MaterialComponent::default()
+            }),
+        );
+
+        let yaw = forward.x.atan2(forward.z);
+        self.play_demo = Some(PlayDemo::new(player_id, camera_id, yaw));
+        self.dirty = false;
+    }
+
+    /// Advances the playable character: input-driven movement, gravity and terrain collision.
+    pub fn step_play_demo(
+        &mut self,
+        delta: f32,
+        forward_input: f32,
+        right_input: f32,
+        sprint: bool,
+        jump: bool,
+        look_delta: Vec3,
+    ) {
+        let Some(demo) = self.play_demo.clone() else {
+            return;
+        };
+        let mut demo = demo;
+        demo.yaw += look_delta.x;
+        demo.pitch = (demo.pitch + look_delta.y).clamp(-0.6, 0.8);
+
+        let Ok(player_transform) = self
+            .scene
+            .component(demo.player, ComponentKind::Transform)
+            .cloned()
+        else {
+            return;
+        };
+        let Component::Transform(player_transform) = player_transform else {
+            return;
+        };
+        let mut position = player_transform.translation;
+        let move_dir = Vec3::new(demo.yaw.sin(), 0.0, -demo.yaw.cos()) * forward_input
+            + Vec3::new(demo.yaw.cos(), 0.0, demo.yaw.sin()) * right_input;
+        let target_velocity = move_dir * if sprint { 8.0 } else { 5.0 };
+        let acceleration = 14.0 * delta;
+        demo.velocity.x += (target_velocity.x - demo.velocity.x)
+            .min(acceleration)
+            .max(-acceleration);
+        demo.velocity.z += (target_velocity.z - demo.velocity.z)
+            .min(acceleration)
+            .max(-acceleration);
+        if jump && demo.grounded {
+            demo.velocity.y = 7.0;
+            demo.grounded = false;
+        }
+        demo.velocity.y -= 18.0 * delta;
+        position += demo.velocity * delta;
+
+        if let Some(ground) = self.ground_height(position.x, position.z) {
+            let minimum = ground + 1.1;
+            if position.y <= minimum {
+                position.y = minimum;
+                demo.velocity.y = 0.0;
+                demo.grounded = true;
+            } else {
+                demo.grounded = false;
+            }
+        }
+        if let Some(id) = self.play_demo.as_ref().map(|demo| demo.player)
+            && let Ok(Component::Transform(transform)) =
+                self.scene.component_mut(id, ComponentKind::Transform)
+        {
+            transform.translation = position;
+            transform.rotation = Quat::from_rotation_y(demo.yaw);
+        }
+
+        let pitch = demo.pitch;
+        let yaw = demo.yaw;
+        let offset = Vec3::new(
+            -yaw.sin() * pitch.cos() * 6.0,
+            2.2 + pitch.sin() * 5.0,
+            yaw.cos() * pitch.cos() * 6.0,
+        );
+        let camera_position = position + offset;
+        let target = position + Vec3::Y * 1.2;
+        let direction = (target - camera_position).normalize_or_zero();
+        let yaw = direction.x.atan2(direction.z);
+        let pitch = direction.y.clamp(-1.0, 1.0).asin();
+        let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+        if let Ok(Component::Transform(transform)) = self
+            .scene
+            .component_mut(demo.camera, ComponentKind::Transform)
+        {
+            transform.translation = camera_position;
+            transform.rotation = rotation;
+        }
+        self.play_demo = Some(demo);
+    }
+
+    /// Loads the original Unity 16-bit heightmap from the project for play collision.
+    pub fn load_terrain_heightmap(&mut self) {
+        self.terrain_heights = None;
+        let Some(project) = self.project.as_ref() else {
+            return;
+        };
+        let path = project.paths().root().join("assets/terrain_height.png");
+        let Ok(decoded) = image::open(path) else {
+            return;
+        };
+        let image = decoded.to_luma16();
+        let (width, height) = image.dimensions();
+        self.terrain_heights = Some((width as usize, height as usize, image.as_raw().clone()));
+    }
+
+    /// Ground height in world space; `None` when the project has no imported heightmap.
+    pub fn ground_height(&self, x: f32, z: f32) -> Option<f32> {
+        let (width, height, samples) = self.terrain_heights.as_ref()?;
+        let u = (x / 1000.0 + 0.5).clamp(0.0, 1.0);
+        let v = (z / 1000.0 + 0.5).clamp(0.0, 1.0);
+        let sx = ((u * (*width as f32 - 1.0)) as usize).min(width - 1);
+        let sz = ((v * (*height as f32 - 1.0)) as usize).min(height - 1);
+        Some((samples[sz * width + sx] as f32 - 819.0) / 65535.0 * 600.0)
+    }
+
     fn transform_from_snapshot(snapshot: TransformSnapshot) -> Transform {
         Transform {
             translation: Vec3::from_array(snapshot.translation),
@@ -1394,6 +1593,7 @@ impl EditorState {
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
         self.scene = scene;
+        self.load_terrain_heightmap();
         self.clear_selection();
         // The debug-only CUBES_SELECT preselection must survive loading the startup project.
         if let Some(id) = std::env::var("CUBES_SELECT")
@@ -2478,6 +2678,7 @@ impl EditorState {
         let scene = Scene::load(&resolved)
             .map_err(|error| format!("could not open scene '{path}': {error}"))?;
         self.scene = scene;
+        self.load_terrain_heightmap();
         self.clear_selection();
         self.undo_stack.clear();
         self.redo_stack.clear();
@@ -2741,6 +2942,52 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_demo_spawns_player_and_stays_above_the_terrain() {
+        let mut state = EditorState::default();
+        let camera = state.scene.create_entity("Player Camera".to_owned());
+        state
+            .scene
+            .add_component(
+                camera,
+                Component::Camera(CameraComponent {
+                    controller: CameraControllerMode::FirstPerson,
+                    ..CameraComponent::default()
+                }),
+            )
+            .unwrap();
+        state
+            .scene
+            .add_component(camera, Component::Transform(Transform::default()))
+            .unwrap();
+        state.terrain_heights = Some((2, 2, vec![819, 819, 819, 819]));
+        let before = state.scene.entities.len();
+        state.set_play_mode(PlayMode::Playing);
+        assert_eq!(state.scene.entities.len(), before + 1);
+        let demo = state.play_demo.clone().expect("play demo");
+        let start = state
+            .scene
+            .world_transform(demo.player)
+            .unwrap()
+            .w_axis
+            .truncate();
+        assert!(start.y >= 1.0);
+        for _ in 0..120 {
+            state.step_play_demo(1.0 / 60.0, 1.0, 0.0, false, false, Vec3::ZERO);
+        }
+        let end = state
+            .scene
+            .world_transform(demo.player)
+            .unwrap()
+            .w_axis
+            .truncate();
+        assert!(end.y >= 1.0, "player must not fall through terrain");
+        assert!((end - start).length() > 1.0, "player must move with WASD");
+        state.set_play_mode(PlayMode::Editing);
+        assert!(state.play_demo.is_none());
+        assert_eq!(state.scene.entities.len(), before);
+    }
 
     #[test]
     fn viewport_fly_moves_along_the_camera_view_directions() {

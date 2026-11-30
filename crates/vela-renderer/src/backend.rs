@@ -240,26 +240,15 @@ impl GpuContext {
             });
         }
 
-        // Enable ray-tracing features when the adapter supports them. Everything remains optional:
-        // existing raster pipelines do not require any of these capabilities.
-        let adapter_features = adapter.features();
-        let advanced_features = wgpu::Features::EXPERIMENTAL_RAY_QUERY
-            | wgpu::Features::EXPERIMENTAL_RAY_TRACING_PIPELINES
-            | wgpu::Features::ACCELERATION_STRUCTURE_BINDING_ARRAY
-            | wgpu::Features::EXTENDED_ACCELERATION_STRUCTURE_VERTEX_FORMATS;
-        let required_features = adapter_features & advanced_features;
+        // Ray-tracing APIs are experimental in wgpu and are not used by the renderer yet.
+        // Requesting them destabilised the Vulkan driver during testing, so the device is created
+        // with the stable feature set. Capabilities are still reported from the adapter below.
+        let required_features = wgpu::Features::empty();
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("vela-device"),
                 required_features,
-                // wgpu requires an explicit opt-in for ray-tracing features.
-                experimental_features: if required_features.is_empty() {
-                    wgpu::ExperimentalFeatures::disabled()
-                } else {
-                    // SAFETY: only advertised adapter features are requested; wgpu marks the
-                    // ray-tracing APIs experimental but the calls use validated wgpu wrappers.
-                    unsafe { wgpu::ExperimentalFeatures::enabled() }
-                },
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 required_limits: adapter.limits(),
                 memory_hints: if is_software {
                     wgpu::MemoryHints::MemoryUsage
@@ -299,13 +288,14 @@ impl GpuContext {
             adapter_count,
             features: format!("{:?}", adapter.features()),
             downlevel_flags: format!("{:?}", adapter.get_downlevel_capabilities()),
-            ray_query_supported: device
+            // Adapter capabilities, not device flags: the device intentionally uses stable features.
+            ray_query_supported: adapter
                 .features()
                 .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
-            ray_tracing_pipeline_supported: device
+            ray_tracing_pipeline_supported: adapter
                 .features()
                 .contains(wgpu::Features::EXPERIMENTAL_RAY_TRACING_PIPELINES),
-            acceleration_structure_supported: device
+            acceleration_structure_supported: adapter
                 .features()
                 .contains(wgpu::Features::ACCELERATION_STRUCTURE_BINDING_ARRAY),
         };

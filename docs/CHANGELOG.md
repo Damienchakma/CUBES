@@ -70,6 +70,12 @@ milestone validation rather than a stable release.
   rendering into HDR, and editor Project Settings exposes exposure/bloom controls.
 - The Nature Forest is now a permanent project in `projects/Nature Forest` with one-click Play,
   Edit and Play-in-Editor launchers. The editor supports `--play` to start directly in play mode.
+- Editor Play mode now creates a third-person player with acceleration, sprint, jump, gravity and
+  terrain collision from the imported heightmap, with a follow camera and scene restore on Stop.
+- Editor rendering uses the same camera-relative bounds culling as the runtime, preventing freezes
+  in large imported scenes.
+- Experimental ray-tracing device features are disabled by default after driver instability;
+  adapter capabilities are still reported honestly.
 - Importing a GLB no longer clears authored material texture paths when the GLB has no embedded map.
 
 - Central editor command registry with stable command IDs, titles, categories, centralized

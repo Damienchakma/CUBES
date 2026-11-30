@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, GpuContext, ImportedTexture, MaterialTextures, OverlayLine, RenderInstance,
-    RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive, scene_camera,
-    split_asset_key, write_rgba_png,
+    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine,
+    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive,
+    scene_camera, split_asset_key, write_rgba_png,
 };
 use vela_scene::{Component, ComponentKind, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -451,7 +451,7 @@ impl EditorApp {
                     &overlay_lines,
                 );
                 overlay_time_ms = overlay_start.elapsed().as_secs_f32() * 1_000.0;
-                let instances = self.render_instances();
+                let instances = self.render_instances(&camera);
                 let render_start = Instant::now();
                 self.metrics = self.scene_renderer.render(
                     &mut scene_pass,
@@ -752,7 +752,7 @@ impl EditorApp {
         lines
     }
 
-    fn render_instances(&self) -> Vec<RenderInstance> {
+    fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
         for entity in self.state.scene.entities.values() {
             if !entity.visible {
@@ -767,6 +767,31 @@ impl EditorApp {
             let Ok(model) = self.state.scene.world_transform(entity.id) else {
                 continue;
             };
+            // Match the runtime's camera-relative culling so large imported scenes stay responsive.
+            let (center, radius) = mesh
+                .asset
+                .as_deref()
+                .and_then(|key| self.scene_renderer.mesh_bounds_sphere(key))
+                .map(|(center, radius)| {
+                    (
+                        model.transform_point3(center),
+                        radius * model.x_axis.length(),
+                    )
+                })
+                .unwrap_or((model.w_axis.truncate(), 1.5));
+            let to_instance = center - camera.position;
+            let distance = to_instance.length();
+            let is_grass = mesh
+                .asset
+                .as_deref()
+                .is_some_and(|asset| asset.contains("grass"));
+            let max_distance = if is_grass { 45.0 } else { 420.0 };
+            if distance > max_distance + radius
+                || (distance > 14.0 + radius
+                    && to_instance.dot(camera.target - camera.position) < distance * 0.16 - radius)
+            {
+                continue;
+            }
             let material = match entity.components.get(&ComponentKind::Material) {
                 Some(Component::Material(material)) => material.clone(),
                 _ => MaterialComponent::default(),
@@ -913,23 +938,26 @@ impl EditorApp {
         if self.state.play_mode != PlayMode::Playing {
             return;
         }
-        let delta = self.egui_context.input(|input| input.predicted_dt);
-        let Some(entity_id) = self.state.scene.entities.values().find_map(|entity| {
-            entity
-                .components
-                .contains_key(&ComponentKind::Physics)
-                .then_some(entity.id)
-        }) else {
-            return;
-        };
-        if let Ok(Component::Transform(transform)) = self
-            .state
-            .scene
-            .component_mut(entity_id, ComponentKind::Transform)
-        {
-            transform.translation.x += delta * 2.0;
-            transform.translation.x = transform.translation.x.rem_euclid(8.0) - 4.0;
-        }
+        let (delta, forward, right, sprint, jump, look) = self.egui_context.input(|input| {
+            use egui::Key;
+            let dt = input.predicted_dt;
+            let forward = (input.key_down(Key::W) as i32 - input.key_down(Key::S) as i32) as f32;
+            let right = (input.key_down(Key::D) as i32 - input.key_down(Key::A) as i32) as f32;
+            let sprint = input.modifiers.shift;
+            let jump = input.key_pressed(Key::Space);
+            let pointer_drag = input.pointer.secondary_down();
+            let mouse = if pointer_drag {
+                input.pointer.delta()
+            } else {
+                egui::Vec2::ZERO
+            };
+            let turn = (input.key_down(Key::ArrowRight) as i32
+                - input.key_down(Key::ArrowLeft) as i32) as f32;
+            let look = glam::Vec3::new(mouse.x * 0.003 + turn * dt * 1.8, mouse.y * 0.003, 0.0);
+            (dt, forward, right, sprint, jump, look)
+        });
+        self.state
+            .step_play_demo(delta, forward, right, sprint, jump, look);
     }
 }
 
