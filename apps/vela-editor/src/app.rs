@@ -129,20 +129,11 @@ pub struct EditorApp {
 }
 
 /// Entities resolved once per scene change instead of once per frame.
+#[derive(Default)]
 struct SceneLookups {
     key: (usize, u64),
     play_camera: Option<vela_core::EntityId>,
     directional_light: Option<vela_core::EntityId>,
-}
-
-impl Default for SceneLookups {
-    fn default() -> Self {
-        Self {
-            key: (0, 0),
-            play_camera: None,
-            directional_light: None,
-        }
-    }
 }
 
 impl EditorApp {

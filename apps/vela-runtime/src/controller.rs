@@ -34,6 +34,11 @@ impl FirstPersonController {
         Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch)
     }
 
+    /// The current yaw around the world vertical axis, in radians.
+    pub fn yaw(self) -> f32 {
+        self.yaw
+    }
+
     pub fn movement_direction(self, input: glam::Vec2) -> Vec3 {
         let yaw = Quat::from_rotation_y(self.yaw);
         let forward = yaw * Vec3::NEG_Z;

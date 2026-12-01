@@ -17,8 +17,9 @@ use vela_renderer::{
     write_rgba_png,
 };
 use vela_scene::{
-    BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, LightType,
-    PrimitiveKind, Scene,
+    BodyType, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, ColliderShape,
+    Component, ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene,
+    eye_position, step_character,
 };
 use vela_scripting::ScriptRuntime;
 use winit::application::ApplicationHandler;
@@ -150,6 +151,9 @@ struct RuntimeSession {
     input: InputState,
     gamepad: Option<GamepadBackend>,
     camera_controller: Option<(EntityId, FirstPersonController)>,
+    /// Shared first-person character physics, identical to the editor's Play mode.
+    character: Option<CharacterState>,
+    character_tuning: CharacterTuning,
     /// Cached first-person camera id so the 35k-entity scene is not rescanned every frame.
     camera_entity: Option<EntityId>,
     /// All authored material textures are loaded once, not scanned every frame.
@@ -351,6 +355,8 @@ impl RuntimeSession {
             input: InputState::default(),
             gamepad,
             camera_controller: None,
+            character: None,
+            character_tuning: CharacterTuning::default(),
             camera_entity: None,
             authored_textures_loaded: false,
             terrain_heights: None,
@@ -626,6 +632,7 @@ impl RuntimeSession {
         let Some(world) = self.scene.world_transform(id).ok() else {
             self.camera_controller = None;
             self.camera_entity = None;
+            self.character = None;
             return;
         };
         self.camera_entity = Some(id);
@@ -642,6 +649,19 @@ impl RuntimeSession {
                 + Vec3::new(mouse_look.x, mouse_look.y, 0.0),
         );
 
+        // The character state is created from the camera's current eye position the first
+        // time it is needed, so the player does not teleport when play mode starts.
+        let mut character = match self.character {
+            Some(state) => state,
+            None => {
+                let feet = translation - Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
+                CharacterState {
+                    position: feet,
+                    ..CharacterState::default()
+                }
+            }
+        };
+
         let movement = self.input.action_axis(&self.input_map, "move");
         let movement = if movement.length_squared() > 1.0 {
             movement.normalize()
@@ -649,13 +669,26 @@ impl RuntimeSession {
             movement
         };
         let sprinting = self.input.action_held(&self.input_map, "sprint");
-        let speed = if sprinting { 7.0 } else { 4.0 };
-        let mut world_translation =
-            translation + controller.movement_direction(movement) * (speed * delta);
-        // Terrain collision: stay 1.8 m above the original Unity heightmap.
-        if let Some(ground) = self.ground_height(world_translation.x, world_translation.z) {
-            world_translation.y = ground + 1.8;
-        }
+        // `action_pressed` is edge triggered, which is exactly what the jump buffer needs.
+        let jump = self.input.action_pressed(&self.input_map, "jump");
+
+        // The shared controller owns acceleration, friction, air control, jump buffering,
+        // coyote time, ground snapping and the landing dip.
+        let ground = |x: f32, z: f32| self.ground_height(x, z);
+        step_character(
+            &mut character,
+            &self.character_tuning,
+            delta,
+            CharacterInput {
+                move_direction: controller.movement_direction(movement),
+                yaw: controller.yaw(),
+                jump_pressed: jump,
+                sprint: sprinting,
+            },
+            &ground,
+        );
+
+        let world_translation = eye_position(&character);
         let world_rotation = controller.rotation();
         let parent = self.scene.entity(id).ok().and_then(|entity| entity.parent);
         let parent_world = match parent {
@@ -678,6 +711,7 @@ impl RuntimeSession {
             transform.translation = local_translation;
             transform.rotation = local_rotation;
         }
+        self.character = Some(character);
         self.camera_controller = Some((id, controller));
     }
 

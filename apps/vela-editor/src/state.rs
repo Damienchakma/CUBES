@@ -12,9 +12,9 @@ use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
-    CameraComponent, CameraControllerMode, Component, ComponentKind, LightComponent,
-    MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
-    Transform, WorldEnvironment,
+    CameraComponent, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning,
+    Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent, PhysicsComponent,
+    PrimitiveKind, Scene, SceneError, Transform, WorldEnvironment, eye_position, step_character,
 };
 
 fn mark_if_mixed<T: PartialEq>(
@@ -284,25 +284,25 @@ pub enum LogLevel {
 }
 
 /// Eye height above the terrain for the first-person player.
-const FIRST_PERSON_EYE_HEIGHT: f32 = 1.72_f32;
+const FIRST_PERSON_EYE_HEIGHT: f32 = vela_scene::FIRST_PERSON_EYE_HEIGHT;
 
 /// Play-mode character state, driven by editor input and the terrain heightmap.
 #[derive(Clone, Debug)]
 pub struct PlayDemo {
-    pub player: EntityId,
+    /// The camera entity, which is also the player in first-person mode.
     pub camera: EntityId,
-    pub velocity: Vec3,
+    /// Shared character physics, identical to the standalone runtime.
+    pub character: CharacterState,
     pub yaw: f32,
     pub pitch: f32,
     pub grounded: bool,
 }
 
 impl PlayDemo {
-    pub fn new(player: EntityId, camera: EntityId, yaw: f32) -> Self {
+    pub fn new(camera: EntityId, yaw: f32) -> Self {
         Self {
-            player,
             camera,
-            velocity: Vec3::ZERO,
+            character: CharacterState::default(),
             yaw,
             pitch: 0.18,
             grounded: false,
@@ -1383,11 +1383,20 @@ impl EditorState {
             transform.translation = feet + Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
         }
         let yaw = 0.0_f32;
-        self.play_demo = Some(PlayDemo::new(camera_id, camera_id, yaw));
+        let mut demo = PlayDemo::new(camera_id, yaw);
+        demo.character = CharacterState {
+            position: feet,
+            grounded: true,
+            ..CharacterState::default()
+        };
+        self.play_demo = Some(demo);
         self.dirty = false;
     }
 
     /// Advances the playable character: input-driven movement, gravity and terrain collision.
+    ///
+    /// The physics comes from the shared `vela_scene` character controller, so Play mode
+    /// and the standalone runtime move the player identically.
     pub fn step_play_demo(
         &mut self,
         delta: f32,
@@ -1397,70 +1406,33 @@ impl EditorState {
         jump: bool,
         look_delta: Vec3,
     ) {
-        let Some(demo) = self.play_demo.clone() else {
+        let Some(mut demo) = self.play_demo.clone() else {
             return;
         };
-        let mut demo = demo;
         demo.yaw += look_delta.x;
         demo.pitch = (demo.pitch + look_delta.y).clamp(-1.45, 1.45);
 
-        let Ok(player_transform) = self
-            .scene
-            .component(demo.player, ComponentKind::Transform)
-            .cloned()
-        else {
-            return;
-        };
-        let Component::Transform(player_transform) = player_transform else {
-            return;
-        };
-        // Stored camera translation is eye position; derive feet for terrain collision.
-        let mut feet = player_transform.translation - Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
-        let move_dir = Vec3::new(demo.yaw.sin(), 0.0, -demo.yaw.cos()) * forward_input
-            + Vec3::new(demo.yaw.cos(), 0.0, demo.yaw.sin()) * right_input;
-        let speed = if sprint { 9.0 } else { 5.2 };
-        let target_horizontal = move_dir * speed;
-        // Exponential acceleration and braking; airborne control is weaker.
-        let responsiveness = if demo.grounded { 12.0 } else { 2.5 };
-        let blend = 1.0 - (-responsiveness * delta).exp();
-        demo.velocity.x += (target_horizontal.x - demo.velocity.x) * blend;
-        demo.velocity.z += (target_horizontal.z - demo.velocity.z) * blend;
-        if move_dir.length_squared() < 0.01 && demo.grounded {
-            // Gentle friction ensures the player actually stops.
-            let damping = (-9.0 * delta).exp();
-            demo.velocity.x *= damping;
-            demo.velocity.z *= damping;
-        }
-        feet += Vec3::new(demo.velocity.x, 0.0, demo.velocity.z) * delta;
+        // The requested direction is expressed in the character's local frame: forward is
+        // -Z and right is +X, matching the runtime's camera-relative input.
+        let move_dir = Vec3::new(0.0, 0.0, -forward_input) + Vec3::new(right_input, 0.0, 0.0);
 
-        if let Some(ground) = self.ground_height(feet.x, feet.z) {
-            if jump && demo.grounded {
-                demo.velocity.y = 7.2;
-                demo.grounded = false;
-            }
-            // Follow slopes with a damped spring instead of snapping the camera.
-            if demo.grounded {
-                let eye_delta = ground - feet.y;
-                demo.velocity.y += eye_delta * 18.0 * delta;
-                demo.velocity.y *= (-10.0 * delta).exp();
-            }
-            demo.velocity.y -= 18.0 * delta;
-            feet.y += demo.velocity.y * delta;
-            if feet.y <= ground {
-                feet.y = ground;
-                demo.velocity.y = 0.0;
-                demo.grounded = true;
-            } else if demo.velocity.y > 0.35 {
-                demo.grounded = false;
-            }
-        } else {
-            demo.velocity.y -= 18.0 * delta;
-            feet.y += demo.velocity.y * delta;
-            demo.grounded = false;
-        }
+        let ground = |x: f32, z: f32| self.ground_height(x, z);
+        step_character(
+            &mut demo.character,
+            &CharacterTuning::default(),
+            delta,
+            CharacterInput {
+                move_direction: move_dir,
+                yaw: -demo.yaw,
+                jump_pressed: jump,
+                sprint,
+            },
+            &ground,
+        );
+        demo.grounded = demo.character.grounded;
 
         // First-person camera is the player: no follow offset, no visible body.
-        let eye = feet + Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
+        let eye = eye_position(&demo.character);
         let rotation = Quat::from_rotation_y(-demo.yaw) * Quat::from_rotation_x(demo.pitch);
         if let Ok(Component::Transform(transform)) = self
             .scene
@@ -2950,7 +2922,7 @@ mod tests {
         let demo = state.play_demo.clone().expect("play demo");
         let start = state
             .scene
-            .world_transform(demo.player)
+            .world_transform(demo.camera)
             .unwrap()
             .w_axis
             .truncate();
@@ -2960,7 +2932,7 @@ mod tests {
         }
         let end = state
             .scene
-            .world_transform(demo.player)
+            .world_transform(demo.camera)
             .unwrap()
             .w_axis
             .truncate();
@@ -2968,12 +2940,12 @@ mod tests {
         assert!((end - start).length() > 1.0, "player must move with WASD");
         // Jump rises, then gravity brings the eye height back to the ground level.
         state.step_play_demo(1.0 / 60.0, 0.0, 0.0, false, true, Vec3::ZERO);
-        let jumped = state.scene.world_transform(demo.player).unwrap().w_axis.y;
+        let jumped = state.scene.world_transform(demo.camera).unwrap().w_axis.y;
         assert!(jumped > end.y);
         for _ in 0..180 {
             state.step_play_demo(1.0 / 60.0, 0.0, 0.0, false, false, Vec3::ZERO);
         }
-        let landed = state.scene.world_transform(demo.player).unwrap().w_axis.y;
+        let landed = state.scene.world_transform(demo.camera).unwrap().w_axis.y;
         assert!(landed < jumped);
         state.set_play_mode(PlayMode::Editing);
         assert!(state.play_demo.is_none());

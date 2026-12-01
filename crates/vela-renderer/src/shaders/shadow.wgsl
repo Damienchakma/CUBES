@@ -40,4 +40,3 @@ fn vertex_main(input: VertexInput) -> @builtin(position) vec4<f32> {
     );
     return globals.light_view_projection * model * vec4<f32>(input.position, 1.0);
 }
-
