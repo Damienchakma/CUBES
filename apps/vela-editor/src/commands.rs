@@ -41,6 +41,8 @@ pub enum CommandId {
     SelectAssetsTab,
     SelectConsoleTab,
     SelectProfilerTab,
+    SelectAnimationTab,
+    SelectScriptTab,
     InspectorObject,
     InspectorWorld,
     PlayStart,
@@ -90,6 +92,8 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::SelectAssetsTab,
     CommandId::SelectConsoleTab,
     CommandId::SelectProfilerTab,
+    CommandId::SelectAnimationTab,
+    CommandId::SelectScriptTab,
     CommandId::InspectorObject,
     CommandId::InspectorWorld,
     CommandId::PlayStart,
@@ -139,6 +143,8 @@ impl CommandId {
             Self::SelectAssetsTab => "view.select_assets_tab",
             Self::SelectConsoleTab => "view.select_console_tab",
             Self::SelectProfilerTab => "view.select_profiler_tab",
+            Self::SelectAnimationTab => "view.select_animation_tab",
+            Self::SelectScriptTab => "view.select_script_tab",
             Self::InspectorObject => "inspector.select_object_tab",
             Self::InspectorWorld => "inspector.select_world_tab",
             Self::PlayStart => "play.start",
@@ -260,6 +266,14 @@ const CONSOLE_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
 };
 const PROFILER_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::Num3),
+    allow_in_text_input: false,
+};
+const ANIMATION_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::Num4),
+    allow_in_text_input: false,
+};
+const SCRIPT_TAB_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::CTRL, Key::Num5),
     allow_in_text_input: false,
 };
 const RESCAN_SHORTCUT: CommandShortcut = CommandShortcut {
@@ -521,6 +535,22 @@ pub static COMMANDS: &[CommandSpec] = &[
         title: "Select Profiler Tab",
         category: CommandCategory::View,
         shortcuts: &[PROFILER_TAB_SHORTCUT],
+        show_in_palette: true,
+        is_enabled: editing_enabled,
+    },
+    CommandSpec {
+        id: CommandId::SelectAnimationTab,
+        title: "Select Animation Tab",
+        category: CommandCategory::View,
+        shortcuts: &[ANIMATION_TAB_SHORTCUT],
+        show_in_palette: true,
+        is_enabled: editing_enabled,
+    },
+    CommandSpec {
+        id: CommandId::SelectScriptTab,
+        title: "Select Script Tab",
+        category: CommandCategory::View,
+        shortcuts: &[SCRIPT_TAB_SHORTCUT],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -843,6 +873,14 @@ pub fn execute(
             state.set_bottom_tab(BottomDockTab::Profiler);
             CommandOutcome::Executed
         }
+        CommandId::SelectAnimationTab => {
+            state.set_bottom_tab(BottomDockTab::Animation);
+            CommandOutcome::Executed
+        }
+        CommandId::SelectScriptTab => {
+            state.set_bottom_tab(BottomDockTab::Script);
+            CommandOutcome::Executed
+        }
         CommandId::InspectorObject => {
             state.set_inspector_tab(InspectorDockTab::Object);
             CommandOutcome::Executed
@@ -1095,6 +1133,8 @@ mod tests {
             "view.select_assets_tab",
             "view.select_console_tab",
             "view.select_profiler_tab",
+            "view.select_animation_tab",
+            "view.select_script_tab",
             "inspector.select_object_tab",
             "inspector.select_world_tab",
             "play.start",

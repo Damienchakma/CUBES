@@ -354,6 +354,9 @@ impl EditorApp {
         }
 
         self.update_play_preview();
+        // The animation timeline runs on the editor clock, so it also works while the
+        // editor is not in play mode.
+        self.state.advance_animation_timeline(elapsed);
         self.autosave_if_due(now);
         self.poll_mcp_sessions();
         self.apply_mcp_requests();

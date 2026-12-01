@@ -41,6 +41,8 @@ pub enum BottomDockTab {
     Assets,
     Console,
     Profiler,
+    Animation,
+    Script,
 }
 
 impl<'de> Deserialize<'de> for BottomDockTab {
@@ -52,6 +54,8 @@ impl<'de> Deserialize<'de> for BottomDockTab {
         Ok(match value.as_deref() {
             Some("console") => Self::Console,
             Some("profiler") => Self::Profiler,
+            Some("animation") => Self::Animation,
+            Some("script") => Self::Script,
             _ => Self::Assets,
         })
     }

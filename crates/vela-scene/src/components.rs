@@ -13,6 +13,7 @@ pub enum ComponentKind {
     Script,
     AudioSource,
     WaterVolume,
+    Animation,
 }
 
 impl ComponentKind {
@@ -27,6 +28,7 @@ impl ComponentKind {
             Self::Script => "Script",
             Self::AudioSource => "AudioSource",
             Self::WaterVolume => "WaterVolume",
+            Self::Animation => "Animation",
         }
     }
 }
@@ -45,6 +47,7 @@ impl FromStr for ComponentKind {
             "Script" => Ok(Self::Script),
             "AudioSource" => Ok(Self::AudioSource),
             "WaterVolume" => Ok(Self::WaterVolume),
+            "Animation" => Ok(Self::Animation),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -65,6 +68,7 @@ pub enum Component {
     Script(ScriptComponent),
     AudioSource(AudioSourceComponent),
     WaterVolume(WaterVolumeComponent),
+    Animation(crate::animation::AnimationComponent),
 }
 
 impl Component {
@@ -79,6 +83,7 @@ impl Component {
             Self::Script(_) => ComponentKind::Script,
             Self::AudioSource(_) => ComponentKind::AudioSource,
             Self::WaterVolume(_) => ComponentKind::WaterVolume,
+            Self::Animation(_) => ComponentKind::Animation,
         }
     }
 }

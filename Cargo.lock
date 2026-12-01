@@ -3737,6 +3737,7 @@ dependencies = [
  "vela-platform",
  "vela-renderer",
  "vela-scene",
+ "vela-scripting",
  "wgpu",
  "winit",
  "winresource",

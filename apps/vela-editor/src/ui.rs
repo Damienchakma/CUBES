@@ -23,7 +23,8 @@ use vela_input::{
 };
 use vela_renderer::Camera;
 use vela_scene::{
-    CameraControllerMode, ComponentKind, LightType, PrimitiveKind, SkyMode, ToneMappingMode,
+    AnimationProperty, CameraControllerMode, ComponentKind, Interpolation, LightType,
+    PrimitiveKind, SkyMode, ToneMappingMode,
 };
 
 pub fn show(root: &mut Ui, state: &mut EditorState) {
@@ -1545,12 +1546,36 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                if design::tab_button(
+                    ui,
+                    "Animation",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Animation,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectAnimationTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                if design::tab_button(
+                    ui,
+                    "Script",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Script,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectScriptTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
             });
             design::separator(ui);
             match state.preferences.layout.bottom_tab {
                 BottomDockTab::Assets => asset_browser(ui, state),
                 BottomDockTab::Console => console(ui, state),
                 BottomDockTab::Profiler => profiler(ui, state),
+                BottomDockTab::Animation => animation_timeline(ui, state),
+                BottomDockTab::Script => script_editor(ui, state),
             }
         });
     let height = response.response.rect.height();
@@ -1884,6 +1909,347 @@ fn profiler(ui: &mut Ui, state: &EditorState) {
             ui.label(state.graphics.adapter.clone());
             ui.end_row();
         });
+}
+
+/// The animation timeline: clips, a scrubber and the keyframes of every track.
+fn animation_timeline(ui: &mut Ui, state: &mut EditorState) {
+    let Some(component) = state.animation_snapshot() else {
+        if state.selected.is_none() {
+            design::empty_state(
+                ui,
+                "No node selected",
+                "Select a node in the scene tree to animate it.",
+            );
+            return;
+        }
+        design::empty_state(
+            ui,
+            "This node has no animation",
+            "Add an Animation component to animate it.",
+        );
+        if ui.button("Add Animation component").clicked() {
+            state.add_component(ComponentKind::Animation);
+        }
+        return;
+    };
+
+    let clip = component
+        .active_clip()
+        .expect("the animation has an active clip");
+    let duration = clip.duration.max(0.001);
+
+    ui.horizontal(|ui| {
+        let names: Vec<String> = component
+            .clips
+            .iter()
+            .map(|clip| clip.name.clone())
+            .collect();
+        let mut selected = state.animation_clip.min(names.len().saturating_sub(1));
+        egui::ComboBox::from_id_salt("animation-clip")
+            .selected_text(names.get(selected).cloned().unwrap_or_default())
+            .show_ui(ui, |ui| {
+                for (index, name) in names.iter().enumerate() {
+                    ui.selectable_value(&mut selected, index, name.clone());
+                }
+            });
+        if selected != state.animation_clip {
+            state.select_animation_clip(selected);
+        }
+        if ui.button("+").on_hover_text("Add a clip").clicked() {
+            state.add_animation_clip();
+        }
+        if ui.button("-").on_hover_text("Remove the clip").clicked() {
+            state.remove_animation_clip();
+        }
+        let play = if state.animation_playing {
+            "Pause"
+        } else {
+            "Play"
+        };
+        if ui.button(play).clicked() {
+            state.set_animation_playing(!state.animation_playing);
+        }
+        ui.label(
+            RichText::new(format!(
+                "{:.2} s / {:.2} s",
+                component.time.min(duration),
+                duration
+            ))
+            .weak(),
+        );
+    });
+
+    design::separator(ui);
+    timeline_ruler(ui, state, &component, duration);
+
+    design::separator(ui);
+    let mut remove_requested = None;
+    for (index, track) in clip.tracks.iter().enumerate() {
+        let selected = state.animation_track == index;
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(selected, track.property.as_str())
+                .clicked()
+            {
+                state.select_animation_track(index);
+            }
+            let mut interpolation = track
+                .keyframes
+                .first()
+                .map(|keyframe| keyframe.interpolation)
+                .unwrap_or_default();
+            egui::ComboBox::from_id_salt(("animation-interpolation", index))
+                .selected_text(interpolation.as_str())
+                .show_ui(ui, |ui| {
+                    for option in [
+                        Interpolation::Step,
+                        Interpolation::Linear,
+                        Interpolation::Smooth,
+                    ] {
+                        ui.selectable_value(&mut interpolation, option, option.as_str());
+                    }
+                });
+            if interpolation
+                != track
+                    .keyframes
+                    .first()
+                    .map(|keyframe| keyframe.interpolation)
+                    .unwrap_or_default()
+            {
+                state.set_animation_interpolation(index, interpolation);
+            }
+            ui.label(
+                RichText::new(format!("{} keys", track.keyframes.len()))
+                    .weak()
+                    .small(),
+            );
+        });
+        for (keyframe_index, keyframe) in track.keyframes.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let label = format!("{:.2} s", keyframe.time);
+                if ui
+                    .selectable_label(
+                        selected && state.animation_keyframe == keyframe_index,
+                        label,
+                    )
+                    .clicked()
+                {
+                    state.select_animation_keyframe(keyframe_index);
+                    state.set_animation_time(keyframe.time);
+                }
+                if selected && state.animation_keyframe == keyframe_index {
+                    ui.label(
+                        RichText::new(format!(
+                            "[{:.2}, {:.2}, {:.2}]",
+                            keyframe.value[0], keyframe.value[1], keyframe.value[2]
+                        ))
+                        .weak()
+                        .small(),
+                    );
+                    if ui.button("Delete").clicked() {
+                        remove_requested = Some((index, keyframe_index));
+                    }
+                }
+            });
+        }
+    }
+
+    if let Some((track, keyframe)) = remove_requested {
+        state.select_animation_track(track);
+        state.select_animation_keyframe(keyframe);
+        state.remove_animation_keyframe();
+    }
+
+    design::separator(ui);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Add key at the playhead:").weak());
+        for property in [
+            AnimationProperty::Position,
+            AnimationProperty::Rotation,
+            AnimationProperty::Scale,
+        ] {
+            if ui.button(property.as_str()).clicked() {
+                state.add_animation_keyframe(property);
+            }
+        }
+    });
+}
+
+/// Draws the scrubber and the keyframe markers.
+fn timeline_ruler(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    component: &vela_scene::AnimationComponent,
+    duration: f32,
+) {
+    let height = 44.0;
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width().max(80.0), height),
+        Sense::click_and_drag(),
+    );
+    let painter = ui.painter();
+    let background = ui.visuals().extreme_bg_color;
+    painter.rect_filled(rect, 3.0, background);
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
+        egui::StrokeKind::Middle,
+    );
+
+    let time_to_x = |time: f32| rect.left() + (time / duration).clamp(0.0, 1.0) * rect.width();
+
+    // The seconds.
+    let mut tick = 0.0;
+    while tick <= duration {
+        let x = time_to_x(tick);
+        painter.line_segment(
+            [
+                Pos2::new(x, rect.bottom() - 8.0),
+                Pos2::new(x, rect.bottom()),
+            ],
+            Stroke::new(1.0, ui.visuals().weak_text_color()),
+        );
+        painter.text(
+            Pos2::new(x + 2.0, rect.top() + 2.0),
+            egui::Align2::LEFT_TOP,
+            format!("{tick:.1}"),
+            egui::FontId::proportional(9.0),
+            ui.visuals().weak_text_color(),
+        );
+        tick += if duration > 4.0 { 1.0 } else { 0.5 };
+    }
+
+    // One row of markers per track.
+    let clip = component
+        .active_clip()
+        .expect("the animation has an active clip");
+    let rows = clip.tracks.len().max(1);
+    let row_height = (rect.height() - 16.0) / rows as f32;
+    for (track_index, track) in clip.tracks.iter().enumerate() {
+        let y = rect.top() + 14.0 + row_height * track_index as f32 + row_height * 0.5;
+        for keyframe in &track.keyframes {
+            let x = time_to_x(keyframe.time);
+            let color = if track_index == state.animation_track {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            };
+            painter.circle_filled(Pos2::new(x, y), 3.5, color);
+        }
+    }
+
+    // The playhead.
+    let playhead_x = time_to_x(component.time);
+    painter.line_segment(
+        [
+            Pos2::new(playhead_x, rect.top()),
+            Pos2::new(playhead_x, rect.bottom()),
+        ],
+        Stroke::new(1.5, ACCENT),
+    );
+
+    if (response.dragged() || response.clicked())
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let factor = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+        state.set_animation_time(factor * duration);
+    }
+}
+
+/// The script editor: a source view, the diagnostics and the project scripts.
+fn script_editor(ui: &mut Ui, state: &mut EditorState) {
+    ui.horizontal(|ui| {
+        let path = state
+            .script_path
+            .clone()
+            .unwrap_or_else(|| "no script open".to_owned());
+        ui.label(RichText::new(path).strong());
+        if state.script_has_changes() {
+            ui.label(RichText::new("modified").weak().small());
+        }
+        if ui
+            .button("Check")
+            .on_hover_text("Compile and report problems")
+            .clicked()
+        {
+            state.check_script();
+        }
+        if ui.button("Save").clicked() {
+            state.save_script();
+        }
+    });
+
+    ui.horizontal(|ui| {
+        let mut scripts: Vec<String> = state
+            .assets
+            .as_ref()
+            .map(|assets| {
+                assets
+                    .files()
+                    .iter()
+                    .filter(|file| file.path.ends_with(".lua"))
+                    .map(|file| file.path.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        scripts.sort();
+        if scripts.is_empty() {
+            ui.label(RichText::new("no .lua files in the project").weak());
+        } else {
+            let mut selected = state.script_path.clone();
+            egui::ComboBox::from_id_salt("script-file")
+                .selected_text(
+                    selected
+                        .clone()
+                        .unwrap_or_else(|| "open a script...".to_owned()),
+                )
+                .show_ui(ui, |ui| {
+                    for script in scripts {
+                        ui.selectable_value(&mut selected, Some(script.clone()), script);
+                    }
+                });
+            state.script_path = selected;
+            if ui.button("Open").clicked()
+                && let Some(path) = state.script_path.clone()
+            {
+                state.open_script(&path);
+            }
+        }
+    });
+
+    design::separator(ui);
+
+    let height = (ui.available_height() - 90.0).max(80.0);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let mut source = state.script_source.clone();
+            let edit = egui::TextEdit::multiline(&mut source)
+                .font(egui::TextStyle::Monospace)
+                .desired_width(ui.available_width())
+                .desired_rows((height / 16.0).floor() as usize)
+                .hint_text("function on_start()\n    print(\"hello\")\nend");
+            if ui.add(edit).changed() {
+                state.script_source = source;
+            }
+        });
+
+    design::separator(ui);
+    if state.script_diagnostics.is_empty() {
+        ui.label(RichText::new("No problems found.").weak());
+    } else {
+        for diagnostic in &state.script_diagnostics {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("line {}", diagnostic.line))
+                        .color(ERROR)
+                        .strong(),
+                );
+                ui.label(diagnostic.message.clone());
+            });
+        }
+    }
 }
 
 fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {

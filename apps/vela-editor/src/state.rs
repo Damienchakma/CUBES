@@ -12,11 +12,13 @@ use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
-    CameraComponent, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning,
-    Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent, PhysicsComponent,
-    PrimitiveKind, Scene, SceneError, Transform, WaterVolumeComponent, WorldEnvironment,
-    eye_position, step_character,
+    AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
+    CharacterState, CharacterTuning, Component, ComponentKind, Interpolation, LightComponent,
+    MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
+    Transform, WaterVolumeComponent, WorldEnvironment, eye_position, sample_animation,
+    step_character,
 };
+use vela_scripting::ScriptDiagnostic;
 
 fn mark_if_mixed<T: PartialEq>(
     scene: &Scene,
@@ -448,6 +450,22 @@ pub struct EditorState {
     water_volumes: Vec<WaterVolumeComponent>,
     /// The scene revision the water cache was built for.
     water_volumes_key: (usize, u64),
+    /// The clip shown in the animation timeline.
+    pub animation_clip: usize,
+    /// The track selected in the animation timeline.
+    pub animation_track: usize,
+    /// The keyframe selected in the animation timeline.
+    pub animation_keyframe: usize,
+    /// Whether the animation timeline plays.
+    pub animation_playing: bool,
+    /// The project-relative path of the script open in the script editor.
+    pub script_path: Option<String>,
+    /// The source shown in the script editor.
+    pub script_source: String,
+    /// The source as it was last read from disk, used to spot unsaved changes.
+    pub script_saved_source: String,
+    /// The problems found in the script.
+    pub script_diagnostics: Vec<ScriptDiagnostic>,
     pub show_welcome: bool,
     pub show_help: bool,
     pub show_templates: bool,
@@ -562,6 +580,14 @@ impl Default for EditorState {
             terrain_heights: None,
             water_volumes: Vec::new(),
             water_volumes_key: (0, 0),
+            animation_clip: 0,
+            animation_track: 0,
+            animation_keyframe: 0,
+            animation_playing: false,
+            script_path: None,
+            script_source: String::new(),
+            script_saved_source: String::new(),
+            script_diagnostics: Vec::new(),
             show_welcome: !welcome_marker_exists(),
             show_help: false,
             show_templates: false,
@@ -2375,6 +2401,317 @@ impl EditorState {
         });
     }
 
+    /// The animation component of the selected entity, if it has one.
+    pub fn animation_snapshot(&self) -> Option<AnimationComponent> {
+        let id = self.selected?;
+        match self.scene.component(id, ComponentKind::Animation) {
+            Ok(Component::Animation(component)) => Some(component.clone()),
+            _ => None,
+        }
+    }
+
+    /// Writes an animation component back to the selected entity.
+    pub fn set_animation(&mut self, component: AnimationComponent) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        self.checkpoint();
+        if let Ok(Component::Animation(current)) =
+            self.scene.component_mut(id, ComponentKind::Animation)
+        {
+            *current = component;
+            self.dirty = true;
+        }
+    }
+
+    /// Writes an animation component without taking an undo checkpoint.
+    ///
+    /// The timeline uses this for the playhead, which changes every frame while it plays.
+    fn write_animation_quietly(&mut self, component: &AnimationComponent) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        if let Ok(Component::Animation(current)) =
+            self.scene.component_mut(id, ComponentKind::Animation)
+        {
+            *current = component.clone();
+        }
+    }
+
+    /// Moves the playhead of the active clip.
+    pub fn set_animation_time(&mut self, time: f32) {
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        let duration = component.duration();
+        component.time = if duration > 0.0 {
+            time.clamp(0.0, duration)
+        } else {
+            0.0
+        };
+        self.write_animation_quietly(&component);
+        self.apply_animation_preview(&component);
+    }
+
+    /// Starts or stops the timeline.
+    pub fn set_animation_playing(&mut self, playing: bool) {
+        self.animation_playing = playing;
+    }
+
+    /// Moves the timeline forward and writes the sampled values into the entity.
+    pub fn advance_animation_timeline(&mut self, delta: f32) {
+        if !self.animation_playing {
+            return;
+        }
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        component.playing = true;
+        let duration = component.duration();
+        component.time += delta;
+        if duration > 0.0 {
+            component.time = component.time.rem_euclid(duration);
+        }
+        self.write_animation_quietly(&component);
+        self.apply_animation_preview(&component);
+    }
+
+    /// Writes the sampled animation values into the entity's transform.
+    fn apply_animation_preview(&mut self, component: &AnimationComponent) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        let Some(sample) = sample_animation(component) else {
+            return;
+        };
+        if let Ok(Component::Transform(transform)) =
+            self.scene.component_mut(id, ComponentKind::Transform)
+        {
+            sample.apply(transform);
+        }
+    }
+
+    /// Adds a keyframe to a track at the current playhead position.
+    ///
+    /// The value comes from the entity's transform, so the keyframe starts where the
+    /// object actually is.
+    pub fn add_animation_keyframe(&mut self, property: AnimationProperty) {
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        let time = component.time.max(0.0);
+        let Some(clip) = component.active_clip_mut() else {
+            return;
+        };
+        let value = match property {
+            AnimationProperty::Position => self
+                .selected
+                .and_then(|id| self.transform_of(id))
+                .map(|transform| transform.translation.to_array())
+                .unwrap_or([0.0; 3]),
+            AnimationProperty::Rotation => self
+                .selected
+                .and_then(|id| self.transform_of(id))
+                .map(|transform| {
+                    let (x, y, z) = transform.rotation.to_euler(glam::EulerRot::XYZ);
+                    [x.to_degrees(), y.to_degrees(), z.to_degrees()]
+                })
+                .unwrap_or([0.0; 3]),
+            AnimationProperty::Scale => self
+                .selected
+                .and_then(|id| self.transform_of(id))
+                .map(|transform| transform.scale.to_array())
+                .unwrap_or([1.0; 3]),
+        };
+        clip.track_mut(property)
+            .insert_keyframe(vela_scene::Keyframe::new(time, value));
+        self.animation_keyframe = clip
+            .track_index(property)
+            .map(|index| clip.tracks[index].keyframes.len().saturating_sub(1))
+            .unwrap_or(0);
+        self.set_animation(component);
+    }
+
+    /// Changes how the keyframes of a track move to the next one.
+    pub fn set_animation_interpolation(&mut self, track: usize, interpolation: Interpolation) {
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        let Some(clip) = component.active_clip_mut() else {
+            return;
+        };
+        let Some(track) = clip.tracks.get_mut(track) else {
+            return;
+        };
+        for keyframe in &mut track.keyframes {
+            keyframe.interpolation = interpolation;
+        }
+        self.set_animation(component);
+    }
+
+    /// Removes the selected keyframe from the selected track.
+    pub fn remove_animation_keyframe(&mut self) {
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        let Some(clip) = component.active_clip_mut() else {
+            return;
+        };
+        let Some(track) = clip.tracks.get_mut(self.animation_track) else {
+            return;
+        };
+        if !track.remove_keyframe(self.animation_keyframe) {
+            return;
+        }
+        self.animation_keyframe = self
+            .animation_keyframe
+            .min(track.keyframes.len().saturating_sub(1));
+        self.set_animation(component);
+    }
+
+    /// Adds an empty clip and makes it the active one.
+    pub fn add_animation_clip(&mut self) {
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        let name = format!("Animation {}", component.clips.len() + 1);
+        component
+            .clips
+            .push(vela_scene::AnimationClip::new(name, 1.0));
+        component.active = component.clips.len() - 1;
+        component.time = 0.0;
+        self.animation_clip = component.active;
+        self.animation_track = 0;
+        self.animation_keyframe = 0;
+        self.set_animation(component);
+    }
+
+    /// Removes the active clip.
+    pub fn remove_animation_clip(&mut self) {
+        let Some(mut component) = self.animation_snapshot() else {
+            return;
+        };
+        if component.clips.len() <= 1 {
+            return;
+        }
+        component.clips.remove(component.active);
+        component.active = component.active.min(component.clips.len() - 1);
+        component.time = 0.0;
+        self.animation_clip = component.active;
+        self.animation_track = 0;
+        self.animation_keyframe = 0;
+        self.set_animation(component);
+    }
+
+    /// Selects a clip and resets the track and keyframe selection.
+    pub fn select_animation_clip(&mut self, index: usize) {
+        self.animation_clip = index;
+        self.animation_track = 0;
+        self.animation_keyframe = 0;
+        if let Some(mut component) = self.animation_snapshot() {
+            component.active = index;
+            component.time = 0.0;
+            self.write_animation_quietly(&component);
+        }
+    }
+
+    /// Selects a track of the active clip.
+    pub fn select_animation_track(&mut self, index: usize) {
+        self.animation_track = index;
+        self.animation_keyframe = 0;
+    }
+
+    /// Selects a keyframe of the selected track.
+    pub fn select_animation_keyframe(&mut self, index: usize) {
+        self.animation_keyframe = index;
+    }
+
+    /// The local transform of an entity, if it has one.
+    fn transform_of(&self, id: EntityId) -> Option<Transform> {
+        match self.scene.component(id, ComponentKind::Transform) {
+            Ok(Component::Transform(transform)) => Some(*transform),
+            _ => None,
+        }
+    }
+
+    /// Opens a script from the project in the script editor.
+    pub fn open_script(&mut self, path: &str) {
+        let Some(root) = self
+            .project
+            .as_ref()
+            .map(|project| project.paths().root().to_path_buf())
+        else {
+            self.log(LogLevel::Warning, "no project is open");
+            return;
+        };
+        let full = root.join(path);
+        match std::fs::read_to_string(&full) {
+            Ok(source) => {
+                self.script_path = Some(path.to_owned());
+                self.script_source = source.clone();
+                self.script_saved_source = source;
+                self.check_script();
+                self.log(LogLevel::Info, format!("opened {path}"));
+            }
+            Err(error) => {
+                self.log(
+                    LogLevel::Error,
+                    format!("{path} could not be read: {error}"),
+                );
+            }
+        }
+    }
+
+    /// Writes the script back to disk.
+    pub fn save_script(&mut self) {
+        let Some(path) = self.script_path.clone() else {
+            return;
+        };
+        let Some(root) = self
+            .project
+            .as_ref()
+            .map(|project| project.paths().root().to_path_buf())
+        else {
+            self.log(LogLevel::Warning, "no project is open");
+            return;
+        };
+        let full = root.join(&path);
+        if let Some(parent) = full.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::write(&full, &self.script_source) {
+            Ok(()) => {
+                self.script_saved_source = self.script_source.clone();
+                self.log(LogLevel::Info, format!("saved {path}"));
+            }
+            Err(error) => {
+                self.log(
+                    LogLevel::Error,
+                    format!("{path} could not be saved: {error}"),
+                );
+            }
+        }
+    }
+
+    /// Compiles the script and collects the problems.
+    pub fn check_script(&mut self) {
+        self.script_diagnostics = vela_scripting::diagnose(&self.script_source);
+        let errors = self.script_diagnostics.len();
+        if errors == 0 {
+            self.log(LogLevel::Info, "the script has no problems");
+        } else {
+            self.log(
+                LogLevel::Warning,
+                format!("the script has {errors} problem(s)"),
+            );
+        }
+    }
+
+    /// Whether the script in the editor differs from the file on disk.
+    pub fn script_has_changes(&self) -> bool {
+        self.script_source != self.script_saved_source
+    }
+
     pub fn add_component(&mut self, kind: ComponentKind) {
         if kind == ComponentKind::Transform {
             return;
@@ -2400,6 +2737,9 @@ impl EditorState {
                 }
                 ComponentKind::WaterVolume => {
                     Component::WaterVolume(WaterVolumeComponent::default())
+                }
+                ComponentKind::Animation => {
+                    Component::Animation(vela_scene::AnimationComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };
@@ -2962,6 +3302,82 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_animation_timeline_adds_and_removes_keyframes() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Crate".to_owned());
+        state.select_only(id);
+        state.add_component(ComponentKind::Animation);
+        assert!(state.animation_snapshot().is_some());
+
+        state.set_animation_time(0.5);
+        state.add_animation_keyframe(AnimationProperty::Position);
+        let component = state.animation_snapshot().expect("animation");
+        let clip = component.active_clip().expect("clip");
+        assert_eq!(clip.tracks.len(), 1);
+        assert_eq!(clip.tracks[0].keyframes.len(), 1);
+        assert!((clip.tracks[0].keyframes[0].time - 0.5).abs() < 1.0e-6);
+
+        state.select_animation_track(0);
+        state.select_animation_keyframe(0);
+        state.remove_animation_keyframe();
+        let component = state.animation_snapshot().expect("animation");
+        assert_eq!(
+            component.active_clip().expect("clip").tracks[0]
+                .keyframes
+                .len(),
+            0
+        );
+    }
+
+    #[test]
+    fn scrubbing_the_timeline_moves_the_entity() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Crate".to_owned());
+        state.select_only(id);
+        state.add_component(ComponentKind::Animation);
+        let mut component = state.animation_snapshot().expect("animation");
+        component.active_clip_mut().expect("clip").duration = 2.0;
+        component
+            .active_clip_mut()
+            .expect("clip")
+            .track_mut(AnimationProperty::Position)
+            .insert_keyframe(vela_scene::Keyframe::new(0.0, [0.0, 0.0, 0.0]));
+        component
+            .active_clip_mut()
+            .expect("clip")
+            .track_mut(AnimationProperty::Position)
+            .insert_keyframe(vela_scene::Keyframe::new(2.0, [10.0, 0.0, 0.0]));
+        state.set_animation(component);
+
+        state.set_animation_time(1.0);
+        let transform = state
+            .scene
+            .component(id, ComponentKind::Transform)
+            .ok()
+            .and_then(|component| match component {
+                Component::Transform(transform) => Some(*transform),
+                _ => None,
+            })
+            .expect("transform");
+        assert!((transform.translation.x - 5.0).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn the_script_editor_reports_the_problems_of_a_broken_script() {
+        let mut state = EditorState {
+            script_source: "local x = 1\nlocal y = =\n".to_owned(),
+            ..EditorState::default()
+        };
+        state.check_script();
+        assert_eq!(state.script_diagnostics.len(), 1);
+        assert_eq!(state.script_diagnostics[0].line, 2);
+
+        state.script_source = "function on_start() end\n".to_owned();
+        state.check_script();
+        assert!(state.script_diagnostics.is_empty());
+    }
 
     #[test]
     fn play_demo_spawns_player_and_stays_above_the_terrain() {

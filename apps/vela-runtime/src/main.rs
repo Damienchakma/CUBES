@@ -19,7 +19,7 @@ use vela_renderer::{
 use vela_scene::{
     BodyType, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, ColliderShape,
     Component, ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene,
-    WaterVolumeComponent, eye_position, step_character,
+    WaterVolumeComponent, advance_animation, eye_position, step_character,
 };
 use vela_scripting::ScriptRuntime;
 use winit::application::ApplicationHandler;
@@ -180,6 +180,8 @@ struct RuntimeSession {
     terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Water bodies declared by `WaterVolume` components, used for swimming.
     water_volumes: Vec<WaterVolumeComponent>,
+    /// Entities that carry an animation component; they are updated every frame.
+    animated_entities: Vec<EntityId>,
     /// Spatial index of renderable entities; avoids scanning 100k+ entities each frame.
     /// The values are indices into `instance_cache`.
     mesh_grid: HashMap<(i32, i32), Vec<usize>>,
@@ -236,6 +238,8 @@ struct RuntimeSession {
 #[derive(Clone)]
 struct CachedInstance {
     model: glam::Mat4,
+    /// The bounding sphere centre in the mesh's own space, used when the entity moves.
+    local_center: Vec3,
     center: Vec3,
     radius: f32,
     is_grass: bool,
@@ -398,6 +402,7 @@ impl RuntimeSession {
             authored_textures_loaded: false,
             terrain_heights: None,
             water_volumes: Vec::new(),
+            animated_entities: Vec::new(),
             mesh_grid: HashMap::new(),
             instance_cache: Vec::new(),
             terrain_entities: Vec::new(),
@@ -446,6 +451,9 @@ impl RuntimeSession {
             {
                 session.water_volumes.push(*volume);
             }
+            if entity.components.contains_key(&ComponentKind::Animation) {
+                session.animated_entities.push(entity.id);
+            }
             if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
                 continue;
             }
@@ -466,16 +474,17 @@ impl RuntimeSession {
             let is_grass = asset_key
                 .as_deref()
                 .is_some_and(|asset| asset.contains("grass"));
-            let (center, radius) = asset_key
+            let (local_center, center, radius) = asset_key
                 .as_deref()
                 .and_then(|asset| session.renderer.mesh_bounds_sphere(asset))
                 .map(|(center, radius)| {
                     (
+                        center,
                         world.transform_point3(center),
                         radius * world.x_axis.length(),
                     )
                 })
-                .unwrap_or((world.w_axis.truncate(), 1.5));
+                .unwrap_or((Vec3::ZERO, world.w_axis.truncate(), 1.5));
             let slot = entity.id.raw() as usize;
             if slot >= session.instance_cache.len() {
                 session.instance_cache.resize(slot + 1, None);
@@ -492,6 +501,7 @@ impl RuntimeSession {
             }
             session.instance_cache[slot] = Some(CachedInstance {
                 model: world,
+                local_center,
                 center,
                 radius,
                 is_grass,
@@ -1137,6 +1147,7 @@ impl RuntimeSession {
             self.release_cursor();
         }
         self.update_first_person_camera(delta);
+        self.update_animations(delta);
 
         if self.scripts.has_function("on_update") {
             for id in self.scene.entities.keys().copied().collect::<Vec<_>>() {
@@ -1172,6 +1183,40 @@ impl RuntimeSession {
             }
         }
         self.input.advance_frame();
+    }
+
+    /// Advances the keyframe animations and moves the entities they drive.
+    fn update_animations(&mut self, delta: f32) {
+        if self.animated_entities.is_empty() {
+            return;
+        }
+        for id in self.animated_entities.clone() {
+            let Ok(Component::Animation(animation)) =
+                self.scene.component_mut(id, ComponentKind::Animation)
+            else {
+                continue;
+            };
+            let Some(sample) = advance_animation(animation, delta) else {
+                continue;
+            };
+            if let Ok(Component::Transform(transform)) =
+                self.scene.component_mut(id, ComponentKind::Transform)
+            {
+                sample.apply(transform);
+            }
+            // The cached render data has to follow the entity, or the animation would
+            // move the object on screen but leave the culling bounds where they were.
+            let slot = id.raw() as usize;
+            let Some(cached) = self.instance_cache.get_mut(slot).and_then(|c| c.as_mut()) else {
+                continue;
+            };
+            let Ok(world) = self.scene.world_transform(id) else {
+                continue;
+            };
+            cached.model = world;
+            cached.center = world.transform_point3(cached.local_center);
+            cached.radius = cached.radius.max(0.0);
+        }
     }
 
     fn camera(&self) -> Camera {

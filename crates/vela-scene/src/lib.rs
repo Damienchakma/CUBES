@@ -1,10 +1,16 @@
 //! Serializable scene graph and gameplay component definitions.
 
+mod animation;
 mod character;
 mod components;
 mod environment;
 mod scene;
 
+pub use animation::{
+    AnimatedTransform, AnimationClip, AnimationComponent, AnimationProperty, AnimationTrack,
+    Interpolation, Keyframe, LoopMode, advance_animation, fold_time, sample_animation, sample_clip,
+    sample_track,
+};
 pub use character::{
     CharacterInput, CharacterState, CharacterStep, CharacterTuning, FIRST_PERSON_EYE_HEIGHT,
     GroundSampler, eye_position, max_slope_radians, step_character,
