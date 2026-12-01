@@ -153,4 +153,3 @@ Do not pass any flag that changes device state. Do not use `nvidia-smi -r` (rese
 4. Keep every run short and controlled. The benchmark mode disables the frame limiter on
    purpose, so it runs for a fixed number of frames and then exits.
 5. Check `nvidia-smi` before and after every run, read-only.
-
