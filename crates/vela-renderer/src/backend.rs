@@ -133,6 +133,8 @@ pub struct GpuContext {
     pub queue: wgpu::Queue,
     pub report: AdapterReport,
     pub capabilities: GraphicsCapabilities,
+    /// Whether the device was created with the timestamp query feature.
+    pub timestamp_queries: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -243,7 +245,13 @@ impl GpuContext {
         // Ray-tracing APIs are experimental in wgpu and are not used by the renderer yet.
         // Requesting them destabilised the Vulkan driver during testing, so the device is created
         // with the stable feature set. Capabilities are still reported from the adapter below.
-        let required_features = wgpu::Features::empty();
+        // Timestamp queries are a stable feature and are used to measure the GPU frame time.
+        let timestamp_queries = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+        let required_features = if timestamp_queries {
+            wgpu::Features::TIMESTAMP_QUERY
+        } else {
+            wgpu::Features::empty()
+        };
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("vela-device"),
@@ -307,6 +315,7 @@ impl GpuContext {
             queue,
             report,
             capabilities,
+            timestamp_queries,
         })
     }
 

@@ -214,6 +214,13 @@ struct RuntimeSession {
     cull_ms: f32,
     scene_submit_ms: f32,
     post_ms: f32,
+    /// The running mean of the GPU frame time of the scene pass, in milliseconds, measured
+    /// with a hardware timestamp query. Zero when the device does not support the query.
+    gpu_frame_ms: f32,
+    /// The running mean of the GPU time of the shadow pass, in milliseconds.
+    gpu_shadow_ms: f32,
+    /// The number of GPU timestamp samples behind `gpu_frame_ms`.
+    gpu_frame_samples: u32,
     /// Wall-clock frame times in milliseconds, used to report average and 1% low frame rates.
     frame_times_ms: Vec<f32>,
     /// Benchmark mode, when the runtime was started with `--benchmark`.
@@ -413,6 +420,9 @@ impl RuntimeSession {
             cull_ms: 0.0,
             scene_submit_ms: 0.0,
             post_ms: 0.0,
+            gpu_frame_ms: 0.0,
+            gpu_shadow_ms: 0.0,
+            gpu_frame_samples: 0,
             frame_times_ms: Vec::new(),
             benchmark: None,
             benchmark_frames: 0,
@@ -816,6 +826,7 @@ impl RuntimeSession {
                 label: Some("vela-runtime-encoder"),
             });
         let metrics = {
+            let timestamp_writes = self.renderer.timestamp_writes();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-runtime-frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -835,7 +846,7 @@ impl RuntimeSession {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -902,7 +913,18 @@ impl RuntimeSession {
             self.post.render(&mut pass, target);
         }
         self.post_ms = post_start.elapsed().as_secs_f32() * 1_000.0;
+        // The GPU timestamps of the scene pass are resolved after the pass has ended. The
+        // value belongs to an earlier frame, because the copy of the current frame is
+        // still in flight, so the samples are averaged.
+        self.renderer.resolve_timestamps(&mut encoder);
         self.gpu.queue.submit([encoder.finish()]);
+        if let Some(timestamps) = self.renderer.poll_timestamps(&self.gpu.device) {
+            self.gpu_frame_samples += 1;
+            let samples = self.gpu_frame_samples as f32;
+            let previous = (self.gpu_frame_samples - 1) as f32;
+            self.gpu_frame_ms = (self.gpu_frame_ms * previous + timestamps.scene_ms) / samples;
+            self.gpu_shadow_ms = (self.gpu_shadow_ms * previous + timestamps.shadow_ms) / samples;
+        }
         self.gpu.queue.present(frame);
         self.frame_cpu_ms = now.elapsed().as_secs_f32() * 1_000.0;
 
@@ -929,6 +951,14 @@ impl RuntimeSession {
                 self.scene_submit_ms,
                 self.post_ms
             );
+            if self.gpu_frame_ms > 0.0 {
+                log::info!(
+                    "runtime gpu: {:.2} ms scene pass, {:.2} ms shadow pass ({} samples)",
+                    self.gpu_frame_ms,
+                    self.gpu_shadow_ms,
+                    self.gpu_frame_samples
+                );
+            }
             log::info!(
                 "runtime gpu resources: {} unique meshes, {} unique textures, {:.1} MiB texture VRAM",
                 self.renderer.unique_mesh_count(),
@@ -1041,6 +1071,8 @@ impl RuntimeSession {
              1% low: {:.2} ms ({:.1} FPS)\n\
              worst frame: {:.2} ms ({:.1} FPS)\n\
              cpu per frame: {:.2} ms (cull {:.2} ms, scene submit {:.2} ms, post {:.2} ms)\n\
+             gpu scene pass: {}ms\n\
+             gpu shadow pass: {}ms\n\
              draw calls: {}\n\
              shadow draw calls: {}\n\
              triangles: {}\n\
@@ -1064,6 +1096,21 @@ impl RuntimeSession {
             self.cull_ms,
             self.scene_submit_ms,
             self.post_ms,
+            if self.gpu_frame_samples > 0 {
+                format!(
+                    "{:.2} ({:.1} FPS, {} samples)",
+                    self.gpu_frame_ms,
+                    1000.0 / self.gpu_frame_ms.max(f32::EPSILON),
+                    self.gpu_frame_samples
+                )
+            } else {
+                "not measured (the device does not support timestamp queries)".to_owned()
+            },
+            if self.gpu_frame_samples > 0 {
+                format!("{:.2}", self.gpu_shadow_ms)
+            } else {
+                "not measured".to_owned()
+            },
             metrics.draw_calls,
             metrics.shadow_draw_calls,
             metrics.triangles,

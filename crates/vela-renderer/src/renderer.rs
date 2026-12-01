@@ -204,6 +204,8 @@ pub struct SceneRenderer {
     grid: MeshGpu,
     /// Approximate bytes currently held by uploaded textures. Used to enforce the VRAM budget.
     texture_vram_bytes: u64,
+    /// Hardware timestamps for the GPU frame time, when the device supports them.
+    timestamps: Option<crate::timestamps::TimestampQueries>,
 }
 
 impl SceneRenderer {
@@ -928,7 +930,60 @@ impl SceneRenderer {
             meshes,
             grid,
             texture_vram_bytes: 0,
+            timestamps: if device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+                Some(crate::timestamps::TimestampQueries::new(device, queue))
+            } else {
+                None
+            },
         }
+    }
+
+    /// The timestamp writes for the measured scene pass, when the device supports them.
+    ///
+    /// The caller puts these on the render pass that draws the scene, so the measurement
+    /// covers the geometry and the sky. The shadow pass is measured separately.
+    pub fn timestamp_writes(&self) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        self.timestamps
+            .as_ref()
+            .map(|timestamps| timestamps.scene_writes())
+    }
+
+    /// Resolves the timestamps of the finished pass into the readback buffer.
+    ///
+    /// The encoder must already have finished the measured pass. Call this before the
+    /// command buffer is submitted.
+    pub fn resolve_timestamps(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(timestamps) = self.timestamps.as_mut() {
+            timestamps.resolve(encoder);
+        }
+    }
+
+    /// Reads back a previous GPU timestamp result.
+    ///
+    /// Call this after the command buffer has been submitted. The returned value is the
+    /// GPU frame time of an earlier frame, because the copy of the current frame is still
+    /// in flight.
+    pub fn poll_timestamps(
+        &mut self,
+        device: &wgpu::Device,
+    ) -> Option<crate::timestamps::GpuTimestamps> {
+        self.timestamps.as_mut()?.poll(device)
+    }
+
+    /// The last measured shadow pass time, in milliseconds.
+    pub fn gpu_shadow_ms(&self) -> f32 {
+        self.timestamps
+            .as_ref()
+            .map(|timestamps| timestamps.shadow_ms())
+            .unwrap_or_default()
+    }
+
+    /// The last measured scene pass time, in milliseconds.
+    pub fn gpu_frame_ms(&self) -> f32 {
+        self.timestamps
+            .as_ref()
+            .map(|timestamps| timestamps.scene_ms())
+            .unwrap_or_default()
     }
 
     /// Uploads world-space lines for the next frame's overlay pass.
@@ -1536,7 +1591,10 @@ impl SceneRenderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: self
+                    .timestamps
+                    .as_ref()
+                    .map(|timestamps| timestamps.shadow_writes()),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

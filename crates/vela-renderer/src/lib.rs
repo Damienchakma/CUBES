@@ -9,6 +9,7 @@ mod post;
 mod renderer;
 mod scene_adapter;
 mod shadow;
+mod timestamps;
 
 #[cfg(test)]
 mod shader_validation;
@@ -32,3 +33,4 @@ pub use scene_adapter::{
     DirectionalLight, SceneRenderContext, camera_from_entity, directional_light_from_entity,
     scene_camera, scene_directional_light,
 };
+pub use timestamps::{GpuTimestamps, TIMESTAMP_COUNT, TimestampQueries};
