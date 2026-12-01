@@ -56,18 +56,18 @@ impl ApplicationHandler for RuntimeApplication {
         }
         match pollster::block_on(RuntimeSession::new(event_loop, self.project_path.take())) {
             Ok(mut session) => {
-                if let Some(options) = self.benchmark {
+                if let Some(options) = self.benchmark.clone() {
                     // A benchmark measures the renderer's own throughput, so the frame limiter
                     // and the present-mode wait are removed. The reported frame rate is then
                     // the real one instead of the requested one.
                     session.frame_interval = Duration::ZERO;
                     session.render.vsync = false;
-                    session.benchmark = Some(options);
                     log::info!(
                         "benchmark mode: {} warm-up frames, {} measured frames",
                         options.warmup_frames,
                         options.frames
                     );
+                    session.benchmark = Some(options);
                 }
                 self.session = Some(session);
             }
@@ -917,7 +917,7 @@ impl RuntimeSession {
 
     /// Records one frame of the benchmark measurement and reports when the run is complete.
     fn record_benchmark_frame(&mut self, frame_ms: f32, metrics: RenderMetrics) {
-        let Some(options) = self.benchmark else {
+        let Some(options) = self.benchmark.clone() else {
             return;
         };
         self.benchmark_frames += 1;
@@ -944,7 +944,53 @@ impl RuntimeSession {
             let _ = std::fs::write(&path, report);
             log::info!("benchmark report written to {}", path.display());
         }
+        if let Some(path) = options.screenshot.clone() {
+            match self.write_screenshot(&path) {
+                Ok(()) => log::info!("screenshot written to {}", path.display()),
+                Err(error) => log::error!("screenshot could not be written: {error:#}"),
+            }
+        }
         std::process::exit(0);
+    }
+
+    /// Writes the current frame to an image file.
+    ///
+    /// The frame is read back from the render target with the GPU itself, so no operating
+    /// system screen capture is involved. Capturing the screen from outside the process has
+    /// been observed to interfere with the display driver while a swapchain is presenting.
+    fn write_screenshot(&self, path: &std::path::Path) -> Result<()> {
+        let Some(target) = self.post_target.as_ref() else {
+            anyhow::bail!("there is no rendered frame to capture");
+        };
+        let width = self.surface_config.width.max(1);
+        let height = self.surface_config.height.max(1);
+        let frame = vela_renderer::capture_texture(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &target.hdr_view,
+            width,
+            height,
+        )?;
+        let image = image::RgbaImage::from_raw(width, height, frame.pixels)
+            .ok_or_else(|| anyhow!("the captured frame has an unexpected size"))?;
+        // The HDR target holds linear values that have not been tone mapped yet.
+        let exposure = self.render.exposure;
+        let mut toned = image::RgbImage::new(width, height);
+        for (x, y, pixel) in toned.enumerate_pixels_mut() {
+            let source = image.get_pixel(x, y);
+            let tone = |value: u8| {
+                let exposed = (value as f32 / 255.0 * exposure).max(0.0);
+                let mapped = (exposed * (2.51 * exposed + 0.03))
+                    / (exposed * (2.43 * exposed + 0.59) + 0.14);
+                (mapped.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8
+            };
+            *pixel = image::Rgb([tone(source[0]), tone(source[1]), tone(source[2])]);
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        toned.save(path)?;
+        Ok(())
     }
 
     /// Builds the human-readable benchmark report.
@@ -1522,7 +1568,7 @@ fn main() -> Result<()> {
 }
 
 /// Options for the deterministic benchmark mode.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BenchmarkOptions {
     /// Number of frames to measure after the warm-up.
     pub frames: u32,
@@ -1531,6 +1577,8 @@ pub struct BenchmarkOptions {
     /// Whether the window is shown. A hidden window keeps the measurement free of compositor
     /// and present-mode noise, which is what the GPU-side numbers need.
     pub visible: bool,
+    /// When set, a screenshot is written to this path after the measurement.
+    pub screenshot: Option<PathBuf>,
 }
 
 impl Default for BenchmarkOptions {
@@ -1539,6 +1587,7 @@ impl Default for BenchmarkOptions {
             frames: 600,
             warmup_frames: 120,
             visible: true,
+            screenshot: None,
         }
     }
 }
@@ -1565,6 +1614,13 @@ pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions>
                     .and_then(|value| value.parse::<u32>().ok());
                 if let Some(frames) = value {
                     options.frames = frames.clamp(1, 100_000);
+                    index += 1;
+                }
+            }
+            "--screenshot" => {
+                enabled = true;
+                if let Some(path) = arguments.get(index + 1) {
+                    options.screenshot = Some(PathBuf::from(path));
                     index += 1;
                 }
             }

@@ -18,7 +18,9 @@ pub use gltf::{
     gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
 };
 pub use mesh::{Mesh, MeshData, Vertex};
-pub use post::{HDR_FORMAT, PostProcessor, PostTarget};
+pub use post::{
+    CaptureError, CapturedFrame, HDR_FORMAT, PostProcessor, PostTarget, capture_texture,
+};
 pub use renderer::{
     MAX_TEXTURE_VRAM_BYTES, MAX_UNIQUE_MESHES, MAX_UNIQUE_TEXTURES, MaterialTextures, OverlayLine,
     RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png,

@@ -183,3 +183,118 @@ impl PostProcessor {
         pass.draw(0..3, 0..1);
     }
 }
+
+/// A captured frame, ready to be written to an image file.
+pub struct CapturedFrame {
+    pub width: u32,
+    pub height: u32,
+    /// RGBA8 pixels, top row first.
+    pub pixels: Vec<u8>,
+}
+
+/// Why a frame capture failed.
+#[derive(Debug)]
+pub enum CaptureError {
+    /// The GPU did not finish the read-back in time or the device was lost.
+    Poll(wgpu::PollError),
+    /// The staging buffer could not be mapped.
+    Map(wgpu::MapRangeError),
+    /// The mapping callback never ran.
+    Channel,
+}
+
+impl std::fmt::Display for CaptureError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Poll(error) => write!(formatter, "the GPU did not finish the read-back: {error}"),
+            Self::Map(error) => write!(
+                formatter,
+                "the read-back buffer could not be mapped: {error}"
+            ),
+            Self::Channel => write!(formatter, "the read-back callback did not run"),
+        }
+    }
+}
+
+impl std::error::Error for CaptureError {}
+
+/// Reads back a rendered texture as RGBA8 pixels.
+///
+/// The texture is copied into a staging buffer and mapped, so the capture uses the same
+/// device the frame was rendered on and needs no operating-system screen capture. That
+/// matters on Windows: grabbing the screen while a swapchain is presenting interferes with
+/// the display driver and has been observed to trigger a GPU reset.
+pub fn capture_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    source: &wgpu::TextureView,
+    width: u32,
+    height: u32,
+) -> Result<CapturedFrame, CaptureError> {
+    let width = width.max(1);
+    let height = height.max(1);
+    let bytes_per_row = width * 4;
+    // The copy row pitch must be a multiple of 256 bytes.
+    let padded_bytes_per_row = bytes_per_row.div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("vela-capture-readback"),
+        size: u64::from(padded_bytes_per_row) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("vela-capture-encoder"),
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: source.texture(),
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_bytes_per_row),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(CaptureError::Poll)?;
+    receiver
+        .recv()
+        .map_err(|_| CaptureError::Channel)?
+        .map_err(|_| CaptureError::Channel)?;
+    let mapped = buffer
+        .slice(..)
+        .get_mapped_range()
+        .map_err(CaptureError::Map)?;
+    let mut pixels = Vec::with_capacity((bytes_per_row * height) as usize);
+    for row in 0..height {
+        let start = (row * padded_bytes_per_row) as usize;
+        let end = start + bytes_per_row as usize;
+        pixels.extend_from_slice(&mapped[start..end]);
+    }
+    drop(mapped);
+    buffer.unmap();
+    Ok(CapturedFrame {
+        width,
+        height,
+        pixels,
+    })
+}
