@@ -12,7 +12,7 @@ pub use character::{
 pub use components::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, LightComponent, LightType, MaterialComponent, MeshComponent,
-    PhysicsComponent, PrimitiveKind, Projection, ScriptComponent, Transform,
+    PhysicsComponent, PrimitiveKind, Projection, ScriptComponent, Transform, WaterVolumeComponent,
 };
 pub use environment::{SkyMode, SkySettings, ToneMappingMode, WorldEnvironment};
 pub use scene::{EntityRecord, Scene, SceneError};

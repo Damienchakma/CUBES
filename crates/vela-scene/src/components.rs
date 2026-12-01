@@ -12,6 +12,7 @@ pub enum ComponentKind {
     Physics,
     Script,
     AudioSource,
+    WaterVolume,
 }
 
 impl ComponentKind {
@@ -25,6 +26,7 @@ impl ComponentKind {
             Self::Physics => "Physics",
             Self::Script => "Script",
             Self::AudioSource => "AudioSource",
+            Self::WaterVolume => "WaterVolume",
         }
     }
 }
@@ -42,6 +44,7 @@ impl FromStr for ComponentKind {
             "Physics" => Ok(Self::Physics),
             "Script" => Ok(Self::Script),
             "AudioSource" => Ok(Self::AudioSource),
+            "WaterVolume" => Ok(Self::WaterVolume),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -61,6 +64,7 @@ pub enum Component {
     Physics(PhysicsComponent),
     Script(ScriptComponent),
     AudioSource(AudioSourceComponent),
+    WaterVolume(WaterVolumeComponent),
 }
 
 impl Component {
@@ -74,6 +78,7 @@ impl Component {
             Self::Physics(_) => ComponentKind::Physics,
             Self::Script(_) => ComponentKind::Script,
             Self::AudioSource(_) => ComponentKind::AudioSource,
+            Self::WaterVolume(_) => ComponentKind::WaterVolume,
         }
     }
 }
@@ -205,6 +210,47 @@ impl Default for MaterialComponent {
             layer2_texture: None,
             layer3_texture: None,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaterVolumeComponent {
+    /// Centre of the water body on the x/z plane, in world metres.
+    pub center: [f32; 2],
+    /// Radius of the water body on the x/z plane, in metres.
+    pub radius: f32,
+    /// Height of the water surface, in world metres.
+    pub level: f32,
+}
+
+impl Default for WaterVolumeComponent {
+    fn default() -> Self {
+        Self {
+            center: [0.0, 0.0],
+            radius: 10.0,
+            level: 0.0,
+        }
+    }
+}
+
+impl WaterVolumeComponent {
+    /// Whether a world position is inside the water body.
+    pub fn contains(&self, x: f32, z: f32) -> bool {
+        let dx = x - self.center[0];
+        let dz = z - self.center[1];
+        dx * dx + dz * dz <= self.radius * self.radius
+    }
+
+    /// The depth of the water at a world position, in metres.
+    ///
+    /// The bottom of the water is the terrain, so the caller supplies the ground
+    /// height. Outside the water body the depth is zero.
+    pub fn depth_at(&self, x: f32, z: f32, ground_height: f32) -> f32 {
+        if !self.contains(x, z) {
+            return 0.0;
+        }
+        (self.level - ground_height).max(0.0)
     }
 }
 

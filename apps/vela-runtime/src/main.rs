@@ -19,7 +19,7 @@ use vela_renderer::{
 use vela_scene::{
     BodyType, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, ColliderShape,
     Component, ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene,
-    eye_position, step_character,
+    WaterVolumeComponent, eye_position, step_character,
 };
 use vela_scripting::ScriptRuntime;
 use winit::application::ApplicationHandler;
@@ -178,6 +178,8 @@ struct RuntimeSession {
     authored_textures_loaded: bool,
     /// Original Unity heightmap (16-bit samples) used for first-person terrain collision.
     terrain_heights: Option<(usize, usize, Vec<u16>)>,
+    /// Water bodies declared by `WaterVolume` components, used for swimming.
+    water_volumes: Vec<WaterVolumeComponent>,
     /// Spatial index of renderable entities; avoids scanning 100k+ entities each frame.
     /// The values are indices into `instance_cache`.
     mesh_grid: HashMap<(i32, i32), Vec<usize>>,
@@ -388,6 +390,7 @@ impl RuntimeSession {
             camera_entity: None,
             authored_textures_loaded: false,
             terrain_heights: None,
+            water_volumes: Vec::new(),
             mesh_grid: HashMap::new(),
             instance_cache: Vec::new(),
             terrain_entities: Vec::new(),
@@ -428,6 +431,11 @@ impl RuntimeSession {
         // measurable cost when tens of thousands of candidates are tested every frame.
         session.instance_cache = vec![None; session.scene.next_entity_id as usize];
         for entity in session.scene.entities.values() {
+            if let Some(Component::WaterVolume(volume)) =
+                entity.components.get(&ComponentKind::WaterVolume)
+            {
+                session.water_volumes.push(*volume);
+            }
             if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
                 continue;
             }
@@ -647,6 +655,21 @@ impl RuntimeSession {
         Some((raw - 819.0) / 65535.0 * 600.0)
     }
 
+    /// The water surface and depth at a world position, if the position is in a water body.
+    fn water_at(&self, x: f32, z: f32) -> (Option<f32>, f32) {
+        let mut surface = None;
+        let mut depth = 0.0f32;
+        for volume in &self.water_volumes {
+            if !volume.contains(x, z) {
+                continue;
+            }
+            surface = Some(volume.level);
+            let ground = self.ground_height(x, z).unwrap_or(volume.level);
+            depth = depth.max(volume.depth_at(x, z, ground));
+        }
+        (surface, depth)
+    }
+
     fn update_first_person_camera(&mut self, delta: f32) {
         let id = self.camera_entity.unwrap_or_else(|| {
             self.scene
@@ -706,8 +729,10 @@ impl RuntimeSession {
         let jump = self.input.action_pressed(&self.input_map, "jump");
 
         // The shared controller owns acceleration, friction, air control, jump buffering,
-        // coyote time, ground snapping and the landing dip.
+        // coyote time, ground snapping, the landing dip and swimming.
         let ground = |x: f32, z: f32| self.ground_height(x, z);
+        let (water_surface, water_depth) =
+            self.water_at(character.position.x, character.position.z);
         step_character(
             &mut character,
             &self.character_tuning,
@@ -717,6 +742,8 @@ impl RuntimeSession {
                 yaw: controller.yaw(),
                 jump_pressed: jump,
                 sprint: sprinting,
+                water_surface,
+                water_depth,
             },
             &ground,
         );

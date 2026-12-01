@@ -51,6 +51,24 @@ pub struct CharacterTuning {
     pub landing_dip_height: f32,
     /// How quickly the landing dip returns to zero, in seconds.
     pub landing_dip_recovery_seconds: f32,
+    /// Speed of the character while swimming, in metres per second.
+    pub swim_speed: f32,
+    /// How quickly swim velocity approaches the requested velocity.
+    pub swim_acceleration: f32,
+    /// How quickly swim velocity decays when there is no input.
+    pub swim_friction: f32,
+    /// Depth of water, in metres, at which the character starts swimming.
+    pub swim_depth: f32,
+    /// Depth of the character's feet below the water surface while floating.
+    pub float_depth: f32,
+    /// Stiffness of the buoyancy spring.
+    pub buoyancy_stiffness: f32,
+    /// Damping of the buoyancy spring.
+    pub buoyancy_damping: f32,
+    /// Upward speed of a swim stroke, in metres per second.
+    pub swim_up_velocity: f32,
+    /// Fraction of the walking speed kept while wading through shallow water.
+    pub wade_speed_factor: f32,
 }
 
 impl Default for CharacterTuning {
@@ -70,6 +88,15 @@ impl Default for CharacterTuning {
             step_height: 0.45,
             landing_dip_height: 0.12,
             landing_dip_recovery_seconds: 0.22,
+            swim_speed: 3.4,
+            swim_acceleration: 6.0,
+            swim_friction: 4.0,
+            swim_depth: 0.9,
+            float_depth: 1.1,
+            buoyancy_stiffness: 16.0,
+            buoyancy_damping: 7.0,
+            swim_up_velocity: 3.0,
+            wade_speed_factor: 0.62,
         }
     }
 }
@@ -91,6 +118,10 @@ pub struct CharacterState {
     pub landing_dip: f32,
     /// Vertical speed at the moment of the last landing, used to scale the dip.
     pub last_landing_speed: f32,
+    /// Whether the character is swimming in deep water.
+    pub swimming: bool,
+    /// Whether the character is standing in shallow water.
+    pub wading: bool,
 }
 
 impl Default for CharacterState {
@@ -103,6 +134,8 @@ impl Default for CharacterState {
             jump_buffer: 0.0,
             landing_dip: 0.0,
             last_landing_speed: 0.0,
+            swimming: false,
+            wading: false,
         }
     }
 }
@@ -134,6 +167,10 @@ pub struct CharacterInput {
     pub jump_pressed: bool,
     /// Whether the sprint button is held.
     pub sprint: bool,
+    /// Height of the water surface at the character's position, if there is water there.
+    pub water_surface: Option<f32>,
+    /// Depth of the water at the character's position, in metres above the ground.
+    pub water_depth: f32,
 }
 
 /// Samples the ground height at a world position.
@@ -164,18 +201,29 @@ pub fn step_character(
     let mut result = CharacterStep::default();
     let delta = delta.clamp(0.0, 0.1);
 
+    // The caller samples the water body at the character's position. Deep water makes the
+    // character swim, shallow water makes it wade, and no water leaves the normal walk.
+    let swimming = input.water_surface.is_some() && input.water_depth >= tuning.swim_depth;
+    let wading = input.water_surface.is_some() && !swimming;
+    state.swimming = swimming;
+    state.wading = wading;
+
     // Rotate the requested direction into world space around the character's yaw.
     let yaw_rotation = glam::Quat::from_rotation_y(input.yaw);
     let requested = yaw_rotation * input.move_direction;
     let requested = Vec3::new(requested.x, 0.0, requested.z);
     let has_input = requested.length_squared() > 0.0001;
+    let speed = if swimming {
+        tuning.swim_speed
+    } else if wading {
+        tuning.walk_speed * tuning.wade_speed_factor
+    } else if input.sprint {
+        tuning.sprint_speed
+    } else {
+        tuning.walk_speed
+    };
     let requested = if has_input {
-        requested.normalize()
-            * if input.sprint {
-                tuning.sprint_speed
-            } else {
-                tuning.walk_speed
-            }
+        requested.normalize() * speed
     } else {
         Vec3::ZERO
     };
@@ -188,8 +236,15 @@ pub fn step_character(
         state.jump_buffer = (state.jump_buffer - delta).max(0.0);
     }
 
-    // Horizontal acceleration with different behaviour on the ground and in the air.
-    let responsiveness = if state.grounded {
+    // Horizontal acceleration with different behaviour on the ground, in the air and in
+    // water.
+    let responsiveness = if swimming {
+        if has_input {
+            tuning.swim_acceleration
+        } else {
+            tuning.swim_friction
+        }
+    } else if state.grounded {
         if has_input {
             tuning.ground_acceleration
         } else {
@@ -209,11 +264,31 @@ pub fn step_character(
         state.coyote = (state.coyote - delta).max(0.0);
     }
 
-    // Gravity.
-    state.velocity.y -= tuning.gravity * delta;
+    if swimming {
+        // Buoyancy: a damped spring pulls the character towards floating with the eyes
+        // above the surface. Gravity is replaced by the pressure of the water.
+        let level = input.water_surface.unwrap_or(state.position.y);
+        let error = (level - tuning.float_depth) - state.position.y;
+        state.velocity.y += (error * tuning.buoyancy_stiffness
+            - state.velocity.y * tuning.buoyancy_damping)
+            * delta;
+    } else {
+        // Gravity.
+        state.velocity.y -= tuning.gravity * delta;
+    }
 
-    // A jump consumes the buffered press and the coyote window.
-    if state.jump_buffer > 0.0 && state.coyote > 0.0 {
+    if swimming {
+        // While swimming the jump button is a stroke upwards.
+        if state.jump_buffer > 0.0 {
+            state.velocity.y = state.velocity.y.max(tuning.swim_up_velocity);
+            state.grounded = false;
+            state.coyote = 0.0;
+            state.jump_buffer = 0.0;
+            result.jumped = true;
+            result.jump_speed = tuning.swim_up_velocity;
+        }
+    } else if state.jump_buffer > 0.0 && state.coyote > 0.0 {
+        // A jump consumes the buffered press and the coyote window.
         state.velocity.y = tuning.jump_velocity;
         state.grounded = false;
         state.coyote = 0.0;
@@ -615,5 +690,148 @@ mod tests {
             );
         }
         assert!(sprint.velocity.length() > walk.velocity.length());
+    }
+
+    /// A character dropped into deep water settles at the floating height.
+    #[test]
+    fn buoyancy_holds_the_character_at_the_floating_height() {
+        let tuning = CharacterTuning::default();
+        let ground = Flat(0.0);
+        let mut state = CharacterState {
+            position: Vec3::new(0.0, 0.0, 0.0),
+            ..CharacterState::default()
+        };
+        for _ in 0..600 {
+            step_character(
+                &mut state,
+                &tuning,
+                1.0 / 60.0,
+                CharacterInput {
+                    water_surface: Some(2.0),
+                    water_depth: 2.0,
+                    ..CharacterInput::default()
+                },
+                &ground,
+            );
+        }
+        assert!(state.swimming, "the character should be swimming");
+        let expected = 2.0 - tuning.float_depth;
+        assert!(
+            (state.position.y - expected).abs() < 0.05,
+            "expected to float at {expected}, got {}",
+            state.position.y
+        );
+        assert!(
+            state.velocity.y.abs() < 0.05,
+            "the character should be settled, got {}",
+            state.velocity.y
+        );
+        // The eyes stay above the surface.
+        assert!(eye_position(&state).y > 2.0);
+    }
+
+    /// Swimming is slower than walking on land.
+    #[test]
+    fn swimming_is_slower_than_walking() {
+        let tuning = CharacterTuning::default();
+        let ground = Flat(0.0);
+        let mut swimmer = CharacterState {
+            position: Vec3::new(0.0, 0.5, 0.0),
+            ..CharacterState::default()
+        };
+        let mut walker = state_on_ground(0.0);
+        for _ in 0..180 {
+            step_character(
+                &mut swimmer,
+                &tuning,
+                1.0 / 60.0,
+                CharacterInput {
+                    move_direction: Vec3::NEG_Z,
+                    water_surface: Some(2.0),
+                    water_depth: 2.0,
+                    ..CharacterInput::default()
+                },
+                &ground,
+            );
+            step_character(
+                &mut walker,
+                &tuning,
+                1.0 / 60.0,
+                CharacterInput {
+                    move_direction: Vec3::NEG_Z,
+                    ..CharacterInput::default()
+                },
+                &ground,
+            );
+        }
+        let swim_speed = swimmer.velocity.x.hypot(swimmer.velocity.z);
+        let walk_speed = walker.velocity.x.hypot(walker.velocity.z);
+        assert!(
+            swim_speed < walk_speed,
+            "swimming {swim_speed} should be slower than walking {walk_speed}"
+        );
+        assert!(
+            swim_speed > tuning.swim_speed * 0.8,
+            "the swimmer should reach the swim speed, got {swim_speed}"
+        );
+    }
+
+    /// Shallow water is waded through, not swum.
+    #[test]
+    fn shallow_water_is_waded_and_keeps_the_character_on_the_ground() {
+        let tuning = CharacterTuning::default();
+        let ground = Flat(0.0);
+        let mut state = state_on_ground(0.0);
+        for _ in 0..60 {
+            step_character(
+                &mut state,
+                &tuning,
+                1.0 / 60.0,
+                CharacterInput {
+                    move_direction: Vec3::NEG_Z,
+                    water_surface: Some(0.4),
+                    water_depth: 0.4,
+                    ..CharacterInput::default()
+                },
+                &ground,
+            );
+        }
+        assert!(state.wading, "the character should be wading");
+        assert!(!state.swimming, "the character should not be swimming");
+        assert!(state.grounded, "the character should stay on the ground");
+        let speed = state.velocity.x.hypot(state.velocity.z);
+        assert!(
+            speed <= tuning.walk_speed * tuning.wade_speed_factor * 1.001,
+            "wading should be slower than walking, got {speed}"
+        );
+    }
+
+    /// The jump button becomes a stroke upwards while swimming.
+    #[test]
+    fn the_jump_button_strokes_upwards_while_swimming() {
+        let tuning = CharacterTuning::default();
+        let ground = Flat(0.0);
+        let mut state = CharacterState {
+            position: Vec3::new(0.0, 0.5, 0.0),
+            ..CharacterState::default()
+        };
+        let step = step_character(
+            &mut state,
+            &tuning,
+            1.0 / 60.0,
+            CharacterInput {
+                jump_pressed: true,
+                water_surface: Some(2.0),
+                water_depth: 2.0,
+                ..CharacterInput::default()
+            },
+            &ground,
+        );
+        assert!(step.jumped, "the stroke should register as a jump");
+        assert!(
+            state.velocity.y >= tuning.swim_up_velocity * 0.99,
+            "the stroke should push the character up, got {}",
+            state.velocity.y
+        );
     }
 }

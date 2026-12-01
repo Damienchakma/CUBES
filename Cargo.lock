@@ -3784,6 +3784,7 @@ dependencies = [
  "gltf",
  "image",
  "log",
+ "naga",
  "pollster",
  "serde",
  "thiserror 2.0.21",

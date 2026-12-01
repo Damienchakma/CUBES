@@ -164,6 +164,146 @@ fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
     );
 }
 
+// ---------------------------------------------------------------------------
+// Water
+//
+// The water surface is a flat mesh whose second texture coordinate carries the
+// depth of the water in metres above the terrain it covers. Everything below
+// works from that depth: it drives the body colour, the transparency, the
+// shoreline foam and the fragments that are discarded outside the pond.
+// ---------------------------------------------------------------------------
+
+/// The gradient of the animated wave height, used to build the surface normal.
+fn wave_gradient(position: vec2<f32>, time: f32, amplitude: f32) -> vec2<f32> {
+    var gradient = vec2<f32>(0.0);
+    // Direction, wave number and angular speed of each travelling wave.
+    let direction_0 = vec2<f32>(0.82, 0.57);
+    let direction_1 = vec2<f32>(-0.42, 0.91);
+    let direction_2 = vec2<f32>(0.97, -0.24);
+    let direction_3 = vec2<f32>(0.15, 0.99);
+    let number_0 = 0.35;
+    let number_1 = 0.63;
+    let number_2 = 1.21;
+    let number_3 = 2.40;
+    let height_0 = 0.055 * amplitude;
+    let height_1 = 0.030 * amplitude;
+    let height_2 = 0.014 * amplitude;
+    let height_3 = 0.006 * amplitude;
+    gradient += direction_0 * (height_0 * number_0 * cos(dot(position, direction_0) * number_0 + time * 1.15));
+    gradient += direction_1 * (height_1 * number_1 * cos(dot(position, direction_1) * number_1 - time * 1.55));
+    gradient += direction_2 * (height_2 * number_2 * cos(dot(position, direction_2) * number_2 + time * 2.05));
+    gradient += direction_3 * (height_3 * number_3 * cos(dot(position, direction_3) * number_3 - time * 2.70));
+    return gradient;
+}
+
+/// The sky colour in a direction, matching the background pass.
+fn sky_gradient(direction: vec3<f32>) -> vec3<f32> {
+    let height = direction.y;
+    if (height >= 0.0) {
+        let blend = pow(clamp(height, 0.0, 1.0), 0.55);
+        return mix(globals.sky_horizon_color.rgb, globals.sky_top_color.rgb, blend);
+    }
+    let blend = pow(clamp(-height, 0.0, 1.0), 0.7);
+    return mix(globals.sky_horizon_color.rgb, globals.sky_bottom_color.rgb, blend);
+}
+
+/// Shades the water surface.
+fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
+    // The second texture coordinate carries the depth of the water in metres.
+    let depth = input.uv.y;
+    if (depth <= 0.0) {
+        // The water mesh extends past the shoreline; those fragments are dry ground.
+        discard;
+    }
+
+    let time = globals.time_seconds.x;
+    let distance_to_camera = length(globals.camera_position.xyz - input.world_position);
+    let roughness = clamp(input.material.y, 0.02, 1.0);
+    // Small ripples close to the eye, long swells further away.
+    let detail = clamp(1.0 - distance_to_camera / 60.0, 0.25, 1.0);
+    let gradient = wave_gradient(input.world_position.xz, time, 0.55 + 0.45 * detail);
+    let surface_normal = normalize(vec3<f32>(-gradient.x, 1.0, -gradient.y));
+
+    // Schlick fresnel for water: the index of refraction of water gives a very low
+    // reflectance at normal incidence and a mirror at grazing angles.
+    let f0 = vec3<f32>(0.02);
+    let normal_dot_view = max(dot(surface_normal, view_direction), 0.0);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - normal_dot_view, 5.0);
+
+    // The environment reflection: the sky in the reflected direction, plus the sun.
+    let reflection_direction = reflect(-view_direction, surface_normal);
+    var reflected = sky_gradient(reflection_direction);
+    let light_length = length(globals.light_direction.xyz);
+    let has_light = step(0.0001, light_length)
+        * step(0.0001, max(globals.light_color.r, max(globals.light_color.g, globals.light_color.b)));
+    if (has_light > 0.5) {
+        let sun_direction = normalize(-globals.light_direction.xyz);
+        let alignment = max(dot(reflection_direction, sun_direction), 0.0);
+        let sun_glow = pow(alignment, 180.0) * 0.6;
+        reflected += globals.light_color.rgb * sun_glow;
+    }
+    // The forest around the pond darkens the reflection near the horizon.
+    reflected = mix(reflected, globals.ambient_color.rgb * 1.6, clamp(-reflection_direction.y * 2.0, 0.0, 0.55));
+
+    // The body of the water: shallow water shows the ground through it, deep water
+    // becomes the colour of the water itself.
+    let deep_color = input.base_color.rgb;
+    let shallow_color = mix(deep_color, globals.fog_color.rgb * 0.6 + vec3<f32>(0.18, 0.22, 0.16), 0.55);
+    let depth_blend = clamp(depth / 2.2, 0.0, 1.0);
+    let body_color = mix(shallow_color, deep_color, depth_blend);
+
+    // The sun's specular highlight, using the same GGX distribution as the rest of the
+    // scene so the water and the terrain agree on roughness.
+    var specular = vec3<f32>(0.0);
+    if (has_light > 0.5) {
+        let light_direction = normalize(-globals.light_direction.xyz);
+        let halfway = normalize(view_direction + light_direction);
+        let distribution = distribution_ggx(surface_normal, halfway, roughness);
+        let geometry = geometry_schlick(normal_dot_view, roughness)
+            * geometry_schlick(max(dot(surface_normal, light_direction), 0.0), roughness);
+        let sun_fresnel = f0 + (vec3<f32>(1.0) - f0)
+            * pow(1.0 - max(dot(halfway, view_direction), 0.0), 5.0);
+        let visibility = shadow_visibility(input.world_position, surface_normal);
+        specular = distribution * geometry * sun_fresnel
+            / max(4.0 * normal_dot_view * max(dot(surface_normal, light_direction), 0.0), 0.001)
+            * globals.light_color.rgb
+            * max(dot(surface_normal, light_direction), 0.0)
+            * visibility;
+    }
+
+    // The shadow of the trees falls on the water as well.
+    let shadow = shadow_visibility(input.world_position, surface_normal);
+
+    var color = mix(
+        body_color * (globals.ambient_color.rgb * 1.2 + 0.12),
+        reflected,
+        clamp(fresnel, vec3<f32>(0.0), vec3<f32>(1.0)),
+    );
+    color += specular;
+
+    // Foam where the water meets the shore.
+    let foam = 1.0 - smoothstep(0.0, 0.28, depth);
+    let foam_noise = 0.5 + 0.5 * sin(
+        input.world_position.x * 5.3 + time * 1.4 + sin(input.world_position.z * 4.1 - time * 0.9) * 1.7
+    );
+    color = mix(color, vec3<f32>(0.82, 0.86, 0.84), foam * foam_noise * 0.75 * shadow);
+
+    // Depth drives the transparency: shallow water shows the bottom, deep water does not.
+    let transparency = clamp(0.36 + depth * 0.30, 0.0, 0.94);
+    var alpha = transparency;
+
+    // The same distance fog as the rest of the scene.
+    let fog_amount = 1.0 - exp(-max(globals.environment_params.w, 0.0) * distance_to_camera);
+    color = mix(color, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
+
+    let tone_mapped = apply_tone_mapping(color);
+    if (globals.render_params.x < -0.5) {
+        return vec4<f32>(tone_mapped, alpha);
+    }
+    let gamma = pow(max(tone_mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    return vec4<f32>(gamma, alpha);
+}
+
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let uv = input.uv;
@@ -181,6 +321,11 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
         normal = normalize(tangent * sampled.x + bitangent * sampled.y + normal * sampled.z);
     }
     let view_direction = normalize(globals.camera_position.xyz - input.world_position);
+    if (input.water_mode > 0.5) {
+        // The water surface is shaded on its own path: it needs the depth carried by the
+        // second texture coordinate, not the material textures of the terrain.
+        return shade_water(input, view_direction);
+    }
     let orm = textureSample(metallic_roughness_texture, base_color_sampler, uv);
     let metallic = clamp(input.material.x * orm.b, 0.0, 1.0);
     let roughness = clamp(input.material.y * orm.g, 0.04, 1.0);
@@ -238,27 +383,6 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     mapped = mix(mapped, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
 
     var alpha = input.base_color.a * texel.a;
-    if (input.water_mode > 0.5) {
-        // Animated normal from two traveling sine waves; no normal texture needed.
-        let t = globals.time_seconds.x;
-        let wave_a = sin(input.world_position.x * 0.45 + t * 1.1) * 0.5
-            + sin(input.world_position.z * 0.31 - t * 0.8) * 0.5;
-        let wave_b = cos(input.world_position.z * 0.42 + t * 0.9) * 0.5
-            + sin(input.world_position.x * 0.27 + t * 0.6) * 0.5;
-        let water_normal = normalize(vec3<f32>(wave_a * 0.28, 1.0, wave_b * 0.28));
-        let view_dir = normalize(globals.camera_position.xyz - input.world_position);
-        let fresnel = pow(1.0 - max(dot(water_normal, view_dir), 0.0), 4.0);
-        // Environment reflection approximation: sky colour tinted by the horizon.
-        let reflection = mix(globals.sky_top_color.rgb, globals.sky_horizon_color.rgb, 0.55);
-        // Depth approximation: shallow edges brighten toward the reflected colour.
-        let depth_tint = mix(base_color * 0.55, base_color, clamp(fresnel * 0.4 + 0.25, 0.0, 1.0));
-        var water_color = mix(depth_tint, reflection, clamp(fresnel * 0.75 + 0.12, 0.0, 0.9));
-        let sun_dir = normalize(-globals.light_direction.xyz);
-        let spec = pow(max(dot(reflect(-sun_dir, water_normal), view_dir), 0.0), 96.0);
-        water_color += globals.light_color.rgb * spec * 1.4;
-        mapped = mix(mapped * 0.25, water_color, 0.85);
-        alpha = 0.82;
-    }
 
     let tone_mapped = apply_tone_mapping(mapped);
     if (globals.render_params.x < -0.5) {

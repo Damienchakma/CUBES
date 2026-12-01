@@ -10,6 +10,9 @@ mod renderer;
 mod scene_adapter;
 mod shadow;
 
+#[cfg(test)]
+mod shader_validation;
+
 pub use backend::{AdapterReport, BackendPolicy, GpuContext, GraphicsCapabilities, RendererError};
 pub use camera::{Camera, CameraProjection};
 pub use foliage::{ATLAS_INSET, atlas_cell_uv, billboard_corners, card_uvs};

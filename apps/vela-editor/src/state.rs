@@ -14,7 +14,8 @@ use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     CameraComponent, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning,
     Component, ComponentKind, LightComponent, MaterialComponent, MeshComponent, PhysicsComponent,
-    PrimitiveKind, Scene, SceneError, Transform, WorldEnvironment, eye_position, step_character,
+    PrimitiveKind, Scene, SceneError, Transform, WaterVolumeComponent, WorldEnvironment,
+    eye_position, step_character,
 };
 
 fn mark_if_mixed<T: PartialEq>(
@@ -442,6 +443,10 @@ pub struct EditorState {
     pub play_demo: Option<PlayDemo>,
     /// Original terrain heightmap for play-mode ground collision.
     pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
+    /// Water bodies declared by `WaterVolume` components, cached for play-mode swimming.
+    water_volumes: Vec<WaterVolumeComponent>,
+    /// The scene revision the water cache was built for.
+    water_volumes_key: (usize, u64),
     pub show_welcome: bool,
     pub show_help: bool,
     pub show_templates: bool,
@@ -554,6 +559,8 @@ impl Default for EditorState {
             play_backup: None,
             play_demo: None,
             terrain_heights: None,
+            water_volumes: Vec::new(),
+            water_volumes_key: (0, 0),
             show_welcome: !welcome_marker_exists(),
             show_help: false,
             show_templates: false,
@@ -1416,6 +1423,8 @@ impl EditorState {
         // -Z and right is +X, matching the runtime's camera-relative input.
         let move_dir = Vec3::new(0.0, 0.0, -forward_input) + Vec3::new(right_input, 0.0, 0.0);
 
+        let (water_surface, water_depth) =
+            self.water_at(demo.character.position.x, demo.character.position.z);
         let ground = |x: f32, z: f32| self.ground_height(x, z);
         step_character(
             &mut demo.character,
@@ -1426,6 +1435,8 @@ impl EditorState {
                 yaw: -demo.yaw,
                 jump_pressed: jump,
                 sprint,
+                water_surface,
+                water_depth,
             },
             &ground,
         );
@@ -1442,6 +1453,39 @@ impl EditorState {
             transform.rotation = rotation;
         }
         self.play_demo = Some(demo);
+    }
+
+    /// The water surface and depth at a world position, if the position is in a water body.
+    ///
+    /// The water bodies are cached and only rebuilt when the scene changes, because the
+    /// forest scene holds more than a hundred thousand entities.
+    pub fn water_at(&mut self, x: f32, z: f32) -> (Option<f32>, f32) {
+        let key = (self.scene.entities.len(), self.scene.next_entity_id);
+        if self.water_volumes_key != key {
+            self.water_volumes = self
+                .scene
+                .entities
+                .values()
+                .filter_map(
+                    |entity| match entity.components.get(&ComponentKind::WaterVolume) {
+                        Some(Component::WaterVolume(volume)) => Some(*volume),
+                        _ => None,
+                    },
+                )
+                .collect();
+            self.water_volumes_key = key;
+        }
+        let mut surface = None;
+        let mut depth = 0.0f32;
+        for volume in &self.water_volumes {
+            if !volume.contains(x, z) {
+                continue;
+            }
+            surface = Some(volume.level);
+            let ground = self.ground_height(x, z).unwrap_or(volume.level);
+            depth = depth.max(volume.depth_at(x, z, ground));
+        }
+        (surface, depth)
     }
 
     /// Loads the original Unity 16-bit heightmap from the project for play collision.
@@ -2333,6 +2377,9 @@ impl EditorState {
                 }),
                 ComponentKind::AudioSource => {
                     Component::AudioSource(vela_scene::AudioSourceComponent::default())
+                }
+                ComponentKind::WaterVolume => {
+                    Component::WaterVolume(WaterVolumeComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };
