@@ -101,6 +101,7 @@ impl ApplicationHandler for RuntimeApplication {
                     size.width,
                     size.height,
                     session.depth_format,
+                    session.sample_count,
                 );
                 session.depth_texture = texture;
                 session.depth_view = view;
@@ -160,6 +161,8 @@ struct RuntimeSession {
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     depth_format: wgpu::TextureFormat,
+    /// The number of samples the scene pass uses; the depth buffer has to match it.
+    sample_count: u32,
     renderer: SceneRenderer,
     project: Project,
     render: RenderSettings,
@@ -348,11 +351,18 @@ impl RuntimeSession {
         surface.configure(&gpu.device, &surface_config);
 
         let depth_format = wgpu::TextureFormat::Depth24Plus;
+        // Only 1, 2 and 4 samples are supported everywhere.
+        let sample_count = match render.msaa_samples {
+            2 => 2,
+            4 => 4,
+            _ => 1,
+        };
         let (depth_texture, depth_view) = create_depth_texture(
             &gpu.device,
             size.width.max(1),
             size.height.max(1),
             depth_format,
+            sample_count,
         );
         let renderer = SceneRenderer::new(
             &gpu.device,
@@ -360,6 +370,7 @@ impl RuntimeSession {
             vela_renderer::HDR_FORMAT,
             depth_format,
             render.shadow_resolution,
+            sample_count,
         );
         let gamepad = match GamepadBackend::new() {
             Ok(gamepad) => Some(gamepad),
@@ -387,6 +398,7 @@ impl RuntimeSession {
             depth_texture,
             depth_view,
             depth_format,
+            sample_count,
             renderer,
             project,
             render,
@@ -823,9 +835,20 @@ impl RuntimeSession {
             let extents = target.hdr_view.texture().size();
             extents.width != width || extents.height != height
         }) {
-            self.post_target = Some(self.post.create_target(&self.gpu.device, width, height));
+            self.post_target = Some(self.post.create_target(
+                &self.gpu.device,
+                width,
+                height,
+                self.render.msaa_samples,
+            ));
         }
-        let hdr_view = &self.post_target.as_ref().expect("HDR target").hdr_view;
+        let target = self.post_target.as_ref().expect("HDR target");
+        // With multisampling the scene pass draws into the multisampled texture and
+        // resolves into the single-sample HDR texture the post pass reads.
+        let (color_view, resolve_target) = match target.msaa_view.as_ref() {
+            Some(msaa_view) => (msaa_view, Some(&target.hdr_view)),
+            None => (&target.hdr_view, None),
+        };
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -840,8 +863,8 @@ impl RuntimeSession {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-runtime-frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: hdr_view,
-                    resolve_target: None,
+                    view: color_view,
+                    resolve_target,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
@@ -1648,6 +1671,7 @@ fn create_depth_texture(
     width: u32,
     height: u32,
     format: wgpu::TextureFormat,
+    sample_count: u32,
 ) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("vela-runtime-depth"),
@@ -1657,7 +1681,7 @@ fn create_depth_texture(
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: 1,
+        sample_count,
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,

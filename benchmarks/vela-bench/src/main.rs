@@ -46,7 +46,7 @@ fn main() -> Result<()> {
     let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
     let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
     let mut renderer =
-        SceneRenderer::new(&gpu.device, &gpu.queue, color_format, depth_format, 1024);
+        SceneRenderer::new(&gpu.device, &gpu.queue, color_format, depth_format, 1024, 1);
 
     let instances = benchmark_instances(options.instances);
     let camera = Camera {

@@ -216,6 +216,7 @@ impl EditorApp {
             format,
             depth_format,
             shadow_resolution,
+            1,
         );
 
         let egui_context = egui::Context::default();

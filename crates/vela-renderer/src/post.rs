@@ -14,9 +14,14 @@ struct PostParams {
 }
 
 pub struct PostTarget {
+    /// The single-sample HDR texture the scene pass resolves into and the post pass reads.
     pub hdr_view: wgpu::TextureView,
+    /// The multisampled colour target the scene pass draws into, when MSAA is enabled.
+    pub msaa_view: Option<wgpu::TextureView>,
     /// Kept alive for the bind group; wgpu resources are dropped when the view is dropped.
     _texture: wgpu::Texture,
+    /// Kept alive for the multisampled view.
+    _msaa_texture: Option<wgpu::Texture>,
     bind_group: wgpu::BindGroup,
 }
 
@@ -114,12 +119,29 @@ impl PostProcessor {
         }
     }
 
-    pub fn create_target(&self, device: &wgpu::Device, width: u32, height: u32) -> PostTarget {
+    /// Creates the render target for the scene pass.
+    ///
+    /// With more than one sample the scene pass draws into a multisampled texture that
+    /// resolves into the single-sample HDR texture the post pass reads.
+    pub fn create_target(
+        &self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        sample_count: u32,
+    ) -> PostTarget {
+        let width = width.max(1);
+        let height = height.max(1);
+        let sample_count = match sample_count {
+            2 => 2,
+            4 => 4,
+            _ => 1,
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vela-hdr-target"),
             size: wgpu::Extent3d {
-                width: width.max(1),
-                height: height.max(1),
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -130,6 +152,27 @@ impl PostProcessor {
             view_formats: &[],
         });
         let hdr_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let msaa_texture = if sample_count > 1 {
+            Some(device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vela-hdr-target-msaa"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            }))
+        } else {
+            None
+        };
+        let msaa_view = msaa_texture
+            .as_ref()
+            .map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-post-bind-group"),
             layout: &self.layout,
@@ -150,7 +193,9 @@ impl PostProcessor {
         });
         PostTarget {
             hdr_view,
+            msaa_view,
             _texture: texture,
+            _msaa_texture: msaa_texture,
             bind_group,
         }
     }
