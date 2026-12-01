@@ -56,6 +56,10 @@ fn fragment_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     bloom /= 8.0;
 
     let color = (hdr + bloom * params.bloom_intensity) * params.exposure;
-    // sRGB output conversion is handled by the swapchain format.
-    return vec4<f32>(aces(color), 1.0);
+    let mapped = aces(color);
+    // The swapchain is a plain UNORM format (`Bgra8Unorm`), which stores the value as-is and
+    // does not perform an sRGB transfer function. The encoded value therefore has to be
+    // written here, exactly as the direct-to-surface scene path does.
+    let gamma = pow(mapped, vec3<f32>(1.0 / 2.2));
+    return vec4<f32>(gamma, 1.0);
 }

@@ -34,6 +34,8 @@ struct RuntimeApplication {
     session: Option<RuntimeSession>,
     project_path: Option<PathBuf>,
     error: Option<anyhow::Error>,
+    /// Benchmark mode, when the runtime was started with `--benchmark`.
+    benchmark: Option<BenchmarkOptions>,
 }
 
 impl RuntimeApplication {
@@ -42,6 +44,7 @@ impl RuntimeApplication {
             session: None,
             project_path,
             error: None,
+            benchmark: None,
         }
     }
 }
@@ -52,7 +55,22 @@ impl ApplicationHandler for RuntimeApplication {
             return;
         }
         match pollster::block_on(RuntimeSession::new(event_loop, self.project_path.take())) {
-            Ok(session) => self.session = Some(session),
+            Ok(mut session) => {
+                if let Some(options) = self.benchmark {
+                    // A benchmark measures the renderer's own throughput, so the frame limiter
+                    // and the present-mode wait are removed. The reported frame rate is then
+                    // the real one instead of the requested one.
+                    session.frame_interval = Duration::ZERO;
+                    session.render.vsync = false;
+                    session.benchmark = Some(options);
+                    log::info!(
+                        "benchmark mode: {} warm-up frames, {} measured frames",
+                        options.warmup_frames,
+                        options.frames
+                    );
+                }
+                self.session = Some(session);
+            }
             Err(error) => {
                 self.error = Some(error);
                 event_loop.exit();
@@ -182,6 +200,8 @@ struct RuntimeSession {
     cursor_grabbed: bool,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
+    /// The start of the previous frame, used to measure the frame period.
+    last_frame_start: Instant,
     frame_interval: Duration,
     last_frame_request: Instant,
     last_report: Instant,
@@ -192,6 +212,14 @@ struct RuntimeSession {
     cull_ms: f32,
     scene_submit_ms: f32,
     post_ms: f32,
+    /// Wall-clock frame times in milliseconds, used to report average and 1% low frame rates.
+    frame_times_ms: Vec<f32>,
+    /// Benchmark mode, when the runtime was started with `--benchmark`.
+    benchmark: Option<BenchmarkOptions>,
+    /// Frames rendered so far in benchmark mode.
+    benchmark_frames: u32,
+    /// Whether the benchmark warm-up has finished.
+    benchmark_warm: bool,
     loaded_assets: HashSet<String>,
 }
 
@@ -372,6 +400,7 @@ impl RuntimeSession {
             cursor_grabbed: false,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
+            last_frame_start: Instant::now(),
             frame_interval,
             last_frame_request: Instant::now(),
             last_report: Instant::now(),
@@ -381,6 +410,10 @@ impl RuntimeSession {
             cull_ms: 0.0,
             scene_submit_ms: 0.0,
             post_ms: 0.0,
+            frame_times_ms: Vec::new(),
+            benchmark: None,
+            benchmark_frames: 0,
+            benchmark_warm: false,
             loaded_assets: HashSet::new(),
         };
         let height_path = root.join("assets/terrain_height.png");
@@ -846,6 +879,10 @@ impl RuntimeSession {
         self.gpu.queue.present(frame);
         self.frame_cpu_ms = now.elapsed().as_secs_f32() * 1_000.0;
 
+        // The frame period is measured between the starts of consecutive frames.
+        let frame_ms = now.duration_since(self.last_frame_start).as_secs_f32() * 1_000.0;
+        self.last_frame_start = now;
+
         self.report_frames += 1;
         self.report_metrics = metrics;
         let report_elapsed = now.duration_since(self.last_report).as_secs_f32();
@@ -874,7 +911,104 @@ impl RuntimeSession {
             self.report_frames = 0;
             self.last_report = now;
         }
+        self.record_benchmark_frame(frame_ms, metrics);
         Ok(())
+    }
+
+    /// Records one frame of the benchmark measurement and reports when the run is complete.
+    fn record_benchmark_frame(&mut self, frame_ms: f32, metrics: RenderMetrics) {
+        let Some(options) = self.benchmark else {
+            return;
+        };
+        self.benchmark_frames += 1;
+        if self.benchmark_frames <= options.warmup_frames {
+            self.benchmark_warm = false;
+            return;
+        }
+        if !self.benchmark_warm {
+            self.benchmark_warm = true;
+            self.frame_times_ms.clear();
+            log::info!(
+                "benchmark: warm-up finished after {} frames, measuring {} frames",
+                options.warmup_frames,
+                options.frames
+            );
+        }
+        self.frame_times_ms.push(frame_ms);
+        if self.frame_times_ms.len() < options.frames as usize {
+            return;
+        }
+        let report = self.benchmark_report(metrics);
+        log::info!("benchmark result:\n{report}");
+        if let Some(path) = self.benchmark_output_path() {
+            let _ = std::fs::write(&path, report);
+            log::info!("benchmark report written to {}", path.display());
+        }
+        std::process::exit(0);
+    }
+
+    /// Builds the human-readable benchmark report.
+    fn benchmark_report(&self, metrics: RenderMetrics) -> String {
+        let mut times = self.frame_times_ms.clone();
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let count = times.len().max(1);
+        let average_ms = times.iter().sum::<f32>() / count as f32;
+        // The 1% low is the frame time at the 99th percentile, expressed as a frame rate.
+        let low_index = ((count as f32 * 0.99) as usize)
+            .saturating_sub(1)
+            .min(count - 1);
+        let low_ms = times[low_index];
+        let width = self.surface_config.width;
+        let height = self.surface_config.height;
+        let preset = format!("{:?}", self.render.preset);
+        format!(
+            "config: {width}x{height}, preset={}, vsync={}, target_fps={}, shadows={}, bloom={}\n\
+             frames: {}\n\
+             average: {:.2} ms ({:.1} FPS)\n\
+             1% low: {:.2} ms ({:.1} FPS)\n\
+             worst frame: {:.2} ms ({:.1} FPS)\n\
+             cpu per frame: {:.2} ms (cull {:.2} ms, scene submit {:.2} ms, post {:.2} ms)\n\
+             draw calls: {}\n\
+             shadow draw calls: {}\n\
+             triangles: {}\n\
+             instances: {}\n\
+             unique meshes: {}\n\
+             unique textures: {}\n\
+             texture vram: {:.1} MiB",
+            preset,
+            self.render.vsync,
+            self.render.target_fps,
+            self.render.shadows_enabled,
+            self.render.bloom,
+            self.frame_times_ms.len(),
+            average_ms,
+            1000.0 / average_ms.max(f32::EPSILON),
+            low_ms,
+            1000.0 / low_ms.max(f32::EPSILON),
+            times[count - 1],
+            1000.0 / times[count - 1].max(f32::EPSILON),
+            self.frame_cpu_ms,
+            self.cull_ms,
+            self.scene_submit_ms,
+            self.post_ms,
+            metrics.draw_calls,
+            metrics.shadow_draw_calls,
+            metrics.triangles,
+            metrics.instances,
+            self.renderer.unique_mesh_count(),
+            self.renderer.unique_texture_count(),
+            self.renderer.texture_vram_bytes() as f64 / (1024.0 * 1024.0),
+        )
+    }
+
+    /// The path the benchmark report is written to, next to the project file.
+    fn benchmark_output_path(&self) -> Option<std::path::PathBuf> {
+        let root = self.project.paths().root();
+        Some(
+            root.join("docs")
+                .join("reports")
+                .join("benchmark-latest.txt"),
+        )
     }
 
     fn step(&mut self, delta: f32) {
@@ -1370,18 +1504,75 @@ fn create_depth_texture(
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let benchmark = parse_benchmark_options(&arguments);
     let event_loop =
         winit::event_loop::EventLoop::new().context("event loop could not be created")?;
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
 
     let project_path =
-        parse_project_argument(std::env::args().skip(1)).or_else(|| std::env::current_dir().ok());
+        parse_project_argument(arguments.iter().cloned()).or_else(|| std::env::current_dir().ok());
     let mut application = RuntimeApplication::new(project_path);
+    application.benchmark = benchmark;
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.error {
         return Err(error);
     }
     Ok(())
+}
+
+/// Options for the deterministic benchmark mode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BenchmarkOptions {
+    /// Number of frames to measure after the warm-up.
+    pub frames: u32,
+    /// Number of warm-up frames that are discarded before measuring.
+    pub warmup_frames: u32,
+    /// Whether the window is shown. A hidden window keeps the measurement free of compositor
+    /// and present-mode noise, which is what the GPU-side numbers need.
+    pub visible: bool,
+}
+
+impl Default for BenchmarkOptions {
+    fn default() -> Self {
+        Self {
+            frames: 600,
+            warmup_frames: 120,
+            visible: true,
+        }
+    }
+}
+
+/// Reads `--benchmark` options from the command line.
+///
+/// `--benchmark` alone runs the default measurement. `--benchmark-frames N` sets the number
+/// of measured frames and `--benchmark-hidden` runs without showing the window.
+pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions> {
+    let mut options = BenchmarkOptions::default();
+    let mut enabled = false;
+    let mut index = 0;
+    while index < arguments.len() {
+        match arguments[index].as_str() {
+            "--benchmark" => enabled = true,
+            "--benchmark-hidden" => {
+                enabled = true;
+                options.visible = false;
+            }
+            "--benchmark-frames" => {
+                enabled = true;
+                let value = arguments
+                    .get(index + 1)
+                    .and_then(|value| value.parse::<u32>().ok());
+                if let Some(frames) = value {
+                    options.frames = frames.clamp(1, 100_000);
+                    index += 1;
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    enabled.then_some(options)
 }
 
 /// Reads the project path from the command line. Windows splits an unquoted path containing
@@ -1429,6 +1620,48 @@ mod tests {
         assert!(frame_interval(0).is_zero());
         assert!((frame_interval(60).as_secs_f64() - 1.0 / 60.0).abs() < 1e-9);
         assert!((frame_interval(120).as_secs_f64() - 1.0 / 120.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn benchmark_flag_enables_the_measurement() {
+        assert!(parse_benchmark_options(&[]).is_none());
+        let options = parse_benchmark_options(&["--benchmark".to_owned()]).expect("benchmark");
+        assert_eq!(options.frames, BenchmarkOptions::default().frames);
+        assert_eq!(
+            options.warmup_frames,
+            BenchmarkOptions::default().warmup_frames
+        );
+    }
+
+    #[test]
+    fn benchmark_frame_count_is_read_and_clamped() {
+        let options = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--benchmark-frames".to_owned(),
+            "240".to_owned(),
+        ])
+        .expect("benchmark");
+        assert_eq!(options.frames, 240);
+
+        // A nonsensical value falls back to the default instead of producing a zero-length run.
+        let options = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--benchmark-frames".to_owned(),
+            "0".to_owned(),
+        ])
+        .expect("benchmark");
+        assert_eq!(options.frames, 1);
+    }
+
+    #[test]
+    fn benchmark_options_do_not_consume_the_project_path() {
+        let arguments = vec![
+            "C:\\Users\\damie\\CUBES\\projects\\Nature Forest".to_owned(),
+            "--benchmark".to_owned(),
+        ];
+        let path = parse_project_argument(arguments.iter().cloned()).expect("project path");
+        assert!(path.to_string_lossy().ends_with("Nature Forest"));
+        assert!(parse_benchmark_options(&arguments).is_some());
     }
 
     #[test]

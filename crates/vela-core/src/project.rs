@@ -61,10 +61,13 @@ pub enum GraphicsPreset {
     /// Reduced renderer cost for explicitly selected legacy hardware.
     Legacy,
     Low,
+    /// The former name of `Medium`, kept so existing projects still load.
     #[default]
     Balanced,
+    Medium,
     High,
     Ultra,
+    Cinematic,
     /// Keep the individual project values unchanged.
     Custom,
 }
@@ -75,8 +78,10 @@ impl GraphicsPreset {
             Self::Legacy => "legacy",
             Self::Low => "low",
             Self::Balanced => "balanced",
+            Self::Medium => "medium",
             Self::High => "high",
             Self::Ultra => "ultra",
+            Self::Cinematic => "cinematic",
             Self::Custom => "custom",
         }
     }
@@ -171,7 +176,7 @@ impl RenderSettings {
                 self.bloom = false;
                 self.exposure = 1.0;
             }
-            GraphicsPreset::Balanced => {
+            GraphicsPreset::Balanced | GraphicsPreset::Medium => {
                 self.shadows_enabled = true;
                 self.shadow_resolution = 1024;
                 self.msaa_samples = 1;
@@ -185,7 +190,7 @@ impl RenderSettings {
                 self.shadows_enabled = true;
                 self.shadow_resolution = 2048;
                 self.msaa_samples = 1;
-                self.target_fps = 60;
+                self.target_fps = 120;
                 self.vsync = true;
                 self.bloom = true;
                 self.bloom_intensity = 0.55;
@@ -195,11 +200,21 @@ impl RenderSettings {
                 self.shadows_enabled = true;
                 self.shadow_resolution = 4096;
                 self.msaa_samples = 1;
-                self.target_fps = 120;
+                self.target_fps = 180;
                 self.vsync = true;
                 self.bloom = true;
                 self.bloom_intensity = 0.7;
                 self.exposure = 1.1;
+            }
+            GraphicsPreset::Cinematic => {
+                self.shadows_enabled = true;
+                self.shadow_resolution = 4096;
+                self.msaa_samples = 4;
+                self.target_fps = 180;
+                self.vsync = true;
+                self.bloom = true;
+                self.bloom_intensity = 0.8;
+                self.exposure = 1.15;
             }
             GraphicsPreset::Custom => {}
         }
@@ -652,16 +667,57 @@ mod tests {
         settings.apply_preset();
         assert_eq!(settings.shadow_resolution, 1024);
 
+        settings.preset = GraphicsPreset::Medium;
+        settings.apply_preset();
+        assert_eq!(settings.shadow_resolution, 1024);
+
+        settings.preset = GraphicsPreset::High;
+        settings.apply_preset();
+        assert_eq!(settings.shadow_resolution, 2048);
+
         settings.preset = GraphicsPreset::Ultra;
         settings.apply_preset();
         assert!(settings.shadows_enabled);
         assert_eq!(settings.shadow_resolution, 4096);
-        assert_eq!(settings.target_fps, 120);
+        assert_eq!(settings.target_fps, 180);
+
+        settings.preset = GraphicsPreset::Cinematic;
+        settings.apply_preset();
+        assert!(settings.shadows_enabled);
+        assert_eq!(settings.shadow_resolution, 4096);
+        assert_eq!(settings.msaa_samples, 4);
+        assert_eq!(settings.target_fps, 180);
 
         settings.preset = GraphicsPreset::Legacy;
         settings.shadow_resolution = 2048;
         let effective = settings.effective_values();
         assert!(!effective.shadows_enabled);
         assert_eq!(effective.shadow_resolution, 512);
+    }
+
+    #[test]
+    fn quality_presets_are_ordered_by_cost() {
+        let resolution = |preset| {
+            let mut settings = RenderSettings {
+                preset,
+                ..RenderSettings::default()
+            };
+            settings.apply_preset();
+            settings.shadow_resolution
+        };
+        assert!(resolution(GraphicsPreset::Low) < resolution(GraphicsPreset::Medium));
+        assert!(resolution(GraphicsPreset::Medium) < resolution(GraphicsPreset::High));
+        assert!(resolution(GraphicsPreset::High) <= resolution(GraphicsPreset::Ultra));
+        assert!(resolution(GraphicsPreset::Ultra) <= resolution(GraphicsPreset::Cinematic));
+    }
+
+    #[test]
+    fn the_legacy_balanced_preset_name_still_loads() {
+        let settings: RenderSettings = serde_json::from_str(
+            r#"{"preset":"balanced","shadowResolution":1024,"targetFps":60,"vsync":true}"#,
+        )
+        .expect("render settings");
+        assert_eq!(settings.preset, GraphicsPreset::Balanced);
+        assert_eq!(settings.effective_values().shadow_resolution, 1024);
     }
 }

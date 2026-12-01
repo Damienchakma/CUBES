@@ -2523,9 +2523,10 @@ fn project_settings(
                                 for (preset, label) in [
                                     (GraphicsPreset::Legacy, "Legacy"),
                                     (GraphicsPreset::Low, "Low"),
-                                    (GraphicsPreset::Balanced, "Balanced"),
+                                    (GraphicsPreset::Medium, "Medium"),
                                     (GraphicsPreset::High, "High"),
                                     (GraphicsPreset::Ultra, "Ultra"),
+                                    (GraphicsPreset::Cinematic, "Cinematic"),
                                     (GraphicsPreset::Custom, "Custom"),
                                 ] {
                                     if ui
