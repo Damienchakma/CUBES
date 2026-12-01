@@ -365,6 +365,7 @@ pub struct InspectorSnapshot {
     pub camera: Option<CameraComponent>,
     pub light: Option<LightComponent>,
     pub physics: Option<PhysicsComponent>,
+    pub water_volume: Option<WaterVolumeComponent>,
     pub component_kinds: Vec<ComponentKind>,
 }
 
@@ -1887,6 +1888,10 @@ impl EditorState {
             Some(Component::Physics(physics)) => Some(physics),
             _ => None,
         };
+        let water_volume = match component(ComponentKind::WaterVolume) {
+            Some(Component::WaterVolume(volume)) => Some(volume),
+            _ => None,
+        };
         Some(InspectorSnapshot {
             id,
             name: entity.name.clone(),
@@ -1902,6 +1907,7 @@ impl EditorState {
             camera,
             light,
             physics,
+            water_volume,
             component_kinds: entity.components.keys().copied().collect(),
         })
     }
@@ -2348,6 +2354,20 @@ impl EditorState {
             if let Ok(Component::Physics(current)) = scene.component_mut(id, ComponentKind::Physics)
             {
                 *current = physics;
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    pub fn set_water_volume(&mut self, volume: WaterVolumeComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::WaterVolume(current)) =
+                scene.component_mut(id, ComponentKind::WaterVolume)
+            {
+                *current = volume;
                 true
             } else {
                 false

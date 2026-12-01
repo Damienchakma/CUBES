@@ -8,7 +8,7 @@
 use vela_scene::{
     BodyType, CameraComponent, CameraControllerMode, Component, ComponentKind, EntityRecord,
     LightComponent, LightType, MaterialComponent, PhysicsComponent, PrimitiveKind, SkyMode,
-    ToneMappingMode, Transform, WorldEnvironment,
+    ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -43,6 +43,10 @@ pub enum PropertyKey {
     Friction,
     Restitution,
     Trigger,
+    WaterCenterX,
+    WaterCenterZ,
+    WaterRadius,
+    WaterLevel,
     // World
     SkyMode,
     SkyTopColor,
@@ -339,6 +343,34 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "false",
     },
     PropertyDescriptor {
+        key: PropertyKey::WaterCenterX,
+        label: "Center X",
+        section: "Water",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::WaterCenterZ,
+        label: "Center Z",
+        section: "Water",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::WaterRadius,
+        label: "Radius",
+        section: "Water",
+        kind: PropertyKind::Float,
+        default: "10",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::WaterLevel,
+        label: "Water level",
+        section: "Water",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
         key: PropertyKey::SkyMode,
         label: "Sky mode",
         section: "World",
@@ -480,6 +512,10 @@ impl PropertyKey {
             K::Friction => PropertyValue::Float(PhysicsComponent::default().friction),
             K::Restitution => PropertyValue::Float(PhysicsComponent::default().restitution),
             K::Trigger => PropertyValue::Bool(PhysicsComponent::default().is_trigger),
+            K::WaterCenterX => PropertyValue::Float(WaterVolumeComponent::default().center[0]),
+            K::WaterCenterZ => PropertyValue::Float(WaterVolumeComponent::default().center[1]),
+            K::WaterRadius => PropertyValue::Float(WaterVolumeComponent::default().radius),
+            K::WaterLevel => PropertyValue::Float(WaterVolumeComponent::default().level),
             K::SkyMode => PropertyValue::Choice(format!("{:?}", SkyMode::default())),
             K::SkyTopColor => PropertyValue::Color(rgba(WorldEnvironment::default().sky.top_color)),
             K::SkyHorizonColor => {
@@ -608,6 +644,18 @@ impl PropertyKey {
                     K::Friction => Some(PropertyValue::Float(physics.friction)),
                     K::Restitution => Some(PropertyValue::Float(physics.restitution)),
                     _ => Some(PropertyValue::Bool(physics.is_trigger)),
+                }
+            }
+            K::WaterCenterX | K::WaterCenterZ | K::WaterRadius | K::WaterLevel => {
+                let Some(Component::WaterVolume(volume)) = component(ComponentKind::WaterVolume)
+                else {
+                    return None;
+                };
+                match self {
+                    K::WaterCenterX => Some(PropertyValue::Float(volume.center[0])),
+                    K::WaterCenterZ => Some(PropertyValue::Float(volume.center[1])),
+                    K::WaterRadius => Some(PropertyValue::Float(volume.radius)),
+                    _ => Some(PropertyValue::Float(volume.level)),
                 }
             }
             _ => None,
@@ -893,6 +941,23 @@ impl PropertyKey {
                         None => false,
                     },
                 }
+            }
+            K::WaterCenterX | K::WaterCenterZ | K::WaterRadius | K::WaterLevel => {
+                let Some(Component::WaterVolume(volume)) =
+                    entity.components.get_mut(&ComponentKind::WaterVolume)
+                else {
+                    return false;
+                };
+                let Some(number) = value.as_float() else {
+                    return false;
+                };
+                match self {
+                    K::WaterCenterX => volume.center[0] = number,
+                    K::WaterCenterZ => volume.center[1] = number,
+                    K::WaterRadius => volume.radius = number.max(0.0),
+                    _ => volume.level = number,
+                }
+                true
             }
             _ => false,
         }

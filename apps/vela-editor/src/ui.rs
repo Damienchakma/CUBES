@@ -1183,6 +1183,97 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    if let Some(mut volume) = snapshot.water_volume
+        && properties::section_matches("Water", &query)
+    {
+        design::property_section(ui, "inspector-water", "Water", |ui| {
+            let key = properties::PropertyKey::WaterCenterX;
+            let (changed, revert) = design::property_row(
+                ui,
+                &mixed_label(&mixed, key, "Center X"),
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut volume.center[0])
+                            .speed(0.5)
+                            .range(-10000.0..=10000.0),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_water_volume(volume);
+            }
+            let key = properties::PropertyKey::WaterCenterZ;
+            let (changed, revert) = design::property_row(
+                ui,
+                &mixed_label(&mixed, key, "Center Z"),
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut volume.center[1])
+                            .speed(0.5)
+                            .range(-10000.0..=10000.0),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_water_volume(volume);
+            }
+            let key = properties::PropertyKey::WaterRadius;
+            let (changed, revert) = design::property_row(
+                ui,
+                &mixed_label(&mixed, key, "Radius"),
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut volume.radius)
+                            .speed(0.5)
+                            .range(0.0..=10000.0),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_water_volume(volume);
+            }
+            let key = properties::PropertyKey::WaterLevel;
+            let (changed, revert) = design::property_row(
+                ui,
+                &mixed_label(&mixed, key, "Water level"),
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut volume.level)
+                            .speed(0.1)
+                            .range(-10000.0..=10000.0),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_water_volume(volume);
+            }
+        });
+    }
+
     ui.separator();
     ui.label("Components");
     for kind in snapshot.component_kinds.clone() {
@@ -1206,6 +1297,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::Physics,
                     ComponentKind::Script,
                     ComponentKind::AudioSource,
+                    ComponentKind::WaterVolume,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);
