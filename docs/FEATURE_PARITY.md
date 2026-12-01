@@ -13,12 +13,14 @@ See `RECONSTRUCTION_FEATURE_MATRIX.md` for the older detailed evidence table.
 | Output/profiler | filters, search, CPU timing | editor log/debugger | Tested |
 | Animation player/timeline/keyframes | none | AnimationPlayer | Not started |
 | Skeleton/rigging | none | Skeleton3D | Not started |
-| Real physics | toy integrator + play-demo terrain collision | RigidBody/CharacterBody | In progress |
+| Real physics | toy integrator + shared character controller with terrain collision, buoyancy and swimming | RigidBody/CharacterBody | In progress |
 | Script editor/diagnostics/debugger | Lua runtime, no editor/debugger | GDScript editor | In progress |
 | Navigation mesh/terrain tools | none | NavigationRegion3D | Not started |
 | Particles | none | GPUParticles3D | Not started |
 | Export presets/packaging | none | EditorExportPlatform | Not started |
-| HDR/post | bloom+ACES in runtime | rendering server | Tested |
+| HDR/post | bloom+ACES in runtime, sRGB output encoding | rendering server | Verified |
+| Water | depth-baked surface, fresnel, waves, GGX sun, environment reflection, transparency, foam, shadows, shoreline discard | WaterBody/ShaderMaterial | Implemented |
 | Ray tracing | capability reporting only | raytracing in Godot 4.3+ | Not implemented |
+| GPU timing | CPU frame time only | profiler GPU timings | Not implemented |
 
 The intent is original Rust implementations with equivalent workflows, not a Godot clone.

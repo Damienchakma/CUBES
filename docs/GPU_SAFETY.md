@@ -19,6 +19,8 @@ Never, under any circumstance, do any of the following:
   that submits work as fast as the GPU accepts it,
 - send display-reset hotkeys (`Win+Ctrl+Shift+B`, `Ctrl+Alt+Del` display reset paths) or
   otherwise attempt to reset the display driver,
+- capture the screen from outside the process (`ImageGrab`, `PrintWindow`, desktop
+  screenshots, screen recording tools) while a Vulkan or Direct3D swapchain is presenting,
 - run a build whose known-buggy behaviour could cause runaway resource allocation.
 
 ## Why the hotkey is prohibited
@@ -34,6 +36,21 @@ The correct response to a lost GPU is:
 2. continue with CPU-only work (compilation, tests, documentation, code review),
 3. report the state to the user and let them decide when to reboot,
 4. never attempt an automatic recovery that can take the display down.
+
+## Why the screen must never be captured from outside
+
+Later on the same day a second TDR (`LiveKernelEvent 0x141`, 16:44:47) was triggered by
+an operating-system level screen grab. The grab forces a copy of the desktop surface
+while the Vulkan swapchain is presenting, and that combination is enough to make the
+driver reset an otherwise healthy GPU.
+
+Screenshots are therefore taken inside the renderer, never from outside the process.
+`vela_renderer::capture_texture` copies the rendered texture into a staging buffer and
+maps it on the same device, which is the path the GPU already uses to present. The
+runtime's `--screenshot` flag uses it. Any future capture path must do the same.
+
+The "white screen" seen on 2026-12-01 was this: the capture showed the OpenCode window,
+which was in the foreground, instead of the forest. The forest was rendering correctly.
 
 ## Root cause of the 2026-12-01 TDR
 
@@ -113,3 +130,27 @@ Do not pass any flag that changes device state. Do not use `nvidia-smi -r` (rese
   registry values were modified at any point.
 - **Lesson:** never run a known-buggy build on the user's hardware, and never attempt an
   automatic display reset that can take the screen down.
+
+### 2026-12-01 — second TDR caused by an operating-system screen grab
+
+- **Symptom:** a second `LiveKernelEvent 0x141` (`Tdr:6_IMAGE_nvlddmkm.sys_Ampere`) at
+  16:44:47, followed by `LKD_0x1B8_NV_Blackscr...` at 16:45:09. The GPU was lost again.
+- **Cause:** the agent captured the desktop with an operating-system screen grab while the
+  runtime was presenting through a Vulkan swapchain. The grab, not the renderer, was the
+  trigger. The renderer itself was on the fixed import path and reported single-digit
+  mesh and texture counts.
+- **Outcome:** the machine was left in a state where the GPU had to be recovered by a
+  reboot. No GPU settings, drivers, firmware or registry values were modified.
+- **Lesson:** screenshots are taken inside the renderer, never from outside the process.
+  The in-engine capture path (`vela_renderer::capture_texture`) is the only approved way.
+
+### Standing rules after both incidents
+
+1. Never run a build older than `3c275a5` on this machine. That commit contains the
+   import fix and the renderer resource limits.
+2. Never capture the screen from outside a process that owns a swapchain.
+3. Never send a display-reset hotkey, in any form, for any reason.
+4. Keep every run short and controlled. The benchmark mode disables the frame limiter on
+   purpose, so it runs for a fixed number of frames and then exits.
+5. Check `nvidia-smi` before and after every run, read-only.
+
