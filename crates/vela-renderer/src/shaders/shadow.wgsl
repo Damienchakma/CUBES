@@ -13,6 +13,7 @@ struct Globals {
     environment_params: vec4<f32>,
     render_params: vec4<f32>,
     fog_color: vec4<f32>,
+    time_seconds: vec4<f32>,
 };
 
 struct VertexInput {
@@ -39,3 +40,4 @@ fn vertex_main(input: VertexInput) -> @builtin(position) vec4<f32> {
     );
     return globals.light_view_projection * model * vec4<f32>(input.position, 1.0);
 }
+

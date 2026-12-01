@@ -27,6 +27,8 @@ struct Globals {
     environment_params: [f32; 4],
     render_params: [f32; 4],
     fog_color: [f32; 4],
+    /// x = elapsed seconds; yzw are padding to keep the struct 16-byte aligned.
+    time_seconds: [f32; 4],
 }
 
 #[repr(C)]
@@ -37,6 +39,7 @@ struct InstanceVertex {
     material: [f32; 4],
     emissive_factor: [f32; 4],
     splat_mode: f32,
+    water_mode: f32,
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -85,6 +88,8 @@ pub struct RenderInstance {
     pub alpha_cutout: bool,
     pub alpha_threshold: f32,
     pub splat_blend: bool,
+    /// Render this surface with the animated water shader and alpha blending.
+    pub water: bool,
 }
 
 impl Default for RenderInstance {
@@ -104,6 +109,7 @@ impl Default for RenderInstance {
             alpha_cutout: false,
             alpha_threshold: 0.35,
             splat_blend: false,
+            water: false,
         }
     }
 }
@@ -113,6 +119,7 @@ struct BatchKey {
     mesh: MeshKey,
     maps: MaterialTextures,
     double_sided: bool,
+    water: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,6 +138,23 @@ struct MeshGpu {
     local_max: [f32; 3],
 }
 
+/// Upper bound on the number of distinct uploaded meshes.
+///
+/// A scene that references the same GLB from many entities must upload it once. If a bug
+/// uploads one copy per entity, the driver eventually exhausts device memory and the GPU
+/// resets (TDR). This cap turns that failure into a logged, recoverable error long before
+/// the driver is pushed into a reset.
+pub const MAX_UNIQUE_MESHES: usize = 4096;
+
+/// Upper bound on the number of distinct uploaded textures.
+pub const MAX_UNIQUE_TEXTURES: usize = 8192;
+
+/// Approximate VRAM budget for uploaded textures, in bytes.
+///
+/// Deliberately conservative: it leaves headroom for render targets, shadow maps and
+/// driver allocations on a 8 GB card.
+pub const MAX_TEXTURE_VRAM_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 /// A single line drawn in the 3D overlay pass, in world space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OverlayLine {
@@ -144,6 +168,7 @@ pub struct SceneRenderer {
     target_is_hdr: bool,
     pipeline: wgpu::RenderPipeline,
     cutout_pipeline: wgpu::RenderPipeline,
+    water_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     environment_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
@@ -177,6 +202,8 @@ pub struct SceneRenderer {
     overlay_uploaded: Vec<OverlayLine>,
     meshes: HashMap<MeshKey, MeshGpu>,
     grid: MeshGpu,
+    /// Approximate bytes currently held by uploaded textures. Used to enforce the VRAM budget.
+    texture_vram_bytes: u64,
 }
 
 impl SceneRenderer {
@@ -533,6 +560,7 @@ impl SceneRenderer {
                 8 => Float32x4,
                 9 => Float32x4,
                 10 => Float32,
+                11 => Float32,
             ],
         };
 
@@ -692,6 +720,47 @@ impl SceneRenderer {
             cache: None,
         });
 
+        // Transparent water: no depth writes, alpha blending, double-sided.
+        let water_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-water-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(vertex_layout.clone()), Some(instance_layout.clone())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("vela-grid-pipeline"),
             layout: Some(&pipeline_layout),
@@ -804,6 +873,7 @@ impl SceneRenderer {
             base_color: [0.22, 0.25, 0.31, 1.0],
             material: [0.0, 1.0, 0.0, 0.0],
             splat_mode: 0.0,
+            water_mode: 0.0,
             emissive_factor: [0.0; 4],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -824,6 +894,7 @@ impl SceneRenderer {
             target_is_hdr: color_format == HDR_FORMAT,
             pipeline,
             cutout_pipeline,
+            water_pipeline,
             overlay_pipeline,
             environment_pipeline,
             grid_pipeline,
@@ -856,6 +927,7 @@ impl SceneRenderer {
             overlay_uploaded: Vec::new(),
             meshes,
             grid,
+            texture_vram_bytes: 0,
         }
     }
 
@@ -895,15 +967,29 @@ impl SceneRenderer {
     }
 
     /// Uploads an imported mesh under a stable project-relative key.
+    ///
+    /// Returns `false` when the upload was rejected because a safety limit was reached. A
+    /// rejected upload is not fatal: the scene still renders with the meshes that did fit.
     pub fn load_asset_mesh(
         &mut self,
         device: &wgpu::Device,
         key: impl Into<String>,
         data: &MeshData,
-    ) {
+    ) -> bool {
         let key = MeshKey::Asset(key.into());
+        if self.meshes.contains_key(&key) {
+            return true;
+        }
+        if self.meshes.len() >= MAX_UNIQUE_MESHES {
+            log::error!(
+                "mesh upload refused: the unique-mesh limit of {MAX_UNIQUE_MESHES} was reached. \
+                 Repeated assets must be uploaded once and shared, not once per entity."
+            );
+            return false;
+        }
         self.meshes
             .insert(key, upload_mesh(device, data, "asset-mesh"));
+        true
     }
 
     pub fn has_asset_mesh(&self, key: &str) -> bool {
@@ -976,6 +1062,24 @@ impl SceneRenderer {
         if self.textures.contains_key(&key) {
             return;
         }
+        if self.textures.len() >= MAX_UNIQUE_TEXTURES {
+            log::error!(
+                "texture upload refused: the unique-texture limit of {MAX_UNIQUE_TEXTURES} was \
+                 reached. Identical textures must be uploaded once and shared."
+            );
+            return;
+        }
+        // A full mip chain costs roughly 4/3 of the base image.
+        let mip_factor = if mipmaps { 4.0 / 3.0 } else { 1.0 };
+        let base_bytes = u64::from(width) * u64::from(height) * 4;
+        let bytes = (base_bytes as f64 * mip_factor) as u64;
+        if self.texture_vram_bytes.saturating_add(bytes) > MAX_TEXTURE_VRAM_BYTES {
+            log::error!(
+                "texture upload refused: the {MAX_TEXTURE_VRAM_BYTES} byte texture budget would be \
+                 exceeded by '{key}'. Raise the budget deliberately in project settings instead."
+            );
+            return;
+        }
         let texture = create_texture_gpu(
             device,
             queue,
@@ -988,8 +1092,24 @@ impl SceneRenderer {
             preserve_alpha,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.texture_vram_bytes = self.texture_vram_bytes.saturating_add(bytes);
         self.textures.insert(key.clone(), texture);
         self.texture_views.insert(key, view);
+    }
+
+    /// Approximate bytes currently held by uploaded textures.
+    pub fn texture_vram_bytes(&self) -> u64 {
+        self.texture_vram_bytes
+    }
+
+    /// Number of distinct uploaded meshes.
+    pub fn unique_mesh_count(&self) -> usize {
+        self.meshes.len()
+    }
+
+    /// Number of distinct uploaded textures.
+    pub fn unique_texture_count(&self) -> usize {
+        self.textures.len()
     }
 
     /// Loads a texture referenced directly by an authored material property.
@@ -1147,6 +1267,7 @@ impl SceneRenderer {
                 mesh,
                 maps,
                 double_sided: instance.alpha_cutout,
+                water: instance.water,
             };
             let vertex = InstanceVertex {
                 model: instance.model.to_cols_array_2d(),
@@ -1162,6 +1283,7 @@ impl SceneRenderer {
                     },
                 ],
                 splat_mode: f32::from(instance.splat_blend),
+                water_mode: f32::from(instance.water),
                 emissive_factor: [
                     instance.emissive_factor[0],
                     instance.emissive_factor[1],
@@ -1255,6 +1377,15 @@ impl SceneRenderer {
                 environment.fog_color[2],
                 1.0,
             ],
+            time_seconds: [
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs_f32())
+                    .unwrap_or_default(),
+                0.0,
+                0.0,
+                0.0,
+            ],
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
@@ -1304,7 +1435,9 @@ impl SceneRenderer {
             let Some(mesh) = self.meshes.get(&key.mesh) else {
                 continue;
             };
-            if key.double_sided {
+            if key.water {
+                render_pass.set_pipeline(&self.water_pipeline);
+            } else if key.double_sided {
                 render_pass.set_pipeline(&self.cutout_pipeline);
             } else {
                 render_pass.set_pipeline(&self.pipeline);

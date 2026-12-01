@@ -16,6 +16,7 @@ struct Globals {
     environment_params: vec4<f32>,
     render_params: vec4<f32>,
     fog_color: vec4<f32>,
+    time_seconds: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -42,3 +43,4 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return input.color;
 }
+

@@ -9,15 +9,25 @@ use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine,
-    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, load_gltf_primitive,
-    scene_camera, split_asset_key, write_rgba_png,
+    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, camera_from_entity,
+    directional_light_from_entity, load_gltf_primitive, split_asset_key, write_rgba_png,
 };
-use vela_scene::{Component, ComponentKind, MaterialComponent};
+use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
+
+/// Precomputed bounds for a visible mesh. The forest has 114k entities, so world transforms
+/// must be computed once per scene change rather than once per frame.
+#[derive(Clone, Copy)]
+struct CullCandidate {
+    id: vela_core::EntityId,
+    center: Vec3,
+    radius: f32,
+    is_grass: bool,
+}
 
 pub struct EditorApplication {
     app: Option<EditorApp>,
@@ -106,8 +116,33 @@ pub struct EditorApp {
     metrics: RenderMetrics,
     loaded_assets: HashSet<String>,
     loaded_project_root: Option<PathBuf>,
+    /// Static project assets are uploaded once per project, not every frame.
+    scene_assets_loaded: bool,
+    authored_textures_loaded: bool,
     last_autosave: Instant,
     mcp_sessions: HashMap<String, McpSession>,
+    /// Cached world-space bounds, rebuilt only when the scene's entity set changes.
+    cull_cache: Vec<CullCandidate>,
+    cull_cache_key: (Option<PathBuf>, usize, u64),
+    /// Cached scene lookups (play camera, sun) so large scenes are not rescanned every frame.
+    scene_lookups: SceneLookups,
+}
+
+/// Entities resolved once per scene change instead of once per frame.
+struct SceneLookups {
+    key: (usize, u64),
+    play_camera: Option<vela_core::EntityId>,
+    directional_light: Option<vela_core::EntityId>,
+}
+
+impl Default for SceneLookups {
+    fn default() -> Self {
+        Self {
+            key: (0, 0),
+            play_camera: None,
+            directional_light: None,
+        }
+    }
 }
 
 impl EditorApp {
@@ -268,8 +303,13 @@ impl EditorApp {
             metrics: RenderMetrics::default(),
             loaded_assets: HashSet::new(),
             loaded_project_root: None,
+            scene_assets_loaded: false,
+            authored_textures_loaded: false,
             last_autosave: Instant::now(),
             mcp_sessions: HashMap::new(),
+            cull_cache: Vec::new(),
+            cull_cache_key: (None, 0, 0),
+            scene_lookups: SceneLookups::default(),
         })
     }
 
@@ -427,16 +467,26 @@ impl EditorApp {
                 let camera = if editing {
                     self.state.editor_camera()
                 } else {
-                    scene_camera(&self.state.scene).unwrap_or_else(|| self.state.editor_camera())
+                    self.play_camera()
+                        .unwrap_or_else(|| self.state.editor_camera())
                 };
                 let aspect = width / height;
-                let mut context = SceneRenderContext::from_scene(&self.state.scene, editing);
-                context.shadows_enabled = self
-                    .state
-                    .project
-                    .as_ref()
-                    .map(|project| project.manifest().render.effective_values().shadows_enabled)
-                    .unwrap_or(true);
+                // The directional light is resolved once per scene change: scanning 114k entities
+                // for it every frame was a measurable cost in the imported forest.
+                let context = SceneRenderContext {
+                    environment: self.state.scene.effective_environment(),
+                    directional_light: self
+                        .directional_light()
+                        .and_then(|id| directional_light_from_entity(&self.state.scene, id)),
+                    show_grid: editing,
+                    shadows_enabled: self
+                        .state
+                        .project
+                        .as_ref()
+                        .map(|project| project.manifest().render.effective_values().shadows_enabled)
+                        .unwrap_or(true),
+                    legacy_background: self.state.scene.environment.is_none(),
+                };
                 self.load_asset_meshes();
                 self.load_authored_textures();
                 let overlay_start = Instant::now();
@@ -543,121 +593,157 @@ impl EditorApp {
     }
 
     fn load_asset_meshes(&mut self) {
-        let Some(project) = self.state.project.as_ref() else {
+        let Some(root) = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.paths().root().to_path_buf())
+        else {
             return;
         };
-        let root = project.paths().root().to_path_buf();
         if self.loaded_project_root.as_ref() != Some(&root) {
             self.loaded_assets.clear();
             self.loaded_project_root = Some(root.clone());
+            self.scene_assets_loaded = false;
+            self.authored_textures_loaded = false;
         }
-        let requested = self
-            .state
-            .scene
-            .entities
-            .values()
-            .filter_map(|entity| {
-                let Component::Mesh(mesh) = entity.components.get(&ComponentKind::Mesh)? else {
-                    return None;
-                };
-                let asset = mesh.asset.as_ref()?;
-                if self.loaded_assets.contains(asset) {
-                    return None;
-                }
-                let (path_part, primitive_index) = split_asset_key(asset);
-                let path = project.paths().resolve_existing(path_part);
-                Some((asset.clone(), entity.id, path, primitive_index))
-            })
-            .collect::<Vec<_>>();
-        for (asset, id, path, primitive_index) in requested {
+        if self.scene_assets_loaded {
+            return;
+        }
+        // Group entities by asset: the forest has 114k entities but only ~8 unique GLBs. Each GLB
+        // is imported exactly once and the resulting material is applied to every user.
+        let mut users: HashMap<String, Vec<vela_core::EntityId>> = HashMap::new();
+        for entity in self.state.scene.entities.values() {
+            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+                continue;
+            };
+            let Some(asset) = mesh.asset.as_ref() else {
+                continue;
+            };
+            if self.loaded_assets.contains(asset) {
+                continue;
+            }
+            users.entry(asset.clone()).or_default().push(entity.id);
+        }
+        for (asset, entity_ids) in users {
             self.loaded_assets.insert(asset.clone());
+            let (path_part, primitive_index) = split_asset_key(&asset);
+            let Some(project) = self.state.project.as_ref() else {
+                return;
+            };
+            let path = project.paths().resolve_existing(path_part);
             let result = path.map_err(anyhow::Error::from).and_then(|path| {
-                let imported = load_gltf_primitive(&path, primitive_index)?;
-                self.scene_renderer
-                    .load_asset_mesh(&self.gpu.device, &asset, &imported.data);
-                let mut bounds_min = Vec3::splat(f32::INFINITY);
-                let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
-                for vertex in &imported.data.vertices {
-                    bounds_min = bounds_min.min(Vec3::from_array(vertex.position));
-                    bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
-                }
-                self.state.set_asset_bounds(&asset, bounds_min, bounds_max);
-                let material = imported.material;
-                let entries = [
-                    ("base", material.texture, true),
-                    ("normal", material.normal_texture, false),
-                    ("orm", material.metallic_roughness_texture, false),
-                    ("ao", material.occlusion_texture, false),
-                    ("emissive", material.emissive_texture, true),
-                ];
-                let mut maps = MaterialTextures::default();
-                for (role, texture, srgb) in entries {
-                    let Some(texture) = texture else {
-                        continue;
-                    };
-                    let key = format!("{role}-{}", texture_key(&root, &texture));
-                    if let Some(parent) = Path::new(&key).parent() {
-                        let _ = std::fs::create_dir_all(root.join(parent));
-                    }
-                    let _ = write_rgba_png(
-                        &root.join(&key),
-                        &texture.rgba,
-                        texture.width,
-                        texture.height,
-                    );
-                    if srgb {
-                        self.scene_renderer.load_texture(
-                            &self.gpu.device,
-                            &self.gpu.queue,
-                            &key,
-                            &texture.rgba,
-                            texture.width,
-                            texture.height,
-                        );
-                    } else {
-                        self.scene_renderer.load_data_texture(
-                            &self.gpu.device,
-                            &self.gpu.queue,
-                            &key,
-                            &texture.rgba,
-                            texture.width,
-                            texture.height,
-                        );
-                    }
-                    match role {
-                        "base" => maps.base_color = Some(key),
-                        "normal" => maps.normal = Some(key),
-                        "orm" => maps.metallic_roughness = Some(key),
-                        "ao" => maps.occlusion = Some(key),
-                        "emissive" => maps.emissive = Some(key),
-                        _ => {}
-                    }
-                }
-                self.state.set_imported_material_maps(
-                    id,
-                    material.base_color,
-                    material.metallic_factor,
-                    material.roughness_factor,
-                    material.emissive_factor,
-                    maps,
-                );
-                Ok(())
+                self.import_asset(&asset, &path, primitive_index, &entity_ids, &root)
             });
             if let Err(error) = result {
                 self.state.log(
                     crate::state::LogLevel::Error,
-                    format!("Could not load mesh '{asset}' for entity {id}: {error}"),
+                    format!("Could not load mesh '{asset}': {error}"),
                 );
             }
         }
+        self.scene_assets_loaded = true;
+    }
+
+    /// Imports one GLB primitive and applies its material to every entity that uses the asset.
+    fn import_asset(
+        &mut self,
+        asset: &str,
+        path: &Path,
+        primitive_index: usize,
+        entity_ids: &[vela_core::EntityId],
+        root: &Path,
+    ) -> Result<()> {
+        let imported = load_gltf_primitive(path, primitive_index)?;
+        if !self
+            .scene_renderer
+            .load_asset_mesh(&self.gpu.device, asset, &imported.data)
+        {
+            anyhow::bail!("mesh '{asset}' was not uploaded because a GPU safety limit was reached");
+        }
+        let mut bounds_min = Vec3::splat(f32::INFINITY);
+        let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
+        for vertex in &imported.data.vertices {
+            bounds_min = bounds_min.min(Vec3::from_array(vertex.position));
+            bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
+        }
+        self.state.set_asset_bounds(asset, bounds_min, bounds_max);
+        let material = imported.material;
+        let entries = [
+            ("base", material.texture, true),
+            ("normal", material.normal_texture, false),
+            ("orm", material.metallic_roughness_texture, false),
+            ("ao", material.occlusion_texture, false),
+            ("emissive", material.emissive_texture, true),
+        ];
+        let mut maps = MaterialTextures::default();
+        for (role, texture, srgb) in entries {
+            let Some(texture) = texture else {
+                continue;
+            };
+            let key = format!("{role}-{}", texture_key(root, &texture));
+            if let Some(parent) = Path::new(&key).parent() {
+                let _ = std::fs::create_dir_all(root.join(parent));
+            }
+            let _ = write_rgba_png(
+                &root.join(&key),
+                &texture.rgba,
+                texture.width,
+                texture.height,
+            );
+            if srgb {
+                self.scene_renderer.load_texture(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &key,
+                    &texture.rgba,
+                    texture.width,
+                    texture.height,
+                );
+            } else {
+                self.scene_renderer.load_data_texture(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &key,
+                    &texture.rgba,
+                    texture.width,
+                    texture.height,
+                );
+            }
+            match role {
+                "base" => maps.base_color = Some(key),
+                "normal" => maps.normal = Some(key),
+                "orm" => maps.metallic_roughness = Some(key),
+                "ao" => maps.occlusion = Some(key),
+                "emissive" => maps.emissive = Some(key),
+                _ => {}
+            }
+        }
+        for id in entity_ids {
+            self.state.set_imported_material_maps(
+                *id,
+                material.base_color,
+                material.metallic_factor,
+                material.roughness_factor,
+                material.emissive_factor,
+                maps.clone(),
+            );
+        }
+        Ok(())
     }
 
     /// Uploads PNG textures referenced directly by authored Material components.
     fn load_authored_textures(&mut self) {
+        if self.authored_textures_loaded {
+            return;
+        }
         let Some(project) = self.state.project.as_ref() else {
             return;
         };
         let root = project.paths().root().to_path_buf();
+        // Deduplicate: every grass card references the same handful of textures, so the raw
+        // request list would contain hundreds of thousands of identical entries.
+        let mut seen: HashSet<String> = HashSet::new();
         let mut requested = Vec::new();
         for entity in self.state.scene.entities.values() {
             let Some(Component::Material(material)) =
@@ -678,6 +764,7 @@ impl EditorApp {
             ] {
                 if let Some(path) = path.as_ref()
                     && !self.scene_renderer.has_asset_texture(path)
+                    && seen.insert(path.clone())
                 {
                     requested.push((path.clone(), srgb, cutout));
                 }
@@ -706,6 +793,7 @@ impl EditorApp {
                 );
             }
         }
+        self.authored_textures_loaded = true;
     }
 
     /// World-space bounding boxes around the selected nodes, drawn in the 3D overlay pass.
@@ -752,8 +840,69 @@ impl EditorApp {
         lines
     }
 
-    fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
-        let mut instances = Vec::new();
+    /// Rebuilds the cached scene lookups once per scene change.
+    fn refresh_scene_lookups(&mut self) {
+        let key = (
+            self.state.scene.entities.len(),
+            self.state.scene.next_entity_id,
+        );
+        if self.scene_lookups.key == key {
+            return;
+        }
+        self.scene_lookups.play_camera = self
+            .state
+            .scene
+            .entities
+            .values()
+            .find(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Camera),
+                    Some(Component::Camera(camera))
+                        if camera.controller == CameraControllerMode::FirstPerson
+                )
+            })
+            .map(|entity| entity.id);
+        self.scene_lookups.directional_light = self
+            .state
+            .scene
+            .entities
+            .values()
+            .find(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Light),
+                    Some(Component::Light(light)) if light.light_type == LightType::Directional
+                )
+            })
+            .map(|entity| entity.id);
+        self.scene_lookups.key = key;
+    }
+
+    /// The camera used while the editor is in play mode.
+    fn play_camera(&mut self) -> Option<Camera> {
+        self.refresh_scene_lookups();
+        self.scene_lookups
+            .play_camera
+            .and_then(|id| camera_from_entity(&self.state.scene, id))
+    }
+
+    /// The scene's directional light, resolved without scanning the whole scene.
+    fn directional_light(&mut self) -> Option<vela_core::EntityId> {
+        self.refresh_scene_lookups();
+        self.scene_lookups.directional_light
+    }
+
+    /// Rebuilds the cached world-space bounds once per scene change. Without this the editor
+    /// recomputed 114k matrices every frame, which dominated frame time at ~26 ms.
+    fn refresh_cull_cache(&mut self) {
+        let key = (
+            self.loaded_project_root.clone(),
+            self.state.scene.entities.len(),
+            self.state.scene.next_entity_id,
+        );
+        if self.cull_cache_key == key {
+            return;
+        }
+        let mut cache = Vec::with_capacity(self.state.scene.entities.len());
         for entity in self.state.scene.entities.values() {
             if !entity.visible {
                 continue;
@@ -767,11 +916,10 @@ impl EditorApp {
             let Ok(model) = self.state.scene.world_transform(entity.id) else {
                 continue;
             };
-            // Match the runtime's camera-relative culling so large imported scenes stay responsive.
             let (center, radius) = mesh
                 .asset
                 .as_deref()
-                .and_then(|key| self.scene_renderer.mesh_bounds_sphere(key))
+                .and_then(|asset| self.scene_renderer.mesh_bounds_sphere(asset))
                 .map(|(center, radius)| {
                     (
                         model.transform_point3(center),
@@ -779,25 +927,59 @@ impl EditorApp {
                     )
                 })
                 .unwrap_or((model.w_axis.truncate(), 1.5));
-            let to_instance = center - camera.position;
-            let distance = to_instance.length();
             let is_grass = mesh
                 .asset
                 .as_deref()
                 .is_some_and(|asset| asset.contains("grass"));
-            let max_distance = if is_grass { 45.0 } else { 420.0 };
-            if distance > max_distance + radius
-                || (distance > 14.0 + radius
-                    && to_instance.dot(camera.target - camera.position) < distance * 0.16 - radius)
+            cache.push(CullCandidate {
+                id: entity.id,
+                center,
+                radius,
+                is_grass,
+            });
+        }
+        self.cull_cache = cache;
+        self.cull_cache_key = key;
+    }
+
+    fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
+        self.refresh_cull_cache();
+        let mut instances = Vec::new();
+        let mut grass_cards = 0_usize;
+        let forward = camera.target - camera.position;
+        for candidate in self.cull_cache.iter().copied() {
+            let selected = self.state.play_mode == PlayMode::Editing
+                && self.state.selected_ids.contains(&candidate.id);
+            let to_instance = candidate.center - camera.position;
+            let distance = to_instance.length();
+            let max_distance = if candidate.is_grass { 12.0 } else { 420.0 };
+            // Grass is only drawn close to the player: the terrain texture carries the colour
+            // at distance, so the cards never need to cover the whole forest.
+            if !selected
+                && (candidate.is_grass && grass_cards >= 96
+                    || distance > max_distance + candidate.radius
+                    || (distance > 14.0 + candidate.radius
+                        && to_instance.dot(forward) < distance * 0.16 - candidate.radius))
             {
                 continue;
+            }
+            let entity = match self.state.scene.entity(candidate.id) {
+                Ok(entity) => entity,
+                Err(_) => continue,
+            };
+            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+                continue;
+            };
+            let Ok(model) = self.state.scene.world_transform(entity.id) else {
+                continue;
+            };
+            if candidate.is_grass {
+                grass_cards += 1;
             }
             let material = match entity.components.get(&ComponentKind::Material) {
                 Some(Component::Material(material)) => material.clone(),
                 _ => MaterialComponent::default(),
             };
-            let selected = self.state.play_mode == PlayMode::Editing
-                && self.state.selected_ids.contains(&entity.id);
             instances.push(RenderInstance {
                 primitive: mesh.primitive,
                 asset: mesh.asset.clone(),
@@ -830,6 +1012,7 @@ impl EditorApp {
                 },
                 emissive_factor: material.emissive_factor,
                 splat_blend: material.splat_texture.is_some(),
+                water: material.water,
                 alpha_cutout: material.alpha_cutout,
                 alpha_threshold: material.alpha_threshold,
             });

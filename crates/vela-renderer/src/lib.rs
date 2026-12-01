@@ -20,8 +20,10 @@ pub use gltf::{
 pub use mesh::{Mesh, MeshData, Vertex};
 pub use post::{HDR_FORMAT, PostProcessor, PostTarget};
 pub use renderer::{
-    MaterialTextures, OverlayLine, RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png,
+    MAX_TEXTURE_VRAM_BYTES, MAX_UNIQUE_MESHES, MAX_UNIQUE_TEXTURES, MaterialTextures, OverlayLine,
+    RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png,
 };
 pub use scene_adapter::{
-    DirectionalLight, SceneRenderContext, scene_camera, scene_directional_light,
+    DirectionalLight, SceneRenderContext, camera_from_entity, directional_light_from_entity,
+    scene_camera, scene_directional_light,
 };

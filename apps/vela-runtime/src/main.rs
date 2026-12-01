@@ -13,9 +13,13 @@ use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, 
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, PostProcessor,
     PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
-    load_gltf_primitive, scene_camera, split_asset_key, write_rgba_png,
+    camera_from_entity, directional_light_from_entity, load_gltf_primitive, split_asset_key,
+    write_rgba_png,
 };
-use vela_scene::{BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, Scene};
+use vela_scene::{
+    BodyType, CameraControllerMode, ColliderShape, Component, ComponentKind, LightType,
+    PrimitiveKind, Scene,
+};
 use vela_scripting::ScriptRuntime;
 use winit::application::ApplicationHandler;
 use winit::event::{
@@ -153,7 +157,18 @@ struct RuntimeSession {
     /// Original Unity heightmap (16-bit samples) used for first-person terrain collision.
     terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Spatial index of renderable entities; avoids scanning 100k+ entities each frame.
-    mesh_grid: HashMap<(i32, i32), Vec<EntityId>>,
+    /// The values are indices into `instance_cache`.
+    mesh_grid: HashMap<(i32, i32), Vec<usize>>,
+    /// Per-entity render data cached at startup, indexed by entity id. The scene is static
+    /// during a runtime session, so materials, bounds and asset keys are resolved once instead of
+    /// every frame.
+    instance_cache: Vec<Option<CachedInstance>>,
+    /// Terrain entities are indexed at the world origin and are always submitted.
+    terrain_entities: Vec<EntityId>,
+    /// Cached camera entity so the camera does not require a full scene scan every frame.
+    active_camera: Option<EntityId>,
+    /// Cached directional light so lighting does not require a full scene scan every frame.
+    active_light: Option<EntityId>,
     /// Mesh assets are loaded once; the scene is static during a runtime session.
     mesh_assets_loaded: bool,
     /// Cached dynamic physics bodies and camera clear colour (scene is static in runtime).
@@ -168,7 +183,58 @@ struct RuntimeSession {
     last_report: Instant,
     report_frames: u32,
     report_metrics: RenderMetrics,
+    /// CPU timings for the most recent frame, reported periodically.
+    frame_cpu_ms: f32,
+    cull_ms: f32,
+    scene_submit_ms: f32,
+    post_ms: f32,
     loaded_assets: HashSet<String>,
+}
+
+/// Render data for one static mesh entity, resolved once when the scene is loaded.
+#[derive(Clone)]
+struct CachedInstance {
+    model: glam::Mat4,
+    center: Vec3,
+    radius: f32,
+    is_grass: bool,
+    primitive: PrimitiveKind,
+    asset: Option<String>,
+    texture: Option<String>,
+    base_color: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+    emissive: f32,
+    emissive_factor: [f32; 3],
+    cast_shadow: bool,
+    maps: MaterialTextures,
+    splat_blend: bool,
+    water: bool,
+    alpha_cutout: bool,
+    alpha_threshold: f32,
+}
+
+impl CachedInstance {
+    /// Builds the renderer submission for this instance.
+    fn to_render_instance(&self) -> RenderInstance {
+        RenderInstance {
+            primitive: self.primitive,
+            asset: self.asset.clone(),
+            texture: self.texture.clone(),
+            model: self.model,
+            base_color: self.base_color,
+            metallic: self.metallic,
+            roughness: self.roughness,
+            emissive: self.emissive,
+            cast_shadow: self.cast_shadow,
+            maps: self.maps.clone(),
+            emissive_factor: self.emissive_factor,
+            splat_blend: self.splat_blend,
+            water: self.water,
+            alpha_cutout: self.alpha_cutout,
+            alpha_threshold: self.alpha_threshold,
+        }
+    }
 }
 
 impl RuntimeSession {
@@ -289,6 +355,10 @@ impl RuntimeSession {
             authored_textures_loaded: false,
             terrain_heights: None,
             mesh_grid: HashMap::new(),
+            instance_cache: Vec::new(),
+            terrain_entities: Vec::new(),
+            active_camera: None,
+            active_light: None,
             mesh_assets_loaded: false,
             physics_bodies: Vec::new(),
             post,
@@ -301,6 +371,10 @@ impl RuntimeSession {
             last_report: Instant::now(),
             report_frames: 0,
             report_metrics: RenderMetrics::default(),
+            frame_cpu_ms: 0.0,
+            cull_ms: 0.0,
+            scene_submit_ms: 0.0,
+            post_ms: 0.0,
             loaded_assets: HashSet::new(),
         };
         let height_path = root.join("assets/terrain_height.png");
@@ -311,19 +385,123 @@ impl RuntimeSession {
                 Some((width as usize, height as usize, image.as_raw().clone()));
             log::info!("loaded terrain heightmap {width}x{height} for ground collision");
         }
+        // The cache is indexed directly by entity id: a hash lookup per candidate was a
+        // measurable cost when tens of thousands of candidates are tested every frame.
+        session.instance_cache = vec![None; session.scene.next_entity_id as usize];
         for entity in session.scene.entities.values() {
             if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
                 continue;
             }
-            if let Ok(world) = session.scene.world_transform(entity.id) {
+            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+                continue;
+            };
+            let Ok(world) = session.scene.world_transform(entity.id) else {
+                continue;
+            };
+            let material = match entity.components.get(&ComponentKind::Material) {
+                Some(Component::Material(material)) => material.clone(),
+                _ => Default::default(),
+            };
+            let asset_key = mesh.asset.clone();
+            let is_terrain = asset_key
+                .as_deref()
+                .is_some_and(|asset| asset.contains("terrain"));
+            let is_grass = asset_key
+                .as_deref()
+                .is_some_and(|asset| asset.contains("grass"));
+            let (center, radius) = asset_key
+                .as_deref()
+                .and_then(|asset| session.renderer.mesh_bounds_sphere(asset))
+                .map(|(center, radius)| {
+                    (
+                        world.transform_point3(center),
+                        radius * world.x_axis.length(),
+                    )
+                })
+                .unwrap_or((world.w_axis.truncate(), 1.5));
+            let slot = entity.id.raw() as usize;
+            if slot >= session.instance_cache.len() {
+                session.instance_cache.resize(slot + 1, None);
+            }
+            if is_terrain {
+                session.terrain_entities.push(entity.id);
+            } else {
                 let position = world.w_axis.truncate();
                 let cell = (
                     (position.x / 32.0).floor() as i32,
                     (position.z / 32.0).floor() as i32,
                 );
-                session.mesh_grid.entry(cell).or_default().push(entity.id);
+                session.mesh_grid.entry(cell).or_default().push(slot);
             }
+            session.instance_cache[slot] = Some(CachedInstance {
+                model: world,
+                center,
+                radius,
+                is_grass,
+                primitive: mesh.primitive,
+                asset: asset_key,
+                texture: material.base_color_texture.clone(),
+                base_color: material.base_color,
+                metallic: material.metallic,
+                roughness: material.roughness,
+                emissive: material.emissive[0],
+                emissive_factor: material.emissive_factor,
+                cast_shadow: mesh.cast_shadow,
+                maps: MaterialTextures {
+                    base_color: material.base_color_texture.clone(),
+                    normal: material.normal_texture.clone(),
+                    metallic_roughness: material.metallic_roughness_texture.clone(),
+                    occlusion: material.occlusion_texture.clone(),
+                    emissive: material.emissive_texture.clone(),
+                    splat: material.splat_texture.clone(),
+                    layer1: material.layer1_texture.clone(),
+                    layer2: material.layer2_texture.clone(),
+                    layer3: material.layer3_texture.clone(),
+                },
+                splat_blend: material.splat_texture.is_some(),
+                water: material.water,
+                alpha_cutout: material.alpha_cutout,
+                alpha_threshold: material.alpha_threshold,
+            });
         }
+        // The camera and the sun are resolved once: scanning 114k entities per frame for them
+        // was a large part of the frame cost.
+        session.active_camera = session
+            .scene
+            .entities
+            .values()
+            .find(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Camera),
+                    Some(Component::Camera(camera))
+                        if camera.controller == CameraControllerMode::FirstPerson
+                )
+            })
+            .map(|entity| entity.id)
+            .or_else(|| {
+                session
+                    .scene
+                    .entities
+                    .values()
+                    .find(|entity| entity.components.contains_key(&ComponentKind::Camera))
+                    .map(|entity| entity.id)
+            });
+        session.active_light = session
+            .scene
+            .entities
+            .values()
+            .find(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Light),
+                    Some(Component::Light(light)) if light.light_type == LightType::Directional
+                )
+            })
+            .map(|entity| entity.id);
+        log::info!(
+            "instance cache built: {} entities, {} cells",
+            session.instance_cache.len(),
+            session.mesh_grid.len()
+        );
         for entity in session.scene.entities.values() {
             let Some(Component::Physics(physics)) = entity.components.get(&ComponentKind::Physics)
             else {
@@ -353,12 +531,18 @@ impl RuntimeSession {
     fn request_redraw(&mut self) {
         let now = Instant::now();
         if !self.frame_interval.is_zero() {
-            let elapsed = now.duration_since(self.last_frame_request);
-            if let Some(remaining) = self.frame_interval.checked_sub(elapsed) {
-                std::thread::sleep(remaining);
+            // Maintain a fixed cadence. Sleeping for a whole interval after the work has already
+            // been done pushed the real frame period past the requested frame rate.
+            let deadline = self.last_frame_request + self.frame_interval;
+            if deadline > now {
+                std::thread::sleep(deadline - now);
+                self.last_frame_request = deadline;
+            } else {
+                self.last_frame_request = now;
             }
+        } else {
+            self.last_frame_request = now;
         }
-        self.last_frame_request = Instant::now();
         self.window.request_redraw();
     }
 
@@ -563,10 +747,22 @@ impl RuntimeSession {
             });
             self.load_asset_meshes();
             self.load_authored_textures();
+            let cull_start = Instant::now();
             let instances = self.render_instances(&camera);
-            let mut context = SceneRenderContext::from_scene(&self.scene, false);
-            context.shadows_enabled = self.render.shadows_enabled;
-            self.renderer.render(
+            self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
+            // The camera and directional light were resolved at load time; re-scanning the scene
+            // every frame was a measurable cost in the 114k-entity forest.
+            let context = SceneRenderContext {
+                environment: self.scene.effective_environment(),
+                directional_light: self
+                    .active_light
+                    .and_then(|id| directional_light_from_entity(&self.scene, id)),
+                show_grid: false,
+                shadows_enabled: self.render.shadows_enabled,
+                legacy_background: self.scene.environment.is_none(),
+            };
+            let scene_start = Instant::now();
+            let metrics = self.renderer.render(
                 &mut pass,
                 &self.gpu.device,
                 &self.gpu.queue,
@@ -574,8 +770,11 @@ impl RuntimeSession {
                 self.surface_config.width as f32 / self.surface_config.height as f32,
                 &instances,
                 &context,
-            )
+            );
+            self.scene_submit_ms = scene_start.elapsed().as_secs_f32() * 1_000.0;
+            metrics
         };
+        let post_start = Instant::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-runtime-post"),
@@ -608,8 +807,10 @@ impl RuntimeSession {
             );
             self.post.render(&mut pass, target);
         }
+        self.post_ms = post_start.elapsed().as_secs_f32() * 1_000.0;
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
+        self.frame_cpu_ms = now.elapsed().as_secs_f32() * 1_000.0;
 
         self.report_frames += 1;
         self.report_metrics = metrics;
@@ -622,6 +823,19 @@ impl RuntimeSession {
                 self.report_metrics.shadow_draw_calls,
                 self.report_metrics.triangles,
                 self.report_metrics.instances
+            );
+            log::info!(
+                "runtime cpu: {:.2} ms total, {:.2} ms cull, {:.2} ms scene submit, {:.2} ms post",
+                self.frame_cpu_ms,
+                self.cull_ms,
+                self.scene_submit_ms,
+                self.post_ms
+            );
+            log::info!(
+                "runtime gpu resources: {} unique meshes, {} unique textures, {:.1} MiB texture VRAM",
+                self.renderer.unique_mesh_count(),
+                self.renderer.unique_texture_count(),
+                self.renderer.texture_vram_bytes() as f64 / (1024.0 * 1024.0)
             );
             self.report_frames = 0;
             self.last_report = now;
@@ -673,7 +887,9 @@ impl RuntimeSession {
     }
 
     fn camera(&self) -> Camera {
-        scene_camera(&self.scene).unwrap_or_default()
+        self.active_camera
+            .and_then(|id| camera_from_entity(&self.scene, id))
+            .unwrap_or_default()
     }
 
     fn load_asset_meshes(&mut self) {
@@ -681,29 +897,35 @@ impl RuntimeSession {
             return;
         }
         let root = self.project.paths().root().to_path_buf();
-        let requested = self
-            .scene
-            .entities
-            .values()
-            .filter_map(|entity| {
-                let Component::Mesh(mesh) = entity.components.get(&ComponentKind::Mesh)? else {
-                    return None;
-                };
-                let asset = mesh.asset.as_ref()?;
-                if self.loaded_assets.contains(asset) {
-                    return None;
-                }
-                let (path_part, primitive_index) = split_asset_key(asset);
-                let path = self.project.paths().resolve_existing(path_part);
-                Some((asset.clone(), entity.id, path, primitive_index))
-            })
-            .collect::<Vec<_>>();
-        for (asset, id, path, primitive_index) in requested {
+        // Group entities by asset: the forest has 114k entities but only ~8 unique GLBs. Each GLB
+        // is imported exactly once and the resulting material is applied to every user.
+        let mut users: HashMap<String, Vec<EntityId>> = HashMap::new();
+        for entity in self.scene.entities.values() {
+            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+                continue;
+            };
+            let Some(asset) = mesh.asset.as_ref() else {
+                continue;
+            };
+            if self.loaded_assets.contains(asset) {
+                continue;
+            }
+            users.entry(asset.clone()).or_default().push(entity.id);
+        }
+        for (asset, entity_ids) in users {
             self.loaded_assets.insert(asset.clone());
+            let (path_part, primitive_index) = split_asset_key(&asset);
+            let path = self.project.paths().resolve_existing(path_part);
             let result = path.map_err(anyhow::Error::from).and_then(|path| {
                 let imported = load_gltf_primitive(&path, primitive_index)?;
-                self.renderer
-                    .load_asset_mesh(&self.gpu.device, &asset, &imported.data);
+                if !self
+                    .renderer
+                    .load_asset_mesh(&self.gpu.device, &asset, &imported.data)
+                {
+                    anyhow::bail!(
+                        "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
+                    );
+                }
                 let material = imported.material;
                 let entries = [
                     ("base", material.texture, true),
@@ -755,46 +977,48 @@ impl RuntimeSession {
                         _ => {}
                     }
                 }
-                let current = self
-                    .scene
-                    .component(id, ComponentKind::Material)
-                    .ok()
-                    .and_then(|component| match component {
-                        Component::Material(material) => Some(material.clone()),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                let mut merged = current;
-                merged.base_color = material.base_color;
-                merged.metallic = material.metallic_factor;
-                merged.roughness = material.roughness_factor;
-                merged.emissive_factor = material.emissive_factor;
-                if maps.base_color.is_some() {
-                    merged.base_color_texture = maps.base_color;
-                }
-                if maps.normal.is_some() {
-                    merged.normal_texture = maps.normal;
-                }
-                if maps.metallic_roughness.is_some() {
-                    merged.metallic_roughness_texture = maps.metallic_roughness;
-                }
-                if maps.occlusion.is_some() {
-                    merged.occlusion_texture = maps.occlusion;
-                }
-                if maps.emissive.is_some() {
-                    merged.emissive_texture = maps.emissive;
-                }
-                if let Ok(Component::Material(existing)) =
-                    self.scene.component_mut(id, ComponentKind::Material)
-                {
-                    *existing = merged;
-                } else {
-                    let _ = self.scene.add_component(id, Component::Material(merged));
+                for id in &entity_ids {
+                    let current = self
+                        .scene
+                        .component(*id, ComponentKind::Material)
+                        .ok()
+                        .and_then(|component| match component {
+                            Component::Material(material) => Some(material.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    let mut merged = current;
+                    merged.base_color = material.base_color;
+                    merged.metallic = material.metallic_factor;
+                    merged.roughness = material.roughness_factor;
+                    merged.emissive_factor = material.emissive_factor;
+                    if maps.base_color.is_some() {
+                        merged.base_color_texture = maps.base_color.clone();
+                    }
+                    if maps.normal.is_some() {
+                        merged.normal_texture = maps.normal.clone();
+                    }
+                    if maps.metallic_roughness.is_some() {
+                        merged.metallic_roughness_texture = maps.metallic_roughness.clone();
+                    }
+                    if maps.occlusion.is_some() {
+                        merged.occlusion_texture = maps.occlusion.clone();
+                    }
+                    if maps.emissive.is_some() {
+                        merged.emissive_texture = maps.emissive.clone();
+                    }
+                    if let Ok(Component::Material(existing)) =
+                        self.scene.component_mut(*id, ComponentKind::Material)
+                    {
+                        *existing = merged;
+                    } else {
+                        let _ = self.scene.add_component(*id, Component::Material(merged));
+                    }
                 }
                 Ok(())
             });
             if let Err(error) = result {
-                log::warn!("Could not load mesh '{asset}' for entity {id}: {error}");
+                log::warn!("Could not load mesh '{asset}': {error}");
             }
         }
         self.mesh_assets_loaded = true;
@@ -806,6 +1030,9 @@ impl RuntimeSession {
             return;
         }
         let root = self.project.paths().root().to_path_buf();
+        // Deduplicate: every grass card references the same handful of textures, so the raw
+        // request list would contain hundreds of thousands of identical entries.
+        let mut seen: HashSet<String> = HashSet::new();
         let mut requested = Vec::new();
         for entity in self.scene.entities.values() {
             let Some(Component::Material(material)) =
@@ -826,6 +1053,7 @@ impl RuntimeSession {
             ] {
                 if let Some(path) = path.as_ref()
                     && !self.renderer.has_asset_texture(path)
+                    && seen.insert(path.clone())
                 {
                     requested.push((path.clone(), srgb, cutout));
                 }
@@ -853,139 +1081,56 @@ impl RuntimeSession {
 
     fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
+        let mut grass_cards = 0_usize;
         let center = (
             (camera.position.x / 32.0).floor() as i32,
             (camera.position.z / 32.0).floor() as i32,
         );
         const CELL_RADIUS: i32 = 5;
+        let forward = camera.target - camera.position;
         for dx in -CELL_RADIUS..=CELL_RADIUS {
             for dz in -CELL_RADIUS..=CELL_RADIUS {
                 let Some(ids) = self.mesh_grid.get(&(center.0 + dx, center.1 + dz)) else {
                     continue;
                 };
-                for id in ids {
-                    let entity = match self.scene.entity(*id) {
-                        Ok(entity) => entity,
-                        Err(_) => continue,
-                    };
-                    if !entity.visible {
-                        continue;
-                    }
-                    let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh)
+                for slot in ids {
+                    let Some(cached) = self.instance_cache.get(*slot).and_then(|c| c.as_ref())
                     else {
                         continue;
                     };
-                    if !mesh.visible {
+                    // Camera-relative culling using the mesh's real bounding sphere. Using only the
+                    // entity translation culled the 1 km terrain as soon as the player walked away
+                    // from the world origin.
+                    let to_instance = cached.center - camera.position;
+                    let distance = to_instance.length();
+                    // Grass is only drawn close to the player; the terrain texture carries the
+                    // colour at distance, avoiding heavy alpha-cutout overdraw.
+                    let max_distance = if cached.is_grass { 12.0 } else { 420.0 };
+                    if cached.is_grass && grass_cards >= 96 {
                         continue;
                     }
-                    let Ok(model) = self.scene.world_transform(entity.id) else {
-                        continue;
-                    };
-                    // Camera-relative culling using the mesh's real bounding sphere. Using only the
-                    // entity translation culled the 1 km terrain as soon as the player walked away from
-                    // the world origin.
-                    let (center, radius) = mesh
-                        .asset
-                        .as_deref()
-                        .and_then(|key| self.renderer.mesh_bounds_sphere(key))
-                        .map(|(center, radius)| {
-                            (
-                                model.transform_point3(center),
-                                radius * model.x_axis.length(),
-                            )
-                        })
-                        .unwrap_or((model.w_axis.truncate(), 1.5));
-                    let to_instance = center - camera.position;
-                    let distance = to_instance.length();
-                    let is_grass = mesh
-                        .asset
-                        .as_deref()
-                        .is_some_and(|asset| asset.contains("grass"));
-                    let max_distance = if is_grass { 45.0 } else { 420.0 };
-                    if distance > max_distance + radius
-                        || (distance > 14.0 + radius
-                            && to_instance.dot(camera.target - camera.position)
-                                < distance * 0.16 - radius)
+                    if distance > max_distance + cached.radius
+                        || (distance > 14.0 + cached.radius
+                            && to_instance.dot(forward) < distance * 0.16 - cached.radius)
                     {
                         continue;
                     }
-                    let material = match entity.components.get(&ComponentKind::Material) {
-                        Some(Component::Material(material)) => material.clone(),
-                        _ => Default::default(),
-                    };
-                    instances.push(RenderInstance {
-                        primitive: mesh.primitive,
-                        asset: mesh.asset.clone(),
-                        texture: material.base_color_texture.clone(),
-                        model,
-                        base_color: material.base_color,
-                        metallic: material.metallic,
-                        roughness: material.roughness,
-                        emissive: material.emissive[0],
-                        cast_shadow: mesh.cast_shadow,
-                        maps: MaterialTextures {
-                            base_color: material.base_color_texture.clone(),
-                            normal: material.normal_texture.clone(),
-                            metallic_roughness: material.metallic_roughness_texture.clone(),
-                            occlusion: material.occlusion_texture.clone(),
-                            emissive: material.emissive_texture.clone(),
-                            splat: material.splat_texture.clone(),
-                            layer1: material.layer1_texture.clone(),
-                            layer2: material.layer2_texture.clone(),
-                            layer3: material.layer3_texture.clone(),
-                        },
-                        emissive_factor: material.emissive_factor,
-                        splat_blend: material.splat_texture.is_some(),
-                        alpha_cutout: material.alpha_cutout,
-                        alpha_threshold: material.alpha_threshold,
-                    });
+                    if cached.is_grass {
+                        grass_cards += 1;
+                    }
+                    instances.push(cached.to_render_instance());
                 }
             }
         }
-        // Large terrain meshes are indexed at the origin; always include them regardless of grid radius.
-        for entity in self.scene.entities.values() {
-            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
-                continue;
-            };
-            if !entity.visible
-                || !mesh
-                    .asset
-                    .as_deref()
-                    .is_some_and(|asset| asset.contains("terrain"))
+        // Large terrain meshes are indexed at the origin; always include them regardless of grid
+        // radius.
+        for id in &self.terrain_entities {
+            if let Some(cached) = self
+                .instance_cache
+                .get(id.raw() as usize)
+                .and_then(|cached| cached.as_ref())
             {
-                continue;
-            }
-            if let Ok(model) = self.scene.world_transform(entity.id) {
-                let material = match entity.components.get(&ComponentKind::Material) {
-                    Some(Component::Material(material)) => material.clone(),
-                    _ => Default::default(),
-                };
-                instances.push(RenderInstance {
-                    primitive: mesh.primitive,
-                    asset: mesh.asset.clone(),
-                    texture: material.base_color_texture.clone(),
-                    model,
-                    base_color: material.base_color,
-                    metallic: material.metallic,
-                    roughness: material.roughness,
-                    emissive: material.emissive[0],
-                    cast_shadow: mesh.cast_shadow,
-                    maps: MaterialTextures {
-                        base_color: material.base_color_texture.clone(),
-                        normal: material.normal_texture.clone(),
-                        metallic_roughness: material.metallic_roughness_texture.clone(),
-                        occlusion: material.occlusion_texture.clone(),
-                        emissive: material.emissive_texture.clone(),
-                        splat: material.splat_texture.clone(),
-                        layer1: material.layer1_texture.clone(),
-                        layer2: material.layer2_texture.clone(),
-                        layer3: material.layer3_texture.clone(),
-                    },
-                    emissive_factor: material.emissive_factor,
-                    splat_blend: material.splat_texture.is_some(),
-                    alpha_cutout: material.alpha_cutout,
-                    alpha_threshold: material.alpha_threshold,
-                });
+                instances.push(cached.to_render_instance());
             }
         }
         instances
@@ -1195,10 +1340,8 @@ fn main() -> Result<()> {
         winit::event_loop::EventLoop::new().context("event loop could not be created")?;
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
 
-    let project_path = std::env::args()
-        .nth(1)
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok());
+    let project_path =
+        parse_project_argument(std::env::args().skip(1)).or_else(|| std::env::current_dir().ok());
     let mut application = RuntimeApplication::new(project_path);
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.error {
@@ -1207,10 +1350,39 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// Reads the project path from the command line. Windows splits an unquoted path containing
+/// spaces into several arguments, so the remaining tokens are rejoined.
+fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<PathBuf> {
+    let mut parts = Vec::new();
+    for argument in arguments {
+        if argument.starts_with('-') {
+            break;
+        }
+        parts.push(argument);
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(parts.join(" ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use vela_input::{AxisBinding, Binding, ButtonBinding};
+
+    #[test]
+    fn project_argument_rejoins_paths_with_spaces() {
+        let path = parse_project_argument(
+            vec![
+                "C:\\Users\\damie\\CUBES\\projects\\Nature".to_owned(),
+                "Forest".to_owned(),
+            ]
+            .into_iter(),
+        )
+        .expect("project argument");
+        assert!(path.to_string_lossy().ends_with("Nature Forest"));
+    }
 
     #[test]
     fn vsync_off_uses_wgpu_fallback_presentation_mode() {

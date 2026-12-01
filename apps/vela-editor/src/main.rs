@@ -72,14 +72,53 @@ fn show_windows_error_dialog(message: &str) {
 }
 
 fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<PathBuf> {
-    let mut arguments = arguments.peekable();
-    while let Some(argument) = arguments.next() {
+    let arguments: Vec<String> = arguments.collect();
+    let mut index = 0;
+    while index < arguments.len() {
+        let argument = &arguments[index];
         if argument == "--project" || argument == "-p" {
-            return arguments.next().map(PathBuf::from);
+            // Windows splits unquoted paths with spaces into several argv entries. Rejoin all
+            // following non-flag tokens so "Nature Forest" still opens reliably.
+            let mut parts = Vec::new();
+            index += 1;
+            while index < arguments.len() && !arguments[index].starts_with("--") {
+                parts.push(arguments[index].clone());
+                index += 1;
+            }
+            if parts.is_empty() {
+                return None;
+            }
+            return Some(PathBuf::from(parts.join(" ")));
         }
         if let Some(path) = argument.strip_prefix("--project=") {
             return Some(PathBuf::from(path));
         }
+        index += 1;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_argument_joins_paths_with_spaces() {
+        let args = vec![
+            "--project".to_owned(),
+            "C:\\Users\\damie\\CUBES\\projects\\Nature".to_owned(),
+            "Forest".to_owned(),
+            "--play".to_owned(),
+        ];
+        let path = parse_project_argument(args.into_iter()).expect("project argument");
+        assert!(path.to_string_lossy().ends_with("Nature Forest"));
+    }
+
+    #[test]
+    fn project_argument_accepts_equals_form() {
+        let path =
+            parse_project_argument(vec!["--project=C:\\Projects\\My Game".to_owned()].into_iter())
+                .expect("project argument");
+        assert_eq!(path.to_string_lossy(), "C:\\Projects\\My Game");
+    }
 }

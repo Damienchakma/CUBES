@@ -13,6 +13,7 @@ struct Globals {
     environment_params: vec4<f32>,
     render_params: vec4<f32>,
     fog_color: vec4<f32>,
+    time_seconds: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -143,3 +144,4 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let gamma = pow(mapped, vec3<f32>(1.0 / 2.2));
     return vec4<f32>(gamma, 1.0);
 }
+

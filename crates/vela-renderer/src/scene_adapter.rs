@@ -1,5 +1,6 @@
 use crate::camera::{Camera, CameraProjection};
 use glam::Vec3;
+use vela_core::EntityId;
 use vela_scene::{
     CameraControllerMode, Component, ComponentKind, LightType, Projection, Scene, WorldEnvironment,
 };
@@ -55,25 +56,8 @@ pub fn scene_camera(scene: &Scene) -> Option<Camera> {
         let Some(Component::Camera(camera)) = entity.components.get(&ComponentKind::Camera) else {
             continue;
         };
-        let Ok(world) = scene.world_transform(entity.id) else {
+        let Some(result) = camera_from_entity(scene, entity.id) else {
             continue;
-        };
-        let (_, rotation, translation) = world.to_scale_rotation_translation();
-        let forward = rotation * Vec3::NEG_Z;
-        let projection = match camera.projection {
-            Projection::Perspective => CameraProjection::Perspective {
-                vertical_fov_degrees: camera.vertical_fov_degrees,
-            },
-            Projection::Orthographic => CameraProjection::Orthographic {
-                vertical_size: 10.0,
-            },
-        };
-        let result = Camera {
-            position: translation,
-            target: translation + forward,
-            projection,
-            near: camera.near,
-            far: camera.far,
         };
         if camera.controller == CameraControllerMode::FirstPerson {
             return Some(result);
@@ -81,6 +65,33 @@ pub fn scene_camera(scene: &Scene) -> Option<Camera> {
         fallback.get_or_insert(result);
     }
     fallback
+}
+
+/// Builds the camera for one entity. Large scenes cache the entity id so the camera does not
+/// require a full scene scan every frame.
+pub fn camera_from_entity(scene: &Scene, id: EntityId) -> Option<Camera> {
+    let entity = scene.entity(id).ok()?;
+    let Some(Component::Camera(camera)) = entity.components.get(&ComponentKind::Camera) else {
+        return None;
+    };
+    let world = scene.world_transform(id).ok()?;
+    let (_, rotation, translation) = world.to_scale_rotation_translation();
+    let forward = rotation * Vec3::NEG_Z;
+    let projection = match camera.projection {
+        Projection::Perspective => CameraProjection::Perspective {
+            vertical_fov_degrees: camera.vertical_fov_degrees,
+        },
+        Projection::Orthographic => CameraProjection::Orthographic {
+            vertical_size: 10.0,
+        },
+    };
+    Some(Camera {
+        position: translation,
+        target: translation + forward,
+        projection,
+        near: camera.near,
+        far: camera.far,
+    })
 }
 
 /// Extracts the first real directional light. Point and spot lights are not misrepresented as
@@ -93,22 +104,34 @@ pub fn scene_directional_light(scene: &Scene) -> Option<DirectionalLight> {
         if light.light_type != LightType::Directional {
             continue;
         }
-        let Ok(world) = scene.world_transform(entity.id) else {
-            continue;
-        };
-        let (_, rotation, _) = world.to_scale_rotation_translation();
-        let direction = rotation * Vec3::NEG_Z;
-        if direction == Vec3::ZERO {
-            continue;
+        if let Some(light) = directional_light_from_entity(scene, entity.id) {
+            return Some(light);
         }
-        return Some(DirectionalLight {
-            direction,
-            color: light.color,
-            intensity: light.intensity,
-            cast_shadow: light.cast_shadow,
-        });
     }
     None
+}
+
+/// Builds the directional light for one entity. Cached ids avoid a full scene scan per frame.
+pub fn directional_light_from_entity(scene: &Scene, id: EntityId) -> Option<DirectionalLight> {
+    let entity = scene.entity(id).ok()?;
+    let Some(Component::Light(light)) = entity.components.get(&ComponentKind::Light) else {
+        return None;
+    };
+    if light.light_type != LightType::Directional {
+        return None;
+    }
+    let world = scene.world_transform(id).ok()?;
+    let (_, rotation, _) = world.to_scale_rotation_translation();
+    let direction = rotation * Vec3::NEG_Z;
+    if direction == Vec3::ZERO {
+        return None;
+    }
+    Some(DirectionalLight {
+        direction,
+        color: light.color,
+        intensity: light.intensity,
+        cast_shadow: light.cast_shadow,
+    })
 }
 
 #[cfg(test)]

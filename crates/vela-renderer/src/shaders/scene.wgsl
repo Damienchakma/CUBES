@@ -13,6 +13,7 @@ struct Globals {
     environment_params: vec4<f32>,
     render_params: vec4<f32>,
     fog_color: vec4<f32>,
+    time_seconds: vec4<f32>,
 };
 
 struct VertexInput {
@@ -27,6 +28,7 @@ struct VertexInput {
     @location(8) material: vec4<f32>,
     @location(9) emissive_factor: vec4<f32>,
     @location(10) splat_mode: f32,
+    @location(11) water_mode: f32,
 };
 
 struct VertexOutput {
@@ -38,6 +40,7 @@ struct VertexOutput {
     @location(4) material: vec4<f32>,
     @location(5) emissive_factor: vec4<f32>,
     @location(6) splat_mode: f32,
+    @location(7) water_mode: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -72,6 +75,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     output.material = input.material;
     output.emissive_factor = input.emissive_factor;
     output.splat_mode = input.splat_mode;
+    output.water_mode = input.water_mode;
     return output;
 }
 
@@ -233,10 +237,33 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let fog_amount = 1.0 - exp(-max(globals.environment_params.w, 0.0) * distance_to_camera);
     mapped = mix(mapped, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
 
+    var alpha = input.base_color.a * texel.a;
+    if (input.water_mode > 0.5) {
+        // Animated normal from two traveling sine waves; no normal texture needed.
+        let t = globals.time_seconds.x;
+        let wave_a = sin(input.world_position.x * 0.45 + t * 1.1) * 0.5
+            + sin(input.world_position.z * 0.31 - t * 0.8) * 0.5;
+        let wave_b = cos(input.world_position.z * 0.42 + t * 0.9) * 0.5
+            + sin(input.world_position.x * 0.27 + t * 0.6) * 0.5;
+        let water_normal = normalize(vec3<f32>(wave_a * 0.28, 1.0, wave_b * 0.28));
+        let view_dir = normalize(globals.camera_position.xyz - input.world_position);
+        let fresnel = pow(1.0 - max(dot(water_normal, view_dir), 0.0), 4.0);
+        // Environment reflection approximation: sky colour tinted by the horizon.
+        let reflection = mix(globals.sky_top_color.rgb, globals.sky_horizon_color.rgb, 0.55);
+        // Depth approximation: shallow edges brighten toward the reflected colour.
+        let depth_tint = mix(base_color * 0.55, base_color, clamp(fresnel * 0.4 + 0.25, 0.0, 1.0));
+        var water_color = mix(depth_tint, reflection, clamp(fresnel * 0.75 + 0.12, 0.0, 0.9));
+        let sun_dir = normalize(-globals.light_direction.xyz);
+        let spec = pow(max(dot(reflect(-sun_dir, water_normal), view_dir), 0.0), 96.0);
+        water_color += globals.light_color.rgb * spec * 1.4;
+        mapped = mix(mapped * 0.25, water_color, 0.85);
+        alpha = 0.82;
+    }
+
     let tone_mapped = apply_tone_mapping(mapped);
     if (globals.render_params.x < -0.5) {
-        return vec4<f32>(tone_mapped, input.base_color.a * texel.a);
+        return vec4<f32>(tone_mapped, alpha);
     }
     let gamma = pow(max(tone_mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
-    return vec4<f32>(gamma, input.base_color.a * texel.a);
+    return vec4<f32>(gamma, alpha);
 }

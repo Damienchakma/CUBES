@@ -10,7 +10,7 @@ use egui::{
     Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use vela_core::{
@@ -368,12 +368,22 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                 }
                 design::separator(ui);
 
-                let rows = hierarchy_rows(state);
+                let (rows, total) = hierarchy_rows(state);
                 if rows.is_empty() {
                     design::empty_state(ui, "No nodes found", "Add a node or clear the filter.");
                 }
                 for row in rows {
                     hierarchy_row(ui, state, &row);
+                }
+                if total > HIERARCHY_VISIBLE_ROWS {
+                    ui.label(
+                        RichText::new(format!(
+                            "Showing {} of {total} nodes — use the filter to narrow the list",
+                            HIERARCHY_VISIBLE_ROWS
+                        ))
+                        .weak()
+                        .small(),
+                    );
                 }
             });
 
@@ -400,65 +410,94 @@ struct HierarchyRow {
     has_children: bool,
 }
 
-fn hierarchy_rows(state: &EditorState) -> Vec<HierarchyRow> {
+/// Maximum rows drawn in one frame; large imported scenes must not lock the UI.
+const HIERARCHY_VISIBLE_ROWS: usize = 200;
+
+fn hierarchy_rows(state: &EditorState) -> (Vec<HierarchyRow>, usize) {
     let query = state.hierarchy_search.trim().to_ascii_lowercase();
+    // Build a child index in one pass instead of scanning all entities for every node.
+    let mut children: HashMap<Option<vela_core::EntityId>, Vec<&vela_scene::EntityRecord>> =
+        HashMap::new();
+    for entity in state.scene.entities.values() {
+        children.entry(entity.parent).or_default().push(entity);
+    }
     let mut keep = BTreeSet::new();
-    mark_matching_branches(&state.scene, None, &query, &mut keep);
+    if !query.is_empty() {
+        mark_matching_branches(&children, None, &query, &mut keep);
+    }
     let mut rows = Vec::new();
-    collect_hierarchy(&state.scene, None, 0, &keep, &mut rows);
-    rows
+    let mut total = 0;
+    collect_hierarchy(
+        &children,
+        &state.expanded_entities,
+        None,
+        0,
+        &keep,
+        &mut rows,
+        &mut total,
+    );
+    (rows, total)
 }
 
 /// Keeps matching nodes and their ancestors, so filtering never shows orphaned rows.
 fn mark_matching_branches(
-    scene: &vela_scene::Scene,
+    children: &HashMap<Option<vela_core::EntityId>, Vec<&vela_scene::EntityRecord>>,
     parent: Option<vela_core::EntityId>,
     query: &str,
     keep: &mut BTreeSet<vela_core::EntityId>,
 ) -> bool {
     let mut any = false;
-    for entity in scene
-        .entities
-        .values()
-        .filter(|entity| entity.parent == parent)
-    {
-        let children_match = mark_matching_branches(scene, Some(entity.id), query, keep);
-        let matches =
-            query.is_empty() || children_match || entity.name.to_ascii_lowercase().contains(query);
-        if matches {
-            keep.insert(entity.id);
-            any = true;
+    if let Some(entities) = children.get(&parent) {
+        for entity in entities {
+            let children_match = mark_matching_branches(children, Some(entity.id), query, keep);
+            let matches = children_match || entity.name.to_ascii_lowercase().contains(query);
+            if matches {
+                keep.insert(entity.id);
+                any = true;
+            }
         }
     }
     any
 }
 
 fn collect_hierarchy(
-    scene: &vela_scene::Scene,
+    children: &HashMap<Option<vela_core::EntityId>, Vec<&vela_scene::EntityRecord>>,
+    expanded: &BTreeSet<vela_core::EntityId>,
     parent: Option<vela_core::EntityId>,
     depth: usize,
     keep: &BTreeSet<vela_core::EntityId>,
     output: &mut Vec<HierarchyRow>,
+    total: &mut usize,
 ) {
-    for entity in scene
-        .entities
-        .values()
-        .filter(|entity| entity.parent == parent)
-    {
-        if keep.contains(&entity.id) {
+    let Some(entities) = children.get(&parent) else {
+        return;
+    };
+    for entity in entities {
+        if !keep.is_empty() && !keep.contains(&entity.id) {
+            continue;
+        }
+        *total += 1;
+        if output.len() < HIERARCHY_VISIBLE_ROWS {
             output.push(HierarchyRow {
                 id: entity.id,
                 name: entity.name.clone(),
                 depth,
                 visible: entity.visible,
                 locked: entity.locked,
-                has_children: scene
-                    .entities
-                    .values()
-                    .any(|candidate| candidate.parent == Some(entity.id)),
+                has_children: children.contains_key(&Some(entity.id)),
             });
         }
-        collect_hierarchy(scene, Some(entity.id), depth + 1, keep, output);
+        if expanded.contains(&entity.id) {
+            collect_hierarchy(
+                children,
+                expanded,
+                Some(entity.id),
+                depth + 1,
+                keep,
+                output,
+                total,
+            );
+        }
     }
 }
 
@@ -525,6 +564,7 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
         if response.clicked() {
             let modifiers = ui.input(|input| input.modifiers);
             let ordered: Vec<vela_core::EntityId> = hierarchy_rows(state)
+                .0
                 .into_iter()
                 .map(|candidate| candidate.id)
                 .collect();

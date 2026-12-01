@@ -283,6 +283,9 @@ pub enum LogLevel {
     Error,
 }
 
+/// Eye height above the terrain for the first-person player.
+const FIRST_PERSON_EYE_HEIGHT: f32 = 1.72_f32;
+
 /// Play-mode character state, driven by editor input and the terrain heightmap.
 #[derive(Clone, Debug)]
 pub struct PlayDemo {
@@ -1369,39 +1372,18 @@ impl EditorState {
             .scene
             .world_transform(camera_id)
             .unwrap_or(Mat4::IDENTITY);
-        let (_, rotation, position) = camera_transform.to_scale_rotation_translation();
-        let forward = rotation * Vec3::NEG_Z;
-        let ground = self
-            .ground_height(position.x + forward.x * 4.0, position.z + forward.z * 4.0)
-            .unwrap_or(0.0);
-
-        let player_id = self.scene.create_entity("Player".to_owned());
-        let player_position = Vec3::new(
-            position.x + forward.x * 4.0,
-            ground + 1.1,
-            position.z + forward.z * 4.0,
-        );
-        let _ = self.scene.add_component(
-            player_id,
-            Component::Transform(Transform {
-                translation: player_position,
-                rotation: Quat::IDENTITY,
-                scale: Vec3::splat(0.55),
-            }),
-        );
-        let _ = self
+        let (_, _, position) = camera_transform.to_scale_rotation_translation();
+        let ground = self.ground_height(position.x, position.z).unwrap_or(0.0);
+        let feet = Vec3::new(position.x, ground, position.z);
+        // First-person: the camera entity is the player, with no visible body mesh.
+        if let Ok(Component::Transform(transform)) = self
             .scene
-            .add_component(player_id, Component::Mesh(MeshComponent::default()));
-        let _ = self.scene.add_component(
-            player_id,
-            Component::Material(MaterialComponent {
-                base_color: [0.95, 0.45, 0.18, 1.0],
-                ..MaterialComponent::default()
-            }),
-        );
-
-        let yaw = forward.x.atan2(forward.z);
-        self.play_demo = Some(PlayDemo::new(player_id, camera_id, yaw));
+            .component_mut(camera_id, ComponentKind::Transform)
+        {
+            transform.translation = feet + Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
+        }
+        let yaw = 0.0_f32;
+        self.play_demo = Some(PlayDemo::new(camera_id, camera_id, yaw));
         self.dirty = false;
     }
 
@@ -1420,7 +1402,7 @@ impl EditorState {
         };
         let mut demo = demo;
         demo.yaw += look_delta.x;
-        demo.pitch = (demo.pitch + look_delta.y).clamp(-0.6, 0.8);
+        demo.pitch = (demo.pitch + look_delta.y).clamp(-1.45, 1.45);
 
         let Ok(player_transform) = self
             .scene
@@ -1432,60 +1414,59 @@ impl EditorState {
         let Component::Transform(player_transform) = player_transform else {
             return;
         };
-        let mut position = player_transform.translation;
+        // Stored camera translation is eye position; derive feet for terrain collision.
+        let mut feet = player_transform.translation - Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
         let move_dir = Vec3::new(demo.yaw.sin(), 0.0, -demo.yaw.cos()) * forward_input
             + Vec3::new(demo.yaw.cos(), 0.0, demo.yaw.sin()) * right_input;
-        let target_velocity = move_dir * if sprint { 8.0 } else { 5.0 };
-        let acceleration = 14.0 * delta;
-        demo.velocity.x += (target_velocity.x - demo.velocity.x)
-            .min(acceleration)
-            .max(-acceleration);
-        demo.velocity.z += (target_velocity.z - demo.velocity.z)
-            .min(acceleration)
-            .max(-acceleration);
-        if jump && demo.grounded {
-            demo.velocity.y = 7.0;
-            demo.grounded = false;
+        let speed = if sprint { 9.0 } else { 5.2 };
+        let target_horizontal = move_dir * speed;
+        // Exponential acceleration and braking; airborne control is weaker.
+        let responsiveness = if demo.grounded { 12.0 } else { 2.5 };
+        let blend = 1.0 - (-responsiveness * delta).exp();
+        demo.velocity.x += (target_horizontal.x - demo.velocity.x) * blend;
+        demo.velocity.z += (target_horizontal.z - demo.velocity.z) * blend;
+        if move_dir.length_squared() < 0.01 && demo.grounded {
+            // Gentle friction ensures the player actually stops.
+            let damping = (-9.0 * delta).exp();
+            demo.velocity.x *= damping;
+            demo.velocity.z *= damping;
         }
-        demo.velocity.y -= 18.0 * delta;
-        position += demo.velocity * delta;
+        feet += Vec3::new(demo.velocity.x, 0.0, demo.velocity.z) * delta;
 
-        if let Some(ground) = self.ground_height(position.x, position.z) {
-            let minimum = ground + 1.1;
-            if position.y <= minimum {
-                position.y = minimum;
-                demo.velocity.y = 0.0;
-                demo.grounded = true;
-            } else {
+        if let Some(ground) = self.ground_height(feet.x, feet.z) {
+            if jump && demo.grounded {
+                demo.velocity.y = 7.2;
                 demo.grounded = false;
             }
-        }
-        if let Some(id) = self.play_demo.as_ref().map(|demo| demo.player)
-            && let Ok(Component::Transform(transform)) =
-                self.scene.component_mut(id, ComponentKind::Transform)
-        {
-            transform.translation = position;
-            transform.rotation = Quat::from_rotation_y(demo.yaw);
+            // Follow slopes with a damped spring instead of snapping the camera.
+            if demo.grounded {
+                let eye_delta = ground - feet.y;
+                demo.velocity.y += eye_delta * 18.0 * delta;
+                demo.velocity.y *= (-10.0 * delta).exp();
+            }
+            demo.velocity.y -= 18.0 * delta;
+            feet.y += demo.velocity.y * delta;
+            if feet.y <= ground {
+                feet.y = ground;
+                demo.velocity.y = 0.0;
+                demo.grounded = true;
+            } else if demo.velocity.y > 0.35 {
+                demo.grounded = false;
+            }
+        } else {
+            demo.velocity.y -= 18.0 * delta;
+            feet.y += demo.velocity.y * delta;
+            demo.grounded = false;
         }
 
-        let pitch = demo.pitch;
-        let yaw = demo.yaw;
-        let offset = Vec3::new(
-            -yaw.sin() * pitch.cos() * 6.0,
-            2.2 + pitch.sin() * 5.0,
-            yaw.cos() * pitch.cos() * 6.0,
-        );
-        let camera_position = position + offset;
-        let target = position + Vec3::Y * 1.2;
-        let direction = (target - camera_position).normalize_or_zero();
-        let yaw = direction.x.atan2(direction.z);
-        let pitch = direction.y.clamp(-1.0, 1.0).asin();
-        let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+        // First-person camera is the player: no follow offset, no visible body.
+        let eye = feet + Vec3::Y * FIRST_PERSON_EYE_HEIGHT;
+        let rotation = Quat::from_rotation_y(-demo.yaw) * Quat::from_rotation_x(demo.pitch);
         if let Ok(Component::Transform(transform)) = self
             .scene
             .component_mut(demo.camera, ComponentKind::Transform)
         {
-            transform.translation = camera_position;
+            transform.translation = eye;
             transform.rotation = rotation;
         }
         self.play_demo = Some(demo);
@@ -2964,7 +2945,8 @@ mod tests {
         state.terrain_heights = Some((2, 2, vec![819, 819, 819, 819]));
         let before = state.scene.entities.len();
         state.set_play_mode(PlayMode::Playing);
-        assert_eq!(state.scene.entities.len(), before + 1);
+        // First-person has no visible proxy entity; the camera itself is the player.
+        assert_eq!(state.scene.entities.len(), before);
         let demo = state.play_demo.clone().expect("play demo");
         let start = state
             .scene
@@ -2972,7 +2954,7 @@ mod tests {
             .unwrap()
             .w_axis
             .truncate();
-        assert!(start.y >= 1.0);
+        assert!(start.y >= 1.5, "first-person eye height must be applied");
         for _ in 0..120 {
             state.step_play_demo(1.0 / 60.0, 1.0, 0.0, false, false, Vec3::ZERO);
         }
@@ -2982,8 +2964,17 @@ mod tests {
             .unwrap()
             .w_axis
             .truncate();
-        assert!(end.y >= 1.0, "player must not fall through terrain");
+        assert!(end.y >= 1.5, "player must not fall through terrain");
         assert!((end - start).length() > 1.0, "player must move with WASD");
+        // Jump rises, then gravity brings the eye height back to the ground level.
+        state.step_play_demo(1.0 / 60.0, 0.0, 0.0, false, true, Vec3::ZERO);
+        let jumped = state.scene.world_transform(demo.player).unwrap().w_axis.y;
+        assert!(jumped > end.y);
+        for _ in 0..180 {
+            state.step_play_demo(1.0 / 60.0, 0.0, 0.0, false, false, Vec3::ZERO);
+        }
+        let landed = state.scene.world_transform(demo.player).unwrap().w_axis.y;
+        assert!(landed < jumped);
         state.set_play_mode(PlayMode::Editing);
         assert!(state.play_demo.is_none());
         assert_eq!(state.scene.entities.len(), before);

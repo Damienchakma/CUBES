@@ -164,6 +164,9 @@ pub struct MaterialComponent {
     pub emissive_texture: Option<String>,
     #[serde(default)]
     pub emissive_factor: [f32; 3],
+    /// Render as animated water with Fresnel reflections and depth-based colour.
+    #[serde(default)]
+    pub water: bool,
     /// Discard fragments with low alpha — used by foliage billboards and grass cards.
     #[serde(default)]
     pub alpha_cutout: bool,
@@ -194,6 +197,7 @@ impl Default for MaterialComponent {
             occlusion_texture: None,
             emissive_texture: None,
             emissive_factor: [0.0; 3],
+            water: false,
             alpha_cutout: false,
             alpha_threshold: default_alpha_threshold(),
             splat_texture: None,
