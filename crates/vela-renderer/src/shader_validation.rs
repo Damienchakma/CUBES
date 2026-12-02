@@ -7,17 +7,25 @@
 
 /// Every shader the renderer loads, with the name used in the failure message.
 ///
-/// The wind is a shared include: the scene pass and the shadow pass have to move the
-/// vegetation the same way, so the file is prepended to both of them.
+/// The wind and the sky are shared includes: the scene pass and the shadow pass have to
+/// move the vegetation the same way, and the water has to reflect the same sky as the
+/// background pass draws.
 const SHADERS: &[(&str, &str)] = &[
     (
         "scene.wgsl",
         concat!(
             include_str!("shaders/wind.wgsl"),
+            include_str!("shaders/sky.wgsl"),
             include_str!("shaders/scene.wgsl")
         ),
     ),
-    ("environment.wgsl", include_str!("shaders/environment.wgsl")),
+    (
+        "environment.wgsl",
+        concat!(
+            include_str!("shaders/sky.wgsl"),
+            include_str!("shaders/environment.wgsl")
+        ),
+    ),
     (
         "shadow.wgsl",
         concat!(
@@ -85,4 +93,29 @@ fn the_vegetation_moves_with_the_wind_in_both_passes() {
             "the {name} pass does not read the wind of the instance"
         );
     }
+}
+
+#[test]
+fn the_water_reflects_the_same_sky_as_the_background() {
+    // The sky is a shared include: if the water used its own copy of the sky, the
+    // reflection would not match the sky behind the pond.
+    let sky = include_str!("shaders/sky.wgsl");
+    let scene = include_str!("shaders/scene.wgsl");
+    let environment = include_str!("shaders/environment.wgsl");
+    assert!(
+        sky.contains("fn sky_color("),
+        "the shared sky function is missing"
+    );
+    assert!(
+        sky.contains("fn atmosphere_sky("),
+        "the atmosphere sky is missing"
+    );
+    assert!(
+        scene.contains("sky_color(direction)"),
+        "the water does not reflect the shared sky"
+    );
+    assert!(
+        environment.contains("sky_color(ray)"),
+        "the background pass does not draw the shared sky"
+    );
 }

@@ -43,6 +43,7 @@ pub enum CommandId {
     SelectProfilerTab,
     SelectAnimationTab,
     SelectScriptTab,
+    SelectDebuggerTab,
     InspectorObject,
     InspectorWorld,
     PlayStart,
@@ -94,6 +95,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::SelectProfilerTab,
     CommandId::SelectAnimationTab,
     CommandId::SelectScriptTab,
+    CommandId::SelectDebuggerTab,
     CommandId::InspectorObject,
     CommandId::InspectorWorld,
     CommandId::PlayStart,
@@ -145,6 +147,7 @@ impl CommandId {
             Self::SelectProfilerTab => "view.select_profiler_tab",
             Self::SelectAnimationTab => "view.select_animation_tab",
             Self::SelectScriptTab => "view.select_script_tab",
+            Self::SelectDebuggerTab => "view.select_debugger_tab",
             Self::InspectorObject => "inspector.select_object_tab",
             Self::InspectorWorld => "inspector.select_world_tab",
             Self::PlayStart => "play.start",
@@ -555,6 +558,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         is_enabled: editing_enabled,
     },
     CommandSpec {
+        id: CommandId::SelectDebuggerTab,
+        title: "Select Debugger Tab",
+        category: CommandCategory::View,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: editing_enabled,
+    },
+    CommandSpec {
         id: CommandId::InspectorObject,
         title: "Select Object Inspector Tab",
         category: CommandCategory::Inspector,
@@ -881,6 +892,10 @@ pub fn execute(
             state.set_bottom_tab(BottomDockTab::Script);
             CommandOutcome::Executed
         }
+        CommandId::SelectDebuggerTab => {
+            state.set_bottom_tab(BottomDockTab::Debugger);
+            CommandOutcome::Executed
+        }
         CommandId::InspectorObject => {
             state.set_inspector_tab(InspectorDockTab::Object);
             CommandOutcome::Executed
@@ -1135,6 +1150,7 @@ mod tests {
             "view.select_profiler_tab",
             "view.select_animation_tab",
             "view.select_script_tab",
+            "view.select_debugger_tab",
             "inspector.select_object_tab",
             "inspector.select_world_tab",
             "play.start",

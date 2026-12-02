@@ -2,7 +2,7 @@ use crate::commands::{self, CommandId, CommandOutcome, CommandRequest};
 use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
 use crate::properties;
 use crate::state::{
-    EditorModal, EditorState, GizmoAxis, GizmoDrag, LogLevel, PlayMode, SettingsTab,
+    EditorModal, EditorState, GizmoAxis, GizmoDrag, LogEntry, LogLevel, PlayMode, SettingsTab,
     TransformSnapshot, TransformTool,
 };
 use egui::{
@@ -1341,7 +1341,12 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         egui::ComboBox::from_id_salt("world-sky-mode")
             .selected_text(format!("{:?}", environment.sky.mode))
             .show_ui(ui, |ui| {
-                for mode in [SkyMode::Solid, SkyMode::Gradient, SkyMode::Procedural] {
+                for mode in [
+                    SkyMode::Solid,
+                    SkyMode::Gradient,
+                    SkyMode::Procedural,
+                    SkyMode::Atmosphere,
+                ] {
                     if ui
                         .selectable_label(environment.sky.mode == mode, format!("{mode:?}"))
                         .clicked()
@@ -1358,7 +1363,7 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
             continuous_changed |= changed;
             gesture_started |= started;
             gesture_stopped |= stopped;
-        } else {
+        } else if environment.sky.mode != SkyMode::Atmosphere {
             let (changed, started, stopped) =
                 color_editor(ui, "Zenith", &mut environment.sky.top_color);
             continuous_changed |= changed;
@@ -1374,6 +1379,42 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
             continuous_changed |= changed;
             gesture_started |= started;
             gesture_stopped |= stopped;
+        } else {
+            // The atmosphere sky computes its own colours from the direction of the sun.
+            // The ground colour is the only one that is still authored.
+            let (changed, started, stopped) =
+                color_editor(ui, "Ground", &mut environment.sky.bottom_color);
+            continuous_changed |= changed;
+            gesture_started |= started;
+            gesture_stopped |= stopped;
+            design::labelled_field(ui, "Cloud coverage", |ui| {
+                ui.add(
+                    egui::Slider::new(&mut environment.sky.cloud_coverage, 0.0..=1.0)
+                        .show_value(true),
+                )
+            });
+            ui.label(
+                RichText::new("How much of the sky is covered by clouds.")
+                    .weak()
+                    .small(),
+            );
+            design::labelled_field(ui, "Scattering", |ui| {
+                ui.add(
+                    egui::Slider::new(&mut environment.sky.atmosphere_strength, 0.0..=40.0)
+                        .show_value(true),
+                )
+            });
+            ui.label(
+                RichText::new("The strength of the scattering of the air.")
+                    .weak()
+                    .small(),
+            );
+            design::labelled_field(ui, "Cloud brightness", |ui| {
+                ui.add(
+                    egui::Slider::new(&mut environment.sky.cloud_brightness, 0.0..=2.0)
+                        .show_value(true),
+                )
+            });
         }
 
         let response = ui.add(
@@ -1438,6 +1479,30 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         gesture_stopped |= stopped;
         let response =
             ui.add(egui::Slider::new(&mut environment.fog_density, 0.0..=0.1).show_value(true));
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+        let response = ui.add(
+            egui::Slider::new(&mut environment.fog_sky_blend, 0.0..=1.0)
+                .suffix(" sky")
+                .show_value(true),
+        );
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+        let response = ui.add(
+            egui::Slider::new(&mut environment.fog_height_falloff, 0.0..=0.2)
+                .suffix(" /m")
+                .show_value(true),
+        );
+        continuous_changed |= response.changed();
+        gesture_started |= response.drag_started();
+        gesture_stopped |= response.drag_stopped();
+        let response = ui.add(
+            egui::Slider::new(&mut environment.fog_base_height, -20.0..=200.0)
+                .suffix(" m")
+                .show_value(true),
+        );
         continuous_changed |= response.changed();
         gesture_started |= response.drag_started();
         gesture_stopped |= response.drag_stopped();
@@ -1568,6 +1633,17 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                if design::tab_button(
+                    ui,
+                    "Debugger",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Debugger,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectDebuggerTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
             });
             design::separator(ui);
             match state.preferences.layout.bottom_tab {
@@ -1576,6 +1652,7 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                 BottomDockTab::Profiler => profiler(ui, state),
                 BottomDockTab::Animation => animation_timeline(ui, state),
                 BottomDockTab::Script => script_editor(ui, state),
+                BottomDockTab::Debugger => debugger_panel(ui, state),
             }
         });
     let height = response.response.rect.height();
@@ -1825,6 +1902,136 @@ fn console(ui: &mut Ui, state: &mut EditorState) {
 
 fn yes_no(value: bool) -> &'static str {
     if value { "supported" } else { "unavailable" }
+}
+
+/// The debugger dock: the problems of the open script, the errors it raised when it
+/// was run, and the errors of the editor itself.
+fn debugger_panel(ui: &mut Ui, state: &mut EditorState) {
+    let script_errors = state.script_runtime_errors.len();
+    let script_problems = state.script_diagnostics.len();
+    let console_errors = state
+        .logs
+        .iter()
+        .filter(|entry| matches!(entry.level, LogLevel::Error))
+        .count();
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Script").strong());
+        ui.label(
+            RichText::new(format!("{script_errors} runtime error(s)"))
+                .color(if script_errors == 0 { SUCCESS } else { ERROR })
+                .small(),
+        );
+        ui.label(
+            RichText::new(format!("{script_problems} problem(s)"))
+                .color(if script_problems == 0 {
+                    SUCCESS
+                } else {
+                    WARNING
+                })
+                .small(),
+        );
+        ui.label(
+            RichText::new(format!("{console_errors} editor error(s)"))
+                .color(if console_errors == 0 { SUCCESS } else { ERROR })
+                .small(),
+        );
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .button("Run script")
+                .on_hover_text("Run the open script in a sandbox and report its errors")
+                .clicked()
+            {
+                state.run_script();
+            }
+            if ui
+                .button("Check script")
+                .on_hover_text("Compile the open script and report the problems")
+                .clicked()
+            {
+                state.check_script();
+            }
+        });
+    });
+    design::separator(ui);
+
+    let mut open_script = false;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        if state.script_runtime_errors.is_empty()
+            && state.script_diagnostics.is_empty()
+            && console_errors == 0
+        {
+            design::empty_state(
+                ui,
+                "No errors",
+                "Run the script or trigger an error to see it here.",
+            );
+            return;
+        }
+
+        if !state.script_runtime_errors.is_empty() {
+            design::category_header(ui, "Runtime errors");
+            for diagnostic in &state.script_runtime_errors {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("line {}", diagnostic.line))
+                            .color(ERROR)
+                            .strong(),
+                    );
+                    ui.label(diagnostic.message.clone());
+                    if ui.small_button("Open script").clicked() {
+                        open_script = true;
+                    }
+                });
+            }
+            ui.add_space(design::SPACING_SM);
+        }
+
+        if !state.script_diagnostics.is_empty() {
+            design::category_header(ui, "Problems");
+            for diagnostic in &state.script_diagnostics {
+                ui.horizontal(|ui| {
+                    let color = match diagnostic.severity {
+                        vela_scripting::DiagnosticSeverity::Error => ERROR,
+                        vela_scripting::DiagnosticSeverity::Warning => WARNING,
+                    };
+                    ui.label(
+                        RichText::new(format!("line {}", diagnostic.line))
+                            .color(color)
+                            .strong(),
+                    );
+                    ui.label(diagnostic.message.clone());
+                    if ui.small_button("Open script").clicked() {
+                        open_script = true;
+                    }
+                });
+            }
+            ui.add_space(design::SPACING_SM);
+        }
+
+        let errors: Vec<&LogEntry> = state
+            .logs
+            .iter()
+            .filter(|entry| matches!(entry.level, LogLevel::Error))
+            .collect();
+        if !errors.is_empty() {
+            design::category_header(ui, "Editor errors");
+            for entry in errors {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(log_time(entry.timestamp)).weak().small());
+                    ui.label(RichText::new(entry.message.clone()).color(ERROR));
+                });
+            }
+        }
+    });
+
+    if open_script {
+        commands::execute(
+            CommandRequest::new(CommandId::SelectScriptTab),
+            state,
+            ui.ctx(),
+        );
+    }
 }
 
 /// Formats a Unix timestamp as UTC `HH:MM:SS` for the Output dock.
@@ -2257,7 +2464,7 @@ fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
         state.viewport_rect = ui.available_rect_before_wrap();
     });
 
-    egui::Area::new(egui::Id::unique("play-mode-controls"))
+    let controls = egui::Area::new(egui::Id::unique("play-mode-controls"))
         .fixed_pos(egui::pos2(12.0, 12.0))
         .order(egui::Order::Middle)
         .show(root, |ui| {
@@ -2294,6 +2501,36 @@ fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
                     });
                 });
         });
+    // The play controls must stay clickable while the mouse is captured, so the
+    // capture logic knows where they are and never grabs the mouse over them.
+    state.play_controls_rect = Some(controls.response.rect);
+    if state.play_mode == PlayMode::Playing {
+        let hint = egui::Area::new(egui::Id::unique("play-mode-hint"))
+            .fixed_pos(egui::pos2(12.0, 56.0))
+            .order(egui::Order::Middle)
+            .show(root, |ui| {
+                Frame::new()
+                    .fill(ui.visuals().window_fill)
+                    .stroke(ui.visuals().window_stroke())
+                    .corner_radius(6.0)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(
+                                "WASD to move · mouse to look · Space to jump · Shift to run · Esc to release the mouse",
+                            )
+                            .small()
+                            .weak(),
+                        );
+                    });
+            });
+        state.play_controls_rect = Some(
+            state
+                .play_controls_rect
+                .unwrap_or(hint.response.rect)
+                .union(hint.response.rect),
+        );
+    }
 }
 
 fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
@@ -2823,34 +3060,63 @@ fn interface_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, que
     egui::ScrollArea::vertical()
         .max_height(480.0)
         .show(ui, |ui| {
-            design::section(ui, "interface-panels", "Panels", |ui| {
-            for (value, label, description) in [
-                (
-                    &mut draft.show_hierarchy,
-                    "Show hierarchy",
-                    "Show or hide the Scene panel.",
-                ),
-                (
-                    &mut draft.show_inspector,
-                    "Show inspector",
-                    "Show or hide the Object/World inspector.",
-                ),
-                (
-                    &mut draft.show_bottom_panel,
-                    "Show bottom panel",
-                    "Show or hide Assets, Console, and Profiler.",
-                ),
-                (
-                    &mut draft.show_status_bar,
-                    "Show status bar",
-                    "Show project, mode, selection, and performance at the bottom of the window.",
-                ),
-            ] {
-                if setting_visible(query, &[label, description]) {
-                    ui.checkbox(value, label).on_hover_text(description);
+            if setting_visible(query, &["panels", "dock", "visibility"]) {
+                design::section(ui, "interface-panels", "Panels", |ui| {
+                for (value, label, description) in [
+                    (
+                        &mut draft.show_hierarchy,
+                        "Show hierarchy",
+                        "Show or hide the Scene panel.",
+                    ),
+                    (
+                        &mut draft.show_inspector,
+                        "Show inspector",
+                        "Show or hide the Object/World inspector.",
+                    ),
+                    (
+                        &mut draft.show_bottom_panel,
+                        "Show bottom panel",
+                        "Show or hide Assets, Console, and Profiler.",
+                    ),
+                    (
+                        &mut draft.show_status_bar,
+                        "Show status bar",
+                        "Show project, mode, selection, and performance at the bottom of the window.",
+                    ),
+                ] {
+                    if setting_visible(query, &[label, description]) {
+                        ui.checkbox(value, label).on_hover_text(description);
+                    }
                 }
+                });
             }
-            });
+            if setting_visible(query, &["mouse", "look", "sensitivity", "invert", "play"]) {
+                design::section(ui, "interface-look", "Play mode camera", |ui| {
+                    design::labelled_field(ui, "Mouse sensitivity", |ui| {
+                        ui.add(
+                            egui::Slider::new(
+                                &mut draft.look_sensitivity,
+                                vela_core::MIN_LOOK_SENSITIVITY..=vela_core::MAX_LOOK_SENSITIVITY,
+                            )
+                            .custom_formatter(|value, _| {
+                                format!("{:.4}°/px", value.to_degrees())
+                            })
+                            .show_value(true),
+                        )
+                    });
+                    ui.checkbox(&mut draft.invert_look_y, "Invert vertical look")
+                        .on_hover_text(
+                            "When enabled, moving the mouse up turns the camera down.",
+                        );
+                    ui.label(
+                        RichText::new(
+                            "The mouse is captured while the game is running. Escape releases it, a click in the viewport captures it again.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                });
+            }
         });
 }
 
@@ -3982,7 +4248,7 @@ fn help_window(context: &Context, state: &mut EditorState) {
             ui.label("1. Create a project or open an existing one.");
             ui.label("2. Add a cube from the hierarchy Add menu.");
             ui.label("3. Click an object to select it, then edit it in the Inspector.");
-            ui.label("4. Drag in the viewport to orbit; right-drag to pan; scroll to zoom.");
+            ui.label("4. Right-drag in the viewport to orbit, middle-drag to pan, scroll to zoom.");
             ui.label("5. Drag the coloured X, Y or Z gizmo arrow to move the selection.");
             ui.label("6. Press Play to preview, then Stop to restore the edited scene.");
             ui.label("7. Save with Ctrl+S or File > Save scene.");

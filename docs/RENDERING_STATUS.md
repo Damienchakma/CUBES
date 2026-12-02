@@ -26,6 +26,8 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | Foliage wind: the grass and the trees bend with the wind in the vertex shader | Verified | `shaders/wind.wgsl`; a capture at t=0 and t=3 changes 44% of the pixels of the tree line, against 3% with the wind switched off |
 | The shadow of a tree follows the wind | Verified | the shadow pass uses the same `wind.wgsl` include as the scene pass |
 | The strength of the wind is a project setting | Verified | `RenderSettings::wind_strength`; the editor has a field for it |
+| Atmosphere sky: the colour of the sky is computed from the direction of the sun | Verified | `shaders/sky.wgsl` `atmosphere_sky`; the sky, the light and the reflection in the pond share one model |
+| Aerial perspective: the distance fog takes the colour of the sky in the direction of the view, and can thin out with the height | Verified | `apply_fog` in `scene.wgsl`; `WorldEnvironment::fog_sky_blend`, `fog_height_falloff`, `fog_base_height` |
 | Ray tracing (BLAS/TLAS, queries, RT shadows/reflections/GI) | **Not implemented** | adapter supports experimental features but the device does not enable them |
 | IBL, prefiltered env maps, BRDF LUT | Not implemented | — |
 | Cascaded shadow maps, SSAO/GTAO, SSR, volumetric fog, DOF, TAA | Not implemented | — |

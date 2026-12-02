@@ -18,8 +18,12 @@ editor's Play mode drives the same character controller, so both move identicall
 - W/A/S/D — move relative to the camera yaw.
 - Mouse — look around (click once to capture the pointer).
 - Shift — sprint; Space — jump.
-- In the editor's Play mode: right-drag in the viewport to look around, arrow keys also
-  turn, Stop returns to editing and restores the scene from `play_backup`.
+- In the editor's Play mode the mouse is captured as soon as the game starts, so the
+  camera follows the mouse without holding a button. **Esc** releases the mouse, a
+  click in the viewport captures it again, and the arrow keys also turn. Stop returns
+  to editing and restores the scene from `play_backup`.
+- The sensitivity of the mouse and the inversion of the vertical axis are settings in
+  Editor Settings → Interface.
 
 ## The forest
 - 114,579 authored entities become 113,703 after the pond is carved, all served from

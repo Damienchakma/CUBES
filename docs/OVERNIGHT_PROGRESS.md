@@ -125,12 +125,17 @@ updated to match the code and the measurements.
 |---|---|
 | `ee12f71` | the multisampling setting became real |
 | `e066f6d` | the water rendering, the glTF material import, the animation clock, the render cache and the capture path |
-| this cycle | the wind, the fixed animation time and the wind setting |
+| `11a61a7` | the wind, the fixed animation time and the wind setting |
+| this cycle | the mouse look of the play preview, the Godot visual language of the editor, the debugger dock, the atmosphere sky in the forest and the aerial perspective |
 
 ## Not done
 
-- A physical sky and a time of day; the sky of the forest is still the washed out
-  sunset of the Unity source scene.
-- IBL, CSM, SSAO/GTAO, SSR, volumetric fog, TAA and DOF.
-- The real ray tracing path.
+- IBL, CSM, SSAO/GTAO, SSR, volumetric fog, TAA and DOF. The distance fog that exists
+  follows the sky and thins out with the height; it is not a volumetric fog.
+- The real ray tracing path. It stays behind an explicit opt-in, and the opt-in stays
+  off on this device after the GPU loss.
+- Breakpoints and call stacks in the script debugger: the dock reports the errors and
+  the problems of the open script, but it cannot stop a script on a line.
+- Floating and reparentable docks, the 2D/3D/Script workspace switch and asset
+  thumbnails in the editor.
 - The pond bed is not refracted; the bed colour is mixed into the shallow water instead.

@@ -18,6 +18,12 @@ const MAX_UI_SCALE: f32 = 3.0;
 const MIN_AUTOSAVE_SECONDS: u32 = 10;
 const MAX_AUTOSAVE_SECONDS: u32 = 3_600;
 const MAX_MCP_SERVERS: usize = 32;
+/// The smallest mouse sensitivity the editor accepts, in radians per pixel of movement.
+pub const MIN_LOOK_SENSITIVITY: f32 = 0.0002;
+/// The largest mouse sensitivity the editor accepts, in radians per pixel of movement.
+pub const MAX_LOOK_SENSITIVITY: f32 = 0.02;
+/// The mouse sensitivity a new installation starts with, in radians per pixel of movement.
+pub const DEFAULT_LOOK_SENSITIVITY: f32 = 0.0022;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +49,7 @@ pub enum BottomDockTab {
     Profiler,
     Animation,
     Script,
+    Debugger,
 }
 
 impl<'de> Deserialize<'de> for BottomDockTab {
@@ -56,6 +63,7 @@ impl<'de> Deserialize<'de> for BottomDockTab {
             Some("profiler") => Self::Profiler,
             Some("animation") => Self::Animation,
             Some("script") => Self::Script,
+            Some("debugger") => Self::Debugger,
             _ => Self::Assets,
         })
     }
@@ -221,6 +229,10 @@ pub struct EditorPreferences {
     pub show_status_bar: bool,
     pub autosave_enabled: bool,
     pub autosave_interval_seconds: u32,
+    /// How fast the play-mode camera follows the mouse, in radians per pixel of movement.
+    pub look_sensitivity: f32,
+    /// Whether moving the mouse up turns the camera down.
+    pub invert_look_y: bool,
     #[serde(default, deserialize_with = "deserialize_fixed_dock_layout")]
     pub layout: FixedDockLayout,
     pub recent_projects: Vec<String>,
@@ -248,6 +260,8 @@ impl Default for EditorPreferences {
             show_status_bar: true,
             autosave_enabled: false,
             autosave_interval_seconds: 120,
+            look_sensitivity: DEFAULT_LOOK_SENSITIVITY,
+            invert_look_y: false,
             layout: FixedDockLayout::default(),
             recent_projects: Vec::new(),
             mcp_servers: Vec::new(),
@@ -330,6 +344,12 @@ impl EditorPreferences {
         self.autosave_interval_seconds = self
             .autosave_interval_seconds
             .clamp(MIN_AUTOSAVE_SECONDS, MAX_AUTOSAVE_SECONDS);
+        if !self.look_sensitivity.is_finite() {
+            self.look_sensitivity = DEFAULT_LOOK_SENSITIVITY;
+        }
+        self.look_sensitivity = self
+            .look_sensitivity
+            .clamp(MIN_LOOK_SENSITIVITY, MAX_LOOK_SENSITIVITY);
         self.layout.validate();
         let mut seen = Vec::new();
         self.recent_projects.retain(|path| {

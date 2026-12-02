@@ -14,6 +14,8 @@ struct Globals {
     render_params: vec4<f32>,
     fog_color: vec4<f32>,
     time_seconds: vec4<f32>,
+    atmosphere_params: vec4<f32>,
+    fog_params: vec4<f32>,
 };
 
 struct VertexInput {

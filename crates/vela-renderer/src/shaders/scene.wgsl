@@ -14,6 +14,8 @@ struct Globals {
     render_params: vec4<f32>,
     fog_color: vec4<f32>,
     time_seconds: vec4<f32>,
+    atmosphere_params: vec4<f32>,
+    fog_params: vec4<f32>,
 };
 
 struct VertexInput {
@@ -236,59 +238,14 @@ fn wave_state(position: vec2<f32>, time: f32, amplitude: f32) -> vec4<f32> {
     return vec4<f32>(gradient, height, 0.0);
 }
 
-fn hash_2d(value: vec2<f32>) -> f32 {
-    let dot_value = dot(value, vec2<f32>(127.1, 311.7));
-    return fract(sin(dot_value) * 43758.5453123);
-}
-
-fn value_noise(value: vec2<f32>) -> f32 {
-    let cell = floor(value);
-    let fraction = fract(value);
-    let interpolation = fraction * fraction * (3.0 - 2.0 * fraction);
-    let bottom = mix(hash_2d(cell), hash_2d(cell + vec2<f32>(1.0, 0.0)), interpolation.x);
-    let top = mix(hash_2d(cell + vec2<f32>(0.0, 1.0)), hash_2d(cell + vec2<f32>(1.0, 1.0)), interpolation.x);
-    return mix(bottom, top, interpolation.y);
-}
-
-/// Three octaves of value noise: enough structure for the water to reflect.
-fn cloud_noise(value: vec2<f32>) -> f32 {
-    var amplitude = 0.5;
-    var total = 0.0;
-    var coordinate = value;
-    for (var octave = 0; octave < 3; octave = octave + 1) {
-        total = total + value_noise(coordinate) * amplitude;
-        coordinate = coordinate * 2.07 + vec2<f32>(17.1, 9.2);
-        amplitude = amplitude * 0.5;
-    }
-    return total;
-}
-
-/// The sky in a direction, matching the background pass.
-fn sky_gradient(direction: vec3<f32>) -> vec3<f32> {
-    let height = direction.y;
-    if (height >= 0.0) {
-        let blend = pow(clamp(height, 0.0, 1.0), 0.55);
-        return mix(globals.sky_horizon_color.rgb, globals.sky_top_color.rgb, blend);
-    }
-    let blend = pow(clamp(-height, 0.0, 1.0), 0.7);
-    return mix(globals.sky_horizon_color.rgb, globals.sky_bottom_color.rgb, blend);
-}
-
 /// The sky the water reflects: the same sky the background pass draws.
 ///
 /// A reflection of a featureless gradient leaves the water without any detail — the
 /// ripples cannot be seen because there is nothing in the reflection to distort. When
-/// the scene uses the procedural sky, the water reflects its clouds as well.
+/// the scene uses the procedural sky, the water reflects its clouds as well, and when
+/// the scene uses the atmosphere, it reflects the sun.
 fn sky_reflection(direction: vec3<f32>) -> vec3<f32> {
-    if (globals.environment_params.y > 1.5) {
-        var color = sky_gradient(direction);
-        let horizon = 1.0 - smoothstep(0.0, 0.34, abs(direction.y));
-        let coordinate = direction.xz / max(abs(direction.y) + 0.18, 0.18);
-        let cloud = smoothstep(0.46, 0.76, cloud_noise(coordinate * 2.1 + vec2<f32>(4.7, 8.3)))
-            * horizon;
-        return mix(color, vec3<f32>(0.9, 0.94, 1.0), cloud * 0.42);
-    }
-    return sky_gradient(direction);
+    return sky_color(direction);
 }
 
 /// The tree line around the pond.
@@ -299,7 +256,7 @@ fn sky_reflection(direction: vec3<f32>) -> vec3<f32> {
 fn canopy_reflection(direction: vec3<f32>, water_color: vec3<f32>) -> vec3<f32> {
     let angle = atan2(direction.z, direction.x);
     let height = max(direction.y, 0.0);
-    let noise = cloud_noise(vec2<f32>(angle * 2.6, height * 7.0) + vec2<f32>(11.3, 4.7));
+    let noise = sky_noise(vec2<f32>(angle * 2.6, height * 7.0) + vec2<f32>(11.3, 4.7));
     let base = mix(water_color, vec3<f32>(0.05, 0.13, 0.07), 0.55) * 1.8;
     // Higher up the reflection sees darker crowns, and the gaps between the trees let
     // a little of the sky through.
@@ -426,8 +383,7 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     var alpha = transparency;
 
     // The same distance fog as the rest of the scene.
-    let fog_amount = 1.0 - exp(-max(globals.environment_params.w, 0.0) * distance_to_camera);
-    color = mix(color, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
+    color = apply_fog(color, input.world_position);
 
     let tone_mapped = apply_tone_mapping(color);
     if (globals.render_params.x < -0.5) {
@@ -437,9 +393,34 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(gamma, alpha);
 }
 
+/// The haze between the camera and a point in the world.
+///
+/// The fog follows the sky in the direction of the view, so the distance reads as the
+/// air of the world and not as a grey sheet. The height falloff keeps the haze near
+/// the ground, where the air is damp, and thins it out towards the treetops.
+fn apply_fog(color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
+    let density = max(globals.environment_params.w, 0.0);
+    if (density <= 0.0) {
+        return color;
+    }
+    let to_camera = globals.camera_position.xyz - world_position;
+    let distance = length(to_camera);
+    let direction = to_camera / max(distance, 0.0001);
+    let falloff = max(globals.fog_params.x, 0.0);
+    let base_height = globals.fog_params.y;
+    let average_height = (world_position.y + globals.camera_position.y) * 0.5;
+    let height_factor = exp(-max(average_height - base_height, 0.0) * falloff);
+    let amount = clamp(1.0 - exp(-density * distance * height_factor), 0.0, 1.0);
+    let haze_color = mix(
+        globals.fog_color.rgb,
+        sky_dome(direction),
+        clamp(globals.fog_params.z, 0.0, 1.0),
+    );
+    return mix(color, haze_color, amount);
+}
+
 @fragment
-fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let uv = input.uv;
+fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = input.uv;
     var normal = normalize(input.normal);
     // Tangent-space normal mapping using screen-space derivatives; no vertex tangents needed.
     let dp1 = dpdx(input.world_position);
@@ -511,9 +492,7 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
         + base_color * max(input.emissive_factor.w, 0.0);
     var mapped = ambient + direct + emissive;
 
-    let distance_to_camera = length(globals.camera_position.xyz - input.world_position);
-    let fog_amount = 1.0 - exp(-max(globals.environment_params.w, 0.0) * distance_to_camera);
-    mapped = mix(mapped, globals.fog_color.rgb, clamp(fog_amount, 0.0, 1.0));
+    mapped = apply_fog(mapped, input.world_position);
 
     var alpha = input.base_color.a * texel.a;
 

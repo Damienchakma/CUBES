@@ -29,6 +29,17 @@ struct Globals {
     fog_color: [f32; 4],
     /// x = elapsed seconds; yzw are padding to keep the struct 16-byte aligned.
     time_seconds: [f32; 4],
+    /// The parameters of the atmosphere sky.
+    ///
+    /// x = the coverage of the clouds, y = the strength of the scattering, z = the
+    /// asymmetry of the Mie scattering, w = the brightness of the clouds away from the
+    /// sun.
+    atmosphere_params: [f32; 4],
+    /// The parameters of the distance fog.
+    ///
+    /// x = how quickly the fog thins out with the height, y = the height where it starts
+    /// to thin out, z = how much of the fog takes the colour of the sky.
+    fog_params: [f32; 4],
 }
 
 #[repr(C)]
@@ -254,6 +265,7 @@ impl SceneRenderer {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("shaders/wind.wgsl"),
+                    include_str!("shaders/sky.wgsl"),
                     include_str!("shaders/scene.wgsl")
                 )
                 .into(),
@@ -261,7 +273,13 @@ impl SceneRenderer {
         });
         let environment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-environment-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/environment.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/sky.wgsl"),
+                    include_str!("shaders/environment.wgsl")
+                )
+                .into(),
+            ),
         });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-shadow-shader"),
@@ -1431,6 +1449,7 @@ impl SceneRenderer {
                 SkyMode::Solid => 0.0,
                 SkyMode::Gradient => 1.0,
                 SkyMode::Procedural => 2.0,
+                SkyMode::Atmosphere => 3.0,
             }
         };
         let tone_mapping = if self.target_is_hdr {
@@ -1506,6 +1525,18 @@ impl SceneRenderer {
                     .unwrap_or_else(|| self.animation_start.elapsed().as_secs_f32()),
                 0.0,
                 0.0,
+                0.0,
+            ],
+            atmosphere_params: [
+                environment.sky.cloud_coverage,
+                environment.sky.atmosphere_strength,
+                environment.sky.mie_asymmetry,
+                environment.sky.cloud_brightness,
+            ],
+            fog_params: [
+                environment.fog_height_falloff,
+                environment.fog_base_height,
+                environment.fog_sky_blend,
                 0.0,
             ],
         };

@@ -59,6 +59,9 @@ pub enum PropertyKey {
     ToneMapping,
     FogColor,
     FogDensity,
+    FogSkyBlend,
+    FogHeightFalloff,
+    FogBaseHeight,
 }
 
 /// A typed property value, used by descriptor get/set/default/validate hooks.
@@ -447,6 +450,27 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         kind: PropertyKind::Float,
         default: "0",
     },
+    PropertyDescriptor {
+        key: PropertyKey::FogSkyBlend,
+        label: "Fog sky blend",
+        section: "World",
+        kind: PropertyKind::Float,
+        default: "1",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::FogHeightFalloff,
+        label: "Fog height falloff",
+        section: "World",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::FogBaseHeight,
+        label: "Fog base height",
+        section: "World",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
 ];
 
 impl PropertyKey {
@@ -537,6 +561,11 @@ impl PropertyKey {
             }
             K::FogColor => PropertyValue::Color(rgba(WorldEnvironment::default().fog_color)),
             K::FogDensity => PropertyValue::Float(WorldEnvironment::default().fog_density),
+            K::FogSkyBlend => PropertyValue::Float(WorldEnvironment::default().fog_sky_blend),
+            K::FogHeightFalloff => {
+                PropertyValue::Float(WorldEnvironment::default().fog_height_falloff)
+            }
+            K::FogBaseHeight => PropertyValue::Float(WorldEnvironment::default().fog_base_height),
         }
     }
 
@@ -680,6 +709,9 @@ impl PropertyKey {
             ))),
             K::FogColor => Some(PropertyValue::Color(rgba(environment.fog_color))),
             K::FogDensity => Some(PropertyValue::Float(environment.fog_density)),
+            K::FogSkyBlend => Some(PropertyValue::Float(environment.fog_sky_blend)),
+            K::FogHeightFalloff => Some(PropertyValue::Float(environment.fog_height_falloff)),
+            K::FogBaseHeight => Some(PropertyValue::Float(environment.fog_base_height)),
             _ => None,
         }
     }
@@ -1034,6 +1066,27 @@ impl PropertyKey {
                 }
                 None => false,
             },
+            K::FogSkyBlend => match value.as_float() {
+                Some(blend) => {
+                    environment.fog_sky_blend = blend;
+                    true
+                }
+                None => false,
+            },
+            K::FogHeightFalloff => match value.as_float() {
+                Some(falloff) => {
+                    environment.fog_height_falloff = falloff;
+                    true
+                }
+                None => false,
+            },
+            K::FogBaseHeight => match value.as_float() {
+                Some(height) => {
+                    environment.fog_base_height = height;
+                    true
+                }
+                None => false,
+            },
             _ => false,
         }
     }
@@ -1110,6 +1163,7 @@ fn parse_sky_mode(text: &str) -> Option<SkyMode> {
         "Solid" => Some(SkyMode::Solid),
         "Gradient" => Some(SkyMode::Gradient),
         "Procedural" => Some(SkyMode::Procedural),
+        "Atmosphere" => Some(SkyMode::Atmosphere),
         _ => None,
     }
 }

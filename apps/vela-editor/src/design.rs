@@ -14,50 +14,57 @@ pub const SPACING_SM: f32 = 8.0;
 pub const SPACING_MD: f32 = 12.0;
 pub const SPACING_LG: f32 = 18.0;
 
-pub const ACCENT: Color32 = Color32::from_rgb(94, 220, 226);
-pub const ACCENT_MUTED: Color32 = Color32::from_rgb(42, 105, 117);
-pub const WARNING: Color32 = Color32::from_rgb(245, 177, 72);
-pub const ERROR: Color32 = Color32::from_rgb(244, 91, 103);
-pub const SUCCESS: Color32 = Color32::from_rgb(126, 214, 142);
+/// The accent colour of the editor, the blue of the Godot editor.
+pub const ACCENT: Color32 = Color32::from_rgb(71, 140, 191);
+/// The accent colour used for selected rows and active tabs.
+pub const ACCENT_MUTED: Color32 = Color32::from_rgb(45, 96, 137);
+pub const WARNING: Color32 = Color32::from_rgb(230, 180, 80);
+pub const ERROR: Color32 = Color32::from_rgb(224, 108, 117);
+pub const SUCCESS: Color32 = Color32::from_rgb(140, 200, 120);
 
-const DARK_APP: Color32 = Color32::from_rgb(13, 17, 23);
-const DARK_PANEL: Color32 = Color32::from_rgb(21, 27, 36);
-const DARK_RAISED: Color32 = Color32::from_rgb(30, 38, 50);
-const DARK_HOVER: Color32 = Color32::from_rgb(40, 50, 65);
-const DARK_BORDER: Color32 = Color32::from_rgb(55, 67, 84);
-const DARK_TEXT: Color32 = Color32::from_rgb(226, 233, 241);
-const DARK_MUTED: Color32 = Color32::from_rgb(145, 158, 176);
+/// The background of the panels and docks.
+const DARK_PANEL: Color32 = Color32::from_rgb(56, 56, 56);
+/// The background of the buttons and the raised surfaces.
+const DARK_RAISED: Color32 = Color32::from_rgb(75, 75, 75);
+/// The background of a hovered button.
+const DARK_HOVER: Color32 = Color32::from_rgb(92, 92, 92);
+/// The border between the panels.
+const DARK_BORDER: Color32 = Color32::from_rgb(38, 38, 38);
+/// The background of the text fields and the tree.
+const DARK_INPUT: Color32 = Color32::from_rgb(48, 48, 48);
+const DARK_TEXT: Color32 = Color32::from_rgb(224, 224, 224);
+const DARK_MUTED: Color32 = Color32::from_rgb(160, 160, 160);
 
-const LIGHT_APP: Color32 = Color32::from_rgb(226, 231, 238);
-const LIGHT_PANEL: Color32 = Color32::from_rgb(242, 245, 249);
-const LIGHT_RAISED: Color32 = Color32::from_rgb(252, 253, 255);
-const LIGHT_HOVER: Color32 = Color32::from_rgb(224, 238, 242);
-const LIGHT_BORDER: Color32 = Color32::from_rgb(192, 202, 216);
-const LIGHT_TEXT: Color32 = Color32::from_rgb(30, 39, 51);
-const LIGHT_MUTED: Color32 = Color32::from_rgb(94, 106, 124);
+const LIGHT_PANEL: Color32 = Color32::from_rgb(232, 232, 232);
+const LIGHT_RAISED: Color32 = Color32::from_rgb(245, 245, 245);
+const LIGHT_HOVER: Color32 = Color32::from_rgb(205, 220, 232);
+const LIGHT_BORDER: Color32 = Color32::from_rgb(166, 166, 166);
+const LIGHT_INPUT: Color32 = Color32::from_rgb(250, 250, 250);
+const LIGHT_TEXT: Color32 = Color32::from_rgb(32, 32, 32);
+const LIGHT_MUTED: Color32 = Color32::from_rgb(105, 105, 105);
 
 pub fn apply(context: &Context, dark: bool) {
     let theme = if dark { Theme::Dark } else { Theme::Light };
     let mut style = (*context.style_of(theme)).clone();
 
-    let (app, panel, raised, hover, border, text, muted, accent_fill) = if dark {
+    let (panel, raised, hover, border, input, text, muted, accent_fill) = if dark {
         (
-            DARK_APP,
             DARK_PANEL,
             DARK_RAISED,
             DARK_HOVER,
             DARK_BORDER,
+            DARK_INPUT,
             DARK_TEXT,
             DARK_MUTED,
             ACCENT_MUTED,
         )
     } else {
         (
-            LIGHT_APP,
             LIGHT_PANEL,
             LIGHT_RAISED,
             LIGHT_HOVER,
             LIGHT_BORDER,
+            LIGHT_INPUT,
             LIGHT_TEXT,
             LIGHT_MUTED,
             ACCENT,
@@ -66,7 +73,7 @@ pub fn apply(context: &Context, dark: bool) {
 
     style.visuals.panel_fill = panel;
     style.visuals.window_fill = panel;
-    style.visuals.extreme_bg_color = app;
+    style.visuals.extreme_bg_color = input;
     style.visuals.faint_bg_color = raised;
     style.visuals.override_text_color = Some(text);
     style.visuals.weak_text_color = Some(muted);
@@ -84,8 +91,9 @@ pub fn apply(context: &Context, dark: bool) {
     style.visuals.widgets.hovered.fg_stroke.color = text;
     style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
     style.visuals.widgets.active.bg_fill = accent_fill;
+    style.visuals.widgets.active.fg_stroke.color = text;
     style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(94, 220, 226, 48);
+    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(71, 140, 191, 110);
     style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
 
     for widgets in [
@@ -94,11 +102,14 @@ pub fn apply(context: &Context, dark: bool) {
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        widgets.corner_radius = CornerRadius::same(4);
+        widgets.corner_radius = CornerRadius::same(3);
     }
 
-    style.spacing.item_spacing = vec2(SPACING_SM, SPACING_SM);
-    style.spacing.button_padding = vec2(10.0, 5.0);
+    style.spacing.item_spacing = vec2(6.0, 6.0);
+    style.spacing.button_padding = vec2(8.0, 4.0);
+    style.spacing.menu_margin = egui::Margin::same(6);
+    style.spacing.window_margin = egui::Margin::same(8);
+    style.spacing.interact_size.y = 20.0;
 
     style
         .text_styles
@@ -159,6 +170,20 @@ pub fn section(ui: &mut Ui, id: &str, title: &str, content: impl FnOnce(&mut Ui)
         });
 }
 
+/// A category heading of the inspector, in the style of the Godot editor: a bold
+/// title with a thin line that reaches the edge of the panel.
+pub fn category_header(ui: &mut Ui, title: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).strong().size(13.0));
+        let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().add(Shape::line_segment(
+            [rect.left_center(), rect.right_center()],
+            Stroke::new(1.0, color),
+        ));
+    });
+}
+
 pub fn labelled_field(ui: &mut Ui, label: &str, widget: impl FnOnce(&mut Ui) -> egui::Response) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).weak());
@@ -191,9 +216,25 @@ pub fn toolbar_button(
     .clicked()
 }
 
+/// A tab of a dock, in the style of the Godot editor: the active tab carries the
+/// accent colour and an underline.
 pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
-    ui.selectable_label(selected, RichText::new(label).strong())
-        .clicked()
+    let color = if selected {
+        ACCENT
+    } else {
+        ui.visuals().text_color()
+    };
+    let response = ui
+        .selectable_label(false, RichText::new(label).strong().color(color))
+        .on_hover_text(label);
+    if selected {
+        let rect = response.rect;
+        ui.painter_at(rect).line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            Stroke::new(2.0, ACCENT),
+        );
+    }
+    response.clicked()
 }
 
 pub fn status_pill(ui: &mut Ui, label: &str, color: Color32) {

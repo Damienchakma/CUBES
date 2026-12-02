@@ -438,6 +438,9 @@ pub struct EditorState {
     pub command_palette_focus_requested: bool,
     pub close_requested: bool,
     pub viewport_rect: egui::Rect,
+    /// The screen area of the play-mode controls, so the mouse capture never grabs
+    /// the cursor while the user wants to press Pause or Stop.
+    pub play_controls_rect: Option<egui::Rect>,
     pub last_input_time: Option<f64>,
     pub performance: PerformanceStats,
     pub graphics: GraphicsStatus,
@@ -466,6 +469,8 @@ pub struct EditorState {
     pub script_saved_source: String,
     /// The problems found in the script.
     pub script_diagnostics: Vec<ScriptDiagnostic>,
+    /// The errors the script raised the last time it was run in the editor.
+    pub script_runtime_errors: Vec<ScriptDiagnostic>,
     pub show_welcome: bool,
     pub show_help: bool,
     pub show_templates: bool,
@@ -572,6 +577,7 @@ impl Default for EditorState {
             command_palette_focus_requested: false,
             close_requested: false,
             viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)),
+            play_controls_rect: None,
             last_input_time: None,
             performance: PerformanceStats::default(),
             graphics: GraphicsStatus::default(),
@@ -588,6 +594,7 @@ impl Default for EditorState {
             script_source: String::new(),
             script_saved_source: String::new(),
             script_diagnostics: Vec::new(),
+            script_runtime_errors: Vec::new(),
             show_welcome: !welcome_marker_exists(),
             show_help: false,
             show_templates: false,
@@ -2712,6 +2719,32 @@ impl EditorState {
         self.script_source != self.script_saved_source
     }
 
+    /// Runs the open script in a sandbox and collects the errors it raises.
+    ///
+    /// The script runs in the same safe Lua environment as the game, so a script that
+    /// works here works in the project. The errors are reported with the line they
+    /// happened on, which is what the debugger dock shows.
+    pub fn run_script(&mut self) {
+        let runtime = vela_scripting::ScriptRuntime::new();
+        match runtime.execute(&self.script_source) {
+            Ok(()) => {
+                self.script_runtime_errors.clear();
+                self.log(LogLevel::Info, "the script ran without errors");
+            }
+            Err(error) => {
+                let diagnostic = vela_scripting::runtime_diagnostic(&error);
+                self.script_runtime_errors = vec![diagnostic.clone()];
+                self.log(
+                    LogLevel::Error,
+                    format!(
+                        "script error on line {}: {}",
+                        diagnostic.line, diagnostic.message
+                    ),
+                );
+            }
+        }
+    }
+
     pub fn add_component(&mut self, kind: ComponentKind) {
         if kind == ComponentKind::Transform {
             return;
@@ -3377,6 +3410,50 @@ mod tests {
         state.script_source = "function on_start() end\n".to_owned();
         state.check_script();
         assert!(state.script_diagnostics.is_empty());
+    }
+
+    #[test]
+    fn the_play_camera_looks_up_when_the_look_movement_points_up() {
+        let mut state = EditorState {
+            terrain_heights: Some((2, 2, vec![819, 819, 819, 819])),
+            ..EditorState::default()
+        };
+        state.set_play_mode(PlayMode::Playing);
+        let camera = state
+            .play_demo
+            .as_ref()
+            .expect("the play demo must exist")
+            .camera;
+
+        // A positive vertical look movement has to raise the camera, and a negative one
+        // has to lower it. The sign of the vertical axis must not be flipped anywhere
+        // between the mouse and the camera.
+        state.step_play_demo(1.0 / 60.0, 0.0, 0.0, false, false, Vec3::new(0.0, 0.2, 0.0));
+        let up = state
+            .scene
+            .world_transform(camera)
+            .unwrap()
+            .to_scale_rotation_translation()
+            .1
+            * Vec3::NEG_Z;
+        assert!(up.y > 0.0, "the camera must look up: {up:?}");
+
+        state.step_play_demo(
+            1.0 / 60.0,
+            0.0,
+            0.0,
+            false,
+            false,
+            Vec3::new(0.0, -0.4, 0.0),
+        );
+        let down = state
+            .scene
+            .world_transform(camera)
+            .unwrap()
+            .to_scale_rotation_translation()
+            .1
+            * Vec3::NEG_Z;
+        assert!(down.y < 0.0, "the camera must look down: {down:?}");
     }
 
     #[test]

@@ -109,6 +109,20 @@ pub fn diagnose(source: &str) -> Vec<ScriptDiagnostic> {
     }
 }
 
+/// Turns a runtime error into a diagnostic with the line it happened on.
+///
+/// The Lua runtime reports the location inside the message, so the same splitter is
+/// used as for the syntax errors.
+pub fn runtime_diagnostic(error: &ScriptError) -> ScriptDiagnostic {
+    let text = error.to_string();
+    let (line, message) = split_location(&text);
+    ScriptDiagnostic {
+        line,
+        message,
+        severity: DiagnosticSeverity::Error,
+    }
+}
+
 /// Splits `[string "script"]:12: message` into the line number and the message.
 ///
 /// The chunk name is not always the same shape, so the line is found by looking for the

@@ -94,11 +94,28 @@ in the scene is the eye position, not the character's feet.
 
 ## What the sky looks like now
 
-The sky of the forest is the sunset of the Unity source scene: a peach horizon at
-(1.0, 0.78, 0.62) and a pink zenith at (0.78, 0.42, 0.58). It washes out the top of
-the frame, and it is the weakest part of the picture. A sun-driven sky and a time of
-day are the next thing to build; that sky is also the source of the environment map
-that IBL needs.
+The sky of the forest is a physical single-scattering atmosphere: the colour is
+computed from the direction of the sun, so the sky, the light and the reflection in
+the pond agree with each other. The sun follows the source Unity scene (27° up, from
+the left). The distance fog takes the colour of the sky in the direction of the view
+and thins out with the height, so the far trees fade into the air instead of standing
+in front of a flat backdrop. The sun-driven sky is also the source of the environment
+map that IBL needs.
+
+## What was implemented in this cycle
+
+- The mouse look of the play preview was wrong: the camera only turned while the
+  right button was held, and the vertical axis was inverted. The play preview now
+  grabs the mouse like a game does, `Esc` releases it, a click in the viewport grabs
+  it again, and moving the mouse up turns the camera up. The sensitivity and the
+  inversion are settings in Editor Settings → Interface.
+- The editor got the visual language of the Godot editor: neutral grey panels, the
+  blue accent, Godot-style active tabs and category headings.
+- A new debugger dock in the bottom dock: the runtime errors of the open script, the
+  problems of the compiler and the errors of the editor. "Run script" executes the
+  script in the same safe Lua sandbox the game uses.
+- The atmosphere sky is finished and in the forest scene: `sky.mode = "atmosphere"`,
+  the sun of the Unity source scene, and the aerial perspective.
 
 ## The OpenCode image budget
 
@@ -125,13 +142,12 @@ running process still uses the old file; the next launch of the app uses the pat
 
 ## Next steps
 
-1. A physical sky and a time of day: the sky colours of the forest are the washed out
-   sunset of the Unity source scene. The sun-driven sky is also the source of the
-   environment map that IBL needs.
-2. IBL: render the sky into a cubemap, build the irradiance and the prefiltered
+1. IBL: render the sky into a cubemap, build the irradiance and the prefiltered
    specular maps, and add the BRDF lookup table.
-3. Cascaded shadow maps and SSAO/GTAO for the forest.
-4. The ray tracing path behind an explicit opt-in, with acceleration structures and a
-   raster fallback.
+2. Cascaded shadow maps and SSAO/GTAO for the forest.
+3. The ray tracing path behind an explicit opt-in, with acceleration structures and a
+   raster fallback. The path stays off on this device after the GPU loss.
+4. The editor: a 2D/3D/Script workspace switch, an asset browser with thumbnails, a
+   timeline with real lanes, and breakpoints in the script debugger.
 5. Collision with the solid objects of the forest, and a character model for the player.
 6. Continue the editor work in `docs/EDITOR_STATUS.md`.

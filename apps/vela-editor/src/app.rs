@@ -14,10 +14,10 @@ use vela_renderer::{
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 /// Precomputed bounds for a visible mesh. The forest has 114k entities, so world transforms
 /// must be computed once per scene change rather than once per frame.
@@ -97,6 +97,46 @@ impl ApplicationHandler for EditorApplication {
             app.window.request_redraw();
         }
     }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: winit::event::DeviceId,
+        event: DeviceEvent,
+    ) {
+        // The mouse movement of a captured cursor never reaches the window, so it only
+        // arrives as a device event. The play preview needs it to turn the camera.
+        if let Some(app) = self.app.as_mut() {
+            app.handle_device_event(event);
+        }
+    }
+}
+
+/// Turns a mouse movement into a camera movement.
+///
+/// The mouse reports its movement with the vertical axis pointing down, so the vertical
+/// movement is negated: moving the mouse up turns the camera up. The horizontal axis
+/// points to the right, so it is used as it is: moving the mouse right turns the
+/// camera right.
+fn look_from_mouse(mouse: egui::Vec2, sensitivity: f32, invert_y: bool) -> glam::Vec3 {
+    let vertical = if invert_y { 1.0 } else { -1.0 };
+    glam::Vec3::new(mouse.x * sensitivity, mouse.y * sensitivity * vertical, 0.0)
+}
+
+/// The mouse state of the play-mode camera.
+///
+/// The play preview grabs the mouse, exactly like a game does, so the camera follows
+/// the mouse without a button held down. The escape key releases the mouse, and a
+/// click in the viewport grabs it again.
+#[derive(Default)]
+struct PlayMouse {
+    /// Whether the mouse is currently captured by the play preview.
+    captured: bool,
+    /// Mouse movement in physical pixels that has not been applied to the camera yet.
+    pending: egui::Vec2,
+    /// The play mode the capture state belongs to, so entering and leaving play mode
+    /// is detected even when the state changes between two frames.
+    mode: Option<PlayMode>,
 }
 
 pub struct EditorApp {
@@ -126,6 +166,8 @@ pub struct EditorApp {
     cull_cache_key: (Option<PathBuf>, usize, u64),
     /// Cached scene lookups (play camera, sun) so large scenes are not rescanned every frame.
     scene_lookups: SceneLookups,
+    /// The mouse of the play-mode camera.
+    play_mouse: PlayMouse,
 }
 
 /// Entities resolved once per scene change instead of once per frame.
@@ -302,6 +344,7 @@ impl EditorApp {
             cull_cache: Vec::new(),
             cull_cache_key: (None, 0, 0),
             scene_lookups: SceneLookups::default(),
+            play_mouse: PlayMouse::default(),
         })
     }
 
@@ -340,6 +383,83 @@ impl EditorApp {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Collects the mouse movement of a captured cursor.
+    ///
+    /// A locked cursor never moves over the window, so its movement only arrives as a
+    /// device event. The play preview needs it to turn the camera.
+    pub fn handle_device_event(&mut self, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta } = event
+            && self.play_mouse.captured
+        {
+            self.play_mouse.pending += egui::Vec2::new(delta.0 as f32, delta.1 as f32);
+        }
+    }
+
+    /// Grabs the mouse for the play preview.
+    ///
+    /// A locked cursor stays in the window and hides the pointer, which is what a game
+    /// expects. `Confined` is the fallback for platforms that refuse to lock.
+    fn capture_play_mouse(&mut self) {
+        if self.play_mouse.captured {
+            return;
+        }
+        let grabbed = self.window.set_cursor_grab(CursorGrabMode::Locked).is_ok()
+            || self
+                .window
+                .set_cursor_grab(CursorGrabMode::Confined)
+                .is_ok();
+        self.window.set_cursor_visible(!grabbed);
+        self.play_mouse.captured = grabbed;
+        self.play_mouse.pending = egui::Vec2::ZERO;
+    }
+
+    /// Gives the mouse back to the user.
+    fn release_play_mouse(&mut self) {
+        if !self.play_mouse.captured {
+            return;
+        }
+        self.window.set_cursor_grab(CursorGrabMode::None).ok();
+        self.window.set_cursor_visible(true);
+        self.play_mouse.captured = false;
+        self.play_mouse.pending = egui::Vec2::ZERO;
+    }
+
+    /// Keeps the mouse capture in step with the play mode.
+    ///
+    /// Entering play mode grabs the mouse, leaving it gives the mouse back, the escape
+    /// key releases it while the game keeps running, and a click in the viewport grabs
+    /// it again.
+    fn sync_play_mouse(&mut self) {
+        let mode = self.state.play_mode;
+        if self.play_mouse.mode != Some(mode) {
+            self.play_mouse.mode = Some(mode);
+            self.play_mouse.pending = egui::Vec2::ZERO;
+            match mode {
+                PlayMode::Playing => self.capture_play_mouse(),
+                PlayMode::Editing | PlayMode::Paused => self.release_play_mouse(),
+            }
+        }
+        if mode != PlayMode::Playing {
+            return;
+        }
+        let controls = self.state.play_controls_rect;
+        let (escape, click) = self.egui_context.input(|input| {
+            let escape = input.key_pressed(egui::Key::Escape);
+            let position = input.pointer.latest_pos();
+            let over_controls =
+                position.is_some_and(|point| controls.is_some_and(|rect| rect.contains(point)));
+            let click = input.pointer.primary_pressed()
+                && !over_controls
+                && position.is_some_and(|point| self.state.viewport_rect.contains(point));
+            (escape, click)
+        });
+        if escape {
+            self.release_play_mouse();
+        } else if click {
+            self.capture_play_mouse();
         }
     }
 
@@ -1140,27 +1260,40 @@ impl EditorApp {
     }
 
     fn update_play_preview(&mut self) {
+        self.sync_play_mouse();
         if self.state.play_mode != PlayMode::Playing {
             return;
         }
-        let (delta, forward, right, sprint, jump, look) = self.egui_context.input(|input| {
+        let sensitivity = self.state.preferences.look_sensitivity;
+        let invert_y = self.state.preferences.invert_look_y;
+        let (delta, forward, right, sprint, jump, turn) = self.egui_context.input(|input| {
             use egui::Key;
             let dt = input.predicted_dt;
             let forward = (input.key_down(Key::W) as i32 - input.key_down(Key::S) as i32) as f32;
             let right = (input.key_down(Key::D) as i32 - input.key_down(Key::A) as i32) as f32;
             let sprint = input.modifiers.shift;
             let jump = input.key_pressed(Key::Space);
-            let pointer_drag = input.pointer.secondary_down();
-            let mouse = if pointer_drag {
-                input.pointer.delta()
-            } else {
-                egui::Vec2::ZERO
-            };
             let turn = (input.key_down(Key::ArrowRight) as i32
                 - input.key_down(Key::ArrowLeft) as i32) as f32;
-            let look = glam::Vec3::new(mouse.x * 0.003 + turn * dt * 1.8, mouse.y * 0.003, 0.0);
-            (dt, forward, right, sprint, jump, look)
+            (dt, forward, right, sprint, jump, turn)
         });
+        // A captured mouse reports its movement as device events. When the mouse is not
+        // captured, dragging with a button held down still turns the camera.
+        let mut mouse = self.play_mouse.pending;
+        self.play_mouse.pending = egui::Vec2::ZERO;
+        if !self.play_mouse.captured {
+            mouse += self.egui_context.input(|input| {
+                if input.pointer.primary_down() || input.pointer.secondary_down() {
+                    input.pointer.delta()
+                } else {
+                    egui::Vec2::ZERO
+                }
+            });
+        }
+        // The mouse reports its movement with the vertical axis pointing down, so the
+        // vertical movement is negated: moving the mouse up turns the camera up.
+        let look = look_from_mouse(mouse, sensitivity, invert_y)
+            + glam::Vec3::new(turn * delta * 1.8, 0.0, 0.0);
         self.state
             .step_play_demo(delta, forward, right, sprint, jump, look);
     }
@@ -1249,6 +1382,28 @@ mod tests {
         assert_eq!(ui_pixels_per_point(1.5, 2.0), 3.0);
         assert_eq!(ui_pixels_per_point(1.0, 0.25), 0.5);
         assert_eq!(ui_pixels_per_point(1.0, f32::NAN), 1.0);
+    }
+
+    #[test]
+    fn moving_the_mouse_up_turns_the_camera_up() {
+        // The mouse reports its movement with the vertical axis pointing down, so a
+        // negative y means the mouse moved up, and the camera has to look up.
+        let look = look_from_mouse(egui::Vec2::new(0.0, -100.0), 0.002, false);
+        assert!(look.y > 0.0, "the camera must look up: {look:?}");
+    }
+
+    #[test]
+    fn moving_the_mouse_right_turns_the_camera_right() {
+        let look = look_from_mouse(egui::Vec2::new(100.0, 0.0), 0.002, false);
+        assert!(look.x > 0.0, "the camera must turn right: {look:?}");
+    }
+
+    #[test]
+    fn inverted_vertical_look_flips_the_camera() {
+        let normal = look_from_mouse(egui::Vec2::new(0.0, -100.0), 0.002, false);
+        let inverted = look_from_mouse(egui::Vec2::new(0.0, -100.0), 0.002, true);
+        assert!(normal.y > 0.0);
+        assert!(inverted.y < 0.0);
     }
 
     #[test]

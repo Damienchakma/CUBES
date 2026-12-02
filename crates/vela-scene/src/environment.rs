@@ -8,6 +8,11 @@ pub enum SkyMode {
     Gradient,
     #[default]
     Procedural,
+    /// The colour of the sky is computed from the direction of the sun.
+    ///
+    /// The sky, the light and the reflection in the water stay consistent with each
+    /// other, because they all use the same direction.
+    Atmosphere,
 }
 
 /// HDR response applied before the final display transform.
@@ -30,6 +35,14 @@ pub struct SkySettings {
     pub horizon_color: [f32; 3],
     pub bottom_color: [f32; 3],
     pub sun_disc_intensity: f32,
+    /// How much of the sky is covered by clouds, used by the atmosphere sky.
+    pub cloud_coverage: f32,
+    /// The strength of the scattering of the atmosphere sky.
+    pub atmosphere_strength: f32,
+    /// How strongly the aerosols of the atmosphere scatter towards the sun.
+    pub mie_asymmetry: f32,
+    /// The brightness of the clouds away from the sun.
+    pub cloud_brightness: f32,
 }
 
 impl Default for SkySettings {
@@ -41,6 +54,10 @@ impl Default for SkySettings {
             horizon_color: [0.62, 0.78, 0.95],
             bottom_color: [0.08, 0.12, 0.18],
             sun_disc_intensity: 8.0,
+            cloud_coverage: 0.35,
+            atmosphere_strength: 20.0,
+            mie_asymmetry: 0.76,
+            cloud_brightness: 1.1,
         }
     }
 }
@@ -57,6 +74,15 @@ pub struct WorldEnvironment {
     pub tone_mapping: ToneMappingMode,
     pub fog_color: [f32; 3],
     pub fog_density: f32,
+    /// How much of the fog takes the colour of the sky in the direction of the view.
+    ///
+    /// At 1 the haze is the sky itself, so the distance reads as air. At 0 the fog uses
+    /// the fog colour alone.
+    pub fog_sky_blend: f32,
+    /// How quickly the fog thins out with the height, per metre. Zero is a uniform fog.
+    pub fog_height_falloff: f32,
+    /// The height in metres where the fog starts to thin out.
+    pub fog_base_height: f32,
 }
 
 impl Default for WorldEnvironment {
@@ -69,6 +95,9 @@ impl Default for WorldEnvironment {
             tone_mapping: ToneMappingMode::Aces,
             fog_color: [0.62, 0.78, 0.95],
             fog_density: 0.0,
+            fog_sky_blend: 1.0,
+            fog_height_falloff: 0.0,
+            fog_base_height: 0.0,
         }
     }
 }
@@ -96,13 +125,16 @@ impl WorldEnvironment {
                 background_color[2],
             ],
             fog_density: 0.0,
+            fog_sky_blend: 1.0,
+            fog_height_falloff: 0.0,
+            fog_base_height: 0.0,
         }
     }
 
     pub fn background_color(&self) -> [f32; 3] {
         match self.sky.mode {
             SkyMode::Solid => self.sky.solid_color,
-            SkyMode::Gradient | SkyMode::Procedural => self.sky.horizon_color,
+            SkyMode::Gradient | SkyMode::Procedural | SkyMode::Atmosphere => self.sky.horizon_color,
         }
     }
 }
@@ -125,5 +157,63 @@ mod tests {
         assert_eq!(environment.sky.mode, SkyMode::Solid);
         assert_eq!(environment.sky.solid_color, [0.1, 0.2, 0.3]);
         assert_eq!(environment.ambient_intensity, 0.16);
+    }
+
+    #[test]
+    fn the_atmosphere_sky_loads_from_a_manifest() {
+        let settings: SkySettings =
+            serde_json::from_str(r#"{"mode":"atmosphere","cloudCoverage":0.5}"#)
+                .expect("sky settings");
+        assert_eq!(settings.mode, SkyMode::Atmosphere);
+        assert_eq!(settings.cloud_coverage, 0.5);
+        // The values that are not in the manifest keep their defaults.
+        assert_eq!(
+            settings.atmosphere_strength,
+            SkySettings::default().atmosphere_strength
+        );
+        assert_eq!(settings.mie_asymmetry, SkySettings::default().mie_asymmetry);
+    }
+
+    #[test]
+    fn an_old_manifest_without_the_atmosphere_still_loads() {
+        let settings: SkySettings =
+            serde_json::from_str(r#"{"mode":"procedural","topColor":[0.1,0.2,0.3]}"#)
+                .expect("sky settings");
+        assert_eq!(settings.mode, SkyMode::Procedural);
+        assert_eq!(
+            settings.cloud_coverage,
+            SkySettings::default().cloud_coverage
+        );
+        assert_eq!(
+            settings.cloud_brightness,
+            SkySettings::default().cloud_brightness
+        );
+    }
+
+    #[test]
+    fn an_old_environment_without_the_new_fog_settings_still_loads() {
+        let environment: WorldEnvironment =
+            serde_json::from_str(r#"{"fogColor":[0.5,0.6,0.7],"fogDensity":0.01}"#)
+                .expect("world environment");
+        assert_eq!(environment.fog_density, 0.01);
+        assert_eq!(
+            environment.fog_sky_blend,
+            WorldEnvironment::default().fog_sky_blend
+        );
+        assert_eq!(
+            environment.fog_height_falloff,
+            WorldEnvironment::default().fog_height_falloff
+        );
+        assert_eq!(
+            environment.fog_base_height,
+            WorldEnvironment::default().fog_base_height
+        );
+    }
+
+    #[test]
+    fn the_fog_can_follow_the_sky() {
+        let environment = WorldEnvironment::default();
+        assert_eq!(environment.fog_sky_blend, 1.0);
+        assert_eq!(environment.fog_density, 0.0);
     }
 }
