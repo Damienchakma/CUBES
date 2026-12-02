@@ -148,7 +148,10 @@ impl PostProcessor {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: HDR_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // The copy source lets the runtime read the rendered frame back for a screenshot.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let hdr_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -237,6 +240,14 @@ pub struct CapturedFrame {
     pub pixels: Vec<u8>,
 }
 
+/// A captured frame in linear HDR values, ready to be tone mapped.
+pub struct CapturedHdrFrame {
+    pub width: u32,
+    pub height: u32,
+    /// Linear RGB values, top row first. The values are not tone mapped yet.
+    pub pixels: Vec<f32>,
+}
+
 /// Why a frame capture failed.
 #[derive(Debug)]
 pub enum CaptureError {
@@ -246,6 +257,8 @@ pub enum CaptureError {
     Map(wgpu::MapRangeError),
     /// The mapping callback never ran.
     Channel,
+    /// The source texture uses a format the capture does not know.
+    Format(wgpu::TextureFormat),
 }
 
 impl std::fmt::Display for CaptureError {
@@ -257,6 +270,10 @@ impl std::fmt::Display for CaptureError {
                 "the read-back buffer could not be mapped: {error}"
             ),
             Self::Channel => write!(formatter, "the read-back callback did not run"),
+            Self::Format(format) => write!(
+                formatter,
+                "the source texture format {format:?} cannot be captured"
+            ),
         }
     }
 }
@@ -276,9 +293,114 @@ pub fn capture_texture(
     width: u32,
     height: u32,
 ) -> Result<CapturedFrame, CaptureError> {
+    let format = source.texture().format();
+    let swapped = match format {
+        wgpu::TextureFormat::Rgba8Unorm => false,
+        wgpu::TextureFormat::Bgra8Unorm => true,
+        _ => return Err(CaptureError::Format(format)),
+    };
+    let (width, height, pitch, rows) = read_back(device, queue, source, width, height, 4)?;
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
+        let start = (row * pitch) as usize;
+        for column in 0..width as usize {
+            let pixel = start + column * 4;
+            if swapped {
+                pixels.extend_from_slice(&[
+                    rows[pixel + 2],
+                    rows[pixel + 1],
+                    rows[pixel],
+                    rows[pixel + 3],
+                ]);
+            } else {
+                pixels.extend_from_slice(&rows[pixel..pixel + 4]);
+            }
+        }
+    }
+    Ok(CapturedFrame {
+        width,
+        height,
+        pixels,
+    })
+}
+
+/// Reads back a rendered half-float texture as linear RGB values.
+///
+/// The scene pass draws into a `Rgba16Float` target, so a capture of the scene has to
+/// read half floats. The values stay linear; the caller applies exposure and the tone
+/// mapping.
+pub fn capture_hdr_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    source: &wgpu::TextureView,
+    width: u32,
+    height: u32,
+) -> Result<CapturedHdrFrame, CaptureError> {
+    let format = source.texture().format();
+    if format != wgpu::TextureFormat::Rgba16Float {
+        return Err(CaptureError::Format(format));
+    }
+    let (width, height, pitch, rows) = read_back(device, queue, source, width, height, 8)?;
+    let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+    for row in 0..height {
+        let start = (row * pitch) as usize;
+        for column in 0..width as usize {
+            let pixel = start + column * 8;
+            pixels.push(half_to_float(read_u16(&rows, pixel)));
+            pixels.push(half_to_float(read_u16(&rows, pixel + 2)));
+            pixels.push(half_to_float(read_u16(&rows, pixel + 4)));
+        }
+    }
+    Ok(CapturedHdrFrame {
+        width,
+        height,
+        pixels,
+    })
+}
+
+/// Reads one little-endian half float word of the read-back buffer.
+fn read_u16(rows: &[u8], index: usize) -> u16 {
+    u16::from_le_bytes([rows[index], rows[index + 1]])
+}
+
+/// Converts an IEEE 754 half float to a single precision float.
+fn half_to_float(bits: u16) -> f32 {
+    let sign = u32::from(bits & 0x8000) << 16;
+    let exponent = u32::from((bits >> 10) & 0x1f);
+    let mantissa = u32::from(bits & 0x03ff);
+    let value = if exponent == 0 {
+        if mantissa == 0 {
+            0.0
+        } else {
+            (mantissa as f32) * 2.0f32.powi(-24)
+        }
+    } else if exponent == 0x1f {
+        if mantissa == 0 {
+            f32::INFINITY
+        } else {
+            f32::NAN
+        }
+    } else {
+        let exponent = exponent as i32 - 15;
+        (1.0 + mantissa as f32 / 1024.0) * 2.0f32.powi(exponent)
+    };
+    f32::from_bits(sign | value.to_bits())
+}
+
+/// Copies a texture into a staging buffer and returns the mapped bytes.
+///
+/// The returned buffer has a padded row pitch; `pitch` is that pitch in bytes.
+fn read_back(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    source: &wgpu::TextureView,
+    width: u32,
+    height: u32,
+    bytes_per_pixel: u32,
+) -> Result<(u32, u32, u32, Vec<u8>), CaptureError> {
     let width = width.max(1);
     let height = height.max(1);
-    let bytes_per_row = width * 4;
+    let bytes_per_row = width * bytes_per_pixel;
     // The copy row pitch must be a multiple of 256 bytes.
     let padded_bytes_per_row = bytes_per_row.div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -329,17 +451,8 @@ pub fn capture_texture(
         .slice(..)
         .get_mapped_range()
         .map_err(CaptureError::Map)?;
-    let mut pixels = Vec::with_capacity((bytes_per_row * height) as usize);
-    for row in 0..height {
-        let start = (row * padded_bytes_per_row) as usize;
-        let end = start + bytes_per_row as usize;
-        pixels.extend_from_slice(&mapped[start..end]);
-    }
+    let rows = mapped.to_vec();
     drop(mapped);
     buffer.unmap();
-    Ok(CapturedFrame {
-        width,
-        height,
-        pixels,
-    })
+    Ok((width, height, padded_bytes_per_row, rows))
 }

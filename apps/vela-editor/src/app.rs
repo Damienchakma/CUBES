@@ -663,7 +663,12 @@ impl EditorApp {
             bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
         }
         self.state.set_asset_bounds(asset, bounds_min, bounds_max);
-        let material = imported.material;
+        let Some(material) = imported.material else {
+            // The glTF has no material of its own: the material authored in the scene
+            // stays in charge. Applying the glTF default (white, fully metallic) would
+            // wipe out authored materials such as the pond water.
+            return Ok(());
+        };
         let entries = [
             ("base", material.texture, true),
             ("normal", material.normal_texture, false),

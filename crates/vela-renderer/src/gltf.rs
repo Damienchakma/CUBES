@@ -50,15 +50,20 @@ impl Default for ImportedMaterial {
 #[derive(Clone, Debug)]
 pub struct ImportedMesh {
     pub data: MeshData,
-    pub material: ImportedMaterial,
+    /// `None` when the glTF primitive carries no material of its own.
+    pub material: Option<ImportedMaterial>,
 }
 
 /// One mesh primitive from a glTF file, including its own material and textures.
+///
+/// The material is optional: a primitive without a material must not be treated as if it
+/// had the glTF default (white, fully metallic, fully rough). Callers keep the material
+/// that was authored in the scene in that case.
 #[derive(Clone, Debug)]
 pub struct ImportedPrimitive {
     pub name: String,
     pub data: MeshData,
-    pub material: ImportedMaterial,
+    pub material: Option<ImportedMaterial>,
 }
 
 /// All mesh primitives in a glTF file, in traversal order.
@@ -223,31 +228,38 @@ fn read_primitive(
     }
 
     let material = primitive.material();
-    let pbr = material.pbr_metallic_roughness();
-    // A glTF texture index is an index into `document.textures()`, not into `images()`.
-    // The image is resolved through the texture's `source` field; using the texture index
-    // against `images()` silently picks the wrong image (or none) whenever the two differ.
-    let decode = |texture: gltf::Texture<'_>| decode_image(texture.source(), buffers, base_dir);
-    let imported_material = ImportedMaterial {
-        base_color: pbr.base_color_factor(),
-        metallic_factor: pbr.metallic_factor(),
-        roughness_factor: pbr.roughness_factor(),
-        texture: pbr
-            .base_color_texture()
-            .and_then(|info| decode(info.texture())),
-        normal_texture: material
-            .normal_texture()
-            .and_then(|info| decode(info.texture())),
-        metallic_roughness_texture: pbr
-            .metallic_roughness_texture()
-            .and_then(|info| decode(info.texture())),
-        occlusion_texture: material
-            .occlusion_texture()
-            .and_then(|info| decode(info.texture())),
-        emissive_texture: material
-            .emissive_texture()
-            .and_then(|info| decode(info.texture())),
-        emissive_factor: material.emissive_factor(),
+    // A primitive without a material must not be imported as the glTF default: that
+    // default is white, fully metallic and fully rough, and applying it would destroy
+    // the material that was authored in the scene (the pond water, for instance).
+    let imported_material = if material.index().is_none() {
+        None
+    } else {
+        let pbr = material.pbr_metallic_roughness();
+        // A glTF texture index is an index into `document.textures()`, not into `images()`.
+        // The image is resolved through the texture's `source` field; using the texture index
+        // against `images()` silently picks the wrong image (or none) whenever the two differ.
+        let decode = |texture: gltf::Texture<'_>| decode_image(texture.source(), buffers, base_dir);
+        Some(ImportedMaterial {
+            base_color: pbr.base_color_factor(),
+            metallic_factor: pbr.metallic_factor(),
+            roughness_factor: pbr.roughness_factor(),
+            texture: pbr
+                .base_color_texture()
+                .and_then(|info| decode(info.texture())),
+            normal_texture: material
+                .normal_texture()
+                .and_then(|info| decode(info.texture())),
+            metallic_roughness_texture: pbr
+                .metallic_roughness_texture()
+                .and_then(|info| decode(info.texture())),
+            occlusion_texture: material
+                .occlusion_texture()
+                .and_then(|info| decode(info.texture())),
+            emissive_texture: material
+                .emissive_texture()
+                .and_then(|info| decode(info.texture())),
+            emissive_factor: material.emissive_factor(),
+        })
     };
     Ok(Some(ImportedPrimitive {
         name: name.to_owned(),
@@ -352,8 +364,9 @@ mod tests {
         assert_eq!(mesh.data.vertices.len(), 3);
         assert_eq!(mesh.data.indices, vec![0, 1, 2]);
         assert_eq!(mesh.data.vertices[0].normal, [0.0, 0.0, 1.0]);
-        assert_eq!(mesh.material.base_color, [1.0, 1.0, 1.0, 1.0]);
-        assert!(mesh.material.texture.is_none());
+        // The primitive has no material of its own: the import must not invent the glTF
+        // default, because the scene may have authored a material for it.
+        assert!(mesh.material.is_none());
 
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -415,8 +428,9 @@ mod tests {
         std::fs::write(&path, manifest).unwrap();
 
         let imported = load_gltf_mesh(&path).unwrap();
-        assert_eq!(imported.material.base_color, [0.5, 0.25, 0.75, 1.0]);
-        let texture = imported.material.texture.unwrap();
+        let material = imported.material.expect("the glTF has a material");
+        assert_eq!(material.base_color, [0.5, 0.25, 0.75, 1.0]);
+        let texture = material.texture.unwrap();
         assert_eq!(texture.key, "tex.png");
         assert_eq!((texture.width, texture.height), (2, 2));
         assert_eq!(texture.rgba.len(), 16);
@@ -471,7 +485,7 @@ mod tests {
         std::fs::write(&path, manifest).unwrap();
 
         let mesh = load_gltf_mesh(&path).unwrap();
-        let pbr = &mesh.material;
+        let pbr = mesh.material.as_ref().expect("the glTF has a material");
         assert_eq!(pbr.base_color, [0.8, 0.7, 0.6, 1.0]);
         assert_eq!(pbr.texture.as_ref().unwrap().key, "base.png");
         assert_eq!(pbr.normal_texture.as_ref().unwrap().key, "normal.png");
@@ -528,16 +542,28 @@ mod tests {
         let scene = load_gltf_scene(&path).unwrap();
         assert_eq!(scene.primitives.len(), 2);
         assert_eq!(
-            scene.primitives[0].material.base_color,
+            scene.primitives[0]
+                .material
+                .as_ref()
+                .expect("material 0")
+                .base_color,
             [1.0, 0.0, 0.0, 1.0]
         );
         assert_eq!(
-            scene.primitives[1].material.base_color,
+            scene.primitives[1]
+                .material
+                .as_ref()
+                .expect("material 1")
+                .base_color,
             [0.0, 0.0, 1.0, 1.0]
         );
         assert_eq!(scene.primitives[1].name, "parts");
         assert_eq!(
-            load_gltf_primitive(&path, 1).unwrap().material.base_color[2],
+            load_gltf_primitive(&path, 1)
+                .unwrap()
+                .material
+                .unwrap()
+                .base_color[2],
             1.0
         );
         assert!(matches!(

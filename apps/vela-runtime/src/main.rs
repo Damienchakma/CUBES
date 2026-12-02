@@ -456,93 +456,8 @@ impl RuntimeSession {
         }
         // The cache is indexed directly by entity id: a hash lookup per candidate was a
         // measurable cost when tens of thousands of candidates are tested every frame.
-        session.instance_cache = vec![None; session.scene.next_entity_id as usize];
-        for entity in session.scene.entities.values() {
-            if let Some(Component::WaterVolume(volume)) =
-                entity.components.get(&ComponentKind::WaterVolume)
-            {
-                session.water_volumes.push(*volume);
-            }
-            if entity.components.contains_key(&ComponentKind::Animation) {
-                session.animated_entities.push(entity.id);
-            }
-            if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
-                continue;
-            }
-            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
-                continue;
-            };
-            let Ok(world) = session.scene.world_transform(entity.id) else {
-                continue;
-            };
-            let material = match entity.components.get(&ComponentKind::Material) {
-                Some(Component::Material(material)) => material.clone(),
-                _ => Default::default(),
-            };
-            let asset_key = mesh.asset.clone();
-            let is_terrain = asset_key
-                .as_deref()
-                .is_some_and(|asset| asset.contains("terrain"));
-            let is_grass = asset_key
-                .as_deref()
-                .is_some_and(|asset| asset.contains("grass"));
-            let (local_center, center, radius) = asset_key
-                .as_deref()
-                .and_then(|asset| session.renderer.mesh_bounds_sphere(asset))
-                .map(|(center, radius)| {
-                    (
-                        center,
-                        world.transform_point3(center),
-                        radius * world.x_axis.length(),
-                    )
-                })
-                .unwrap_or((Vec3::ZERO, world.w_axis.truncate(), 1.5));
-            let slot = entity.id.raw() as usize;
-            if slot >= session.instance_cache.len() {
-                session.instance_cache.resize(slot + 1, None);
-            }
-            if is_terrain {
-                session.terrain_entities.push(entity.id);
-            } else {
-                let position = world.w_axis.truncate();
-                let cell = (
-                    (position.x / 32.0).floor() as i32,
-                    (position.z / 32.0).floor() as i32,
-                );
-                session.mesh_grid.entry(cell).or_default().push(slot);
-            }
-            session.instance_cache[slot] = Some(CachedInstance {
-                model: world,
-                local_center,
-                center,
-                radius,
-                is_grass,
-                primitive: mesh.primitive,
-                asset: asset_key,
-                texture: material.base_color_texture.clone(),
-                base_color: material.base_color,
-                metallic: material.metallic,
-                roughness: material.roughness,
-                emissive: material.emissive[0],
-                emissive_factor: material.emissive_factor,
-                cast_shadow: mesh.cast_shadow,
-                maps: MaterialTextures {
-                    base_color: material.base_color_texture.clone(),
-                    normal: material.normal_texture.clone(),
-                    metallic_roughness: material.metallic_roughness_texture.clone(),
-                    occlusion: material.occlusion_texture.clone(),
-                    emissive: material.emissive_texture.clone(),
-                    splat: material.splat_texture.clone(),
-                    layer1: material.layer1_texture.clone(),
-                    layer2: material.layer2_texture.clone(),
-                    layer3: material.layer3_texture.clone(),
-                },
-                splat_blend: material.splat_texture.is_some(),
-                water: material.water,
-                alpha_cutout: material.alpha_cutout,
-                alpha_threshold: material.alpha_threshold,
-            });
-        }
+        // It is built again after the meshes are loaded, so the real bounds are known.
+        session.build_instance_cache();
         // The camera and the sun are resolved once: scanning 114k entities per frame for them
         // was a large part of the frame cost.
         session.active_camera = session
@@ -576,11 +491,6 @@ impl RuntimeSession {
                 )
             })
             .map(|entity| entity.id);
-        log::info!(
-            "instance cache built: {} entities, {} cells",
-            session.instance_cache.len(),
-            session.mesh_grid.len()
-        );
         for entity in session.scene.entities.values() {
             let Some(Component::Physics(physics)) = entity.components.get(&ComponentKind::Physics)
             else {
@@ -600,7 +510,6 @@ impl RuntimeSession {
                 physics.friction.min(1.0),
             ));
         }
-        log::info!("spatial index built: {} cells", session.mesh_grid.len());
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
         }
@@ -883,8 +792,13 @@ impl RuntimeSession {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.load_asset_meshes();
-            self.load_authored_textures();
+            if !self.mesh_assets_loaded {
+                self.load_asset_meshes();
+                self.load_authored_textures();
+                // The real bounds of the meshes are only known after the import, so the
+                // cache and the spatial index are built again with them.
+                self.build_instance_cache();
+            }
             let cull_start = Instant::now();
             let instances = self.render_instances(&camera);
             self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
@@ -1054,27 +968,31 @@ impl RuntimeSession {
         };
         let width = self.surface_config.width.max(1);
         let height = self.surface_config.height.max(1);
-        let frame = vela_renderer::capture_texture(
+        let frame = vela_renderer::capture_hdr_texture(
             &self.gpu.device,
             &self.gpu.queue,
             &target.hdr_view,
             width,
             height,
         )?;
-        let image = image::RgbaImage::from_raw(width, height, frame.pixels)
-            .ok_or_else(|| anyhow!("the captured frame has an unexpected size"))?;
-        // The HDR target holds linear values that have not been tone mapped yet.
+        // The HDR target holds linear values that have not been tone mapped yet. The same
+        // exposure and ACES curve the post pass uses is applied here, so the file matches
+        // what the window shows.
         let exposure = self.render.exposure;
         let mut toned = image::RgbImage::new(width, height);
-        for (x, y, pixel) in toned.enumerate_pixels_mut() {
-            let source = image.get_pixel(x, y);
-            let tone = |value: u8| {
-                let exposed = (value as f32 / 255.0 * exposure).max(0.0);
+        for (index, (_x, _y, pixel)) in toned.enumerate_pixels_mut().enumerate() {
+            let source = index * 3;
+            let tone = |value: f32| {
+                let exposed = (value * exposure).max(0.0);
                 let mapped = (exposed * (2.51 * exposed + 0.03))
                     / (exposed * (2.43 * exposed + 0.59) + 0.14);
                 (mapped.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8
             };
-            *pixel = image::Rgb([tone(source[0]), tone(source[1]), tone(source[2])]);
+            *pixel = image::Rgb([
+                tone(frame.pixels[source]),
+                tone(frame.pixels[source + 1]),
+                tone(frame.pixels[source + 2]),
+            ]);
         }
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -1098,13 +1016,14 @@ impl RuntimeSession {
         let height = self.surface_config.height;
         let preset = format!("{:?}", self.render.preset);
         format!(
-            "config: {width}x{height}, preset={}, vsync={}, target_fps={}, shadows={}, bloom={}\n\
+            "config: {width}x{height}, preset={}, vsync={}, frame limiter=off, shadows={} \
+             ({} px), msaa={}x, bloom={}, exposure={:.2}\n\
              frames: {}\n\
              average: {:.2} ms ({:.1} FPS)\n\
              1% low: {:.2} ms ({:.1} FPS)\n\
              worst frame: {:.2} ms ({:.1} FPS)\n\
              cpu per frame: {:.2} ms (cull {:.2} ms, scene submit {:.2} ms, post {:.2} ms)\n\
-             gpu scene pass: {}ms\n\
+             gpu scene pass: {}\n\
              gpu shadow pass: {}ms\n\
              draw calls: {}\n\
              shadow draw calls: {}\n\
@@ -1115,9 +1034,11 @@ impl RuntimeSession {
              texture vram: {:.1} MiB",
             preset,
             self.render.vsync,
-            self.render.target_fps,
             self.render.shadows_enabled,
+            self.render.shadow_resolution,
+            self.render.msaa_samples,
             self.render.bloom,
+            self.render.exposure,
             self.frame_times_ms.len(),
             average_ms,
             1000.0 / average_ms.max(f32::EPSILON),
@@ -1131,7 +1052,7 @@ impl RuntimeSession {
             self.post_ms,
             if self.gpu_frame_samples > 0 {
                 format!(
-                    "{:.2} ({:.1} FPS, {} samples)",
+                    "{:.2} ms ({:.1} FPS, {} samples)",
                     self.gpu_frame_ms,
                     1000.0 / self.gpu_frame_ms.max(f32::EPSILON),
                     self.gpu_frame_samples
@@ -1242,6 +1163,128 @@ impl RuntimeSession {
         }
     }
 
+    /// Builds the render cache and the spatial index from the scene.
+    ///
+    /// The cache is indexed directly by entity id: a hash lookup per candidate was a
+    /// measurable cost when tens of thousands of candidates are tested every frame. The
+    /// cache is built again once the meshes are loaded, because the real bounds of a mesh
+    /// are only known after the import.
+    fn build_instance_cache(&mut self) {
+        self.instance_cache = vec![None; self.scene.next_entity_id as usize];
+        self.mesh_grid.clear();
+        self.terrain_entities.clear();
+        self.water_volumes.clear();
+        self.animated_entities.clear();
+        let entities: Vec<EntityId> = self.scene.entities.keys().copied().collect();
+        for id in entities {
+            let Some(entity) = self.scene.entity(id).ok() else {
+                continue;
+            };
+            if let Some(Component::WaterVolume(volume)) =
+                entity.components.get(&ComponentKind::WaterVolume)
+            {
+                self.water_volumes.push(*volume);
+            }
+            if entity.components.contains_key(&ComponentKind::Animation) {
+                self.animated_entities.push(entity.id);
+            }
+            if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
+                continue;
+            }
+            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+                continue;
+            };
+            let Ok(world) = self.scene.world_transform(entity.id) else {
+                continue;
+            };
+            let material = match entity.components.get(&ComponentKind::Material) {
+                Some(Component::Material(material)) => material.clone(),
+                _ => Default::default(),
+            };
+            let asset_key = mesh.asset.clone();
+            let is_terrain = asset_key
+                .as_deref()
+                .is_some_and(|asset| asset.contains("terrain"));
+            let is_grass = asset_key
+                .as_deref()
+                .is_some_and(|asset| asset.contains("grass"));
+            let (local_center, center, radius) = asset_key
+                .as_deref()
+                .and_then(|asset| self.renderer.mesh_bounds_sphere(asset))
+                .map(|(center, radius)| {
+                    (
+                        center,
+                        world.transform_point3(center),
+                        radius * world.x_axis.length(),
+                    )
+                })
+                .unwrap_or((Vec3::ZERO, world.w_axis.truncate(), 1.5));
+            let slot = entity.id.raw() as usize;
+            if slot >= self.instance_cache.len() {
+                self.instance_cache.resize(slot + 1, None);
+            }
+            if is_terrain {
+                self.terrain_entities.push(entity.id);
+            } else {
+                // The index is keyed by the mesh's own bounds, not by the entity's
+                // translation. Some meshes — the pond water for instance — carry their
+                // vertices in world space and sit at the origin, so the translation would
+                // put them in a cell the camera never looks at.
+                let min_x = ((center.x - radius) / 32.0).floor() as i32;
+                let max_x = ((center.x + radius) / 32.0).floor() as i32;
+                let min_z = ((center.z - radius) / 32.0).floor() as i32;
+                let max_z = ((center.z + radius) / 32.0).floor() as i32;
+                for cell_x in min_x..=max_x {
+                    for cell_z in min_z..=max_z {
+                        self.mesh_grid
+                            .entry((cell_x, cell_z))
+                            .or_default()
+                            .push(slot);
+                    }
+                }
+            }
+            self.instance_cache[slot] = Some(CachedInstance {
+                model: world,
+                local_center,
+                center,
+                radius,
+                is_grass,
+                primitive: mesh.primitive,
+                asset: asset_key,
+                texture: material.base_color_texture.clone(),
+                base_color: material.base_color,
+                metallic: material.metallic,
+                roughness: material.roughness,
+                emissive: material.emissive[0],
+                emissive_factor: material.emissive_factor,
+                cast_shadow: mesh.cast_shadow,
+                maps: MaterialTextures {
+                    base_color: material.base_color_texture.clone(),
+                    normal: material.normal_texture.clone(),
+                    metallic_roughness: material.metallic_roughness_texture.clone(),
+                    occlusion: material.occlusion_texture.clone(),
+                    emissive: material.emissive_texture.clone(),
+                    splat: material.splat_texture.clone(),
+                    layer1: material.layer1_texture.clone(),
+                    layer2: material.layer2_texture.clone(),
+                    layer3: material.layer3_texture.clone(),
+                },
+                splat_blend: material.splat_texture.is_some(),
+                water: material.water,
+                alpha_cutout: material.alpha_cutout,
+                alpha_threshold: material.alpha_threshold,
+            });
+        }
+        log::info!(
+            "instance cache built: {} entities, {} cells",
+            self.instance_cache
+                .iter()
+                .filter(|entry| entry.is_some())
+                .count(),
+            self.mesh_grid.len()
+        );
+    }
+
     fn camera(&self) -> Camera {
         self.active_camera
             .and_then(|id| camera_from_entity(&self.scene, id))
@@ -1282,7 +1325,12 @@ impl RuntimeSession {
                         "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
                     );
                 }
-                let material = imported.material;
+                let Some(material) = imported.material else {
+                    // The glTF has no material of its own: the material authored in the
+                    // scene stays in charge. Applying the glTF default (white, fully
+                    // metallic) would wipe out authored materials such as the pond water.
+                    return Ok(());
+                };
                 let entries = [
                     ("base", material.texture, true),
                     ("normal", material.normal_texture, false),

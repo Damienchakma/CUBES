@@ -173,30 +173,84 @@ fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
 // shoreline foam and the fragments that are discarded outside the pond.
 // ---------------------------------------------------------------------------
 
-/// The gradient of the animated wave height, used to build the surface normal.
-fn wave_gradient(position: vec2<f32>, time: f32, amplitude: f32) -> vec2<f32> {
+/// The state of the animated wave height.
+///
+/// Returns the gradient of the height in the x and y directions, the height itself and
+/// the crest factor. The gradient builds the surface normal, the height tells the
+/// shading which side of a wave the fragment sits on.
+fn wave_state(position: vec2<f32>, time: f32, amplitude: f32) -> vec4<f32> {
     var gradient = vec2<f32>(0.0);
-    // Direction, wave number and angular speed of each travelling wave.
+    var height = 0.0;
+    // Direction, wave number and angular speed of each travelling wave. The waves are
+    // deliberately spread over several directions: a single dominant wave reads as a
+    // corduroy pattern instead of water.
     let direction_0 = vec2<f32>(0.82, 0.57);
     let direction_1 = vec2<f32>(-0.42, 0.91);
     let direction_2 = vec2<f32>(0.97, -0.24);
     let direction_3 = vec2<f32>(0.15, 0.99);
+    let direction_4 = vec2<f32>(-0.88, -0.47);
+    let direction_5 = vec2<f32>(0.63, 0.78);
     let number_0 = 0.35;
     let number_1 = 0.63;
     let number_2 = 1.21;
     let number_3 = 2.40;
-    let height_0 = 0.055 * amplitude;
-    let height_1 = 0.030 * amplitude;
-    let height_2 = 0.014 * amplitude;
-    let height_3 = 0.006 * amplitude;
-    gradient += direction_0 * (height_0 * number_0 * cos(dot(position, direction_0) * number_0 + time * 1.15));
-    gradient += direction_1 * (height_1 * number_1 * cos(dot(position, direction_1) * number_1 - time * 1.55));
-    gradient += direction_2 * (height_2 * number_2 * cos(dot(position, direction_2) * number_2 + time * 2.05));
-    gradient += direction_3 * (height_3 * number_3 * cos(dot(position, direction_3) * number_3 - time * 2.70));
-    return gradient;
+    let number_4 = 0.47;
+    let number_5 = 1.77;
+    let height_0 = 0.075 * amplitude;
+    let height_1 = 0.055 * amplitude;
+    let height_2 = 0.040 * amplitude;
+    let height_3 = 0.022 * amplitude;
+    let height_4 = 0.050 * amplitude;
+    let height_5 = 0.028 * amplitude;
+    let phase_0 = dot(position, direction_0) * number_0 + time * 1.15;
+    let phase_1 = dot(position, direction_1) * number_1 - time * 1.55;
+    let phase_2 = dot(position, direction_2) * number_2 + time * 2.05;
+    let phase_3 = dot(position, direction_3) * number_3 - time * 2.70;
+    let phase_4 = dot(position, direction_4) * number_4 + time * 1.35;
+    let phase_5 = dot(position, direction_5) * number_5 - time * 2.35;
+    gradient += direction_0 * (height_0 * number_0 * cos(phase_0));
+    gradient += direction_1 * (height_1 * number_1 * cos(phase_1));
+    gradient += direction_2 * (height_2 * number_2 * cos(phase_2));
+    gradient += direction_3 * (height_3 * number_3 * cos(phase_3));
+    gradient += direction_4 * (height_4 * number_4 * cos(phase_4));
+    gradient += direction_5 * (height_5 * number_5 * cos(phase_5));
+    height += height_0 * sin(phase_0);
+    height += height_1 * sin(phase_1);
+    height += height_2 * sin(phase_2);
+    height += height_3 * sin(phase_3);
+    height += height_4 * sin(phase_4);
+    height += height_5 * sin(phase_5);
+    return vec4<f32>(gradient, height, 0.0);
 }
 
-/// The sky colour in a direction, matching the background pass.
+fn hash_2d(value: vec2<f32>) -> f32 {
+    let dot_value = dot(value, vec2<f32>(127.1, 311.7));
+    return fract(sin(dot_value) * 43758.5453123);
+}
+
+fn value_noise(value: vec2<f32>) -> f32 {
+    let cell = floor(value);
+    let fraction = fract(value);
+    let interpolation = fraction * fraction * (3.0 - 2.0 * fraction);
+    let bottom = mix(hash_2d(cell), hash_2d(cell + vec2<f32>(1.0, 0.0)), interpolation.x);
+    let top = mix(hash_2d(cell + vec2<f32>(0.0, 1.0)), hash_2d(cell + vec2<f32>(1.0, 1.0)), interpolation.x);
+    return mix(bottom, top, interpolation.y);
+}
+
+/// Three octaves of value noise: enough structure for the water to reflect.
+fn cloud_noise(value: vec2<f32>) -> f32 {
+    var amplitude = 0.5;
+    var total = 0.0;
+    var coordinate = value;
+    for (var octave = 0; octave < 3; octave = octave + 1) {
+        total = total + value_noise(coordinate) * amplitude;
+        coordinate = coordinate * 2.07 + vec2<f32>(17.1, 9.2);
+        amplitude = amplitude * 0.5;
+    }
+    return total;
+}
+
+/// The sky in a direction, matching the background pass.
 fn sky_gradient(direction: vec3<f32>) -> vec3<f32> {
     let height = direction.y;
     if (height >= 0.0) {
@@ -205,6 +259,39 @@ fn sky_gradient(direction: vec3<f32>) -> vec3<f32> {
     }
     let blend = pow(clamp(-height, 0.0, 1.0), 0.7);
     return mix(globals.sky_horizon_color.rgb, globals.sky_bottom_color.rgb, blend);
+}
+
+/// The sky the water reflects: the same sky the background pass draws.
+///
+/// A reflection of a featureless gradient leaves the water without any detail — the
+/// ripples cannot be seen because there is nothing in the reflection to distort. When
+/// the scene uses the procedural sky, the water reflects its clouds as well.
+fn sky_reflection(direction: vec3<f32>) -> vec3<f32> {
+    if (globals.environment_params.y > 1.5) {
+        var color = sky_gradient(direction);
+        let horizon = 1.0 - smoothstep(0.0, 0.34, abs(direction.y));
+        let coordinate = direction.xz / max(abs(direction.y) + 0.18, 0.18);
+        let cloud = smoothstep(0.46, 0.76, cloud_noise(coordinate * 2.1 + vec2<f32>(4.7, 8.3)))
+            * horizon;
+        return mix(color, vec3<f32>(0.9, 0.94, 1.0), cloud * 0.42);
+    }
+    return sky_gradient(direction);
+}
+
+/// The tree line around the pond.
+///
+/// The reflection of the canopy is not a flat colour: the trees have gaps and the
+/// crowns are at different heights. The pattern is built from the angle around the
+/// horizon, so the ripples distort it — which is what makes the water look alive.
+fn canopy_reflection(direction: vec3<f32>, water_color: vec3<f32>) -> vec3<f32> {
+    let angle = atan2(direction.z, direction.x);
+    let height = max(direction.y, 0.0);
+    let noise = cloud_noise(vec2<f32>(angle * 2.6, height * 7.0) + vec2<f32>(11.3, 4.7));
+    let base = mix(water_color, vec3<f32>(0.05, 0.13, 0.07), 0.55) * 1.8;
+    // Higher up the reflection sees darker crowns, and the gaps between the trees let
+    // a little of the sky through.
+    let shade = mix(1.6, 0.45, clamp(height * 1.8, 0.0, 1.0));
+    return base * mix(0.45, 1.0, noise) * shade;
 }
 
 /// Shades the water surface.
@@ -218,11 +305,24 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
 
     let time = globals.time_seconds.x;
     let distance_to_camera = length(globals.camera_position.xyz - input.world_position);
-    let roughness = clamp(input.material.y, 0.02, 1.0);
+    let roughness = clamp(input.material.y, 0.04, 1.0);
     // Small ripples close to the eye, long swells further away.
     let detail = clamp(1.0 - distance_to_camera / 60.0, 0.25, 1.0);
-    let gradient = wave_gradient(input.world_position.xz, time, 0.55 + 0.45 * detail);
-    let surface_normal = normalize(vec3<f32>(-gradient.x, 1.0, -gradient.y));
+    let waves = wave_state(input.world_position.xz, time, 0.55 + 0.45 * detail);
+    let gradient = waves.xy;
+    let wave_height = waves.z;
+    // A fine ripple on top of the swells. It uses the world position, so the surface
+    // keeps its detail at any distance.
+    let ripple_phase = input.world_position.x * 5.3 + input.world_position.z * 2.1;
+    let ripple = vec2<f32>(
+        sin(ripple_phase + time * 2.3) + 0.6 * sin(ripple_phase * 2.7 - time * 1.7),
+        cos(ripple_phase * 0.9 - time * 1.9) + 0.6 * cos(ripple_phase * 2.3 + time * 2.9),
+    ) * (0.012 + 0.02 * detail);
+    let surface_normal = normalize(vec3<f32>(
+        -gradient.x - ripple.x,
+        1.0,
+        -gradient.y - ripple.y,
+    ));
 
     // Schlick fresnel for water: the index of refraction of water gives a very low
     // reflectance at normal incidence and a mirror at grazing angles.
@@ -230,27 +330,44 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     let normal_dot_view = max(dot(surface_normal, view_direction), 0.0);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - normal_dot_view, 5.0);
 
-    // The environment reflection: the sky in the reflected direction, plus the sun.
+    // The environment reflection. A pond in a forest mirrors the canopy as well as the
+    // sky: directions that only just clear the surface see trees, not sky. Without that
+    // dark band a bright sunset horizon turns the whole pond into a flat white sheet.
     let reflection_direction = reflect(-view_direction, surface_normal);
-    var reflected = sky_gradient(reflection_direction);
+    // A pond in a forest is surrounded by trees: every reflection that does not point
+    // almost straight up sees the canopy, not the sky. This dark band is what keeps a
+    // bright sunset horizon from turning the pond into a flat white sheet.
+    let canopy = 1.0 - smoothstep(0.12, 0.55, max(reflection_direction.y, 0.0));
+    let canopy_color = canopy_reflection(reflection_direction, input.base_color.rgb);
+    var reflected = mix(sky_reflection(reflection_direction), canopy_color, canopy * 0.92);
+    // Water absorbs the red end of the spectrum, so even the sky reflection is teal.
+    reflected *= mix(vec3<f32>(1.0), vec3<f32>(0.52, 0.82, 0.86), 0.75);
+    // The reflection of a rough surface is dimmer than the source.
+    reflected *= 0.5;
+    // The crests of the waves catch more light than the troughs. This is what makes the
+    // ripples readable on an otherwise smooth surface.
+    reflected *= 1.0 + clamp(wave_height, -0.25, 0.25) * 0.7;
     let light_length = length(globals.light_direction.xyz);
     let has_light = step(0.0001, light_length)
         * step(0.0001, max(globals.light_color.r, max(globals.light_color.g, globals.light_color.b)));
     if (has_light > 0.5) {
         let sun_direction = normalize(-globals.light_direction.xyz);
         let alignment = max(dot(reflection_direction, sun_direction), 0.0);
-        let sun_glow = pow(alignment, 180.0) * 0.6;
-        reflected += globals.light_color.rgb * sun_glow;
+        // A broad glow plus a tight glitter, both modulated by the wave slope so the
+        // ripples break the highlight into moving sparkles.
+        let sun_glow = pow(alignment, 90.0) * 0.35 + pow(alignment, 900.0) * 1.2;
+        reflected += globals.light_color.rgb * sun_glow * 0.10;
     }
-    // The forest around the pond darkens the reflection near the horizon.
-    reflected = mix(reflected, globals.ambient_color.rgb * 1.6, clamp(-reflection_direction.y * 2.0, 0.0, 0.55));
 
     // The body of the water: shallow water shows the ground through it, deep water
     // becomes the colour of the water itself.
     let deep_color = input.base_color.rgb;
-    let shallow_color = mix(deep_color, globals.fog_color.rgb * 0.6 + vec3<f32>(0.18, 0.22, 0.16), 0.55);
+    // The shallow tint is the colour of the pond bed seen through the water, not the
+    // fog colour: a bright shallow colour turns the whole shore into a pale sheet.
+    let shallow_color = mix(deep_color, vec3<f32>(0.14, 0.13, 0.08), 0.55);
     let depth_blend = clamp(depth / 2.2, 0.0, 1.0);
-    let body_color = mix(shallow_color, deep_color, depth_blend);
+    let body_color = mix(shallow_color, deep_color, depth_blend)
+        * (1.0 + clamp(wave_height, -0.25, 0.25) * 0.8);
 
     // The sun's specular highlight, using the same GGX distribution as the rest of the
     // scene so the water and the terrain agree on roughness.
@@ -269,6 +386,9 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
             * globals.light_color.rgb
             * max(dot(surface_normal, light_direction), 0.0)
             * visibility;
+        // A mirror surface produces an almost infinite highlight at the exact mirror
+        // angle. The highlight is kept, but it is not allowed to wash out the pond.
+        specular = min(specular, vec3<f32>(6.0));
     }
 
     // The shadow of the trees falls on the water as well.
@@ -277,16 +397,16 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     var color = mix(
         body_color * (globals.ambient_color.rgb * 1.2 + 0.12),
         reflected,
-        clamp(fresnel, vec3<f32>(0.0), vec3<f32>(1.0)),
+        clamp(fresnel, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.85,
     );
     color += specular;
 
     // Foam where the water meets the shore.
-    let foam = 1.0 - smoothstep(0.0, 0.28, depth);
+    let foam = 1.0 - smoothstep(0.0, 0.12, depth);
     let foam_noise = 0.5 + 0.5 * sin(
         input.world_position.x * 5.3 + time * 1.4 + sin(input.world_position.z * 4.1 - time * 0.9) * 1.7
     );
-    color = mix(color, vec3<f32>(0.82, 0.86, 0.84), foam * foam_noise * 0.75 * shadow);
+    color = mix(color, vec3<f32>(0.72, 0.75, 0.72), foam * foam_noise * 0.45 * shadow);
 
     // Depth drives the transparency: shallow water shows the bottom, deep water does not.
     let transparency = clamp(0.36 + depth * 0.30, 0.0, 0.94);

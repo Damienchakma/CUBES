@@ -206,6 +206,13 @@ pub struct SceneRenderer {
     texture_vram_bytes: u64,
     /// Hardware timestamps for the GPU frame time, when the device supports them.
     timestamps: Option<crate::timestamps::TimestampQueries>,
+    /// Start of the animation clock.
+    ///
+    /// The shaders need an animation time with a fine resolution: the wave phase is a
+    /// sum of the world position and the time, and a coarse clock swallows the spatial
+    /// part of it. The wall clock cannot be used for that — the Unix epoch in an `f32`
+    /// has a resolution of minutes, and every wave would freeze in place.
+    animation_start: std::time::Instant,
 }
 
 impl SceneRenderer {
@@ -947,6 +954,7 @@ impl SceneRenderer {
             } else {
                 None
             },
+            animation_start: std::time::Instant::now(),
         }
     }
 
@@ -1445,10 +1453,11 @@ impl SceneRenderer {
                 1.0,
             ],
             time_seconds: [
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|duration| duration.as_secs_f32())
-                    .unwrap_or_default(),
+                // A monotonic clock that starts at zero. The wave phase is the sum of the
+                // world position and this time, so it has to keep a fine resolution: the
+                // Unix epoch in an `f32` has a resolution of minutes and would freeze
+                // every wave in place.
+                self.animation_start.elapsed().as_secs_f32(),
                 0.0,
                 0.0,
                 0.0,
@@ -1545,7 +1554,9 @@ impl SceneRenderer {
         capacity: &mut usize,
     ) -> Vec<(BatchKey, u32, u32)> {
         let mut keys = grouped.keys().cloned().collect::<Vec<_>>();
-        keys.sort_by_key(|key| (key.mesh.label(), format!("{:?}", key.maps)));
+        // The water is transparent and does not write depth, so it has to be drawn after
+        // the opaque geometry. Otherwise the terrain paints over the pond.
+        keys.sort_by_key(|key| (key.water, key.mesh.label(), format!("{:?}", key.maps)));
         let mut upload = Vec::new();
         let mut batches = Vec::new();
         for key in keys {
