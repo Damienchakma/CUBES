@@ -3,15 +3,15 @@
 Status labels: **Not started**, **In progress**, **Implemented**, **Tested**, **Verified**.
 Verified requires a real application workflow and evidence, not compilation.
 
-Current commit: `2a56af9`.
+Current commit: `e066f6d`.
 
 | Workstream | Priority | Status | Next milestone |
 |---|---|---|---|
-| A — Stability and lifecycle | highest | In progress | GPU recovered and re-verified after the 2026-12-01 TDRs; the two root causes are fixed and documented in `GPU_SAFETY.md` |
-| B — Playable forest demo | high | In progress | first person, terrain collision, realistic movement and a pond are implemented; visual verification of the pond waits for the GPU |
-| C — Rendering | high | In progress | HDR, ACES, sRGB output, the water path and in-engine capture are implemented; real RT, IBL, CSM, SSAO/GTAO are not |
+| A — Stability and lifecycle | highest | In progress | the GPU is healthy again and the pond is verified on it; the two root causes of the 2026-12-01 TDRs are fixed and documented in `GPU_SAFETY.md` |
+| B — Playable forest demo | high | Verified | first person, terrain collision, realistic movement, swimming and a pond that renders as water; collision with solid objects and a character model are still missing |
+| C — Rendering | high | In progress | HDR, ACES, sRGB output, the water path, GPU timestamps and in-engine capture are verified; real RT, IBL, CSM and SSAO/GTAO are not |
 | D — Godot-inspired editor | medium | In progress | see `EDITOR_STATUS.md`; many workflows verified, advanced features missing |
-| E — Assets/physics/animation/scripting | medium | In progress | real physics bodies, animation tracks, script debugging |
+| E — Assets/physics/animation/scripting | medium | In progress | real physics bodies, script debugging, a character model |
 
 ## Rules
 - Preserve `project.vela.json`, `*.velascene`, `vela://`, `vela_*` MCP and crate names.
@@ -23,13 +23,11 @@ Current commit: `2a56af9`.
   `GPU_SAFETY.md`.
 
 ## Immediate next steps
-1. Reboot the machine to recover the GPU, then run one short controlled runtime session
-   with `--benchmark --screenshot` against `projects/Nature Forest`. Never run a build
-   older than `3c275a5`.
-2. Verify the pond visually: the water surface, the shoreline, the transparency and the
-   swimming.
-3. Add hardware timestamp queries so the frame time is measured on the GPU and not only
-   on the CPU.
-4. Restore real ray tracing behind an explicit opt-in, with acceleration structures and a
+1. Foliage wind: displace the vegetation in the vertex shader, with the same clock the
+   water uses.
+2. IBL: render the procedural sky into a cubemap, build the irradiance and the
+   prefiltered specular maps, and add the BRDF lookup table.
+3. Cascaded shadow maps and SSAO/GTAO for the forest.
+4. The ray tracing path behind an explicit opt-in, with acceleration structures and a
    raster fallback.
 5. Continue feature-by-feature Godot parity work in `FEATURE_PARITY.md`.

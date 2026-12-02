@@ -1,6 +1,6 @@
 # Agent handoff
 
-Current state of CUBES at commit `2a56af9`. This file is the short, current handoff.
+Current state of CUBES at commit `e066f6d`. This file is the short, current handoff.
 `HANDOFF_PROMPT.md` holds the long-form project description and the compatibility rules.
 
 ## What the project is
@@ -35,47 +35,53 @@ The crates keep their `vela-*` names and the project format keeps `project.vela.
 6. Run `cargo fmt --all`, `cargo check --workspace --all-targets`,
    `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
    before committing.
+7. Keep the number of images that enter a prompt small. The provider rejects a request
+   with more than eight images, and the patched OpenCode binary keeps that budget
+   itself, but the agent should not rely on it: sample the pixels of a screenshot with a
+   script instead of reading the image into the conversation.
 
-## The GPU is currently lost
+## The GPU is healthy again
 
-`nvidia-smi` reports `GPU is lost. Reboot the system to recover this GPU`. The user has
-to reboot. Until then, no GPU work is possible. Code, data and documentation work is
-not blocked.
+`nvidia-smi` reports a normal RTX 3060 Ti at 50 °C. The two root causes of the
+2026-12-01 resets are documented in `docs/GPU_SAFETY.md` and both are fixed: the import
+path groups by asset, and screenshots are taken inside the renderer with
+`vela_renderer::capture_texture` and `capture_hdr_texture`.
 
-The two root causes are documented in `docs/GPU_SAFETY.md`:
-
-- the first TDR came from the old per-entity asset import path, which uploaded about
-  114,000 meshes and a million duplicate textures,
-- the second TDR came from an operating-system screen grab while the Vulkan swapchain
-  was presenting.
-
-Both are fixed: the import path groups by asset, and screenshots are taken inside the
-renderer with `vela_renderer::capture_texture`.
+Keep GPU runs short and controlled. Never run a build with the old import path.
 
 ## What was implemented in this cycle
 
-- The forest now has a real pond. `tools/forest/carve_pond.py` cuts the basin into the
-  imported Unity heightmap, regenerates the terrain mesh with one vertex per heightmap
-  sample, authors the water surface with the water depth baked into the second texture
-  coordinate and re-seats the scenery.
-- The scene shader shades water on its own path: Schlick fresnel, a depth ramp, four
-  octaves of animated waves, a GGX sun highlight, the sky reflection, shoreline foam,
-  depth-driven transparency, shadows and a discard outside the water.
-- A `WaterVolume` component describes the water body, and the shared character
-  controller swims in it with buoyancy, wading and swim strokes.
-- Every shader is compiled by a `naga` based unit test, so a WGSL mistake is caught
-  without a working GPU.
-- The editor's inspector shows and edits the water volume.
-- The runtime's benchmark mode reports the average frame rate, the 1% low, the worst
-  frame, the CPU timings, the draw calls, the shadow calls, the triangles, the instances
-  and the GPU resource counts.
+- The pond renders as water. Three separate bugs had to be fixed:
+  1. the glTF importer replaced an authored material with the glTF default when the
+     file had no material of its own — `ImportedPrimitive::material` is now optional,
+  2. the animation clock was the Unix epoch in an `f32`, whose resolution there is
+     minutes, so the wave phase lost its spatial part and every wave froze — the
+     renderer now uses a monotonic clock that starts at zero,
+  3. the reflection was a mirror of a near-white sunset horizon — it is now tinted by
+     the absorption of water and darkened by the canopy of the forest around the pond.
+- The water has six travelling waves in different directions, a fine ripple, a tree line
+  in the reflection, a pond bed colour in the shallows, foam at the shore and
+  depth-driven transparency. The scene's sky mode is `procedural`, so the pond reflects
+  the clouds of the sky above it.
+- The render cache is indexed by entity id and rebuilt after the meshes are loaded; the
+  spatial index is keyed by the bounds of the mesh, not by the translation of the
+  entity; transparent batches are drawn after the opaque geometry.
+- Hardware timestamp queries measure the GPU: 0.77 ms for the scene pass, 0.05 ms for
+  the shadow pass.
+- The in-engine screenshot decodes the HDR buffer, so the capture is the image the
+  display transform produced.
+- The animation timeline and the script editor in the editor, and real MSAA.
 
 ## Measured result
 
-Nature Forest, first person, `high` preset, 180 FPS target, vsync off: 180.0 FPS
-average, 135.7 FPS 1% low, 5.50 ms CPU frame time, 7 draw calls, 4 shadow draw calls,
-36,408 triangles, 456 instances, 12 unique meshes, 8 unique textures, 25.7 MiB texture
-VRAM. Details in `docs/PERFORMANCE_BENCHMARKS.md`.
+Nature Forest, first person, `high` preset, 1280×720, 180 FPS target, vsync off:
+180.0 FPS average, 161.4 FPS 1% low, 7.55 ms worst frame, 5.58 ms CPU frame time,
+0.77 ms GPU scene pass, 8 draw calls, 4 shadow draw calls, 631,880 triangles,
+787 instances, 13 unique meshes, 8 unique textures, 25.7 MiB texture VRAM. The raw
+reports are in `docs/reports/`. Details in `docs/PERFORMANCE_BENCHMARKS.md`.
+
+The player spawns on the bank of the pond at (424, 5.006, −340). The camera transform
+in the scene is the eye position, not the character's feet.
 
 ## The OpenCode image budget
 
@@ -93,18 +99,21 @@ images. The fix lives in the OpenCode request pipeline, not in the prompt text:
 - `packages/schema/src/config/media.ts` adds `media.image.max_count` and
   `media.image.max_history_count`.
 
-The patched binary reports `opencode v2.4.2` and is installed at
-`%APPDATA%\npm\node_modules\@opencode\cli\bin\opencode.exe`. The desktop app's staged
-copy is replaced by `deploy-opencode-cli.ps1` as soon as the running app releases it,
-and a `HKCU\...\RunOnce` entry makes sure it also happens after the reboot.
+The patched binary reports `opencode v2.4.2` and is installed in three places: the npm
+command line, the desktop app's staged copy
+(`%APPDATA%\ai.opencode.desktop\cli\2.4.2-x64\opencode-cli.exe`) and the desktop app's
+resource copy (`%LOCALAPPDATA%\Programs\ai.opencode.desktop\resources\opencode-cli.exe`).
+The swap was done by renaming the running executable, so the app was never stopped. The
+running process still uses the old file; the next launch of the app uses the patched one.
 
 ## Next steps
 
-1. Reboot, then run one short controlled session:
-   `vela-runtime.exe "projects\Nature Forest" --benchmark --benchmark-frames 600 --screenshot docs/screenshots/nature-forest-pond.png`
-2. Confirm the pond renders, that the water is not a flat blue rectangle, and that the
-   player can swim.
-3. Add hardware timestamp queries so the frame time is measured on the GPU.
-4. Implement the remaining rendering features: IBL, CSM, SSAO/GTAO, SSR, volumetric fog,
-   TAA and DOF, plus the raster fallback for the ray tracing path.
-5. Continue the editor work in `docs/EDITOR_STATUS.md`.
+1. Foliage wind: displace the vegetation in the vertex shader with the clock the water
+   uses, and keep the naga shader test green.
+2. IBL: render the procedural sky into a cubemap, build the irradiance and the
+   prefiltered specular maps, and add the BRDF lookup table.
+3. Cascaded shadow maps and SSAO/GTAO for the forest.
+4. The ray tracing path behind an explicit opt-in, with acceleration structures and a
+   raster fallback.
+5. Collision with the solid objects of the forest, and a character model for the player.
+6. Continue the editor work in `docs/EDITOR_STATUS.md`.

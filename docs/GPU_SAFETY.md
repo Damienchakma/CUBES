@@ -49,6 +49,11 @@ Screenshots are therefore taken inside the renderer, never from outside the proc
 maps it on the same device, which is the path the GPU already uses to present. The
 runtime's `--screenshot` flag uses it. Any future capture path must do the same.
 
+The HDR path is `vela_renderer::capture_hdr_texture`: the HDR target of the post
+processor carries `COPY_SRC`, the readback decodes `Rgba16Float` and the runtime applies
+the exposure, the tone mapping and the gamma itself. That is still a readback on the
+device that owns the swapchain, not an operating-system screen grab.
+
 The "white screen" seen on 2026-12-01 was this: the capture showed the OpenCode window,
 which was in the foreground, instead of the forest. The forest was rendering correctly.
 
@@ -148,8 +153,13 @@ Do not pass any flag that changes device state. Do not use `nvidia-smi -r` (rese
 
 1. Never run a build older than `3c275a5` on this machine. That commit contains the
    import fix and the renderer resource limits.
-2. Never capture the screen from outside a process that owns a swapchain.
+2. Never capture the screen from outside a process that owns a swapchain. The in-engine
+   readback is the only approved capture path.
 3. Never send a display-reset hotkey, in any form, for any reason.
 4. Keep every run short and controlled. The benchmark mode disables the frame limiter on
    purpose, so it runs for a fixed number of frames and then exits.
 5. Check `nvidia-smi` before and after every run, read-only.
+6. Keep the number of images that enter a conversation small. The provider rejects a
+   request with more than eight images and the patched OpenCode binary enforces a
+   smaller budget, but the safe habit is to sample the pixels of a screenshot with a
+   script instead of reading the image into the prompt.

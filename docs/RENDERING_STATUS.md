@@ -5,19 +5,23 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | Feature | Status | Evidence |
 |---|---|---|
 | Cross-platform wgpu 30 renderer, Vulkan/D3D12/GL/Metal policies | Verified | editor + runtime on Vulkan; capability probe |
-| Deferred-free forward scene pass, instanced meshes | Verified | forest runtime 180 FPS at the 180 FPS target, 7 draw calls |
-| Shadow map (single directional light) | Verified | runtime draw-call logs, 4 shadow draw calls |
+| Deferred-free forward scene pass, instanced meshes | Verified | forest runtime 180 FPS at the 180 FPS target, 8 draw calls |
+| Shadow map (single directional light) | Verified | runtime draw-call logs, 4 shadow draw calls, 0.05 ms GPU shadow pass |
 | Splatmap terrain blending (4 Unity layers) | Tested | screenshot `nature-forest-fidelity.png` |
 | Alpha-cutout foliage, double-sided pipeline | Verified | eight-tree diagnostic |
 | Mipmaps, sRGB vs linear data textures | Implemented | renderer.rs |
 | HDR Rgba16Float target, bloom, ACES tonemap | Verified | `nature-forest-runtime-first-person.png`, `PERFORMANCE_BENCHMARKS.md` |
 | sRGB output encoding on a plain swapchain | Verified | `post.wgsl` encodes gamma; the swapchain applies no transfer function |
-| Camera-relative culling, spatial grid, one-time loads | Verified | 456 instances drawn out of 113,703 entities |
-| Water: fresnel, depth colour, animated waves, GGX sun, environment reflection, transparency, foam, shadows, shoreline discard | Implemented | `scene.wgsl` `shade_water`; validated by the naga shader test |
-| In-engine frame capture (no operating-system screen grab) | Verified | `vela_renderer::capture_texture`, runtime `--screenshot` |
+| Camera-relative culling, spatial grid, one-time loads | Verified | 787 instances drawn out of 113,703 entities |
+| Water: fresnel, depth colour, animated waves, GGX sun, environment reflection, transparency, foam, shadows, shoreline discard | Verified | `scene.wgsl` `shade_water`; screenshot `nature-forest-pond-first-person.png`; the naga shader test compiles the path |
+| Water reflects the canopy of the surrounding forest, not only the sky | Verified | `canopy_reflection` in `scene.wgsl`; the tree line in the pond is visible in the screenshot |
+| In-engine frame capture from the HDR target (no operating-system screen grab) | Verified | `vela_renderer::capture_texture`, `capture_hdr_texture`, runtime `--screenshot` |
 | Shader compilation validated without a GPU | Verified | `crates/vela-renderer/src/shader_validation.rs` |
 | Quality presets Low/Medium/High/Ultra/Cinematic plus the legacy alias | Implemented | `GraphicsPreset`; `Balanced` still loads as `Medium` |
-| GPU timestamp queries | Not implemented | the device does not request `TIMESTAMP_QUERY`; the frame times are CPU side |
+| Multisampling | Verified | `SceneRenderer::new(..., sample_count)`; the HDR target is resolved through the sample buffer; the editor runs at 1× |
+| GPU timestamp queries | Verified | `crates/vela-renderer/src/timestamps.rs`; 0.77 ms scene pass, 0.05 ms shadow pass at 1280×720 |
+| glTF import keeps the material that was authored in the scene when the file has none | Verified | `ImportedPrimitive::material` is optional; the pond water mesh has no material and keeps its authored water material |
+| Animation clock with a fine resolution | Verified | the renderer uses a monotonic clock that starts at zero; the wall clock in an `f32` froze every wave |
 | Ray tracing (BLAS/TLAS, queries, RT shadows/reflections/GI) | **Not implemented** | adapter supports experimental features but the device does not enable them |
 | IBL, prefiltered env maps, BRDF LUT | Not implemented | — |
 | Cascaded shadow maps, SSAO/GTAO, SSR, volumetric fog, DOF, TAA | Not implemented | — |

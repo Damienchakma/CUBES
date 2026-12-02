@@ -945,8 +945,16 @@ impl RuntimeSession {
         let report = self.benchmark_report(metrics);
         log::info!("benchmark result:\n{report}");
         if let Some(path) = self.benchmark_output_path() {
-            let _ = std::fs::write(&path, report);
-            log::info!("benchmark report written to {}", path.display());
+            // The report folder is not part of a project, so it has to be created.
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match std::fs::write(&path, &report) {
+                Ok(()) => log::info!("benchmark report written to {}", path.display()),
+                Err(error) => {
+                    log::error!("benchmark report could not be written: {error}")
+                }
+            }
         }
         if let Some(path) = options.screenshot.clone() {
             match self.write_screenshot(&path) {

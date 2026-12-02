@@ -21,12 +21,17 @@ Implemented but not fully verified:
 - The inspector's Water section, which shows and edits a `WaterVolume` component.
 - Quality presets Low, Medium, High, Ultra and Cinematic in the project settings, with
   the legacy `Balanced` alias still loading.
+- The Animation dock: a keyframe timeline over the clip model of
+  `crates/vela-scene/src/animation.rs`, with tracks, keyframes and three interpolations.
+- The Script dock: a script editor with the diagnostics of `vela-scripting::diagnose`.
 
 Not implemented:
 - Floating/reparentable docks, named workspaces, light/dark theme switching.
-- Animation timeline/dope sheet, skeleton editor, script editor with diagnostics.
+- A skeleton editor and a bone animation pipeline.
+- A script debugger with breakpoints and call stacks.
 - Node resource inheritance, signals inspector, prefab/subscene workflow.
 - Drag-from-browser into viewport, asset thumbnails, full reimport pipeline.
-- Debugger breakpoints/call stacks, GPU timing graph.
+- A GPU timing graph in the profiler (the runtime measures the GPU with timestamp
+  queries; the editor does not show them yet).
 
 See `RECONSTRUCTION_FEATURE_MATRIX.md` for the detailed Godot parity matrix.

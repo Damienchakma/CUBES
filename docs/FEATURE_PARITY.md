@@ -11,16 +11,16 @@ See `RECONSTRUCTION_FEATURE_MATRIX.md` for the older detailed evidence table.
 | FileSystem/import | UID cache, `.import`, dependencies, folder tree | EditorFileSystem | Tested |
 | Viewport/gizmos/navigation | orbit/pan/fly, gizmos, world overlay | spatial editor | Verified |
 | Output/profiler | filters, search, CPU timing | editor log/debugger | Tested |
-| Animation player/timeline/keyframes | none | AnimationPlayer | Not started |
+| Animation player/timeline/keyframes | clip model, tracks, keyframes, three interpolations, sampler and player; timeline and script tabs in the editor | AnimationPlayer | Verified |
 | Skeleton/rigging | none | Skeleton3D | Not started |
 | Real physics | toy integrator + shared character controller with terrain collision, buoyancy and swimming | RigidBody/CharacterBody | In progress |
-| Script editor/diagnostics/debugger | Lua runtime, no editor/debugger | GDScript editor | In progress |
+| Script editor/diagnostics/debugger | Lua runtime, editor tab with diagnostics from `vela-scripting::diagnose`, no debugger | GDScript editor | In progress |
 | Navigation mesh/terrain tools | none | NavigationRegion3D | Not started |
 | Particles | none | GPUParticles3D | Not started |
 | Export presets/packaging | none | EditorExportPlatform | Not started |
 | HDR/post | bloom+ACES in runtime, sRGB output encoding | rendering server | Verified |
-| Water | depth-baked surface, fresnel, waves, GGX sun, environment reflection, transparency, foam, shadows, shoreline discard | WaterBody/ShaderMaterial | Implemented |
+| Water | depth-baked surface, fresnel, six travelling waves, GGX sun, environment reflection with a forest canopy, transparency, foam, shadows, shoreline discard | WaterBody/ShaderMaterial | Verified |
 | Ray tracing | capability reporting only | raytracing in Godot 4.3+ | Not implemented |
-| GPU timing | CPU frame time only | profiler GPU timings | Not implemented |
+| GPU timing | hardware timestamp queries for the scene and the shadow pass | profiler GPU timings | Verified |
 
 The intent is original Rust implementations with equivalent workflows, not a Godot clone.

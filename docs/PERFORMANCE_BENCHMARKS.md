@@ -6,41 +6,56 @@ All numbers below were measured on this machine with the runtime's own benchmark
 (`--benchmark`), which disables vsync and the frame limiter so the reported rate is the
 real rate. Nothing here is estimated.
 
+The raw reports are in `docs/reports/`.
+
 ## Benchmark configuration
 
 | Setting | Value |
 |---|---|
 | Build | `cargo build --release`, runtime binary `vela-runtime.exe` |
-| Project | `projects/Nature Forest` (copy at `%TEMP%\opencode\forest-bench`) |
-| Graphics preset | `high` |
+| Project | `projects/Nature Forest` (copy at `%TEMP%\opencode\forest-bench3`) |
+| Resolution | 1280×720, internal render scale 1.0, dynamic resolution scale 1.0 |
+| Graphics preset | `high` (2048 px shadow map, 1× MSAA, bloom on, exposure 1.05) |
 | Target frame rate | 180 |
 | Vsync | off (benchmark mode) |
 | Frame limiter | off (benchmark mode) |
-| Camera | first person, spawn at (434.124, 5.426, −314.388) |
+| Camera | first person, spawn at (424, 5.006, −340), looking at the pond |
 | Measurement | wall-clock frame times, averaged over the measured window |
 
-The benchmark writes `docs/reports/benchmark-latest.txt` inside the project root.
+The benchmark writes `docs/reports/benchmark-latest.txt` inside the project root. The
+folder is created by the runtime if it does not exist.
 
-## Measured result — Nature Forest, first person
+## Measured result — Nature Forest, first person, 600 frames
 
 | Metric | Value |
 |---|---:|
-| Average frame rate | 180.0 FPS (at the 180 FPS target) |
-| 1% low frame rate | 135.7 FPS |
-| Worst frame | 27.6 ms |
-| CPU frame time | 5.50 ms total (0.27 cull, 0.38 scene submit, 0.01 post) |
-| Draw calls | 7 |
+| Average frame rate | 180.0 FPS (5.56 ms) |
+| 1% low frame rate | 161.4 FPS (6.19 ms) |
+| Worst frame | 7.55 ms (132.5 FPS) |
+| CPU frame time | 5.58 ms total (0.25 cull, 0.56 scene submit, 0.01 post) |
+| GPU scene pass | 0.77 ms (1291.9 FPS, 360 samples) |
+| GPU shadow pass | 0.05 ms |
+| Draw calls | 8 |
 | Shadow draw calls | 4 |
-| Triangles | 36,408 |
-| Instances | 456 |
-| Unique meshes | 12 |
+| Triangles | 631,880 |
+| Instances | 787 |
+| Unique meshes | 13 |
 | Unique textures | 8 |
 | Texture VRAM | 25.7 MiB |
-| GPU temperature (peak) | 42 °C |
 
-The same build with the frame limiter removed reached 1433–1533 FPS with a CPU frame
-time of 0.74 ms, which shows the frame is not GPU bound at this scene size: the CPU
-frame cost dominates and the scene submits very little work.
+The hidden run (`--benchmark-hidden`) reports the same result: 180.0 FPS average,
+161.7 FPS 1% low, 0.80 ms GPU scene pass, 5.71 ms CPU.
+
+### What the numbers mean
+
+The average frame time of 5.56 ms is exactly one frame of the 180 Hz display, so the
+visible run is display paced: the CPU frame time includes the wait for the present. The
+GPU only needs 0.77 ms for the scene pass and 0.05 ms for the shadow pass, so the
+scene is neither GPU bound nor CPU bound at this size — the frame budget is dominated by
+the refresh rate of the display and by the time the engine spends between the frames.
+
+The triangles are dominated by the terrain: the 512×512 quad heightmap is 524,288
+triangles, and the pond adds 8,450.
 
 ## Earlier measurements
 
@@ -62,9 +77,8 @@ startup time is a safety property, not only a convenience.
 
 ## Still missing
 
-- GPU frame time from hardware timestamp queries. The renderer does not request the
-  `TIMESTAMP_QUERY` device feature yet, so the CPU frame time above is a lower bound on
-  the total frame cost.
+- GPU frame time for the post pass and for the present. The timestamp queries measure
+  the scene and shadow passes only.
 - GPU utilization and VRAM during a run. `nvidia-smi` can report them, but the GPU was
   lost before the numbers were taken.
 - Shader compile time, measured separately.
