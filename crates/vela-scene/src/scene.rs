@@ -8,6 +8,22 @@ use vela_core::{EntityId, project::write_json_atomic};
 
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
+/// The number that tells the scenes apart.
+static SCENE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A number for a scene that has never been seen before.
+fn next_scene_id() -> u64 {
+    SCENE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The number of a scene that is read from a file.
+///
+/// Every scene that is read gets its own number, so a cache of one scene can
+/// never be used for another one.
+fn default_scene_id() -> u64 {
+    next_scene_id()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityRecord {
@@ -28,6 +44,21 @@ pub struct Scene {
     pub next_entity_id: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<WorldEnvironment>,
+    /// A number that changes whenever the hierarchy of the scene changes.
+    ///
+    /// The editor keeps an index of the tree so it does not have to walk 113,703
+    /// entities every frame. The index is rebuilt when this number changes, so it
+    /// has to change whenever an entity is created, deleted or moved. It is not
+    /// written to the scene file: it is only a hint for the tools that read it.
+    #[serde(default, skip_serializing)]
+    pub hierarchy_revision: u64,
+    /// A number that tells this scene apart from every other one.
+    ///
+    /// Two scenes that were loaded from different files never share one, so a
+    /// cache that belongs to one of them can never be used for the other. A copy
+    /// of a scene keeps the number, because it is the same scene.
+    #[serde(default = "default_scene_id", skip_serializing)]
+    pub scene_id: u64,
     /// Extension fields written by other tools are retained when CUBES saves the scene.
     #[serde(flatten, default)]
     pub extensions: BTreeMap<String, serde_json::Value>,
@@ -55,6 +86,8 @@ impl Default for Scene {
             entities: BTreeMap::new(),
             next_entity_id: 1,
             environment: Some(WorldEnvironment::default()),
+            hierarchy_revision: 0,
+            scene_id: next_scene_id(),
             extensions: BTreeMap::new(),
         }
     }
@@ -206,6 +239,7 @@ impl Scene {
                 )]),
             },
         );
+        self.hierarchy_revision += 1;
         id
     }
 
@@ -236,6 +270,7 @@ impl Scene {
             self.delete_entity(child)?;
         }
         self.entities.remove(&id);
+        self.hierarchy_revision += 1;
         Ok(())
     }
 
@@ -288,7 +323,10 @@ impl Scene {
 
     pub fn set_parent(&mut self, id: EntityId, parent: Option<EntityId>) -> Result<(), SceneError> {
         self.can_set_parent(id, parent)?;
-        self.entity_mut(id)?.parent = parent;
+        if self.entity(id)?.parent != parent {
+            self.entity_mut(id)?.parent = parent;
+            self.hierarchy_revision += 1;
+        }
         Ok(())
     }
 
@@ -315,8 +353,15 @@ impl Scene {
         changes: &[(EntityId, Option<EntityId>)],
     ) -> Result<(), SceneError> {
         self.can_reparent_many(changes)?;
+        let mut moved = false;
         for &(id, parent) in changes {
-            self.entity_mut(id)?.parent = parent;
+            if self.entity(id)?.parent != parent {
+                self.entity_mut(id)?.parent = parent;
+                moved = true;
+            }
+        }
+        if moved {
+            self.hierarchy_revision += 1;
         }
         Ok(())
     }
@@ -558,6 +603,68 @@ mod tests {
         ));
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn the_hints_of_the_tools_are_not_written_to_the_scene_file() {
+        // The revision and the identity of the scene are hints for the tools that
+        // read the file. They must not change the format of the file.
+        let mut scene = Scene::default();
+        scene.create_entity("A");
+        scene.create_entity("B");
+        let json = serde_json::to_string(&scene).unwrap();
+        assert!(!json.contains("hierarchyRevision"));
+        assert!(!json.contains("sceneId"));
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(value.get("hierarchyRevision").is_none());
+        assert!(value.get("sceneId").is_none());
+    }
+
+    #[test]
+    fn every_scene_has_its_own_identity() {
+        let first = Scene::default();
+        let second = Scene::default();
+        assert_ne!(first.scene_id, second.scene_id);
+        // A copy is the same scene.
+        assert_eq!(first.clone().scene_id, first.scene_id);
+        // A scene that is read from a file gets its own identity as well.
+        let loaded: Scene = serde_json::from_str(&serde_json::to_string(&first).unwrap()).unwrap();
+        assert_ne!(loaded.scene_id, first.scene_id);
+    }
+
+    #[test]
+    fn the_revision_changes_only_when_the_hierarchy_changes() {
+        let mut scene = Scene::default();
+        let parent = scene.create_entity("Parent");
+        let child = scene.create_entity_with_parent("Child", parent).unwrap();
+        let revision = scene.hierarchy_revision;
+
+        // A change of a component is not a change of the hierarchy.
+        scene
+            .add_component(
+                child,
+                Component::Script(crate::ScriptComponent {
+                    path: "player.lua".to_owned(),
+                    enabled: true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(scene.hierarchy_revision, revision);
+
+        // Moving a node is.
+        scene.set_parent(child, None).unwrap();
+        assert!(scene.hierarchy_revision > revision);
+
+        // Moving it to the same place again is not.
+        let revision = scene.hierarchy_revision;
+        scene.set_parent(child, None).unwrap();
+        assert_eq!(scene.hierarchy_revision, revision);
+
+        // Creating and deleting a node are.
+        let node = scene.create_entity("Node");
+        let revision = scene.hierarchy_revision;
+        scene.delete_entity(node).unwrap();
+        assert!(scene.hierarchy_revision > revision);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use crate::commands::{self, CommandId, CommandOutcome, CommandRequest};
 use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
+use crate::hierarchy::HierarchyIndex;
 use crate::properties;
 use crate::state::{
     EditorModal, EditorState, GizmoAxis, GizmoDrag, LogEntry, LogLevel, PlayMode, SettingsTab,
@@ -10,7 +11,7 @@ use egui::{
     Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use vela_core::{
@@ -414,90 +415,76 @@ struct HierarchyRow {
 /// Maximum rows drawn in one frame; large imported scenes must not lock the UI.
 const HIERARCHY_VISIBLE_ROWS: usize = 200;
 
-fn hierarchy_rows(state: &EditorState) -> (Vec<HierarchyRow>, usize) {
+fn hierarchy_rows(state: &mut EditorState) -> (Vec<HierarchyRow>, usize) {
     let query = state.hierarchy_search.trim().to_ascii_lowercase();
-    // Build a child index in one pass instead of scanning all entities for every node.
-    let mut children: HashMap<Option<vela_core::EntityId>, Vec<&vela_scene::EntityRecord>> =
-        HashMap::new();
-    for entity in state.scene.entities.values() {
-        children.entry(entity.parent).or_default().push(entity);
-    }
+    // The index of the tree is kept in the state and rebuilt only when the
+    // hierarchy changes. The forest scene has 113,703 entities, and walking them
+    // every frame cost more than the rest of the editor put together.
+    let index = state.hierarchy_index();
     let mut keep = BTreeSet::new();
     if !query.is_empty() {
-        mark_matching_branches(&children, None, &query, &mut keep);
+        mark_matching_branches(state, &index, None, &query, &mut keep);
     }
     let mut rows = Vec::new();
     let mut total = 0;
-    collect_hierarchy(
-        &children,
-        &state.expanded_entities,
-        None,
-        0,
-        &keep,
-        &mut rows,
-        &mut total,
-    );
+    collect_hierarchy(state, &index, None, 0, &keep, &mut rows, &mut total);
     (rows, total)
 }
 
 /// Keeps matching nodes and their ancestors, so filtering never shows orphaned rows.
 fn mark_matching_branches(
-    children: &HashMap<Option<vela_core::EntityId>, Vec<&vela_scene::EntityRecord>>,
+    state: &EditorState,
+    index: &HierarchyIndex,
     parent: Option<vela_core::EntityId>,
     query: &str,
     keep: &mut BTreeSet<vela_core::EntityId>,
 ) -> bool {
     let mut any = false;
-    if let Some(entities) = children.get(&parent) {
-        for entity in entities {
-            let children_match = mark_matching_branches(children, Some(entity.id), query, keep);
-            let matches = children_match || entity.name.to_ascii_lowercase().contains(query);
-            if matches {
-                keep.insert(entity.id);
-                any = true;
-            }
+    for id in index.children(parent) {
+        let children_match = mark_matching_branches(state, index, Some(*id), query, keep);
+        let matches = children_match || index.name(*id).contains(query);
+        if matches {
+            keep.insert(*id);
+            any = true;
         }
     }
+    let _ = state;
     any
 }
 
 fn collect_hierarchy(
-    children: &HashMap<Option<vela_core::EntityId>, Vec<&vela_scene::EntityRecord>>,
-    expanded: &BTreeSet<vela_core::EntityId>,
+    state: &EditorState,
+    index: &HierarchyIndex,
     parent: Option<vela_core::EntityId>,
     depth: usize,
     keep: &BTreeSet<vela_core::EntityId>,
     output: &mut Vec<HierarchyRow>,
     total: &mut usize,
 ) {
-    let Some(entities) = children.get(&parent) else {
-        return;
-    };
-    for entity in entities {
-        if !keep.is_empty() && !keep.contains(&entity.id) {
+    for id in index.children(parent) {
+        if !keep.is_empty() && !keep.contains(id) {
             continue;
         }
         *total += 1;
         if output.len() < HIERARCHY_VISIBLE_ROWS {
+            let entity = state.scene.entity(*id);
             output.push(HierarchyRow {
-                id: entity.id,
-                name: entity.name.clone(),
+                id: *id,
+                name: entity
+                    .as_ref()
+                    .map(|entity| entity.name.clone())
+                    .unwrap_or_default(),
                 depth,
-                visible: entity.visible,
-                locked: entity.locked,
-                has_children: children.contains_key(&Some(entity.id)),
+                visible: entity
+                    .as_ref()
+                    .map(|entity| entity.visible)
+                    .unwrap_or(false),
+                locked: entity.as_ref().map(|entity| entity.locked).unwrap_or(false),
+                has_children: index.has_children(*id),
             });
         }
-        if expanded.contains(&entity.id) {
-            collect_hierarchy(
-                children,
-                expanded,
-                Some(entity.id),
-                depth + 1,
-                keep,
-                output,
-                total,
-            );
+        if state.expanded_entities.contains(id) {
+            collect_hierarchy(state, index, Some(*id), depth + 1, keep, output, total);
         }
     }
 }

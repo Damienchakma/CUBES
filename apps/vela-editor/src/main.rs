@@ -6,6 +6,7 @@
 mod app;
 mod commands;
 mod design;
+mod hierarchy;
 mod properties;
 mod state;
 mod ui;

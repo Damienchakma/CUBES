@@ -1,8 +1,10 @@
+use crate::hierarchy::HierarchyIndex;
 use crate::properties::PropertyKey;
 use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vela_core::{
     BottomDockTab, EditorPreferences, EntityId, InspectorDockTab, McpServerConfig, Project,
@@ -379,6 +381,11 @@ pub enum EditorModal {
 
 pub struct EditorState {
     pub scene: Scene,
+    /// The index of the hierarchy of the scene.
+    ///
+    /// It is built when the hierarchy changes and thrown away when the scene is
+    /// replaced, so the tree of a large imported scene is not walked every frame.
+    hierarchy_index: Option<Arc<HierarchyIndex>>,
     pub project: Option<Project>,
     /// Primary selection; `selected_ids` holds the full scene-tree selection.
     pub selected: Option<EntityId>,
@@ -524,6 +531,7 @@ impl Default for EditorState {
         }
         Self {
             scene,
+            hierarchy_index: None,
             project: None,
             selected,
             selected_ids: selected.into_iter().collect(),
@@ -627,6 +635,34 @@ impl Default for EditorState {
 }
 
 impl EditorState {
+    /// Replaces the scene and throws away the caches that belong to the old one.
+    ///
+    /// The index of the hierarchy is built from a scene, so it cannot outlive it.
+    pub fn set_scene(&mut self, scene: Scene) {
+        self.scene = scene;
+        self.hierarchy_index = None;
+    }
+
+    /// The index of the hierarchy of the scene.
+    ///
+    /// The index is built when it is missing or when the hierarchy of the scene
+    /// changed since it was built. It is handed out as a shared pointer so the
+    /// caller can hold on to it while it reads the rest of the state.
+    pub fn hierarchy_index(&mut self) -> Arc<HierarchyIndex> {
+        let stale = self
+            .hierarchy_index
+            .as_ref()
+            .is_none_or(|index| !index.matches(&self.scene));
+        if stale {
+            self.hierarchy_index = Some(Arc::new(HierarchyIndex::build(&self.scene)));
+        }
+        Arc::clone(
+            self.hierarchy_index
+                .as_ref()
+                .expect("the index was just built"),
+        )
+    }
+
     pub fn load_preferences(&mut self) {
         match EditorPreferences::load_from_with_migration(&self.preferences_path) {
             Ok((preferences, migrated)) => {
@@ -1133,7 +1169,7 @@ impl EditorState {
     }
 
     fn restore_scene(&mut self, scene: Scene) {
-        self.scene = scene;
+        self.set_scene(scene);
         self.load_terrain_heightmap();
         self.environment_edit_active = false;
         self.environment_edit_checkpointed = false;
@@ -1145,7 +1181,7 @@ impl EditorState {
         match mode {
             PlayMode::Editing => {
                 if let Some(scene) = self.play_backup.take() {
-                    self.scene = scene;
+                    self.set_scene(scene);
                     self.load_terrain_heightmap();
                 }
                 self.play_demo = None;
@@ -1629,7 +1665,7 @@ impl EditorState {
         let scene = Scene::load(scene_path).context("main scene could not be loaded")?;
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
-        self.scene = scene;
+        self.set_scene(scene);
         self.load_terrain_heightmap();
         self.clear_selection();
         // The debug-only CUBES_SELECT preselection must survive loading the startup project.
@@ -1671,7 +1707,7 @@ impl EditorState {
         Scene::starter_scene().save(&scene_path)?;
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
         self.project = Some(project);
-        self.scene = Scene::starter_scene();
+        self.set_scene(Scene::starter_scene());
         self.clear_selection();
         self.dirty = false;
         self.modal = EditorModal::None;
@@ -2731,7 +2767,7 @@ impl EditorState {
     /// works here works in the project. The errors are reported with the line they
     /// happened on, which is what the debugger dock shows.
     pub fn run_script(&mut self) {
-        let runtime = vela_scripting::ScriptRuntime::new();
+        let mut runtime = vela_scripting::ScriptInstance::new("script");
         match runtime.execute(&self.script_source) {
             Ok(()) => {
                 self.script_runtime_errors.clear();
@@ -3076,7 +3112,7 @@ impl EditorState {
         };
         let scene = Scene::load(&resolved)
             .map_err(|error| format!("could not open scene '{path}': {error}"))?;
-        self.scene = scene;
+        self.set_scene(scene);
         self.load_terrain_heightmap();
         self.clear_selection();
         self.undo_stack.clear();

@@ -4,12 +4,14 @@ use anyhow::{Context, Result, anyhow};
 use controller::{FirstPersonController, world_to_local_transform};
 use gilrs::{Axis as GilrsAxis, Button as GilrsButton, EventType as GilrsEvent, GamepadId, Gilrs};
 use glam::{Vec2, Vec3};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vela_core::{EntityId, Project, RenderSettings};
-use vela_input::{GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton};
+use vela_input::{
+    ActionKind, GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton,
+};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, PostProcessor,
     PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
@@ -21,7 +23,7 @@ use vela_scene::{
     Component, ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene,
     WaterVolumeComponent, advance_animation, eye_position, step_character,
 };
-use vela_scripting::ScriptRuntime;
+use vela_scripting::{SceneScripts, ScriptEvent};
 use winit::application::ApplicationHandler;
 use winit::event::{
     DeviceEvent, ElementState, KeyEvent, MouseButton as WinitMouseButton, WindowEvent,
@@ -36,15 +38,19 @@ struct RuntimeApplication {
     error: Option<anyhow::Error>,
     /// Benchmark mode, when the runtime was started with `--benchmark`.
     benchmark: Option<BenchmarkOptions>,
+    /// Whether the window is shown. A hidden window keeps a benchmark free of
+    /// compositor and present-mode noise, which is what the GPU-side numbers need.
+    visible: bool,
 }
 
 impl RuntimeApplication {
-    fn new(project_path: Option<PathBuf>) -> Self {
+    fn new(project_path: Option<PathBuf>, visible: bool) -> Self {
         Self {
             session: None,
             project_path,
             error: None,
             benchmark: None,
+            visible,
         }
     }
 }
@@ -54,7 +60,11 @@ impl ApplicationHandler for RuntimeApplication {
         if self.session.is_some() || self.error.is_some() {
             return;
         }
-        match pollster::block_on(RuntimeSession::new(event_loop, self.project_path.take())) {
+        match pollster::block_on(RuntimeSession::new(
+            event_loop,
+            self.project_path.take(),
+            self.visible,
+        )) {
             Ok(mut session) => {
                 if let Some(options) = self.benchmark.clone() {
                     // A benchmark measures the renderer's own throughput, so the frame limiter
@@ -181,7 +191,8 @@ struct RuntimeSession {
     project: Project,
     render: RenderSettings,
     scene: Scene,
-    scripts: ScriptRuntime,
+    /// The scripts of the project, bound to the entities that ask for them.
+    scripts: SceneScripts,
     input_map: InputMap,
     input: InputState,
     gamepad: Option<GamepadBackend>,
@@ -223,6 +234,8 @@ struct RuntimeSession {
     device_lost: bool,
     /// The reason the device was lost.
     device_lost_reason: Option<String>,
+    /// The time since the game started, in seconds. The scripts see it.
+    elapsed: f32,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
     /// The start of the previous frame, used to measure the frame period.
@@ -310,7 +323,11 @@ impl CachedInstance {
 }
 
 impl RuntimeSession {
-    async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
+    async fn new(
+        event_loop: &ActiveEventLoop,
+        project_path: Option<PathBuf>,
+        visible: bool,
+    ) -> Result<Self> {
         let root = project_path.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let project = Project::open(&root).context("project could not be opened")?;
         let render = project.manifest().render.effective_values();
@@ -321,9 +338,10 @@ impl RuntimeSession {
             .context("main scene is missing")?;
         let scene = Scene::load(scene_path).context("main scene could not be loaded")?;
 
-        let scripts = load_scripts(&project)?;
+        let scripts = load_scripts(&project, &scene)?;
 
         let attributes = Window::default_attributes()
+            .with_visible(visible)
             .with_title(format!("{} - CUBES", project.manifest().name))
             .with_inner_size(winit::dpi::LogicalSize::new(
                 render.window_width.max(320),
@@ -451,6 +469,7 @@ impl RuntimeSession {
             cursor_grabbed: false,
             device_lost: false,
             device_lost_reason: None,
+            elapsed: 0.0,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
             last_frame_start: Instant::now(),
@@ -472,6 +491,9 @@ impl RuntimeSession {
             benchmark_warm: false,
             loaded_assets: HashSet::new(),
         };
+        // The scripts start once the scene is in the session, so a script that
+        // changes its entity changes the entity the game runs with.
+        report_script_events(session.scripts.start(&mut session.scene));
         let height_path = root.join("assets/terrain_height.png");
         if let Ok(decoded) = image::open(&height_path) {
             let image = decoded.to_luma16();
@@ -1127,6 +1149,50 @@ impl RuntimeSession {
         )
     }
 
+    /// Runs the scripts of the entities that ask for them.
+    ///
+    /// The dispatch walks the bound entities only, not the whole scene. The forest
+    /// scene has 113,703 entities and a handful of scripts, so the old walk cost
+    /// 113,703 Lua calls every frame for a script that had no business running
+    /// on most of them.
+    fn update_scripts(&mut self, delta: f32) {
+        if self.scripts.bound_count() == 0 {
+            return;
+        }
+        self.elapsed += delta;
+        let inputs = self.script_inputs();
+        let events = self
+            .scripts
+            .update(&mut self.scene, delta, self.elapsed, &inputs);
+        report_script_events(events);
+    }
+
+    /// The value of every input action, for the scripts.
+    ///
+    /// A button is 1 while it is held down. An axis is its length, so a script
+    /// that only cares how far the stick is pushed does not have to know about
+    /// the direction.
+    fn script_inputs(&self) -> BTreeMap<String, f32> {
+        let mut inputs = BTreeMap::new();
+        for action in &self.input_map.actions {
+            let value = match action.kind {
+                ActionKind::Button => {
+                    if self.input.action_pressed(&self.input_map, &action.name) {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+                ActionKind::Axis2D | ActionKind::Delta2D => self
+                    .input
+                    .action_axis(&self.input_map, &action.name)
+                    .length(),
+            };
+            inputs.insert(action.name.clone(), value);
+        }
+        inputs
+    }
+
     fn step(&mut self, delta: f32) {
         self.poll_gamepads();
         if self.input.action_pressed(&self.input_map, "cancel") {
@@ -1134,15 +1200,7 @@ impl RuntimeSession {
         }
         self.update_first_person_camera(delta);
         self.update_animations(delta);
-
-        if self.scripts.has_function("on_update") {
-            for id in self.scene.entities.keys().copied().collect::<Vec<_>>() {
-                if let Err(error) = self.scripts.call_update(id, delta) {
-                    log::warn!("script update failed for entity {id}: {error}");
-                    break;
-                }
-            }
-        }
+        self.update_scripts(delta);
 
         let floor = -1.0;
         for (id, half_height, restitution, friction) in self.physics_bodies.clone() {
@@ -1726,8 +1784,40 @@ fn has_first_person_camera(scene: &Scene) -> bool {
     })
 }
 
-fn load_scripts(project: &Project) -> Result<ScriptRuntime> {
-    let runtime = ScriptRuntime::new();
+/// Writes what the scripts did to the log of the engine.
+fn report_script_events(events: Vec<ScriptEvent>) {
+    for event in events {
+        match event {
+            ScriptEvent::Log(message) => log::info!("script: {message}"),
+            ScriptEvent::Diagnostic {
+                entity,
+                script,
+                diagnostic,
+            } => {
+                if diagnostic.line > 0 {
+                    log::warn!(
+                        "the script {script} of the entity {entity} failed on line {}: {}",
+                        diagnostic.line,
+                        diagnostic.message
+                    );
+                } else {
+                    log::warn!(
+                        "the script {script} of the entity {entity} failed: {}",
+                        diagnostic.message
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Loads the scripts of the project and binds them to the entities that ask for them.
+///
+/// Every file in the `scripts` folder gets its own Lua state, so two scripts that
+/// both define `on_update` no longer overwrite each other. A file that does not
+/// compile is a warning, not a reason to refuse to start the game.
+fn load_scripts(project: &Project, scene: &Scene) -> Result<SceneScripts> {
+    let mut scripts = SceneScripts::new();
     let scripts_dir = project.paths().scripts_dir();
     let mut paths = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&scripts_dir) {
@@ -1740,21 +1830,32 @@ fn load_scripts(project: &Project) -> Result<ScriptRuntime> {
     }
     paths.sort();
     for path in paths {
-        let canonical = path
-            .canonicalize()
-            .with_context(|| format!("script could not be read: {}", path.display()))?;
+        let Ok(canonical) = path.canonicalize() else {
+            log::warn!("the script {} could not be read", path.display());
+            continue;
+        };
         if !canonical.starts_with(project.paths().root()) {
             continue;
         }
-        let source = std::fs::read_to_string(canonical).context("script could not be decoded")?;
-        runtime
-            .execute(&source)
-            .map_err(|error| anyhow!("script failed ({}): {error}", path.display()))?;
+        let Ok(source) = std::fs::read_to_string(&canonical) else {
+            log::warn!("the script {} could not be decoded", path.display());
+            continue;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        match scripts.add_script(name.clone(), &source) {
+            Ok(()) => {}
+            Err(error) => log::warn!("the script {name} did not compile: {error}"),
+        }
     }
-    runtime
-        .call_start()
-        .map_err(|error| anyhow!("on_start failed: {error}"))?;
-    Ok(runtime)
+
+    let report = scripts.bind(scene);
+    for (entity, path) in &report.missing {
+        log::warn!("the entity {entity} asks for the script {path}, which does not exist");
+    }
+    Ok(scripts)
 }
 
 fn texture_key(root: &Path, texture: &ImportedTexture) -> String {
@@ -1804,13 +1905,25 @@ fn main() -> Result<()> {
 
     let project_path =
         parse_project_argument(arguments.iter().cloned()).or_else(|| std::env::current_dir().ok());
-    let mut application = RuntimeApplication::new(project_path);
+    let mut application = RuntimeApplication::new(project_path, window_visibility(&benchmark));
     application.benchmark = benchmark;
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.error {
         return Err(error);
     }
     Ok(())
+}
+
+/// Whether the window of the runtime is shown.
+///
+/// A hidden window keeps a benchmark free of compositor and present-mode noise,
+/// which is what the GPU-side numbers need. The flag used to be parsed and then
+/// thrown away, so the window was always shown.
+fn window_visibility(options: &Option<BenchmarkOptions>) -> bool {
+    options
+        .as_ref()
+        .map(|options| options.visible)
+        .unwrap_or(true)
 }
 
 /// Options for the deterministic benchmark mode.
@@ -2002,6 +2115,26 @@ mod tests {
         let path = parse_project_argument(arguments.iter().cloned()).expect("project path");
         assert!(path.to_string_lossy().ends_with("Nature Forest"));
         assert!(parse_benchmark_options(&arguments).is_some());
+    }
+
+    #[test]
+    fn the_hidden_flag_reaches_the_window() {
+        // The flag used to be parsed and then thrown away, so the window was
+        // always shown and the measurement always carried the compositor noise
+        // the hidden window is there to remove.
+        let options =
+            parse_benchmark_options(&["--benchmark".to_owned(), "--benchmark-hidden".to_owned()])
+                .expect("benchmark");
+        assert!(!options.visible);
+        assert!(!window_visibility(&Some(options.clone())));
+
+        // Without the flag the window is shown.
+        let options = parse_benchmark_options(&["--benchmark".to_owned()]).expect("benchmark");
+        assert!(options.visible);
+        assert!(window_visibility(&Some(options)));
+
+        // A normal run has no benchmark options at all, and the window is shown.
+        assert!(window_visibility(&None));
     }
 
     #[test]

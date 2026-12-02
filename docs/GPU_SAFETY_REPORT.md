@@ -100,52 +100,104 @@ editor crashes are reproducible on this machine — five `CUBES Editor.exe` cras
 the display in exactly the state the `0x1A8`/`0x1B8` checker complains about. This
 must be fixed before the engine is allowed near the display again.
 
-## 4. The Vulkan ICD is no longer installed — this changes the ray-tracing plan
+## 4. The Vulkan ICD — CORRECTED 2026-12-03
 
-This is the single most important technical finding of the investigation.
+> **This section previously claimed that the NVIDIA Vulkan ICD was no longer installed
+> and that hardware ray tracing was therefore unreachable. That conclusion was wrong,
+> and it is retracted here.** The method was too narrow: only the classic
+> `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` registry key was checked. The runtime then
+> reported `backend: vulkan` on the RTX 3060 Ti, which contradicted the claim. The
+> real mechanism was then found by reading the driver itself. No driver file was
+> changed, and none needs to be.
+
+### What the driver actually does
+
+The NVIDIA display driver registers its Vulkan ICD through the **display-driver INF
+mechanism**, not through the Khronos registry key. `nv_dispi.inf` contains:
 
 ```
-reg query "HKLM\SOFTWARE\Khronos\Vulkan\Drivers"   -> key does not exist
-C:\Windows\System32\nvoglv64.dll                     -> absent
-C:\Windows\System32\nv-vk64.json                     -> absent
-...DriverStore\FileRepository\nv_dispi.inf_...\nv-vk64.json   -> present
-...DriverStore\FileRepository\nv_dispi.inf_...\nvoglv64.dll   -> present (42 MB)
-C:\Windows\System32\vulkan-1.dll                     -> 1.4.357.0 (loader present)
+HKR,,VulkanDriverName,%REG_SZ%,"%13%\nv-vk64.json"
+HKR,,VulkanImplicitLayers,%REG_SZ%,"%13%\nv-vk64.json"
+HKR,"CopyToVmWhenNewer",VulkanFiles,%REG_MULTI_SZ%,"vulkan-1-x64.dll"
+HKR,"CopyToVmWhenNewer",VulkanFiles,%REG_SZ_APPEND%,"vulkan-1.dll"
 ```
 
-The Vulkan **loader** is installed, but **no ICD is registered** and the NVIDIA ICD
-library is not in `System32` — only in the driver store. Yet the CUBES benchmark at
-11:43 today recorded `backend: "vulkan"`. So the Vulkan component of the display
-driver was present in the morning and is gone now. Whatever happened to it (a driver
-update, a repair, a partial install) it is a **driver-level change**, and the
-instructions for this cycle forbid touching drivers without explicit permission.
+`%13%` is the driver store folder. The loader discovers the ICD through the driver
+store, and the driver **copies its own Vulkan loader into `System32` as
+`vulkan-1.dll`** — which is why `C:\Windows\System32\vulkan-1.dll` reports version
+`1.4.357.0`, exactly the `api_version` of `nv-vk64.json`. The NVIDIA loader is
+therefore installed and registered, and it loads the NVIDIA ICD from the driver store
+through the relative path `".\\nvoglv64.dll"` inside `nv-vk64.json`.
 
-Two consequences follow, and both are hard facts rather than opinions:
+The driver store folder holds the whole Vulkan stack:
 
-1. **wgpu's Vulkan backend cannot open a device right now.** With the `Auto` policy,
-   CUBES will silently fall back to Direct3D 12. Any benchmark taken now is a DX12
-   number and must be labelled as such.
-2. **wgpu's experimental ray tracing is Vulkan-only.** `wgpu` 30.0.2 implements
-   `EXPERIMENTAL_RAY_QUERY`, `EXPERIMENTAL_RAY_TRACING_PIPELINES` and acceleration
-   structures for the Vulkan backend only. With no Vulkan ICD there is no way to get
-   hardware ray tracing through wgpu on this machine in its current driver state.
-   The RTX 3060 Ti itself is fully capable — the blocker is the driver's Vulkan
-   component, not the GPU.
+| File | Size | What it is |
+|---|---|---|
+| `nvoglv64.dll` | 42.5 MB | the Vulkan ICD |
+| `nv-vk64.json` | 1189 B | the ICD manifest, plus the Optimus and Present implicit layers |
+| `vulkan-1-x64.dll` | 1.7 MB | NVIDIA's Vulkan loader |
+| `vulkaninfo-x64.exe` | 2.8 MB | NVIDIA's own enumeration tool |
 
-**Options for the user (none of them will be taken unilaterally):**
+### Verified with `vulkaninfo-x64.exe` (read-only enumeration)
 
-- **(A)** Restore the NVIDIA Vulkan component through the NVIDIA installer / driver
-  repair. This is the only path that keeps the "wgpu experimental ray tracing"
-  architecture. It *is* a driver modification, so it needs explicit permission.
-- **(B)** Keep the driver as it is and implement ray tracing through a native
-  Direct3D 12 / DXR path instead of wgpu's experimental API. That is a much larger
-  change and would add a second graphics backend to CUBES.
-- **(C)** Keep the driver as it is, ship the raster pipeline (IBL, CSM, GTAO, SSR,
-  probe-based GI) and document the ray-tracing path as blocked by the missing
-  Vulkan ICD.
+```
+Vulkan Instance Version: 1.4.357
+GPU0: apiVersion 1.4.357, driverVersion 621.1.0.0, driverID DRIVER_ID_NVIDIA_PROPRIETARY
+      deviceName "NVIDIA GeForce RTX 3060 Ti", vendorID 0x10de, deviceID 0x2489
+      deviceType PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, conformanceVersion 1.4.3.3
+Device Extensions: count = 290
+```
 
-Until the user chooses, the engine keeps `ExperimentalFeatures::disabled()`, reports
-adapter capabilities honestly, and never requests the ray-tracing features.
+The three extensions that decide whether hardware ray tracing is possible are all
+present on this device:
+
+```
+VK_KHR_acceleration_structure
+VK_KHR_ray_query
+VK_KHR_ray_tracing_pipeline
+```
+
+together with the extensions they depend on — `VK_KHR_deferred_host_operations`,
+`VK_KHR_buffer_device_address`, `VK_EXT_buffer_device_address`,
+`VK_EXT_descriptor_indexing`, `VK_KHR_shader_draw_parameters`, `VK_KHR_timeline_semaphore`,
+`VK_KHR_spirv_1_4` — plus the NVIDIA extensions `VK_NV_ray_tracing`,
+`VK_NV_cluster_acceleration_structure`, `VK_NV_ray_tracing_motion_blur` and
+`VK_EXT_ray_tracing_invocation_reorder`.
+
+### What this changes
+
+1. **The driver is healthy. Nothing needs to be reinstalled.** The option (A) of the
+   previous version of this section — restoring the Vulkan component through the
+   NVIDIA installer — is **withdrawn as unnecessary**. Doing it would have modified a
+   working driver installation for no reason. The user had authorised option (A);
+   that authorisation is not used, because the premise it rested on was false.
+2. **wgpu's Vulkan backend opens the NVIDIA device** and reports it as
+   `NVIDIA GeForce RTX 3060 Ti (vulkan, DiscreteGpu)`. The controlled run of
+   2026-12-02 confirmed this at runtime.
+3. **wgpu 30.0.2's experimental ray tracing is reachable on this machine.** The
+   blocker is not the driver, it is that **no ray-tracing code exists yet** in CUBES.
+   The engine still keeps `ExperimentalFeatures::disabled()` and requests no
+   experimental feature; the ray tracing stays opt-in and off until it is written and
+   the user authorises its validation.
+
+### An observation about implicit layers
+
+The loader reports six implicit layers, of which three are third-party overlays that
+are injected into **every** Vulkan application on this machine:
+
+- `VK_LAYER_RTSS` — the RivaTuner Statistics Server overlay hook (API 1.3, older than
+  the 1.4 the application asks for; the loader itself warns about it)
+- `VK_LAYER_VALVE_steam_overlay`
+- `VK_LAYER_ROCKSTAR_GAMES_social_club`
+
+The loader also reports an error about a missing manifest for the Epic Online
+Services overlay (`EOSOverlayVkLayer-Win64.json`), which is harmless.
+
+These overlays sit between the application and the driver and are a known source of
+conflicts with display drivers. **This is an observation, not a cause**: the black
+screen events were already happening before CUBES existed. Nothing has been changed,
+and disabling these overlays would be an operating-system change that needs explicit
+permission. It is recorded here so that the possibility is not lost.
 
 ## 5. Standing rules for this cycle
 

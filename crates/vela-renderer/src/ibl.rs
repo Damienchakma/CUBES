@@ -38,6 +38,38 @@ const ENVIRONMENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 /// The format of the lookup table of the environment BRDF.
 const BRDF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
+/// The distance between two slots of a uniform buffer that is addressed with a
+/// dynamic offset.
+///
+/// The driver asks for an alignment, and the slot has to start at a multiple of it.
+/// The slot also has to be large enough for the structure that is written into it.
+fn slot_stride(alignment: usize, structure_size: usize) -> usize {
+    alignment.max(structure_size).next_multiple_of(alignment)
+}
+
+/// The size of a uniform buffer that holds `slots` slots.
+///
+/// The last slot does not need a full stride, but the buffer has to be large enough
+/// for it: the driver checks that the dynamic offset plus the size of the binding
+/// stays inside the buffer.
+fn uniform_buffer_size(slots: usize, stride: usize, structure_size: usize) -> u64 {
+    ((slots - 1) * stride + structure_size) as u64
+}
+
+/// A binding of a uniform buffer that is addressed with a dynamic offset.
+///
+/// The size has to be given. A binding that covers the whole buffer cannot be used
+/// with a dynamic offset, because the driver has to know how many bytes belong to
+/// the slot: the check is `offset + size <= buffer size`, and a binding that covers
+/// the whole buffer fails it as soon as the offset is larger than zero.
+fn dynamic_uniform(buffer: &wgpu::Buffer, structure_size: usize) -> wgpu::BindingResource<'_> {
+    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+        buffer,
+        offset: 0,
+        size: wgpu::BufferSize::new(structure_size as u64),
+    })
+}
+
 /// The parameters of one face of the sky cube map.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -238,25 +270,32 @@ impl IblMaps {
 
         // The uniforms of the passes. Every pass reads its own slot of the buffer, so
         // one write fills the whole build.
-        let stride = device.limits().min_uniform_buffer_offset_alignment as usize;
-        let face_slots = 6 * stride;
-        let convolution_slots = (6 + 6 * PREFILTER_MIPS as usize) * stride;
+        let alignment = device.limits().min_uniform_buffer_offset_alignment as usize;
+        let face_stride = slot_stride(alignment, std::mem::size_of::<FaceParams>());
+        let convolution_stride = slot_stride(alignment, std::mem::size_of::<ConvolutionParams>());
+        let brdf_stride = slot_stride(alignment, std::mem::size_of::<BrdfParams>());
+        let face_slots = 6 * face_stride;
+        let convolution_slots = (6 + 6 * PREFILTER_MIPS as usize) * convolution_stride;
 
         let sky_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-ibl-sky-uniform"),
-            size: face_slots as u64,
+            size: uniform_buffer_size(6, face_stride, std::mem::size_of::<FaceParams>()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let convolution_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-ibl-convolution-uniform"),
-            size: convolution_slots as u64,
+            size: uniform_buffer_size(
+                6 + 6 * PREFILTER_MIPS as usize,
+                convolution_stride,
+                std::mem::size_of::<ConvolutionParams>(),
+            ),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let brdf_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-ibl-brdf-uniform"),
-            size: stride as u64,
+            size: uniform_buffer_size(1, brdf_stride, std::mem::size_of::<BrdfParams>()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -267,7 +306,7 @@ impl IblMaps {
                 face: [face, SKY_CUBE_SIZE, 0, 0],
                 padding: [0.0; 4],
             };
-            let start = face as usize * stride;
+            let start = face as usize * face_stride;
             sky_data[start..start + std::mem::size_of::<FaceParams>()]
                 .copy_from_slice(bytemuck::bytes_of(&params));
         }
@@ -279,7 +318,7 @@ impl IblMaps {
                 face: [face, IRRADIANCE_SAMPLES, IRRADIANCE_SIZE, 0],
                 settings: [0.0, PREFILTER_MIPS as f32, 0.0, 0.0],
             };
-            let start = face as usize * stride;
+            let start = face as usize * convolution_stride;
             convolution_data[start..start + std::mem::size_of::<ConvolutionParams>()]
                 .copy_from_slice(bytemuck::bytes_of(&params));
         }
@@ -291,7 +330,7 @@ impl IblMaps {
                     face: [face, PREFILTER_SAMPLES, PREFILTER_SIZE >> level, 0],
                     settings: [roughness, PREFILTER_MIPS as f32, 0.0, 0.0],
                 };
-                let start = slot * stride;
+                let start = slot * convolution_stride;
                 convolution_data[start..start + std::mem::size_of::<ConvolutionParams>()]
                     .copy_from_slice(bytemuck::bytes_of(&params));
             }
@@ -375,7 +414,7 @@ impl IblMaps {
             layout: &face_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: sky_uniform.as_entire_binding(),
+                resource: dynamic_uniform(&sky_uniform, std::mem::size_of::<FaceParams>()),
             }],
         });
         let convolution_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -384,7 +423,10 @@ impl IblMaps {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: convolution_uniform.as_entire_binding(),
+                    resource: dynamic_uniform(
+                        &convolution_uniform,
+                        std::mem::size_of::<ConvolutionParams>(),
+                    ),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -401,7 +443,7 @@ impl IblMaps {
             layout: &brdf_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: brdf_uniform.as_entire_binding(),
+                resource: dynamic_uniform(&brdf_uniform, std::mem::size_of::<BrdfParams>()),
             }],
         });
 
@@ -631,7 +673,7 @@ impl IblMaps {
             });
             pass.set_pipeline(&sky_pipeline);
             pass.set_bind_group(0, globals_bind_group, &[]);
-            pass.set_bind_group(1, &sky_bind_group, &[(face as usize * stride) as u32]);
+            pass.set_bind_group(1, &sky_bind_group, &[(face as usize * face_stride) as u32]);
             pass.draw(0..3, 0..1);
         }
 
@@ -666,7 +708,7 @@ impl IblMaps {
             pass.set_bind_group(
                 0,
                 &convolution_bind_group,
-                &[(face as usize * stride) as u32],
+                &[(face as usize * convolution_stride) as u32],
             );
             pass.draw(0..3, 0..1);
         }
@@ -701,7 +743,11 @@ impl IblMaps {
                     multiview_mask: None,
                 });
                 pass.set_pipeline(&prefilter_pipeline);
-                pass.set_bind_group(0, &convolution_bind_group, &[(slot * stride) as u32]);
+                pass.set_bind_group(
+                    0,
+                    &convolution_bind_group,
+                    &[(slot * convolution_stride) as u32],
+                );
                 pass.draw(0..3, 0..1);
             }
         }
@@ -824,6 +870,60 @@ mod tests {
     use crate::scene_adapter::DirectionalLight;
     use glam::Vec3;
     use vela_scene::{SkyMode, WorldEnvironment};
+
+    /// The three uniform buffers of the passes and the number of slots they hold.
+    fn uniform_buffers() -> Vec<(&'static str, usize, usize)> {
+        vec![
+            ("sky", 6, std::mem::size_of::<FaceParams>()),
+            (
+                "convolution",
+                6 + 6 * PREFILTER_MIPS as usize,
+                std::mem::size_of::<ConvolutionParams>(),
+            ),
+            ("brdf", 1, std::mem::size_of::<BrdfParams>()),
+        ]
+    }
+
+    #[test]
+    fn the_last_slot_of_every_uniform_buffer_stays_inside_the_buffer() {
+        // The driver checks that the dynamic offset plus the size of the binding
+        // stays inside the buffer. A buffer that is too small, or a binding that
+        // covers the whole buffer, fails that check as soon as the offset is larger
+        // than zero. This is the check that caught the first build of the maps.
+        for alignment in [64usize, 128, 256] {
+            for (name, slots, structure_size) in uniform_buffers() {
+                let stride = slot_stride(alignment, structure_size);
+                assert_eq!(
+                    stride % alignment,
+                    0,
+                    "the slots of the {name} buffer are not aligned"
+                );
+                assert!(
+                    stride >= structure_size,
+                    "a slot of the {name} buffer is too small for its structure"
+                );
+                let size = uniform_buffer_size(slots, stride, structure_size);
+                let last_offset = (slots - 1) * stride;
+                assert!(
+                    last_offset + structure_size <= size as usize,
+                    "the last slot of the {name} buffer does not fit"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_binding_of_this_module_covers_the_whole_buffer() {
+        // A binding of the whole buffer cannot be used with a dynamic offset. The
+        // source is read to make sure that nobody brings it back. The name is put
+        // together in pieces, because this test is part of the source it reads.
+        let needle = format!("as_entire_{}", "binding");
+        let source = include_str!("ibl.rs");
+        assert!(
+            !source.contains(&needle),
+            "a uniform buffer of the environment maps is bound as a whole"
+        );
+    }
 
     #[test]
     fn the_sky_key_changes_with_the_sky() {

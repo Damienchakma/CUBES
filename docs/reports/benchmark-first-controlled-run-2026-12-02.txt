@@ -1,0 +1,15 @@
+config: 1280x720, preset=Custom, vsync=false, frame limiter=off, shadows=true (1024 px), msaa=1x, bloom=true, exposure=1.40
+frames: 30
+average: 5.56 ms (179.7 FPS)
+1% low: 6.58 ms (151.9 FPS)
+worst frame: 7.03 ms (142.2 FPS)
+cpu per frame: 5.60 ms (cull 0.60 ms, scene submit 0.67 ms, post 0.01 ms)
+gpu scene pass: 1.01 ms (991.5 FPS, 75 samples)
+gpu shadow pass: 0.02ms
+draw calls: 8
+shadow draw calls: 4
+triangles: 631880
+instances: 787
+unique meshes: 13
+unique textures: 8
+texture vram: 25.7 MiB

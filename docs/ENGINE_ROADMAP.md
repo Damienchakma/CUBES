@@ -1,0 +1,151 @@
+# Engine roadmap
+
+The engine side of CUBES. The rendering side has its own document,
+`RENDERING_ROADMAP.md`. Both are driven from the same repository and the same
+milestones.
+
+Status labels: **Implemented** / **Compiled** / **Unit-tested** / **Integration-tested** /
+**Runtime-tested** / **Visually verified** / **Not implemented**.
+
+## 0. The audit of 2026-12-03
+
+The engine was audited before anything was written, because the plan depends on what
+is actually there. The audit is in `ENGINE_STATUS.md` §0 with file and line evidence.
+The short version:
+
+- The scene is a **128 MB JSON document** with 113,703 entity records, loaded with a
+  single `serde_json::from_slice`. There are no prefabs, no scene instances, no
+  nested scenes and no scene transitions.
+- `crates/vela-ecs` exists, has proper generational handles, and **has no dependents
+  at all**. It is the one piece of the right architecture that is already written.
+- `crates/vela-assets` is a directory scanner and a file copier. Its own doc comment
+  claims "asynchronous asset import and dependency tracking"; neither is true.
+- `PhysicsComponent` declares body types and collider shapes that nothing simulates.
+  The whole "solver" is gravity plus a hard-coded floor at `y = -1`.
+- There is **no audio subsystem at all** — no audio crate in any `Cargo.toml`.
+  `AudioSourceComponent` is data that nothing reads.
+- The Lua API surface is four functions. Scripts cannot touch the world. The
+  "sandbox" still exposes the full `io` and `os` libraries, so `os.execute` is
+  callable from a gameplay script.
+- **There are no exporters, no packaging and no `cubes build`.** A game cannot be
+  shipped from this engine as it stands.
+- Everything is single-threaded. The only `thread::spawn` in the workspace is the
+  MCP client.
+
+## 1. The order of the work
+
+The order is chosen by dependency, not by excitement. Each step makes the next one
+possible.
+
+| # | Step | Why it is here |
+|---|---|---|
+| **E1** | **Scripting: real API and a real sandbox** | The scripting layer is the extension point of a game engine and it is currently a stub with a security hole. Everything else a designer wants to automate goes through it. |
+| **E2** | **Scene architecture: prefabs, scene instances, nested scenes** | The 128 MB JSON is the root cause of the load time, the editor stall, the undo cost and the inability to reuse content. Nothing else scales until this is addressed. |
+| **E3** | **Resource system: stable handles, cache, dependency tracking, async loading, unloading** | The asset crate claims to be this and is not. Everything the editor and the runtime load goes through it. |
+| **E4** | **Physics: a real solver** | A game engine without collision is a viewer. The data model exists; the simulation does not. |
+| **E5** | **Audio subsystem** | A game without sound is not a game. Nothing exists, so this is a green field. |
+| **E6** | **Import, export and packaging** | Without an exporter a game cannot leave the editor. This is the difference between a demo and an engine. |
+| **E7** | **Animation: skinning, blending, state machines** | Transform-only keyframes are not enough to animate a character. |
+| **E8** | **Threading and scheduling** | A job system, background importing and a readback worker. Decided by measurement, not by guesswork. |
+| **E9** | **Editor workflows on top of the new engine systems** | The editor gets its power from the engine systems, not from the panels around them. |
+
+## 2. What each step contains
+
+### E1 — Scripting
+
+- [x] A sandbox that cannot reach the operating system: no `os.execute`, no
+      `io.open`, no `load`/`loadfile`/`dofile`, no module loading.
+- [x] An instruction budget and a memory budget per script call, so a runaway script
+      cannot hang the game.
+- [x] One Lua state per script file, not one global state, so two scripts that both
+      define `on_update` no longer silently overwrite each other.
+- [x] `ScriptComponent` honoured: the runtime calls the script of an entity that has
+      one, and only those.
+- [x] The per-frame dispatch must not walk the whole scene. The list of scripted
+      entities is built once and kept up to date.
+- [x] The API a script gets: entity and component access, input, transform and the
+      log. **Still missing:** timers, signals, entity handles that can be passed to
+      another script, resource access and physics queries.
+- [x] Errors that name the script, the line and the entity.
+
+### E2 — Scene architecture
+
+- [ ] A prefab: a subtree that is stored once and instanced many times.
+- [ ] A scene instance: another scene referenced from this one.
+- [ ] Nested scenes and a runtime scene manager with transitions.
+- [ ] A compact binary scene format for large scenes, with the JSON format still
+      readable and still the source of truth for small scenes.
+- [ ] Streaming: a scene can be loaded in parts instead of in one blocking parse.
+
+### E3 — Resource system
+
+- [ ] A handle table with stable identifiers and generations.
+- [ ] One cache, shared by the editor and the runtime, keyed by the asset identifier
+      that already exists in `vela-assets`.
+- [ ] Asynchronous loading with a completion queue the main loop drains.
+- [ ] Dependency tracking that actually triggers a re-import.
+- [ ] Unloading when the last user goes away, with the GPU memory actually released.
+- [ ] An import version that is compared, so a change of importer re-imports.
+- [ ] Per-asset import settings instead of an empty map.
+- [ ] Validation that actually decodes the file, so a broken PNG is reported.
+
+### E4 — Physics
+
+- [ ] A fixed timestep with an accumulator and interpolation between the two states.
+- [ ] Collision shapes that are used: box, sphere, capsule.
+- [ ] Layers and masks.
+- [ ] Triggers that raise events.
+- [ ] Raycasts and shape casts as engine APIs, not editor-only helpers.
+- [ ] Joints and constraints.
+- [ ] Debug drawing of the shapes, the contacts and the velocities in the editor.
+- [ ] The terrain collision and the first-person controller keep working.
+
+### E5 — Audio
+
+- [ ] A mixer with buses, master volume and per-bus volume.
+- [ ] Sound effects and music, with a decoder for WAV and OGG.
+- [ ] 2D and 3D playback, with distance attenuation and a listener.
+- [ ] The `AudioSource` component drives it, and the editor can set it up.
+- [ ] Scripting access to the audio system.
+
+### E6 — Import, export and packaging
+
+- [ ] Decoders for OBJ, KTX2, HDR and the audio formats.
+- [ ] Exporters for glTF, meshes and textures.
+- [ ] `cubes build` that writes a `builds/` folder with the runtime, the assets and
+      the configuration, so a game can be shipped.
+- [ ] The runtime must not need the editor crates.
+
+### E7 — Animation
+
+- [ ] Skeletal skinning, with joints and weights in the vertex format.
+- [ ] Imported model animations.
+- [ ] Blending between clips and an animation state machine.
+- [ ] Events on the timeline, and root motion.
+
+### E8 — Threading
+
+- [ ] A job system with a worker pool, decided by measurement.
+- [ ] Background importing and resource loading.
+- [ ] A readback worker for the timestamp queries, so the main loop does not block.
+- [ ] No shared mutable state without a reason.
+
+### E9 — Editor
+
+- [x] The hierarchy stops rebuilding a 113,703-entry index every frame.
+- [ ] Undo and redo stop cloning the whole scene per step.
+- [ ] The asset browser shows real thumbnails.
+- [ ] A 2D workspace and a script workspace, next to the 3D one.
+- [ ] The debugger shows the runtime logs, the stack traces and the live variables.
+- [ ] The viewport gets an orthographic mode, snapping, and a local/world toggle.
+
+## 3. Rules for this workstream
+
+1. **The engine must not become dependent on the Nature Forest project.** The forest
+   is the integration test. Every feature is first proved on a small scene.
+2. **Nothing is claimed before it is tested.** A compile is not a feature.
+3. **The formats stay compatible.** `project.vela.json`, `*.velascene` and `vela://`
+   keep working. New fields are optional or defaulted.
+4. **Every fixed bug gets a regression test.**
+5. **The two workstreams advance together.** A cycle that only touches graphics or
+   only touches the engine is an incomplete cycle.

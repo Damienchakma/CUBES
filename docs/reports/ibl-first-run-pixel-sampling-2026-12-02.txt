@@ -1,0 +1,74 @@
+Pixel sampling of the first controlled GPU run
+==============================================
+
+Date        2026-12-02
+Capture     docs/screenshots/ibl-first-run-flat-ambient-2026-12-02.png
+Size        1280 x 720
+Backend     vulkan
+Adapter     NVIDIA GeForce RTX 3060 Ti
+Command     target\release\vela-runtime.exe "projects\Nature Forest" --benchmark
+            --benchmark-frames 30 --animation-time 2.0 --screenshot <path>
+Monitor     read-only nvidia-smi before and after: 39.22 C -> 43.28 C,
+            21.46 W -> 22.52 W, P8 idle, no timeout, no driver event, no throttling
+
+The image was read with numbers, not with an image in the conversation. The tool is
+tools/sample_png.py.
+
+Regions
+-------
+
+sky top       y    0..140    mean sRGB (175.4, 191.0, 196.5)   linear (0.4308, 0.5208, 0.5550)
+sky upper     y   60..200    mean sRGB (173.8, 187.1, 189.5)   linear (0.4221, 0.4977, 0.5121)
+horizon band  y  200..300    mean sRGB (171.5, 177.0, 171.0)   linear (0.4098, 0.4395, 0.4073)
+mid scene     y  300..450    mean sRGB (146.7, 152.5, 134.2)   linear (0.2903, 0.3163, 0.2393)
+ground near   y  600..720    mean sRGB (134.8, 112.4,  77.0)   linear (0.2416, 0.1633, 0.0743)
+whole image                    mean sRGB (147.3, 148.1, 132.3)   linear (0.2929, 0.2967, 0.2319)
+
+Whole image, extremes
+---------------------
+
+minimum sRGB     (26, 25, 16)
+maximum sRGB     (252, 251, 249)
+pure black        0.00 %
+pure white        0.00 %
+clipped high      0.00 %
+
+What the numbers say
+--------------------
+
+1. Nothing is black and nothing is white. There is no hole in the image and no
+   blown-out area, which is what the two atmosphere defects of the previous cycle
+   would have produced. The capture is usable as a baseline.
+
+2. The surfaces are lit by the flat ambient fallback, not by the environment.
+   The reason is in the log of the run:
+
+       Validation Error: In a CommandEncoder, label = 'vela-ibl-encoder'
+       / In a set_bind_group command
+       / Dynamic binding offset index 0 with offset 64 would overrun the buffer
+         bound to BindGroup with 'vela-ibl-face-bind-group' label 1 -> binding 0.
+         Buffer size is 384 bytes, the binding binds bytes 0..384, meaning the
+         maximum the binding can be offset is 0 bytes
+
+   The environment maps were never written, so the scene fell back to the constant
+   ambient it had before the image based lighting was added. The sky in the capture
+   is the rendered sky, not the environment map, which is why it still looks right.
+
+3. The sky of the capture cannot be compared with the numbers of
+   docs/reports/ibl-numeric-verification-2026-12-02.txt directly. The probe writes
+   the raw value of the sky; the capture has the exposure of 1.40, the ACES tone
+   mapper and the bloom of the project on top of it. The comparison that matters is
+   the change of the surfaces once the environment light is really used.
+
+What the next run has to show
+-----------------------------
+
+1. The log of the run must not contain a validation error for the IBL encoder.
+2. The surfaces must change: the side of a trunk and the grass under the canopy
+   have to pick up the colour of the sky, so the mid scene and the ground near
+   must not read the same as they do here.
+3. The ground must stay below the horizon: the numeric probe gives linear
+   (0.085, 0.060, 0.057) and sRGB (103, 82, 79) for the lower half of the
+   environment. A ground that turns white again means the fix was lost.
+4. The metal of the pond must not be a mirror of a black cube, which is what an
+   unbound prefiltered map would give.
