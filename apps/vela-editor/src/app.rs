@@ -980,6 +980,26 @@ impl EditorApp {
                 Some(Component::Material(material)) => material.clone(),
                 _ => MaterialComponent::default(),
             };
+            // The vegetation moves with the wind, in the editor as well as in the
+            // runtime, so the viewport shows what the game will show.
+            let wind_strength = self
+                .state
+                .project
+                .as_ref()
+                .map(|project| project.manifest().render.effective_values().wind_strength)
+                .unwrap_or(1.0);
+            let wind = mesh
+                .asset
+                .as_deref()
+                .map(vela_renderer::vegetation_wind)
+                .unwrap_or_default()
+                * wind_strength;
+            let wind_height = mesh
+                .asset
+                .as_deref()
+                .and_then(|asset| self.scene_renderer.mesh_local_height(asset))
+                .map(|height| height * model.y_axis.length())
+                .unwrap_or_default();
             instances.push(RenderInstance {
                 primitive: mesh.primitive,
                 asset: mesh.asset.clone(),
@@ -1015,6 +1035,8 @@ impl EditorApp {
                 water: material.water,
                 alpha_cutout: material.alpha_cutout,
                 alpha_threshold: material.alpha_threshold,
+                wind,
+                wind_height,
             });
         }
         instances

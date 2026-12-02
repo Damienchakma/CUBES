@@ -14,7 +14,7 @@ use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, PostProcessor,
     PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
     camera_from_entity, directional_light_from_entity, load_gltf_primitive, split_asset_key,
-    write_rgba_png,
+    vegetation_wind, write_rgba_png,
 };
 use vela_scene::{
     BodyType, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, ColliderShape,
@@ -62,6 +62,9 @@ impl ApplicationHandler for RuntimeApplication {
                     // the real one instead of the requested one.
                     session.frame_interval = Duration::ZERO;
                     session.render.vsync = false;
+                    // A fixed animation time makes a capture reproducible: the waves and
+                    // the wind are in the same place in every run.
+                    session.renderer.set_animation_time(options.animation_time);
                     log::info!(
                         "benchmark mode: {} warm-up frames, {} measured frames",
                         options.warmup_frames,
@@ -260,6 +263,10 @@ struct CachedInstance {
     water: bool,
     alpha_cutout: bool,
     alpha_threshold: f32,
+    /// The sway of the top of the mesh in world metres; zero keeps it still.
+    wind: f32,
+    /// The world height of the mesh, used to normalise the wind.
+    wind_height: f32,
 }
 
 impl CachedInstance {
@@ -281,6 +288,8 @@ impl CachedInstance {
             water: self.water,
             alpha_cutout: self.alpha_cutout,
             alpha_threshold: self.alpha_threshold,
+            wind: self.wind,
+            wind_height: self.wind_height,
         }
     }
 }
@@ -1227,6 +1236,18 @@ impl RuntimeSession {
                     )
                 })
                 .unwrap_or((Vec3::ZERO, world.w_axis.truncate(), 1.5));
+            // The vegetation moves with the wind. The sway of the top of the mesh is a
+            // world distance, so it is not changed by the scale of the instance.
+            let wind = asset_key
+                .as_deref()
+                .map(vegetation_wind)
+                .unwrap_or_default()
+                * self.render.wind_strength;
+            let wind_height = asset_key
+                .as_deref()
+                .and_then(|asset| self.renderer.mesh_local_height(asset))
+                .map(|height| height * world.y_axis.length())
+                .unwrap_or_default();
             let slot = entity.id.raw() as usize;
             if slot >= self.instance_cache.len() {
                 self.instance_cache.resize(slot + 1, None);
@@ -1281,6 +1302,8 @@ impl RuntimeSession {
                 water: material.water,
                 alpha_cutout: material.alpha_cutout,
                 alpha_threshold: material.alpha_threshold,
+                wind,
+                wind_height,
             });
         }
         log::info!(
@@ -1778,6 +1801,9 @@ pub struct BenchmarkOptions {
     pub visible: bool,
     /// When set, a screenshot is written to this path after the measurement.
     pub screenshot: Option<PathBuf>,
+    /// A fixed animation time in seconds. It makes a capture reproducible: the waves and
+    /// the wind are in the same place in every run.
+    pub animation_time: Option<f32>,
 }
 
 impl Default for BenchmarkOptions {
@@ -1787,6 +1813,7 @@ impl Default for BenchmarkOptions {
             warmup_frames: 120,
             visible: true,
             screenshot: None,
+            animation_time: None,
         }
     }
 }
@@ -1820,6 +1847,16 @@ pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions>
                 enabled = true;
                 if let Some(path) = arguments.get(index + 1) {
                     options.screenshot = Some(PathBuf::from(path));
+                    index += 1;
+                }
+            }
+            "--animation-time" => {
+                enabled = true;
+                let value = arguments
+                    .get(index + 1)
+                    .and_then(|value| value.parse::<f32>().ok());
+                if let Some(seconds) = value {
+                    options.animation_time = Some(seconds.max(0.0));
                     index += 1;
                 }
             }
@@ -1906,6 +1943,30 @@ mod tests {
         ])
         .expect("benchmark");
         assert_eq!(options.frames, 1);
+    }
+
+    #[test]
+    fn the_animation_time_can_be_fixed_for_a_reproducible_capture() {
+        let options = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--animation-time".to_owned(),
+            "12.5".to_owned(),
+        ])
+        .expect("benchmark");
+        assert_eq!(options.animation_time, Some(12.5));
+
+        // A negative time is meaningless, so it is clamped.
+        let options = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--animation-time".to_owned(),
+            "-4".to_owned(),
+        ])
+        .expect("benchmark");
+        assert_eq!(options.animation_time, Some(0.0));
+
+        // Without the flag the clock runs from the start of the renderer.
+        let options = parse_benchmark_options(&["--benchmark".to_owned()]).expect("benchmark");
+        assert_eq!(options.animation_time, None);
     }
 
     #[test]

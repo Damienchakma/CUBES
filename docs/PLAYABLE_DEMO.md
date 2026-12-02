@@ -8,9 +8,11 @@ editor's Play mode drives the same character controller, so both move identicall
 - `projects/Nature Forest/Play Nature Forest.bat` — standalone runtime.
 - `projects/Nature Forest/Play In Editor.bat` — editor with `--play`.
 - Start-menu "CUBES Editor" shortcut launches the standalone forest runtime.
-- The runtime also accepts `--benchmark`, `--benchmark-frames N`, `--benchmark-hidden`
-  and `--screenshot PATH`. The screenshot is taken inside the renderer, never from the
-  operating system, because an external screen grab can make the driver reset the GPU.
+- The runtime also accepts `--benchmark`, `--benchmark-frames N`, `--benchmark-hidden`,
+  `--animation-time SECONDS` and `--screenshot PATH`. The screenshot is taken inside the
+  renderer, never from the operating system, because an external screen grab can make
+  the driver reset the GPU. `--animation-time` fixes the clock of the shaders, so two
+  captures of the same scene are comparable.
 
 ## Controls
 - W/A/S/D — move relative to the camera yaw.
@@ -69,12 +71,40 @@ covered by tests where a test can cover them.
    (1.0, 0.78, 0.62) is nearly white after the exposure and the tone mapping. The
    reflection is now tinted by the absorption of water and darkened by the canopy.
 
+## The wind
+
+The grass and the trees move. The displacement happens in the vertex shader: it grows
+with the square of the height above the base of the instance, so the trunk of a tree
+stays planted while its crown moves, and the grass bends as a whole.
+
+- The wind is one global direction with one strength. The strength is a project setting
+  (`windStrength`) and the editor has a field for it under Project Settings.
+- Every instance has its own phase, so the forest does not move as one block, and a
+  slow swell passes over the whole forest on top of the individual movement.
+- The shadow pass uses the same displacement, so the shadow of a tree stays under the
+  tree while it moves.
+
+The wind was verified with a controlled experiment: the same two frames, captured at
+animation time 0 and at animation time 3, with the wind on and with it off.
+
+| Region | Wind on | Wind off |
+|---|---:|---:|
+| Tree line | 43.6% of the pixels changed | 10.0% |
+| Left trees | 43.8% | 2.9% |
+| Ground (terrain) | 0.3% | 0.0% |
+| Sky | 12.0% | 0.0% |
+
+The sky changes with the wind on because the canopy reaches into the top of the frame.
+The terrain never moves.
+
 ## Implementation evidence
 - `crates/vela-scene/src/character.rs` — the shared controller: acceleration, friction,
   air control, jump buffering, coyote time, ground snapping, step handling, the landing
   camera dip, and swimming. 28 unit tests cover it.
 - `crates/vela-scene/src/components.rs` — `WaterVolumeComponent`.
 - `crates/vela-renderer/src/shaders/scene.wgsl` — the water shading path.
+- `crates/vela-renderer/src/shaders/wind.wgsl` — the wind, shared by the scene pass and
+  the shadow pass.
 - `crates/vela-renderer/src/gltf.rs` — the optional imported material and its test.
 - `crates/vela-renderer/src/shader_validation.rs` — a `naga` based test that compiles
   every shader, so a WGSL mistake is caught without a working GPU.
@@ -85,6 +115,6 @@ covered by tests where a test can cover them.
 ## Remaining work
 - Collision with solid environment objects (only terrain collision exists).
 - Character model and animation instead of a camera-only player.
-- The forest has no foliage wind yet.
+- The wind has no zones and the branches do not collide with the player.
 - The pond has no refraction of the pond bed yet: the bed is only mixed into the colour
   of the shallow water.

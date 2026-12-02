@@ -121,6 +121,9 @@ pub struct RenderSettings {
     pub bloom_threshold: f32,
     #[serde(default = "default_bloom_intensity")]
     pub bloom_intensity: f32,
+    /// Multiplier for the wind that moves the vegetation. Zero keeps the forest still.
+    #[serde(default = "default_wind_strength")]
+    pub wind_strength: f32,
     /// Extension fields written by other tools are retained when CUBES saves the manifest.
     #[serde(flatten, default)]
     pub extensions: BTreeMap<String, serde_json::Value>,
@@ -147,6 +150,7 @@ impl Default for RenderSettings {
             bloom: false,
             bloom_threshold: default_bloom_threshold(),
             bloom_intensity: default_bloom_intensity(),
+            wind_strength: default_wind_strength(),
             extensions: BTreeMap::new(),
         }
     }
@@ -248,6 +252,7 @@ impl RenderSettings {
         self.shadow_resolution = self.shadow_resolution.clamp(256, 4_096);
         self.dynamic_resolution_scale =
             finite_scale(self.dynamic_resolution_scale, 1.0).clamp(0.25, 2.0);
+        self.wind_strength = finite_scale(self.wind_strength, 1.0).clamp(0.0, 8.0);
     }
 }
 
@@ -261,6 +266,11 @@ fn default_bloom_threshold() -> f32 {
 
 fn default_bloom_intensity() -> f32 {
     0.55
+}
+
+/// The default strength of the wind that moves the vegetation.
+fn default_wind_strength() -> f32 {
+    1.0
 }
 
 fn finite_scale(value: f32, fallback: f32) -> f32 {
@@ -719,5 +729,38 @@ mod tests {
         .expect("render settings");
         assert_eq!(settings.preset, GraphicsPreset::Balanced);
         assert_eq!(settings.effective_values().shadow_resolution, 1024);
+    }
+
+    #[test]
+    fn a_manifest_without_the_wind_strength_still_loads() {
+        // The wind strength was added after the first forest projects were written, so
+        // an old manifest has to keep working.
+        let settings: RenderSettings =
+            serde_json::from_str(r#"{"preset":"high"}"#).expect("render settings");
+        assert_eq!(settings.wind_strength, 1.0);
+    }
+
+    #[test]
+    fn the_wind_strength_is_clamped_to_a_sane_range() {
+        let mut settings = RenderSettings {
+            wind_strength: -3.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.wind_strength, 0.0);
+
+        let mut settings = RenderSettings {
+            wind_strength: f32::NAN,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.wind_strength, 1.0);
+
+        let mut settings = RenderSettings {
+            wind_strength: 99.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.wind_strength, 8.0);
     }
 }

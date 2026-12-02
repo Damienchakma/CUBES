@@ -1,11 +1,11 @@
 config: 1280x720, preset=High, vsync=false, frame limiter=off, shadows=true (2048 px), msaa=1x, bloom=true, exposure=1.05
 frames: 600
 average: 5.56 ms (180.0 FPS)
-1% low: 6.18 ms (161.7 FPS)
-worst frame: 8.16 ms (122.6 FPS)
-cpu per frame: 5.71 ms (cull 0.29 ms, scene submit 0.60 ms, post 0.01 ms)
-gpu scene pass: 0.80 ms (1252.8 FPS, 360 samples)
-gpu shadow pass: 0.05ms
+1% low: 5.98 ms (167.4 FPS)
+worst frame: 7.62 ms (131.2 FPS)
+cpu per frame: 5.48 ms (cull 0.25 ms, scene submit 0.56 ms, post 0.01 ms)
+gpu scene pass: 0.81 ms (1238.5 FPS, 360 samples)
+gpu shadow pass: 0.06ms
 draw calls: 8
 shadow draw calls: 4
 triangles: 631880

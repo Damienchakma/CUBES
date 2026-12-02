@@ -19,13 +19,17 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | Shader compilation validated without a GPU | Verified | `crates/vela-renderer/src/shader_validation.rs` |
 | Quality presets Low/Medium/High/Ultra/Cinematic plus the legacy alias | Implemented | `GraphicsPreset`; `Balanced` still loads as `Medium` |
 | Multisampling | Verified | `SceneRenderer::new(..., sample_count)`; the HDR target is resolved through the sample buffer; the editor runs at 1× |
-| GPU timestamp queries | Verified | `crates/vela-renderer/src/timestamps.rs`; 0.77 ms scene pass, 0.05 ms shadow pass at 1280×720 |
+| GPU timestamp queries | Verified | `crates/vela-renderer/src/timestamps.rs`; 0.74 ms scene pass, 0.05 ms shadow pass at 1280×720 |
 | glTF import keeps the material that was authored in the scene when the file has none | Verified | `ImportedPrimitive::material` is optional; the pond water mesh has no material and keeps its authored water material |
 | Animation clock with a fine resolution | Verified | the renderer uses a monotonic clock that starts at zero; the wall clock in an `f32` froze every wave |
+| A fixed animation time for a reproducible capture | Verified | `SceneRenderer::set_animation_time`, runtime `--animation-time` |
+| Foliage wind: the grass and the trees bend with the wind in the vertex shader | Verified | `shaders/wind.wgsl`; a capture at t=0 and t=3 changes 44% of the pixels of the tree line, against 3% with the wind switched off |
+| The shadow of a tree follows the wind | Verified | the shadow pass uses the same `wind.wgsl` include as the scene pass |
+| The strength of the wind is a project setting | Verified | `RenderSettings::wind_strength`; the editor has a field for it |
 | Ray tracing (BLAS/TLAS, queries, RT shadows/reflections/GI) | **Not implemented** | adapter supports experimental features but the device does not enable them |
 | IBL, prefiltered env maps, BRDF LUT | Not implemented | — |
 | Cascaded shadow maps, SSAO/GTAO, SSR, volumetric fog, DOF, TAA | Not implemented | — |
 | Anisotropic filtering, texture streaming | Not implemented | — |
-| Foliage wind | Not implemented | — |
+| Wind zones, a wind tree, collision of the branches | Not implemented | the wind is one global direction with one strength |
 
 Architecture details and measured adapter capabilities: `RENDERING_ARCHITECTURE_AUDIT.md`.

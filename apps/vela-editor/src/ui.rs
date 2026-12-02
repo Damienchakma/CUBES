@@ -3072,6 +3072,23 @@ fn project_settings(
                         }
                         response
                     });
+                    design::separator(ui);
+                    ui.label(RichText::new("Vegetation (runtime)").strong());
+                    design::labelled_field(ui, "Wind strength", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.wind_strength)
+                                .range(0.0..=4.0)
+                                .speed(0.01),
+                        );
+                        response.on_hover_text(
+                            "How hard the wind moves the grass and the trees. Zero keeps the forest still.",
+                        )
+                    });
+                    ui.label(
+                        RichText::new("The wind bends the vegetation in the vertex shader.")
+                            .weak()
+                            .small(),
+                    );
                 });
             }
             if setting_visible(query, &["autosave", "backup", "save"]) {

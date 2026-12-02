@@ -163,3 +163,27 @@ Do not pass any flag that changes device state. Do not use `nvidia-smi -r` (rese
    request with more than eight images and the patched OpenCode binary enforces a
    smaller budget, but the safe habit is to sample the pixels of a screenshot with a
    script instead of reading the image into the prompt.
+
+## Measuring a render change without a screen grab
+
+A rendering change is measured with numbers, not with an operating-system screen grab.
+The runtime has two tools for that:
+
+- `--animation-time SECONDS` fixes the clock of the shaders, so two captures of the
+  same scene are comparable.
+- `--screenshot PATH` writes the frame with the GPU readback of the renderer, which is
+  the only approved capture path.
+
+A controlled experiment with those two gives a number that cannot be argued with. The
+wind, for instance, was measured by capturing the same two frames with the wind on and
+with the wind off and counting the pixels that changed:
+
+| Region | Wind on | Wind off |
+|---|---:|---:|
+| Tree line | 43.6% | 10.0% |
+| Left trees | 43.8% | 2.9% |
+| Ground (terrain) | 0.3% | 0.0% |
+
+The counting is done by a script that reads the PNG files directly. The images
+themselves do not have to enter the conversation, which also keeps the request inside
+the image budget of the provider.

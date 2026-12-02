@@ -51,6 +51,15 @@ Keep GPU runs short and controlled. Never run a build with the old import path.
 
 ## What was implemented in this cycle
 
+- The forest moves in the wind. `crates/vela-renderer/src/shaders/wind.wgsl` is a
+  shared include for the scene pass and the shadow pass, so the shadow of a tree stays
+  under the tree. The instance data carries the sway of the top of the mesh and the
+  height of the mesh in two new vertex attributes. The strength of the wind is a
+  project setting, `RenderSettings::wind_strength`, with a field in the editor.
+- The runtime can fix the animation time: `--animation-time 2.0`. Two captures of the
+  same scene are then comparable, which is how the wind was verified with a controlled
+  experiment (43.8% of the pixels of the trees change between t=0 and t=3 with the
+  wind on, against 2.9% with it off).
 - The pond renders as water. Three separate bugs had to be fixed:
   1. the glTF importer replaced an authored material with the glTF default when the
      file had no material of its own — `ImportedPrimitive::material` is now optional,
@@ -66,7 +75,7 @@ Keep GPU runs short and controlled. Never run a build with the old import path.
 - The render cache is indexed by entity id and rebuilt after the meshes are loaded; the
   spatial index is keyed by the bounds of the mesh, not by the translation of the
   entity; transparent batches are drawn after the opaque geometry.
-- Hardware timestamp queries measure the GPU: 0.77 ms for the scene pass, 0.05 ms for
+- Hardware timestamp queries measure the GPU: 0.74 ms for the scene pass, 0.05 ms for
   the shadow pass.
 - The in-engine screenshot decodes the HDR buffer, so the capture is the image the
   display transform produced.
@@ -75,13 +84,21 @@ Keep GPU runs short and controlled. Never run a build with the old import path.
 ## Measured result
 
 Nature Forest, first person, `high` preset, 1280×720, 180 FPS target, vsync off:
-180.0 FPS average, 161.4 FPS 1% low, 7.55 ms worst frame, 5.58 ms CPU frame time,
-0.77 ms GPU scene pass, 8 draw calls, 4 shadow draw calls, 631,880 triangles,
+180.0 FPS average, 167.2 FPS 1% low, 6.73 ms worst frame, 5.57 ms CPU frame time,
+0.74 ms GPU scene pass, 8 draw calls, 4 shadow draw calls, 631,880 triangles,
 787 instances, 13 unique meshes, 8 unique textures, 25.7 MiB texture VRAM. The raw
 reports are in `docs/reports/`. Details in `docs/PERFORMANCE_BENCHMARKS.md`.
 
 The player spawns on the bank of the pond at (424, 5.006, −340). The camera transform
 in the scene is the eye position, not the character's feet.
+
+## What the sky looks like now
+
+The sky of the forest is the sunset of the Unity source scene: a peach horizon at
+(1.0, 0.78, 0.62) and a pink zenith at (0.78, 0.42, 0.58). It washes out the top of
+the frame, and it is the weakest part of the picture. A sun-driven sky and a time of
+day are the next thing to build; that sky is also the source of the environment map
+that IBL needs.
 
 ## The OpenCode image budget
 
@@ -108,10 +125,11 @@ running process still uses the old file; the next launch of the app uses the pat
 
 ## Next steps
 
-1. Foliage wind: displace the vegetation in the vertex shader with the clock the water
-   uses, and keep the naga shader test green.
-2. IBL: render the procedural sky into a cubemap, build the irradiance and the
-   prefiltered specular maps, and add the BRDF lookup table.
+1. A physical sky and a time of day: the sky colours of the forest are the washed out
+   sunset of the Unity source scene. The sun-driven sky is also the source of the
+   environment map that IBL needs.
+2. IBL: render the sky into a cubemap, build the irradiance and the prefiltered
+   specular maps, and add the BRDF lookup table.
 3. Cascaded shadow maps and SSAO/GTAO for the forest.
 4. The ray tracing path behind an explicit opt-in, with acceleration structures and a
    raster fallback.

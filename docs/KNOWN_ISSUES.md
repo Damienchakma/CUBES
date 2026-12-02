@@ -15,7 +15,8 @@ Updated 2026-12-02.
 | Ray tracing advertised by capability flags but not used | medium | `GraphicsCapabilities` reports adapter features; the device uses stable features only | Honest: not implemented |
 | 3D player is a camera, not a character model | medium | The player is the first-person camera entity | By design for a first-person demo. No body mesh or animation yet. |
 | No animation timeline, script editor, CSM, SSAO, IBL, DOF, TAA | medium | feature matrix | The animation timeline and the script editor are implemented. CSM, SSAO, IBL, DOF and TAA are not. |
-| GPU frame time is not measured for the post pass | low | the timestamp queries cover the scene and the shadow pass | The scene pass (0.77 ms) and the shadow pass (0.05 ms) are measured with hardware timestamp queries; the post pass and the present are not. |
+| GPU frame time is not measured for the post pass | low | the timestamp queries cover the scene and the shadow pass | The scene pass (0.74 ms) and the shadow pass (0.05 ms) are measured with hardware timestamp queries; the post pass and the present are not. |
 | The pond bed is not refracted | low | the shader mixes the bed colour into the shallow water instead of sampling the scene below | Known limitation of the baked-depth water |
-| No foliage wind | low | The vegetation is static | Not implemented |
+| The wind is one global direction with one strength | low | `shaders/wind.wgsl` uses a fixed direction | Implemented as a global wind with a project setting for the strength. Wind zones, a wind tree and a collision of the branches are not implemented. |
+| The sky is washed out in the forest | low | `docs/screenshots/nature-forest-pond-first-person.png` | The sky colours come from the Unity source scene: a bright peach horizon at (1.0, 0.78, 0.62) and a pink zenith at (0.78, 0.42, 0.58). A physical sky and a time of day are not implemented yet. |
 | The OpenCode image budget is not persisted across restarts | low | `packages/core/src/session/image-budget.ts` keeps the learned budget in memory | Known limitation of the upstream design. The configured budget is still applied on every request. |

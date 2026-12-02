@@ -29,6 +29,10 @@ struct VertexInput {
     @location(9) emissive_factor: vec4<f32>,
     @location(10) splat_mode: f32,
     @location(11) water_mode: f32,
+    /// The sway of the top of the mesh in world metres; zero disables the wind.
+    @location(12) wind: f32,
+    /// The world height of the mesh, used to normalise the height of the vertex.
+    @location(13) wind_height: f32,
 };
 
 struct VertexOutput {
@@ -65,10 +69,19 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
         input.model_2,
         input.model_3,
     );
-    let world_position = model * vec4<f32>(input.position, 1.0);
+    var world_position = (model * vec4<f32>(input.position, 1.0)).xyz;
+    // The vegetation moves with the wind. The shadow pass applies the same
+    // displacement, so the shadow of a tree stays under the tree.
+    world_position += wind_offset(
+        world_position,
+        input.model_3.xyz,
+        input.wind_height,
+        input.wind,
+        globals.time_seconds.x,
+    );
     var output: VertexOutput;
-    output.clip_position = globals.view_projection * world_position;
-    output.world_position = world_position.xyz;
+    output.clip_position = globals.view_projection * vec4<f32>(world_position, 1.0);
+    output.world_position = world_position;
     output.normal = normalize((model * vec4<f32>(input.normal, 0.0)).xyz);
     output.uv = input.uv;
     output.base_color = input.base_color;

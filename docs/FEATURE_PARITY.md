@@ -22,5 +22,7 @@ See `RECONSTRUCTION_FEATURE_MATRIX.md` for the older detailed evidence table.
 | Water | depth-baked surface, fresnel, six travelling waves, GGX sun, environment reflection with a forest canopy, transparency, foam, shadows, shoreline discard | WaterBody/ShaderMaterial | Verified |
 | Ray tracing | capability reporting only | raytracing in Godot 4.3+ | Not implemented |
 | GPU timing | hardware timestamp queries for the scene and the shadow pass | profiler GPU timings | Verified |
+| Foliage wind | a global wind that bends the grass and the trees in the vertex shader, with the shadow pass following it; the strength is a project setting | Wind, Environment | Verified |
+| Time of day and a physical sky | none; the sky colours are authored per scene | DirectionalLight3D, sky shader | Not started |
 
 The intent is original Rust implementations with equivalent workflows, not a Godot clone.

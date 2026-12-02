@@ -27,13 +27,16 @@ folder is created by the runtime if it does not exist.
 
 ## Measured result — Nature Forest, first person, 600 frames
 
+The numbers below are the run of 2026-12-02 with the foliage wind enabled. The raw
+report is `docs/reports/benchmark-high-1280x720-2026-12-02.txt`.
+
 | Metric | Value |
 |---|---:|
 | Average frame rate | 180.0 FPS (5.56 ms) |
-| 1% low frame rate | 161.4 FPS (6.19 ms) |
-| Worst frame | 7.55 ms (132.5 FPS) |
-| CPU frame time | 5.58 ms total (0.25 cull, 0.56 scene submit, 0.01 post) |
-| GPU scene pass | 0.77 ms (1291.9 FPS, 360 samples) |
+| 1% low frame rate | 167.2 FPS (5.98 ms) |
+| Worst frame | 6.73 ms (148.5 FPS) |
+| CPU frame time | 5.57 ms total (0.26 cull, 0.57 scene submit, 0.01 post) |
+| GPU scene pass | 0.74 ms (1345.1 FPS, 360 samples) |
 | GPU shadow pass | 0.05 ms |
 | Draw calls | 8 |
 | Shadow draw calls | 4 |
@@ -44,18 +47,23 @@ folder is created by the runtime if it does not exist.
 | Texture VRAM | 25.7 MiB |
 
 The hidden run (`--benchmark-hidden`) reports the same result: 180.0 FPS average,
-161.7 FPS 1% low, 0.80 ms GPU scene pass, 5.71 ms CPU.
+167.4 FPS 1% low, 0.81 ms GPU scene pass, 5.48 ms CPU. Its raw report is
+`docs/reports/benchmark-high-hidden-1280x720-2026-12-02.txt`.
 
 ### What the numbers mean
 
 The average frame time of 5.56 ms is exactly one frame of the 180 Hz display, so the
 visible run is display paced: the CPU frame time includes the wait for the present. The
-GPU only needs 0.77 ms for the scene pass and 0.05 ms for the shadow pass, so the
+GPU only needs 0.74 ms for the scene pass and 0.05 ms for the shadow pass, so the
 scene is neither GPU bound nor CPU bound at this size — the frame budget is dominated by
 the refresh rate of the display and by the time the engine spends between the frames.
 
 The triangles are dominated by the terrain: the 512×512 quad heightmap is 524,288
 triangles, and the pond adds 8,450.
+
+The wind costs nothing measurable: it is a few instructions per vertex in the vertex
+shader, and the scene pass went from 0.77 ms to 0.74 ms, which is inside the noise of
+two runs.
 
 ## Earlier measurements
 

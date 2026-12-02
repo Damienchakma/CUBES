@@ -6,10 +6,25 @@
 //! which matters when the renderer cannot be run.
 
 /// Every shader the renderer loads, with the name used in the failure message.
+///
+/// The wind is a shared include: the scene pass and the shadow pass have to move the
+/// vegetation the same way, so the file is prepended to both of them.
 const SHADERS: &[(&str, &str)] = &[
-    ("scene.wgsl", include_str!("shaders/scene.wgsl")),
+    (
+        "scene.wgsl",
+        concat!(
+            include_str!("shaders/wind.wgsl"),
+            include_str!("shaders/scene.wgsl")
+        ),
+    ),
     ("environment.wgsl", include_str!("shaders/environment.wgsl")),
-    ("shadow.wgsl", include_str!("shaders/shadow.wgsl")),
+    (
+        "shadow.wgsl",
+        concat!(
+            include_str!("shaders/wind.wgsl"),
+            include_str!("shaders/shadow.wgsl")
+        ),
+    ),
     ("overlay.wgsl", include_str!("shaders/overlay.wgsl")),
     ("post.wgsl", include_str!("shaders/post.wgsl")),
 ];
@@ -47,4 +62,27 @@ fn the_scene_shader_keeps_the_water_path() {
         source.contains("discard;"),
         "the water shader no longer discards the fragments outside the pond"
     );
+}
+
+#[test]
+fn the_vegetation_moves_with_the_wind_in_both_passes() {
+    // The shadow of a tree has to stay under the tree while it moves, so the scene pass
+    // and the shadow pass have to apply the same displacement.
+    let wind = include_str!("shaders/wind.wgsl");
+    let scene = include_str!("shaders/scene.wgsl");
+    let shadow = include_str!("shaders/shadow.wgsl");
+    assert!(
+        wind.contains("fn wind_offset("),
+        "the shared wind function is missing"
+    );
+    for (name, source) in [("scene", scene), ("shadow", shadow)] {
+        assert!(
+            source.contains("wind_offset("),
+            "the {name} pass does not apply the wind"
+        );
+        assert!(
+            source.contains("@location(12) wind: f32"),
+            "the {name} pass does not read the wind of the instance"
+        );
+    }
 }

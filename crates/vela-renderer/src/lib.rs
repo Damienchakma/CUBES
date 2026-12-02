@@ -10,6 +10,7 @@ mod renderer;
 mod scene_adapter;
 mod shadow;
 mod timestamps;
+mod wind;
 
 #[cfg(test)]
 mod shader_validation;
@@ -35,3 +36,4 @@ pub use scene_adapter::{
     scene_camera, scene_directional_light,
 };
 pub use timestamps::{GpuTimestamps, TIMESTAMP_COUNT, TimestampQueries};
+pub use wind::vegetation_wind;

@@ -18,6 +18,7 @@ Implemented but not fully verified:
 - First-person play demo driven by the shared character controller, with terrain
   collision, realistic movement and swimming (`PLAYABLE_DEMO.md`).
 - HDR post-processing controls in project settings.
+- The strength of the wind that moves the vegetation, in project settings.
 - The inspector's Water section, which shows and edits a `WaterVolume` component.
 - Quality presets Low, Medium, High, Ultra and Cinematic in the project settings, with
   the legacy `Balanced` alias still loading.

@@ -40,6 +40,10 @@ struct InstanceVertex {
     emissive_factor: [f32; 4],
     splat_mode: f32,
     water_mode: f32,
+    /// The sway of the top of the mesh in world metres; zero disables the wind.
+    wind: f32,
+    /// The world height of the mesh, used to normalise the height of the vertex.
+    wind_height: f32,
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -90,6 +94,11 @@ pub struct RenderInstance {
     pub splat_blend: bool,
     /// Render this surface with the animated water shader and alpha blending.
     pub water: bool,
+    /// The sway of the top of the mesh in world metres. Zero keeps the mesh still.
+    pub wind: f32,
+    /// The world height of the mesh. The wind grows with the height above the base of
+    /// the instance, so this is what turns the sway into a bend.
+    pub wind_height: f32,
 }
 
 impl Default for RenderInstance {
@@ -110,6 +119,8 @@ impl Default for RenderInstance {
             alpha_threshold: 0.35,
             splat_blend: false,
             water: false,
+            wind: 0.0,
+            wind_height: 0.0,
         }
     }
 }
@@ -213,6 +224,8 @@ pub struct SceneRenderer {
     /// part of it. The wall clock cannot be used for that — the Unix epoch in an `f32`
     /// has a resolution of minutes, and every wave would freeze in place.
     animation_start: std::time::Instant,
+    /// A fixed animation time, used to make a capture or a measurement reproducible.
+    animation_time_override: Option<f32>,
 }
 
 impl SceneRenderer {
@@ -238,7 +251,13 @@ impl SceneRenderer {
         };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-scene-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/scene.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/wind.wgsl"),
+                    include_str!("shaders/scene.wgsl")
+                )
+                .into(),
+            ),
         });
         let environment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-environment-shader"),
@@ -246,7 +265,13 @@ impl SceneRenderer {
         });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-shadow-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/wind.wgsl"),
+                    include_str!("shaders/shadow.wgsl")
+                )
+                .into(),
+            ),
         });
         let overlay_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-overlay-shader"),
@@ -582,6 +607,8 @@ impl SceneRenderer {
                 9 => Float32x4,
                 10 => Float32,
                 11 => Float32,
+                12 => Float32,
+                13 => Float32,
             ],
         };
 
@@ -895,6 +922,8 @@ impl SceneRenderer {
             material: [0.0, 1.0, 0.0, 0.0],
             splat_mode: 0.0,
             water_mode: 0.0,
+            wind: 0.0,
+            wind_height: 0.0,
             emissive_factor: [0.0; 4],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -955,7 +984,15 @@ impl SceneRenderer {
                 None
             },
             animation_start: std::time::Instant::now(),
+            animation_time_override: None,
         }
+    }
+
+    /// Fixes the animation time, so two captures of the same scene are comparable.
+    ///
+    /// `None` restores the clock that runs from the start of the renderer.
+    pub fn set_animation_time(&mut self, seconds: Option<f32>) {
+        self.animation_time_override = seconds;
     }
 
     /// The timestamp writes for the measured scene pass, when the device supports them.
@@ -1079,6 +1116,12 @@ impl SceneRenderer {
         let center = (minimum + maximum) * 0.5;
         let radius = (maximum - minimum).length() * 0.5;
         Some((center, radius))
+    }
+
+    /// The local height of an uploaded asset mesh, used to normalise the wind.
+    pub fn mesh_local_height(&self, key: &str) -> Option<f32> {
+        let mesh = self.meshes.get(&MeshKey::Asset(key.to_owned()))?;
+        Some(mesh.local_max[1] - mesh.local_min[1])
     }
 
     /// Uploads a decoded sRGB colour texture with mipmaps (base colour / emissive).
@@ -1359,6 +1402,8 @@ impl SceneRenderer {
                 ],
                 splat_mode: f32::from(instance.splat_blend),
                 water_mode: f32::from(instance.water),
+                wind: instance.wind,
+                wind_height: instance.wind_height,
                 emissive_factor: [
                     instance.emissive_factor[0],
                     instance.emissive_factor[1],
@@ -1457,7 +1502,8 @@ impl SceneRenderer {
                 // world position and this time, so it has to keep a fine resolution: the
                 // Unix epoch in an `f32` has a resolution of minutes and would freeze
                 // every wave in place.
-                self.animation_start.elapsed().as_secs_f32(),
+                self.animation_time_override
+                    .unwrap_or_else(|| self.animation_start.elapsed().as_secs_f32()),
                 0.0,
                 0.0,
                 0.0,
