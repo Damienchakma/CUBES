@@ -15,6 +15,21 @@ pub enum SkyMode {
     Atmosphere,
 }
 
+impl SkyMode {
+    /// A stable number for the mode.
+    ///
+    /// The renderer hashes the sky to decide when the environment maps have to be
+    /// rebuilt, so the mode needs a number that does not change.
+    pub fn as_u32(self) -> u32 {
+        match self {
+            Self::Solid => 0,
+            Self::Gradient => 1,
+            Self::Procedural => 2,
+            Self::Atmosphere => 3,
+        }
+    }
+}
+
 /// HDR response applied before the final display transform.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +58,12 @@ pub struct SkySettings {
     pub mie_asymmetry: f32,
     /// The brightness of the clouds away from the sun.
     pub cloud_brightness: f32,
+    /// How much of the environment light of the sky reaches the surfaces.
+    ///
+    /// The sky is rendered into a cube map and convolved into the maps of the image
+    /// based lighting. At zero the surfaces keep the flat ambient colour of the
+    /// environment and the sky does not light them at all.
+    pub ibl_intensity: f32,
 }
 
 impl Default for SkySettings {
@@ -58,6 +79,7 @@ impl Default for SkySettings {
             atmosphere_strength: 20.0,
             mie_asymmetry: 0.76,
             cloud_brightness: 1.1,
+            ibl_intensity: 1.0,
         }
     }
 }
@@ -149,6 +171,44 @@ mod tests {
         assert_eq!(environment.sky.mode, SkyMode::Procedural);
         assert_eq!(environment.tone_mapping, ToneMappingMode::Aces);
         assert!(environment.ambient_intensity > 0.0);
+    }
+
+    #[test]
+    fn a_scene_without_the_environment_light_still_loads() {
+        // The scenes that were saved before the image based lighting existed have no
+        // `iblIntensity`. They have to load with the default, otherwise opening an old
+        // project would silently turn the environment light off.
+        let json = r#"{
+            "sky": {
+                "mode": "atmosphere",
+                "solidColor": [0.1, 0.1, 0.1],
+                "topColor": [0.2, 0.3, 0.6],
+                "horizonColor": [0.7, 0.8, 0.9],
+                "bottomColor": [0.1, 0.1, 0.1],
+                "sunDiscIntensity": 8.0,
+                "cloudCoverage": 0.45,
+                "atmosphereStrength": 26.0,
+                "mieAsymmetry": 0.76,
+                "cloudBrightness": 1.15
+            }
+        }"#;
+        let environment: WorldEnvironment = serde_json::from_str(json).expect("the scene loads");
+        assert_eq!(environment.sky.mode, SkyMode::Atmosphere);
+        assert_eq!(environment.sky.atmosphere_strength, 26.0);
+        assert_eq!(environment.sky.ibl_intensity, 1.0);
+    }
+
+    #[test]
+    fn the_environment_light_is_written_and_read_back() {
+        let mut environment = WorldEnvironment::default();
+        environment.sky.ibl_intensity = 0.25;
+        let json = serde_json::to_string(&environment).expect("the environment serialises");
+        assert!(
+            json.contains("\"iblIntensity\":0.25"),
+            "the environment light is not part of the file: {json}"
+        );
+        let read: WorldEnvironment = serde_json::from_str(&json).expect("the environment loads");
+        assert_eq!(read.sky.ibl_intensity, 0.25);
     }
 
     #[test]

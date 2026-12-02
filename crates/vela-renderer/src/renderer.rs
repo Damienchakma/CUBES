@@ -40,6 +40,11 @@ struct Globals {
     /// x = how quickly the fog thins out with the height, y = the height where it starts
     /// to thin out, z = how much of the fog takes the colour of the sky.
     fog_params: [f32; 4],
+    /// The parameters of the image based lighting.
+    ///
+    /// x = how much of the environment light is used, y = the number of mip levels of
+    /// the prefiltered map minus one.
+    ibl_params: [f32; 4],
 }
 
 #[repr(C)]
@@ -196,6 +201,8 @@ pub struct SceneRenderer {
     grid_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
+    /// The layout of the bind group that holds the uniforms of the renderer.
+    globals_layout: wgpu::BindGroupLayout,
     texture_bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     default_texture_bind_group: wgpu::BindGroup,
@@ -211,6 +218,14 @@ pub struct SceneRenderer {
     shadow_view: wgpu::TextureView,
     shadow_map_size: u32,
     shadow_bind_group: wgpu::BindGroup,
+    /// The layout of the bind group that holds the environment maps.
+    ibl_layout: wgpu::BindGroupLayout,
+    /// The environment maps of the image based lighting.
+    ibl: crate::ibl::IblMaps,
+    /// The hash of the sky that the environment maps were built from.
+    ///
+    /// It is empty as long as the maps were not built from the sky of the scene.
+    ibl_key: Option<u64>,
     globals_buffer: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
     instance_capacity: usize,
@@ -264,6 +279,7 @@ impl SceneRenderer {
             label: Some("vela-scene-shader"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
+                    include_str!("shaders/globals.wgsl"),
                     include_str!("shaders/wind.wgsl"),
                     include_str!("shaders/sky.wgsl"),
                     include_str!("shaders/scene.wgsl")
@@ -275,6 +291,7 @@ impl SceneRenderer {
             label: Some("vela-environment-shader"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
+                    include_str!("shaders/globals.wgsl"),
                     include_str!("shaders/sky.wgsl"),
                     include_str!("shaders/environment.wgsl")
                 )
@@ -285,6 +302,7 @@ impl SceneRenderer {
             label: Some("vela-shadow-shader"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
+                    include_str!("shaders/globals.wgsl"),
                     include_str!("shaders/wind.wgsl"),
                     include_str!("shaders/shadow.wgsl")
                 )
@@ -293,7 +311,13 @@ impl SceneRenderer {
         });
         let overlay_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-overlay-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/overlay.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/globals.wgsl"),
+                    include_str!("shaders/overlay.wgsl")
+                )
+                .into(),
+            ),
         });
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -433,12 +457,15 @@ impl SceneRenderer {
                     },
                 ],
             });
+        // The fourth bind group of the scene shader: the environment maps.
+        let ibl_layout = crate::ibl::IblMaps::layout(device);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("vela-scene-pipeline-layout"),
             bind_group_layouts: &[
                 Some(&bind_group_layout),
                 Some(&texture_bind_group_layout),
                 Some(&shadow_bind_group_layout),
+                Some(&ibl_layout),
             ],
             immediate_size: 0,
         });
@@ -461,6 +488,13 @@ impl SceneRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // The globals are written again before every frame. They are zeroed here so
+        // that the environment maps that are built below read a well defined state.
+        queue.write_buffer(
+            &globals_buffer,
+            0,
+            &vec![0u8; std::mem::size_of::<Globals>()],
+        );
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-globals-bind-group"),
             layout: &bind_group_layout,
@@ -967,7 +1001,8 @@ impl SceneRenderer {
             environment_pipeline,
             grid_pipeline,
             shadow_pipeline,
-            bind_group,
+            bind_group: bind_group.clone(),
+            globals_layout: bind_group_layout.clone(),
             texture_bind_group_layout,
             sampler,
             default_texture_bind_group,
@@ -983,6 +1018,15 @@ impl SceneRenderer {
             shadow_view,
             shadow_map_size,
             shadow_bind_group,
+            ibl_layout: ibl_layout.clone(),
+            ibl: crate::ibl::IblMaps::build(
+                device,
+                queue,
+                &ibl_layout,
+                &bind_group_layout,
+                &bind_group,
+            ),
+            ibl_key: None,
             globals_buffer,
             instance_buffer,
             instance_capacity,
@@ -1539,8 +1583,29 @@ impl SceneRenderer {
                 environment.fog_sky_blend,
                 0.0,
             ],
+            ibl_params: [
+                environment.sky.ibl_intensity.clamp(0.0, 1.0),
+                (crate::ibl::PREFILTER_MIPS - 1) as f32,
+                0.0,
+                0.0,
+            ],
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+
+        // The environment maps of the image based lighting. They are rebuilt when the
+        // sky changes, not on every frame: the sky cube map is rendered into and then
+        // convolved, which is far too much work to do every frame.
+        let sky_key = crate::ibl::sky_key(&context.environment, context.directional_light.as_ref());
+        if self.ibl_key != Some(sky_key) {
+            self.ibl = crate::ibl::IblMaps::build(
+                device,
+                queue,
+                &self.ibl_layout,
+                &self.globals_layout,
+                &self.bind_group,
+            );
+            self.ibl_key = Some(sky_key);
+        }
 
         let batches = Self::upload_batches(
             device,
@@ -1574,6 +1639,7 @@ impl SceneRenderer {
 
         render_pass.set_bind_group(1, &self.default_texture_bind_group, &[]);
         render_pass.set_bind_group(2, &self.shadow_bind_group, &[]);
+        render_pass.set_bind_group(3, &self.ibl.bind_group, &[]);
         if context.show_grid {
             render_pass.set_pipeline(&self.grid_pipeline);
             render_pass.set_vertex_buffer(0, self.grid.vertex_buffer.slice(..));
@@ -1917,4 +1983,85 @@ fn grid_mesh() -> MeshData {
     }
     data.indices = (0..data.vertices.len() as u32).collect();
     data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fields of the shared uniform block of the shader, in the order the shader
+    /// declares them.
+    const SHARED_GLOBALS: &[(&str, &str)] = &[
+        ("view_projection", "mat4x4<f32>"),
+        ("inverse_view_projection", "mat4x4<f32>"),
+        ("light_view_projection", "mat4x4<f32>"),
+        ("camera_position", "vec4<f32>"),
+        ("light_direction", "vec4<f32>"),
+        ("light_color", "vec4<f32>"),
+        ("ambient_color", "vec4<f32>"),
+        ("sky_solid_color", "vec4<f32>"),
+        ("sky_top_color", "vec4<f32>"),
+        ("sky_horizon_color", "vec4<f32>"),
+        ("sky_bottom_color", "vec4<f32>"),
+        ("environment_params", "vec4<f32>"),
+        ("render_params", "vec4<f32>"),
+        ("fog_color", "vec4<f32>"),
+        ("time_seconds", "vec4<f32>"),
+        ("atmosphere_params", "vec4<f32>"),
+        ("fog_params", "vec4<f32>"),
+        ("ibl_params", "vec4<f32>"),
+    ];
+
+    #[test]
+    fn the_globals_of_the_shader_match_the_globals_of_the_renderer() {
+        // The uniform block is shared by every pass. If the shader and the renderer
+        // disagree about it, every value is read from the wrong place and the scene
+        // turns into noise. The two are therefore checked against each other.
+        let source = include_str!("shaders/globals.wgsl");
+        let body = source
+            .split_once("struct Globals {")
+            .expect("the shared globals are missing")
+            .1
+            .split_once('}')
+            .expect("the shared globals are not closed")
+            .0;
+
+        let mut fields: Vec<(String, String)> = Vec::new();
+        for line in body.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            let (name, ty) = line
+                .split_once(':')
+                .unwrap_or_else(|| panic!("the line `{line}` of the globals is not a field"));
+            fields.push((
+                name.trim().to_string(),
+                ty.trim().trim_end_matches(',').to_string(),
+            ));
+        }
+
+        assert_eq!(
+            fields.len(),
+            SHARED_GLOBALS.len(),
+            "the shader and the renderer disagree about the number of globals"
+        );
+        for (index, (name, ty)) in SHARED_GLOBALS.iter().enumerate() {
+            assert_eq!(
+                &fields[index].0, name,
+                "the global {name} moved in the shader"
+            );
+            assert_eq!(
+                &fields[index].1, ty,
+                "the global {name} changed its type in the shader"
+            );
+        }
+    }
+
+    #[test]
+    fn the_globals_of_the_renderer_have_the_size_the_shader_expects() {
+        // Three matrices of four columns and fifteen vectors of four floats.
+        let expected = 3 * 64 + 15 * 16;
+        assert_eq!(std::mem::size_of::<Globals>(), expected);
+    }
 }

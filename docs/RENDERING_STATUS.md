@@ -28,10 +28,18 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | The strength of the wind is a project setting | Verified | `RenderSettings::wind_strength`; the editor has a field for it |
 | Atmosphere sky: the colour of the sky is computed from the direction of the sun | Verified | `shaders/sky.wgsl` `atmosphere_sky`; the sky, the light and the reflection in the pond share one model |
 | Aerial perspective: the distance fog takes the colour of the sky in the direction of the view, and can thin out with the height | Verified | `apply_fog` in `scene.wgsl`; `WorldEnvironment::fog_sky_blend`, `fog_height_falloff`, `fog_base_height` |
-| Ray tracing (BLAS/TLAS, queries, RT shadows/reflections/GI) | **Not implemented** | adapter supports experimental features but the device does not enable them |
-| IBL, prefiltered env maps, BRDF LUT | Not implemented | — |
+| Ray tracing (BLAS/TLAS, queries, RT shadows/reflections/GI) | **Not implemented — blocked** | the adapter supports the experimental features but the device never enables them, and the NVIDIA Vulkan ICD is not installed any more; see `GPU_SAFETY_REPORT.md` §4 and `RENDERING_ROADMAP.md` §4 |
+| Image based lighting: the sky cube map, the diffuse irradiance, the prefiltered specular map, the environment BRDF lookup table | Implemented, numeric-verified | `crates/vela-renderer/src/ibl.rs`, `shaders/ibl_sky.wgsl`, `shaders/ibl_convolve.wgsl`, `shaders/ibl_brdf.wgsl`; the CPU replica in `tools/sky_probe.py` reproduces the maps; the report is `reports/ibl-numeric-verification-2026-12-02.txt` |
+| The scene shader lights the surfaces with the environment | Implemented, numeric-verified | `shaders/scene.wgsl` reads the irradiance, the prefiltered map and the lookup table; the same report gives the light on the ground, the bark, the grass and a metal |
+| The environment light has a strength that can be set in the inspector | Implemented | `SkySettings::ibl_intensity`; the editor has a field for it |
+| The environment maps are only rebuilt when the sky changes | Implemented | `ibl::sky_key` hashes the sky and the sun; `crates/vela-renderer/src/ibl.rs` |
+| The ground below the horizon is not blown out to white | Tested | the ground is an albedo and is no longer scaled with the strength of the atmosphere; `tools/sky_probe.py`: linear `(0.085, 0.060, 0.057)`, sRGB `(103, 82, 79)` against `(249, 244, 244)` before the fix |
+| The lower half of the environment no longer contaminates the irradiance | Tested | the side irradiance is `(0.206, 0.294, 0.372)` against `(0.277, 0.388, 0.523)` upwards; before the fix the side was five times the top |
+| The uniforms of the renderer cannot drift between the shader and the code | Implemented | `shaders/globals.wgsl` is shared by every pass; a test compares its fields with the Rust struct |
 | Cascaded shadow maps, SSAO/GTAO, SSR, volumetric fog, DOF, TAA | Not implemented | — |
 | Anisotropic filtering, texture streaming | Not implemented | — |
 | Wind zones, a wind tree, collision of the branches | Not implemented | the wind is one global direction with one strength |
+| The graphics device is watched: a lost device stops the editor and the runtime | Implemented | `GpuContext::is_device_lost`; the callback is registered in `backend.rs`; the editor shows it in the status bar |
+| The editor draws at the frame rate of the project instead of as fast as it can | Implemented | `EditorApp::frame_interval`; the event loop waits for the next frame |
 
 Architecture details and measured adapter capabilities: `RENDERING_ARCHITECTURE_AUDIT.md`.

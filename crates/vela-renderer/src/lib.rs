@@ -2,8 +2,10 @@
 
 mod backend;
 mod camera;
+mod culling;
 mod foliage;
 mod gltf;
+mod ibl;
 mod mesh;
 mod post;
 mod renderer;
@@ -17,11 +19,13 @@ mod shader_validation;
 
 pub use backend::{AdapterReport, BackendPolicy, GpuContext, GraphicsCapabilities, RendererError};
 pub use camera::{Camera, CameraProjection};
+pub use culling::{is_outside_view_cone, is_visible};
 pub use foliage::{ATLAS_INSET, atlas_cell_uv, billboard_corners, card_uvs};
 pub use gltf::{
     ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture,
     gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
 };
+pub use ibl::{BRDF_SIZE, IRRADIANCE_SIZE, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE};
 pub use mesh::{Mesh, MeshData, Vertex};
 pub use post::{
     CaptureError, CapturedFrame, CapturedHdrFrame, HDR_FORMAT, PostProcessor, PostTarget,

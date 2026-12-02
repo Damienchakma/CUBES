@@ -1,0 +1,27 @@
+Numeric verification of the image based lighting of CUBES.
+Produced on 2026-12-02 with: python tools/sky_probe.py --scene
+The script is the CPU replica of the shaders of crates/vela-renderer/src/shaders.
+No GPU was used. Every number below is computed with the same formulas as the shader.
+The atmosphere strength is 26.0, the exposure 1.25.
+
+--- the sky at the strength 26.0, the exposure 1.25
+  zenith      linear=(  0.097,  0.171,  0.283)  srgb=(  112,  152,  186)
+  sky 45      linear=(  0.104,  0.194,  0.323)  srgb=(  117,  161,  193)
+  horizon     linear=(  1.349,  1.500,  1.261)  srgb=(  242,  244,  241)
+  horizon/sun linear=(  1.490,  1.662,  1.400)  srgb=(  244,  245,  243)
+  towards sun linear=(  2.475,  2.322,  2.022)  srgb=(  250,  249,  248)
+  ground      linear=(  0.085,  0.060,  0.057)  srgb=(  103,   82,   79)
+  nadir       linear=(  0.085,  0.060,  0.057)  srgb=(  103,   82,   79)
+--- the environment maps at the strength 26.0
+  irradiance up   = (0.2772,0.3883,0.5231)
+  irradiance side = (0.2061,0.2943,0.3715)
+  irradiance down = (0.0850,0.0598,0.0567)
+  prefiltered smooth = (0.8395,0.9876,0.8521)
+  prefiltered rough  = (0.2456,0.3259,0.3840)
+  brdf at the normal, roughness 0.05: scale=1.0000 bias=0.0000
+  brdf at the normal, roughness 0.50: scale=0.9453 bias=0.0001
+  brdf at the normal, roughness 1.00: scale=0.5084 bias=0.0002
+  ground  ambient=(0.2044,0.1843,0.1514)  specular=(0.0340,0.0404,0.0444)  total=(0.2385,0.2247,0.1958)
+  bark    ambient=(0.1323,0.1053,0.0909)  specular=(0.0373,0.0443,0.0487)  total=(0.1696,0.1497,0.1395)
+  grass   ambient=(0.1202,0.2238,0.0909)  specular=(0.0463,0.0556,0.0609)  total=(0.1666,0.2794,0.1518)
+  metal   ambient=(0.4810,0.5266,0.6208)  specular=(0.4465,0.5409,0.5263)  total=(0.9275,1.0675,1.1472)

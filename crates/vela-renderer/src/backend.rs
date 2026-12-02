@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use vela_core::GraphicsBackend;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -135,6 +137,15 @@ pub struct GpuContext {
     pub capabilities: GraphicsCapabilities,
     /// Whether the device was created with the timestamp query feature.
     pub timestamp_queries: bool,
+    /// Whether the device was lost.
+    ///
+    /// A lost device cannot be used any more: every further submission is a lie that
+    /// the driver will ignore. The applications check this before they draw and stop
+    /// instead of hammering a dead device, which is what turns one timeout into a
+    /// cascade of timeouts.
+    pub device_lost: Arc<AtomicBool>,
+    /// The reason the device was lost, if it was.
+    pub device_lost_reason: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -267,6 +278,31 @@ impl GpuContext {
             })
             .await?;
 
+        // The device can be lost: a timeout of the video engine, a driver update or a
+        // machine that runs out of memory. The callback records the loss so that the
+        // applications stop drawing instead of submitting to a dead device, which is
+        // what turns one timeout into a cascade of them.
+        let device_lost = Arc::new(AtomicBool::new(false));
+        let device_lost_reason = Arc::new(Mutex::new(None::<String>));
+        {
+            let lost = Arc::clone(&device_lost);
+            let reason = Arc::clone(&device_lost_reason);
+            device.set_device_lost_callback(move |kind, message| {
+                let text = format!("{kind:?}: {message}");
+                log::error!("the graphics device was lost: {text}");
+                if let Ok(mut slot) = reason.lock() {
+                    *slot = Some(text);
+                }
+                lost.store(true, Ordering::Relaxed);
+            });
+        }
+        // The errors that are not handled by an error scope are the ones that are not
+        // expected. They are written to the log, because a silent failure in a
+        // render pass is impossible to find later.
+        device.on_uncaptured_error(Arc::new(|error| {
+            log::error!("uncaptured graphics error: {error}");
+        }));
+
         let limits = adapter.limits();
         let report = AdapterReport {
             name: info.name,
@@ -316,11 +352,30 @@ impl GpuContext {
             report,
             capabilities,
             timestamp_queries,
+            device_lost,
+            device_lost_reason,
         })
     }
 
     pub fn backend(&self) -> wgpu::Backend {
         self.adapter.get_info().backend
+    }
+
+    /// Whether the device is still usable.
+    ///
+    /// The applications have to check this before every frame: a device that was lost
+    /// cannot be used any more, and submitting to it again is what turns a single
+    /// timeout into a cascade of them.
+    pub fn is_device_lost(&self) -> bool {
+        self.device_lost.load(Ordering::Relaxed)
+    }
+
+    /// The reason the device was lost, if it was lost.
+    pub fn device_lost_reason(&self) -> Option<String> {
+        self.device_lost_reason
+            .lock()
+            .ok()
+            .and_then(|reason| reason.clone())
     }
 }
 

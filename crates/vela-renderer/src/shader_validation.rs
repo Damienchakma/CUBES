@@ -14,6 +14,7 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "scene.wgsl",
         concat!(
+            include_str!("shaders/globals.wgsl"),
             include_str!("shaders/wind.wgsl"),
             include_str!("shaders/sky.wgsl"),
             include_str!("shaders/scene.wgsl")
@@ -22,6 +23,7 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "environment.wgsl",
         concat!(
+            include_str!("shaders/globals.wgsl"),
             include_str!("shaders/sky.wgsl"),
             include_str!("shaders/environment.wgsl")
         ),
@@ -29,11 +31,41 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "shadow.wgsl",
         concat!(
+            include_str!("shaders/globals.wgsl"),
             include_str!("shaders/wind.wgsl"),
             include_str!("shaders/shadow.wgsl")
         ),
     ),
-    ("overlay.wgsl", include_str!("shaders/overlay.wgsl")),
+    (
+        "overlay.wgsl",
+        concat!(
+            include_str!("shaders/globals.wgsl"),
+            include_str!("shaders/overlay.wgsl")
+        ),
+    ),
+    (
+        "ibl_sky.wgsl",
+        concat!(
+            include_str!("shaders/globals.wgsl"),
+            include_str!("shaders/sky.wgsl"),
+            include_str!("shaders/cube.wgsl"),
+            include_str!("shaders/ibl_sky.wgsl")
+        ),
+    ),
+    (
+        "ibl_convolve.wgsl",
+        concat!(
+            include_str!("shaders/cube.wgsl"),
+            include_str!("shaders/ibl_convolve.wgsl")
+        ),
+    ),
+    (
+        "ibl_brdf.wgsl",
+        concat!(
+            include_str!("shaders/cube.wgsl"),
+            include_str!("shaders/ibl_brdf.wgsl")
+        ),
+    ),
     ("post.wgsl", include_str!("shaders/post.wgsl")),
 ];
 
@@ -117,5 +149,116 @@ fn the_water_reflects_the_same_sky_as_the_background() {
     assert!(
         environment.contains("sky_color(ray)"),
         "the background pass does not draw the shared sky"
+    );
+}
+
+#[test]
+fn no_smoothstep_has_descending_edges() {
+    // WGSL leaves the result of `smoothstep` undefined when the first edge is not
+    // smaller than the second one. It happens to work on the current drivers, which
+    // is exactly why it has to be caught here.
+    for (name, source) in SHADERS {
+        for call in smoothstep_calls(source) {
+            let (low, high) = match (call.low, call.high) {
+                (Some(low), Some(high)) => (low, high),
+                _ => continue,
+            };
+            assert!(
+                low < high,
+                "{name} has a smoothstep with descending edges ({low} then {high})"
+            );
+        }
+    }
+}
+
+/// One call of `smoothstep` with its two edges.
+struct SmoothstepCall {
+    low: Option<f32>,
+    high: Option<f32>,
+}
+
+/// Finds every call of `smoothstep` in a shader and reads its two edges.
+///
+/// Only literal numbers are read; an edge that is written as an expression is
+/// skipped, because its order cannot be decided without running the shader.
+fn smoothstep_calls(source: &str) -> Vec<SmoothstepCall> {
+    let mut calls = Vec::new();
+    let mut rest = source;
+    while let Some(position) = rest.find("smoothstep(") {
+        rest = &rest[position + "smoothstep(".len()..];
+        let end = rest.find(')').unwrap_or(rest.len());
+        let arguments = &rest[..end];
+        let parts: Vec<&str> = arguments.split(',').map(str::trim).collect();
+        calls.push(SmoothstepCall {
+            low: parts.first().and_then(|part| part.parse::<f32>().ok()),
+            high: parts.get(1).and_then(|part| part.parse::<f32>().ok()),
+        });
+    }
+    calls
+}
+
+#[test]
+fn the_ground_below_the_horizon_is_not_scattered_light() {
+    // The ground is a surface: its colour is an albedo. Multiplying it with the
+    // strength of the atmosphere turned it into a white sheet and polluted the lower
+    // half of the environment with the light of the sun.
+    let sky = include_str!("shaders/sky.wgsl");
+    let ground = sky
+        .split("let ground = ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .expect("the ground of the sky is missing");
+    assert!(
+        !ground.contains("strength"),
+        "the ground of the sky is still scaled with the strength of the atmosphere"
+    );
+    assert!(
+        ground.contains("sky_bottom_color"),
+        "the ground of the sky does not use the colour of the scene"
+    );
+}
+
+#[test]
+fn the_scene_shader_lights_the_surfaces_with_the_environment() {
+    // The image based lighting is the light of the sky. Without it the sky is only a
+    // picture behind the scene and the surfaces are lit by a flat colour.
+    let scene = include_str!("shaders/scene.wgsl");
+    assert!(
+        scene.contains("irradiance_cube"),
+        "the scene shader does not read the irradiance map"
+    );
+    assert!(
+        scene.contains("prefiltered_cube"),
+        "the scene shader does not read the prefiltered map"
+    );
+    assert!(
+        scene.contains("brdf_lut"),
+        "the scene shader does not read the lookup table of the environment"
+    );
+    assert!(
+        scene.contains("globals.ibl_params.x"),
+        "the strength of the environment light is not read"
+    );
+}
+
+#[test]
+fn the_environment_maps_are_built_from_the_same_sky_as_the_background() {
+    // The sky cube map is the environment of the scene, so it has to be the same sky
+    // that the background pass draws.
+    let sky = include_str!("shaders/sky.wgsl");
+    let ibl_sky = include_str!("shaders/ibl_sky.wgsl");
+    assert!(
+        sky.contains("fn sky_dome("),
+        "the shared sky function is missing"
+    );
+    assert!(
+        ibl_sky.contains("sky_dome(direction)"),
+        "the sky cube map is not built from the shared sky"
+    );
+    // The sun itself is not part of the environment: the direct light of the sun is
+    // already in the scene, and the disc of the sun would burn out every reflection.
+    assert!(
+        !ibl_sky.contains("sky_color("),
+        "the sun disc ended up in the environment map"
     );
 }

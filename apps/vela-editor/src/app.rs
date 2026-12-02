@@ -92,10 +92,27 @@ impl ApplicationHandler for EditorApplication {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(app) = &self.app {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(app) = &mut self.app else {
+            return;
+        };
+        let interval = app.frame_interval();
+        if interval.is_zero() {
+            // The project asks for every frame the machine can deliver.
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+            app.window.request_redraw();
+            return;
+        }
+        // The editor draws every frame. Without a limit the event loop spins and the
+        // graphics card is busy all the time, even while nobody is looking at the
+        // viewport. The limit is the frame rate of the project, the same number the
+        // runtime uses.
+        let now = Instant::now();
+        if now >= app.next_frame {
+            app.next_frame = now + interval;
             app.window.request_redraw();
         }
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(app.next_frame));
     }
 
     fn device_event(
@@ -168,6 +185,8 @@ pub struct EditorApp {
     scene_lookups: SceneLookups,
     /// The mouse of the play-mode camera.
     play_mouse: PlayMouse,
+    /// The time of the next frame.
+    next_frame: Instant,
 }
 
 /// Entities resolved once per scene change instead of once per frame.
@@ -345,6 +364,7 @@ impl EditorApp {
             cull_cache_key: (None, 0, 0),
             scene_lookups: SceneLookups::default(),
             play_mouse: PlayMouse::default(),
+            next_frame: Instant::now(),
         })
     }
 
@@ -463,7 +483,33 @@ impl EditorApp {
         }
     }
 
+    /// The limit of the editor, in frames per second.
+    ///
+    /// It is the frame rate of the project, the same number the runtime uses. Zero
+    /// means that every frame the machine can deliver is drawn.
+    fn frame_interval(&self) -> std::time::Duration {
+        let target_fps = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.manifest().render.target_fps)
+            .unwrap_or(60);
+        if target_fps == 0 {
+            std::time::Duration::ZERO
+        } else {
+            std::time::Duration::from_secs_f64(1.0 / f64::from(target_fps))
+        }
+    }
+
     pub fn draw(&mut self) -> Result<()> {
+        // A device that was lost cannot be used any more. Drawing on it anyway would
+        // submit work to a driver that has already given up, which turns a single
+        // timeout into a cascade of them. The editor stops and says so instead.
+        if self.gpu.is_device_lost() {
+            self.state.device_lost = true;
+            self.state.device_lost_reason = self.gpu.device_lost_reason();
+            return Ok(());
+        }
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32() * 1_000.0;
         self.last_frame = now;
@@ -1066,20 +1112,26 @@ impl EditorApp {
         self.refresh_cull_cache();
         let mut instances = Vec::new();
         let mut grass_cards = 0_usize;
-        let forward = camera.target - camera.position;
+        // The direction the camera looks at. It has to be a unit vector: the cone test
+        // below compares it with a distance, so a longer vector would cull less and
+        // less. The orbit camera sits at a distance from its target, so the raw
+        // difference is as long as the orbit distance.
+        let forward = (camera.target - camera.position).normalize_or_zero();
         for candidate in self.cull_cache.iter().copied() {
             let selected = self.state.play_mode == PlayMode::Editing
                 && self.state.selected_ids.contains(&candidate.id);
             let to_instance = candidate.center - camera.position;
-            let distance = to_instance.length();
             let max_distance = if candidate.is_grass { 12.0 } else { 420.0 };
             // Grass is only drawn close to the player: the terrain texture carries the colour
             // at distance, so the cards never need to cover the whole forest.
             if !selected
                 && (candidate.is_grass && grass_cards >= 96
-                    || distance > max_distance + candidate.radius
-                    || (distance > 14.0 + candidate.radius
-                        && to_instance.dot(forward) < distance * 0.16 - candidate.radius))
+                    || !vela_renderer::is_visible(
+                        to_instance,
+                        forward,
+                        candidate.radius,
+                        max_distance,
+                    ))
             {
                 continue;
             }

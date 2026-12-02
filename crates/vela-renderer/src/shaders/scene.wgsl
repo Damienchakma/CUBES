@@ -1,23 +1,3 @@
-struct Globals {
-    view_projection: mat4x4<f32>,
-    inverse_view_projection: mat4x4<f32>,
-    light_view_projection: mat4x4<f32>,
-    camera_position: vec4<f32>,
-    light_direction: vec4<f32>,
-    light_color: vec4<f32>,
-    ambient_color: vec4<f32>,
-    sky_solid_color: vec4<f32>,
-    sky_top_color: vec4<f32>,
-    sky_horizon_color: vec4<f32>,
-    sky_bottom_color: vec4<f32>,
-    environment_params: vec4<f32>,
-    render_params: vec4<f32>,
-    fog_color: vec4<f32>,
-    time_seconds: vec4<f32>,
-    atmosphere_params: vec4<f32>,
-    fog_params: vec4<f32>,
-};
-
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -49,7 +29,6 @@ struct VertexOutput {
     @location(7) water_mode: f32,
 };
 
-@group(0) @binding(0) var<uniform> globals: Globals;
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(1) var base_color_sampler: sampler;
 @group(1) @binding(2) var normal_texture: texture_2d<f32>;
@@ -62,6 +41,11 @@ struct VertexOutput {
 @group(1) @binding(9) var layer3_texture: texture_2d<f32>;
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
 @group(2) @binding(1) var shadow_sampler: sampler_comparison;
+// The environment maps of the image based lighting.
+@group(3) @binding(0) var irradiance_cube: texture_cube<f32>;
+@group(3) @binding(1) var prefiltered_cube: texture_cube<f32>;
+@group(3) @binding(2) var brdf_lut: texture_2d<f32>;
+@group(3) @binding(3) var ibl_sampler: sampler;
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
@@ -486,11 +470,40 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     }
 
     let ao = textureSample(occlusion_texture, base_color_sampler, uv).r;
-    let ambient = base_color * globals.ambient_color.rgb * ao;
+    // The image based lighting: the sky lights the surface, and the ambient colour is
+    // the light that bounces off the ground. The stronger the environment light is,
+    // the less of the flat ambient is left, so the two can be mixed without doubling
+    // the light of the scene.
+    let ibl_strength = clamp(globals.ibl_params.x, 0.0, 1.0);
+    var ambient = base_color * globals.ambient_color.rgb * ao;
+    var environment_specular = vec3<f32>(0.0);
+    if (ibl_strength > 0.0) {
+        let irradiance = textureSampleLevel(irradiance_cube, ibl_sampler, normal, 0.0).rgb;
+        let reflection = reflect(-view_direction, normal);
+        let roughness_level = roughness * globals.ibl_params.y;
+        let prefiltered = textureSampleLevel(
+            prefiltered_cube,
+            ibl_sampler,
+            reflection,
+            roughness_level,
+        ).rgb;
+        let normal_dot_view = max(dot(normal, view_direction), 0.0);
+        let environment_brdf = textureSampleLevel(
+            brdf_lut,
+            ibl_sampler,
+            vec2<f32>(normal_dot_view, roughness),
+            0.0,
+        ).rg;
+        let sky_light = base_color * irradiance * ao;
+        ambient = mix(ambient, sky_light, ibl_strength)
+            + base_color * globals.ambient_color.rgb * ao * ibl_strength * 0.5;
+        environment_specular = prefiltered * (f0 * environment_brdf.x + environment_brdf.y)
+            * ibl_strength;
+    }
     let emissive_map = textureSample(emissive_texture, base_color_sampler, uv).rgb;
     let emissive = input.emissive_factor.rgb * emissive_map
         + base_color * max(input.emissive_factor.w, 0.0);
-    var mapped = ambient + direct + emissive;
+    var mapped = ambient + direct + environment_specular + emissive;
 
     mapped = apply_fog(mapped, input.world_position);
 

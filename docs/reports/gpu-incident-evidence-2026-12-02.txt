@@ -1,0 +1,138 @@
+Raw GPU incident evidence — extracted read-only on 2026-12-02.
+
+All commands were read-only: Get-WinEvent, nvidia-smi queries, registry queries, file
+listings. No GPU workload was submitted, no driver or registry value was written, no
+application was launched.
+
+===============================================================================
+1. HARDWARE / DRIVER / DISPLAY STATE
+===============================================================================
+$ nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,utilization.gpu,
+      memory.used,memory.total,power.draw,power.limit,clocks.current.graphics,
+      clocks.max.graphics,power.default_limit,power.max_limit,enforced.power.limit --format=csv
+
+name, driver_version, pstate, temperature.gpu, utilization.gpu [%], memory.used [MiB], memory.total [MiB], power.draw [W], power.limit [W], clocks.current.graphics [MHz], clocks.max.graphics [MHz], power.default_limit [W], power.max_limit [W], enforced.power.limit [W]
+NVIDIA GeForce RTX 3060 Ti, 621.01, P8, 36.31, 22 %, 812 MiB, 8192 MiB, 19.07 W, 200.00 W, 210 MHz, 2100 MHz, 200.00 W, 200.00 W, 200.00 W
+
+  => power limit == default == max == enforced (200 W). Nothing was changed.
+  => idle temperature 36 C, idle graphics clock 210 MHz, P8.
+
+$ nvidia-smi -q -d ECC,PERFORMANCE
+  Clocks Event Reasons: SW Power Cap Not Active / HW Slowdown Not Active /
+  HW Thermal Slowdown Not Active / SW Thermal Slowdown Not Active / Display Clock Setting Not Active
+  Pending: N/A   Channel Repair Pending: No   TPC Repair Pending: No
+
+$ Win32_VideoController
+  Name: NVIDIA GeForce RTX 3060 Ti   DriverVersion: 32.0.16.2101   DriverDate: 10/19/2026
+  VideoModeDescription: 2560 x 1440   CurrentRefreshRate: 180   Status: OK
+
+$ WmiMonitorConnectionParams -> VideoOutputTechnology: 10 (0xA) = DisplayPort (external)
+$ Win32_Processor -> AMD Ryzen 5 5600, 6 cores / 12 threads
+
+VULKAN ICD STATE (matters for ray tracing, see the report):
+$ reg query "HKLM\SOFTWARE\Khronos\Vulkan\Drivers"   -> key does not exist
+$ reg query "HKLM\SOFTWARE\Khronos" /s               -> only ExplicitLayers + ImplicitLayers
+$ dir C:\Windows\System32\nvoglv64.dll                -> absent
+$ dir C:\Windows\System32\nv-vk64.json                -> absent
+$ dir ...\DriverStore\FileRepository\nv_dispi.inf_...\nv-vk64.json  -> present (api_version 1.4.357)
+$ dir ...\DriverStore\FileRepository\nv_dispi.inf_...\nvoglv64.dll   -> present, 42 509 032 bytes
+$ C:\Windows\System32\vulkan-1.dll                   -> 1.4.357.0 (loader present)
+
+  => The Vulkan loader is installed, but no NVIDIA Vulkan ICD is registered and the ICD
+     library is not in System32. The Vulkan backend cannot open a device right now.
+
+===============================================================================
+2. LiveKernelEvent HISTORY (WER event 1001, 45 days)
+===============================================================================
+2026-10-21  total=  3   0x193 x3
+2026-10-28  total=  4   0x124 x4    (AuthenticAMD PROCESSOR Bus error, PCIe/host bus)
+2026-10-29  total=  2   0x141 x2
+2026-11-21  total=  4   0x1a8 x2  0x1b8 x2
+2026-11-22  total= 16   0x1a8 x8  0x1b8 x8
+2026-11-23  total= 12   0x1a8 x6  0x1b8 x6
+2026-11-26  total=  8   0x144 x4  0x1a8 x2  0x1b8 x2
+2026-11-28  total=  8   0x144 x4  0x1a8 x2  0x1b8 x2
+2026-11-29  total= 12   0x1a8 x6  0x1b8 x6
+2026-11-30  total= 18   0x141 x4  0x1a8 x7  0x1b8 x7
+2026-12-01  total= 20   0x141 x4  0x1a8 x6  0x1b8 x10
+2026-12-02  total= 16   0x141 x2  0x1a8 x6  0x1b8 x8
+
+Bucket families (what the driver blamed):
+  23  0x1B8 / NV_Blackscreen_Blackbox_dxgkrnl
+  10  0x1A8 / 10_OSGraphicsMonitorNoModeSetSdcFailedApply_dxgkrnl
+   7  0x1A8 / 10_OSGraphicsMonitorNoModeSetTSDD_dxgkrnl
+   5  0x141 / Tdr:6_IMAGE_nvlddmkm.sys_Ampere
+   2  0x144 / CONTROLLER_GONE_USBXHCI
+   2  0x144 / COMMAND_ABORT_FAILED_USBXHCI
+   2  0x1A8 / 10_OSPower_dxgkrnl
+   1  0x193 / DxgkrnlLiveDump
+   1  0x124 / AuthenticAMD_PROCESSOR_Bus (PCIe/host bus)
+   1  0x1A8 / KEYBD_HOTKEY_OSPower_dxgkrnl   (the 2026-12-01 display-reset hotkey)
+
+===============================================================================
+3. 2026-12-02 EXACT TIMELINE
+===============================================================================
+11:43:59  CUBES benchmark written (docs/reports/benchmark-high-1280x720-2026-12-02.txt),
+          recorded backend "vulkan" (docs/benchmarks/windows-vulkan.json)
+12:48:54  unexpected shutdown (EventLog 6008)
+12:53:13  Application Error 1000: vela-editor.exe, exception 0xc0000409, fault offset
+          0x5a5985, faulting module vela-editor.exe  -> CUBES EDITOR CRASH
+12:53:19  CrashDump written: C:\Users\damie\AppData\Local\CrashDumps\vela-editor.exe.18236.dmp
+12:53:19  LiveKernelEvent 0x141 + 0x1b8
+12:53:34  LiveKernelEvent 0x141  Tdr:6_IMAGE_nvlddmkm.sys_Ampere
+12:53:49  LiveKernelEvent 0x1b8  NV_Blackscreen_Blackbox_dxgkrnl
+13:00:04  boot, EventLog 6008 (previous shutdown unexpected)
+13:15:28  LiveKernelEvent 0x1b8
+13:15:43  LiveKernelEvent 0x1b8  NV_Blackscreen_Blackbox_dxgkrnl
+13:16:00  LiveKernelEvent 0x1a8  10_OSGraphicsMonitorNoModeSetSdcFailedApply
+                                        (SetDisplayConfig failed to apply the mode)
+13:38:20  LiveKernelEvent 0x1a8 + 0x1b8
+13:38:34  LiveKernelEvent 0x1a8  10_OSGraphicsMonitorNoModeSetTSDD
+13:38:51  LiveKernelEvent 0x1b8  NV_Blackscreen_Blackbox_dxgkrnl
+14:17:48  vela-editor.exe built (the editor the agent launched for inspection)
+14:19:23  LiveKernelEvent 0x1b8 + 0x1a8
+14:19:38  LiveKernelEvent 0x1a8  10_OSGraphicsMonitorNoModeSetTSDD
+14:19:49  LiveKernelEvent 0x1b8  NV_Blackscreen_Blackbox_dxgkrnl
+14:20:04  unexpected shutdown (EventLog 6008)
+14:41:18  unexpected shutdown (EventLog 6008)
+14:41:31  LiveKernelEvent 0x141
+14:41:39  LiveKernelEvent 0x1b8  NV_Blackscreen_Blackbox_dxgkrnl
+14:41:20  setupapi.dev.log: Device Install xvdd.inf   (Microsoft Gaming Services virtual
+                                        display driver) on the boot after the reset
+14:45:59  setupapi.dev.log: Device Install xvdd.inf + gameflt.inf again
+
+===============================================================================
+4. UNEXPECTED SHUTDOWNS (Kernel-Power 41 / EventLog 6008), 30 days
+===============================================================================
+2026-12-02 14:45:51  Bugcheck=0  PowerButton=set   SleepInProgress=6
+2026-12-02 14:41:13  Bugcheck=0  PowerButton=0      SleepInProgress=0
+2026-12-02 12:59:59  Bugcheck=0  PowerButton=0      SleepInProgress=0
+2026-12-01 20:52:41  Bugcheck=0  PowerButton=0      SleepInProgress=0
+2026-12-01 15:56:55  Bugcheck=0  PowerButton=set   SleepInProgress=6
+2026-12-01 15:29:03  Bugcheck=0  PowerButton=0      SleepInProgress=6
+2026-12-01 02:14:38  Bugcheck=270 (0x10E VIDEO_MEMORY_MANAGEMENT_INTERNAL, param 0x2E)
+2026-11-30 22:02:45  Bugcheck=0  PowerButton=set   SleepInProgress=6
+... 4 more before 2026-11-30
+
+BugCheck 1001: "rebooted from a bugcheck. The bugcheck was: 0x0000010e
+(0x000000000000002e, ...)". Dump: C:\Windows\Minidump\120126-6546-01.dmp (3 855 283 bytes,
+read access denied without elevation -> not analysed; elevation was not attempted).
+
+===============================================================================
+5. CUBES APPLICATION CRASHES (Application Error 1000, 30 days)
+===============================================================================
+2026-12-02 12:53:13  vela-editor.exe    0xc0000409  (Rust panic / fast fail) offset 0x5a5985
+2026-12-02 02:18:10  vela-runtime.exe   0xc0000409  offset 0x384605
+2026-12-02 01:41:50  vela-runtime.exe   0xc0000409  offset 0x384605
+2026-12-01 15:31:05  vela-runtime.exe   0xc0000409  offset 0x384255
+2026-11-30 23:11:05  CUBES Editor.exe   (5 crashes between 22:58 and 23:11)
+2026-11-30 01:07:45  vela-runtime.exe   0xc0000409  offset 0x384255
+2026-11-27 20:30:21  vela-editor.exe    0xc0000374  heap corruption, ntdll.dll
+
+===============================================================================
+6. WHEA / DISPLAY DRIVER 4101
+===============================================================================
+WHEA-Logger: no events in 30 days.
+Display provider: no 4101 ("display driver stopped responding and has successfully
+recovered") in 30 days; only 4107 (SetDisplayConfig with SDC_FORCE_MODE_ENUMERATION),
+the most recent on 2026-11-23.

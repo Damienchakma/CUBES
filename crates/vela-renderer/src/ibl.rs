@@ -1,0 +1,1120 @@
+//! Image based lighting.
+//!
+//! The sky of the scene is rendered into a cube map. That cube map is then convolved
+//! into the two maps that a physically based shader needs:
+//!
+//! - the **irradiance map** holds the light that falls on a surface from the whole
+//!   hemisphere around its normal. It is the cosine convolution of the sky.
+//! - the **prefiltered specular map** holds the reflection of the environment for a
+//!   given roughness. Every mip level of the map holds one roughness.
+//!
+//! The split sum approximation adds the **lookup table of the environment BRDF**, which
+//! holds how much of the environment a rough surface reflects for a given angle between
+//! the normal and the view.
+//!
+//! The maps are rebuilt only when the sky changes: the renderer hashes the parameters
+//! of the sky and compares the hash with the one of the maps that are already there.
+
+use crate::scene_adapter::DirectionalLight;
+use vela_scene::WorldEnvironment;
+
+/// The size of one face of the sky cube map.
+pub const SKY_CUBE_SIZE: u32 = 64;
+/// The size of one face of the irradiance map.
+pub const IRRADIANCE_SIZE: u32 = 32;
+/// The size of one face of the prefiltered map.
+pub const PREFILTER_SIZE: u32 = 64;
+/// The number of mip levels of the prefiltered map. One roughness per level.
+pub const PREFILTER_MIPS: u32 = 5;
+/// The size of the lookup table of the environment BRDF.
+pub const BRDF_SIZE: u32 = 128;
+/// The number of samples of the irradiance convolution.
+const IRRADIANCE_SAMPLES: u32 = 64;
+/// The number of samples of the specular prefilter.
+const PREFILTER_SAMPLES: u32 = 128;
+
+/// The format of the environment maps.
+const ENVIRONMENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The format of the lookup table of the environment BRDF.
+const BRDF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+
+/// The parameters of one face of the sky cube map.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct FaceParams {
+    /// x = the face of the cube, y = the size of the face in pixels.
+    face: [u32; 4],
+    padding: [f32; 4],
+}
+
+/// The parameters of one convolution pass.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct ConvolutionParams {
+    /// x = the face of the cube, y = the number of samples, z = the size of the face.
+    face: [u32; 4],
+    /// x = the roughness of this pass, y = the number of mip levels of the map.
+    settings: [f32; 4],
+}
+
+/// The parameters of the lookup table of the environment BRDF.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct BrdfParams {
+    /// x = the size of the table in pixels.
+    size: [f32; 4],
+}
+
+/// The environment maps of the scene and the bind group that reads them.
+pub struct IblMaps {
+    /// The layout of the bind group that the scene shader reads.
+    pub layout: wgpu::BindGroupLayout,
+    /// The bind group with the three maps and the sampler.
+    pub bind_group: wgpu::BindGroup,
+    // The textures are kept here so that they live as long as the bind group that
+    // reads them.
+    _sky_cube: wgpu::Texture,
+    _irradiance_cube: wgpu::Texture,
+    _prefiltered_cube: wgpu::Texture,
+    _brdf_lut: wgpu::Texture,
+}
+
+impl IblMaps {
+    /// The layout of the bind group of the environment maps.
+    ///
+    /// It is the fourth bind group of the scene shader: the irradiance map, the
+    /// prefiltered map, the lookup table and one sampler for all three.
+    pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vela-ibl-layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        })
+    }
+
+    /// Renders the sky into the cube map and convolves it into the environment maps.
+    ///
+    /// The globals of the renderer have to be written before this is called: the sky
+    /// pass reads them to know the colour of the sky.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        globals_layout: &wgpu::BindGroupLayout,
+        globals_bind_group: &wgpu::BindGroup,
+    ) -> Self {
+        let sky_cube = create_cube(device, SKY_CUBE_SIZE, 1, ENVIRONMENT_FORMAT);
+        let irradiance_cube = create_cube(device, IRRADIANCE_SIZE, 1, ENVIRONMENT_FORMAT);
+        let prefiltered_cube =
+            create_cube(device, PREFILTER_SIZE, PREFILTER_MIPS, ENVIRONMENT_FORMAT);
+        let brdf_lut = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vela-ibl-brdf"),
+            size: wgpu::Extent3d {
+                width: BRDF_SIZE,
+                height: BRDF_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: BRDF_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("vela-ibl-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            // A cube map is addressed by a direction, so the sampler has to clamp to the
+            // edge of the face instead of repeating.
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+
+        let sky_view = sky_cube.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("vela-ibl-sky-cube"),
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            base_array_layer: 0,
+            array_layer_count: Some(6),
+            aspect: wgpu::TextureAspect::All,
+            ..Default::default()
+        });
+        let prefiltered_view = prefiltered_cube.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("vela-ibl-prefiltered-cube"),
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            base_mip_level: 0,
+            mip_level_count: Some(PREFILTER_MIPS),
+            base_array_layer: 0,
+            array_layer_count: Some(6),
+            aspect: wgpu::TextureAspect::All,
+            ..Default::default()
+        });
+        let irradiance_view = irradiance_cube.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("vela-ibl-irradiance-cube"),
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            base_array_layer: 0,
+            array_layer_count: Some(6),
+            aspect: wgpu::TextureAspect::All,
+            ..Default::default()
+        });
+        let brdf_view = brdf_lut.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("vela-ibl-brdf-view"),
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            base_array_layer: 0,
+            array_layer_count: Some(1),
+            aspect: wgpu::TextureAspect::All,
+            ..Default::default()
+        });
+
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-ibl-bind-group"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&irradiance_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&prefiltered_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&brdf_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+
+        // The uniforms of the passes. Every pass reads its own slot of the buffer, so
+        // one write fills the whole build.
+        let stride = device.limits().min_uniform_buffer_offset_alignment as usize;
+        let face_slots = 6 * stride;
+        let convolution_slots = (6 + 6 * PREFILTER_MIPS as usize) * stride;
+
+        let sky_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-ibl-sky-uniform"),
+            size: face_slots as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let convolution_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-ibl-convolution-uniform"),
+            size: convolution_slots as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let brdf_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-ibl-brdf-uniform"),
+            size: stride as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let mut sky_data = vec![0u8; face_slots];
+        for face in 0..6u32 {
+            let params = FaceParams {
+                face: [face, SKY_CUBE_SIZE, 0, 0],
+                padding: [0.0; 4],
+            };
+            let start = face as usize * stride;
+            sky_data[start..start + std::mem::size_of::<FaceParams>()]
+                .copy_from_slice(bytemuck::bytes_of(&params));
+        }
+        queue.write_buffer(&sky_uniform, 0, &sky_data);
+
+        let mut convolution_data = vec![0u8; convolution_slots];
+        for face in 0..6u32 {
+            let params = ConvolutionParams {
+                face: [face, IRRADIANCE_SAMPLES, IRRADIANCE_SIZE, 0],
+                settings: [0.0, PREFILTER_MIPS as f32, 0.0, 0.0],
+            };
+            let start = face as usize * stride;
+            convolution_data[start..start + std::mem::size_of::<ConvolutionParams>()]
+                .copy_from_slice(bytemuck::bytes_of(&params));
+        }
+        for level in 0..PREFILTER_MIPS {
+            let roughness = level as f32 / (PREFILTER_MIPS - 1) as f32;
+            for face in 0..6u32 {
+                let slot = 6 + level as usize * 6 + face as usize;
+                let params = ConvolutionParams {
+                    face: [face, PREFILTER_SAMPLES, PREFILTER_SIZE >> level, 0],
+                    settings: [roughness, PREFILTER_MIPS as f32, 0.0, 0.0],
+                };
+                let start = slot * stride;
+                convolution_data[start..start + std::mem::size_of::<ConvolutionParams>()]
+                    .copy_from_slice(bytemuck::bytes_of(&params));
+            }
+        }
+        queue.write_buffer(&convolution_uniform, 0, &convolution_data);
+
+        let brdf_params = BrdfParams {
+            size: [BRDF_SIZE as f32, 0.0, 0.0, 0.0],
+        };
+        queue.write_buffer(&brdf_uniform, 0, bytemuck::bytes_of(&brdf_params));
+
+        // The layouts of the passes.
+        let face_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vela-ibl-face-layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(
+                        std::mem::size_of::<FaceParams>() as u64
+                    ),
+                },
+                count: None,
+            }],
+        });
+        let convolution_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("vela-ibl-convolution-layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: true,
+                            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<
+                                ConvolutionParams,
+                            >()
+                                as u64),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::Cube,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+        let brdf_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vela-ibl-brdf-layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(
+                        std::mem::size_of::<BrdfParams>() as u64
+                    ),
+                },
+                count: None,
+            }],
+        });
+
+        let sky_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-ibl-face-bind-group"),
+            layout: &face_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: sky_uniform.as_entire_binding(),
+            }],
+        });
+        let convolution_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-ibl-convolution-bind-group"),
+            layout: &convolution_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: convolution_uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&sky_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let brdf_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-ibl-brdf-bind-group"),
+            layout: &brdf_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: brdf_uniform.as_entire_binding(),
+            }],
+        });
+
+        // The shaders of the passes.
+        let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vela-ibl-sky-shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/globals.wgsl"),
+                    include_str!("shaders/sky.wgsl"),
+                    include_str!("shaders/cube.wgsl"),
+                    include_str!("shaders/ibl_sky.wgsl")
+                )
+                .into(),
+            ),
+        });
+        let convolution_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vela-ibl-convolution-shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/cube.wgsl"),
+                    include_str!("shaders/ibl_convolve.wgsl")
+                )
+                .into(),
+            ),
+        });
+        let brdf_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vela-ibl-brdf-shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shaders/cube.wgsl"),
+                    include_str!("shaders/ibl_brdf.wgsl")
+                )
+                .into(),
+            ),
+        });
+
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-ibl-sky-pipeline"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("vela-ibl-sky-pipeline-layout"),
+                    bind_group_layouts: &[Some(globals_layout), Some(&face_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &sky_shader,
+                entry_point: Some("fullscreen_vertex"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_shader,
+                entry_point: Some("sky_fragment"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: ENVIRONMENT_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let convolution_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-ibl-convolution-pipeline"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("vela-ibl-convolution-pipeline-layout"),
+                    bind_group_layouts: &[Some(&convolution_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &convolution_shader,
+                entry_point: Some("fullscreen_vertex"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &convolution_shader,
+                entry_point: Some("irradiance_fragment"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: ENVIRONMENT_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let prefilter_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-ibl-prefilter-pipeline"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("vela-ibl-prefilter-pipeline-layout"),
+                    bind_group_layouts: &[Some(&convolution_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &convolution_shader,
+                entry_point: Some("fullscreen_vertex"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &convolution_shader,
+                entry_point: Some("prefilter_fragment"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: ENVIRONMENT_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let brdf_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-ibl-brdf-pipeline"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("vela-ibl-brdf-pipeline-layout"),
+                    bind_group_layouts: &[Some(&brdf_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &brdf_shader,
+                entry_point: Some("fullscreen_vertex"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &brdf_shader,
+                entry_point: Some("brdf_fragment"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: BRDF_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // The passes. Every pass ends before the next one starts, so the sky cube map
+        // can be sampled by the convolutions that follow it.
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("vela-ibl-encoder"),
+        });
+
+        for face in 0..6u32 {
+            let view = sky_cube.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("vela-ibl-sky-face"),
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: 0,
+                mip_level_count: Some(1),
+                base_array_layer: face,
+                array_layer_count: Some(1),
+                aspect: wgpu::TextureAspect::All,
+                ..Default::default()
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-ibl-sky-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&sky_pipeline);
+            pass.set_bind_group(0, globals_bind_group, &[]);
+            pass.set_bind_group(1, &sky_bind_group, &[(face as usize * stride) as u32]);
+            pass.draw(0..3, 0..1);
+        }
+
+        for face in 0..6u32 {
+            let view = irradiance_cube.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("vela-ibl-irradiance-face"),
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: 0,
+                mip_level_count: Some(1),
+                base_array_layer: face,
+                array_layer_count: Some(1),
+                aspect: wgpu::TextureAspect::All,
+                ..Default::default()
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-ibl-irradiance-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&convolution_pipeline);
+            pass.set_bind_group(
+                0,
+                &convolution_bind_group,
+                &[(face as usize * stride) as u32],
+            );
+            pass.draw(0..3, 0..1);
+        }
+
+        for level in 0..PREFILTER_MIPS {
+            for face in 0..6u32 {
+                let view = prefiltered_cube.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("vela-ibl-prefiltered-face"),
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    base_array_layer: face,
+                    array_layer_count: Some(1),
+                    aspect: wgpu::TextureAspect::All,
+                    ..Default::default()
+                });
+                let slot = 6 + level as usize * 6 + face as usize;
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("vela-ibl-prefilter-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&prefilter_pipeline);
+                pass.set_bind_group(0, &convolution_bind_group, &[(slot * stride) as u32]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+
+        {
+            let view = brdf_lut.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("vela-ibl-brdf-target"),
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: 0,
+                mip_level_count: Some(1),
+                base_array_layer: 0,
+                array_layer_count: Some(1),
+                aspect: wgpu::TextureAspect::All,
+                ..Default::default()
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-ibl-brdf-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&brdf_pipeline);
+            pass.set_bind_group(0, &brdf_bind_group, &[0]);
+            pass.draw(0..3, 0..1);
+        }
+
+        queue.submit([encoder.finish()]);
+
+        Self {
+            layout: layout.clone(),
+            bind_group,
+            _sky_cube: sky_cube,
+            _irradiance_cube: irradiance_cube,
+            _prefiltered_cube: prefiltered_cube,
+            _brdf_lut: brdf_lut,
+        }
+    }
+}
+
+/// Creates a cube map with six faces.
+fn create_cube(
+    device: &wgpu::Device,
+    size: u32,
+    mip_level_count: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("vela-ibl-cube"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 6,
+        },
+        mip_level_count,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+/// A hash of everything the environment maps depend on.
+///
+/// The maps are rebuilt when the hash changes, so the renderer does not rebuild them
+/// on every frame.
+pub fn sky_key(environment: &WorldEnvironment, light: Option<&DirectionalLight>) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    mix_bytes(&mut hash, &environment.sky.mode.as_u32().to_le_bytes());
+    mix_color(&mut hash, environment.sky.solid_color);
+    mix_color(&mut hash, environment.sky.top_color);
+    mix_color(&mut hash, environment.sky.horizon_color);
+    mix_color(&mut hash, environment.sky.bottom_color);
+    mix_f32(&mut hash, environment.sky.cloud_coverage);
+    mix_f32(&mut hash, environment.sky.atmosphere_strength);
+    mix_f32(&mut hash, environment.sky.mie_asymmetry);
+    mix_f32(&mut hash, environment.sky.cloud_brightness);
+    mix_f32(&mut hash, environment.sky.sun_disc_intensity);
+    if let Some(light) = light {
+        mix_color(&mut hash, light.direction.to_array());
+        mix_color(&mut hash, light.color);
+    }
+    hash
+}
+
+/// Mixes bytes into the hash.
+fn mix_bytes(hash: &mut u64, bytes: &[u8]) {
+    for byte in bytes {
+        *hash ^= u64::from(*byte);
+        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/// Mixes a number into the hash through its bits, so that a small change of the
+/// number changes the hash completely.
+fn mix_f32(hash: &mut u64, value: f32) {
+    mix_bytes(hash, &value.to_bits().to_le_bytes());
+}
+
+/// Mixes a colour into the hash.
+fn mix_color(hash: &mut u64, color: [f32; 3]) {
+    for component in color {
+        mix_f32(hash, component);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene_adapter::DirectionalLight;
+    use glam::Vec3;
+    use vela_scene::{SkyMode, WorldEnvironment};
+
+    #[test]
+    fn the_sky_key_changes_with_the_sky() {
+        let environment = WorldEnvironment::default();
+        let light = DirectionalLight {
+            direction: Vec3::new(0.0, -1.0, 0.0),
+            color: [1.0; 3],
+            intensity: 1.0,
+            cast_shadow: true,
+        };
+        let base = sky_key(&environment, Some(&light));
+        assert_eq!(base, sky_key(&environment, Some(&light)));
+
+        let mut other = environment;
+        other.sky.cloud_coverage = environment.sky.cloud_coverage + 0.1;
+        assert_ne!(base, sky_key(&other, Some(&light)));
+
+        let mut solid = environment;
+        solid.sky.mode = SkyMode::Solid;
+        assert_ne!(base, sky_key(&solid, Some(&light)));
+
+        let moved = DirectionalLight {
+            direction: Vec3::new(1.0, -1.0, 0.0),
+            ..light
+        };
+        assert_ne!(base, sky_key(&environment, Some(&moved)));
+    }
+
+    #[test]
+    fn the_environment_maps_have_a_sane_size() {
+        // The maps are small on purpose: they are rebuilt when the sky changes and
+        // they have to stay cheap.
+        let cube_bytes =
+            SKY_CUBE_SIZE * SKY_CUBE_SIZE * 6 * 8 + IRRADIANCE_SIZE * IRRADIANCE_SIZE * 6 * 8;
+        assert!(
+            cube_bytes < 1024 * 1024,
+            "the environment maps are too large"
+        );
+        const { assert!(PREFILTER_MIPS >= 2) };
+        assert_eq!(PREFILTER_SIZE >> (PREFILTER_MIPS - 1), 4);
+    }
+
+    /// The CPU copy of the cube table of `shaders/cube.wgsl`.
+    ///
+    /// The tests below check the table of the shader against this copy, so a change of
+    /// the shader that breaks the convention is caught without a GPU.
+    fn reference_cube_direction(face: u32, sc: f32, tc: f32) -> Vec3 {
+        match face {
+            0 => Vec3::new(1.0, -tc, -sc),
+            1 => Vec3::new(-1.0, -tc, sc),
+            2 => Vec3::new(sc, 1.0, tc),
+            3 => Vec3::new(sc, -1.0, -tc),
+            4 => Vec3::new(sc, -tc, 1.0),
+            _ => Vec3::new(-sc, -tc, -1.0),
+        }
+    }
+
+    /// The CPU copy of the radical inverse of `shaders/cube.wgsl`.
+    fn reference_radical_inverse(bits: u32) -> f32 {
+        let mut value = bits;
+        value = value.rotate_right(16);
+        value = ((value & 0x5555_5555) << 1) | ((value & 0xAAAA_AAAA) >> 1);
+        value = ((value & 0x3333_3333) << 2) | ((value & 0xCCCC_CCCC) >> 2);
+        value = ((value & 0x0F0F_0F0F) << 4) | ((value & 0xF0F0_F0F0) >> 4);
+        value = ((value & 0x00FF_00FF) << 8) | ((value & 0xFF00_FF00) >> 8);
+        value as f32 * 2.328_306_4e-10
+    }
+
+    /// The CPU copy of the GGX importance sampling of `shaders/cube.wgsl`.
+    fn reference_importance_sample_ggx(normal: Vec3, roughness: f32, xi: glam::Vec2) -> Vec3 {
+        let alpha = roughness * roughness;
+        let phi = 2.0 * std::f32::consts::PI * xi.x;
+        let cos_theta = ((1.0 - xi.y) / (1.0 + (alpha * alpha - 1.0) * xi.y)).sqrt();
+        let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
+        // The same choice as the `select` of the shader: the up vector is the y axis,
+        // unless the normal points along it, in which case it is the z axis.
+        let up = if normal.y.abs() < 0.999 {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        };
+        let tangent = up.cross(normal).normalize();
+        let bitangent = normal.cross(tangent);
+        let local = Vec3::new(sin_theta * phi.cos(), sin_theta * phi.sin(), cos_theta);
+        (glam::Mat3::from_cols(tangent, bitangent, normal) * local).normalize()
+    }
+
+    #[test]
+    fn the_cube_table_picks_the_right_face() {
+        // Every face has to have its own dominant axis, otherwise the map would be
+        // written and read with two different conventions.
+        let expected = [
+            (0usize, Vec3::X),
+            (1, Vec3::NEG_X),
+            (2, Vec3::Y),
+            (3, Vec3::NEG_Y),
+            (4, Vec3::Z),
+            (5, Vec3::NEG_Z),
+        ];
+        for (face, axis) in expected {
+            let direction = reference_cube_direction(face as u32, 0.3, -0.7);
+            let dominant = direction.abs().max_element();
+            let dominant_axis = if direction.x.abs() == dominant {
+                Vec3::X * direction.x.signum()
+            } else if direction.y.abs() == dominant {
+                Vec3::Y * direction.y.signum()
+            } else {
+                Vec3::Z * direction.z.signum()
+            };
+            assert_eq!(dominant_axis, axis, "face {face} points at the wrong axis");
+            assert!(
+                (dominant - 1.0).abs() < 1.0e-6,
+                "face {face} is not dominated by its axis"
+            );
+        }
+    }
+
+    #[test]
+    fn the_cube_table_is_the_same_as_the_shader() {
+        // The shader is the truth; this check reads the table out of the source and
+        // compares it with the copy the tests use.
+        let source = include_str!("shaders/cube.wgsl");
+        let rows = [
+            "vec3<f32>(1.0, -tc, -sc)",
+            "vec3<f32>(-1.0, -tc, sc)",
+            "vec3<f32>(sc, 1.0, tc)",
+            "vec3<f32>(sc, -1.0, -tc)",
+            "vec3<f32>(sc, -tc, 1.0)",
+            "vec3<f32>(-sc, -tc, -1.0)",
+        ];
+        for (face, row) in rows.iter().enumerate() {
+            assert!(
+                source.contains(row),
+                "the cube table of face {face} changed without the test"
+            );
+        }
+    }
+
+    #[test]
+    fn the_hammersley_sequence_stays_in_the_unit_square() {
+        for index in 0..64u32 {
+            let value = reference_radical_inverse(index);
+            assert!(
+                (0.0..1.0).contains(&value),
+                "the radical inverse left the unit interval"
+            );
+        }
+        // The radical inverse puts the bits of the index in reverse order, so the
+        // first samples of the sequence are the corners of the square.
+        assert!((reference_radical_inverse(1) - 0.5).abs() < 1.0e-6);
+        assert!((reference_radical_inverse(2) - 0.25).abs() < 1.0e-6);
+        assert!((reference_radical_inverse(3) - 0.75).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn the_ggx_samples_stay_above_the_normal() {
+        // A half vector below the horizon would fold the reflection under the surface,
+        // so every sample has to be in the hemisphere of the normal.
+        for normal in [
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, -1.0, 0.0),
+            Vec3::Z,
+            Vec3::X,
+        ] {
+            for roughness in [0.05, 0.35, 0.8, 1.0] {
+                for index in 0..64u32 {
+                    let xi = glam::Vec2::new(index as f32 / 64.0, reference_radical_inverse(index));
+                    let half = reference_importance_sample_ggx(normal, roughness, xi);
+                    assert!(
+                        half.dot(normal) >= -1.0e-5,
+                        "the GGX sample went under the horizon"
+                    );
+                    assert!(
+                        (half.length() - 1.0).abs() < 1.0e-5,
+                        "the GGX sample is not a direction"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_ggx_samples_get_wider_with_the_roughness() {
+        // A rougher surface has to spread its samples over a wider cone, otherwise the
+        // prefiltered map would be the same for every roughness.
+        let normal = Vec3::new(0.0, 1.0, 0.0);
+        let spread = |roughness: f32| {
+            let mut total = 0.0;
+            for index in 0..256u32 {
+                let xi = glam::Vec2::new(index as f32 / 256.0, reference_radical_inverse(index));
+                let half = reference_importance_sample_ggx(normal, roughness, xi);
+                total += (1.0 - half.dot(normal)).sqrt();
+            }
+            total / 256.0
+        };
+        let smooth = spread(0.05);
+        let rough = spread(0.9);
+        assert!(
+            rough > smooth * 3.0,
+            "the roughness does not spread the samples enough"
+        );
+    }
+
+    #[test]
+    fn the_split_sum_brdf_stays_inside_its_bounds() {
+        // The lookup table holds the scale and the bias of the Fresnel term. Both have
+        // to stay in a range that a shader can use without clamping it away.
+        for roughness in [0.02, 0.25, 0.6, 1.0] {
+            for normal_dot_view in [1.0, 0.7, 0.3] {
+                let (scale, bias) = reference_brdf_table(roughness, normal_dot_view);
+                assert!(scale.is_finite() && bias.is_finite());
+                assert!((0.0..=1.05).contains(&scale), "the scale left its bounds");
+                assert!((0.0..=0.25).contains(&bias), "the bias left its bounds");
+                // The table may not reflect more light than the surface receives.
+                assert!(
+                    scale + bias <= 1.02,
+                    "the table reflects more than the whole light"
+                );
+                assert!(scale + bias >= 0.4, "the table loses too much of the light");
+            }
+        }
+    }
+
+    #[test]
+    fn a_smooth_surface_at_the_normal_is_a_mirror() {
+        // A smooth surface that is looked at straight on reflects everything and has
+        // no Fresnel bias. This is the corner of the table that the scene shader
+        // samples for a flat, smooth material.
+        let (scale, bias) = reference_brdf_table(0.02, 1.0);
+        assert!(scale > 0.99, "a mirror lost some of its light");
+        assert!(bias < 0.01, "a mirror has no Fresnel bias");
+    }
+
+    #[test]
+    fn the_fresnel_bias_grows_towards_the_edge_of_the_surface() {
+        // A surface that is looked at from the side reflects more light at the edge,
+        // and that is what the bias of the table is for.
+        let (_, head_on) = reference_brdf_table(0.5, 1.0);
+        let (_, grazing) = reference_brdf_table(0.5, 0.3);
+        assert!(
+            grazing > head_on * 10.0,
+            "the bias does not grow towards the edge"
+        );
+    }
+
+    #[test]
+    fn the_brdf_shader_uses_the_same_geometry_term() {
+        // The shader and the reference have to agree, otherwise the table on the GPU
+        // would not be the table the tests check.
+        let source = include_str!("shaders/ibl_brdf.wgsl");
+        assert!(
+            source.contains("geometry_schlick_ggx(normal_dot_view, roughness)"),
+            "the BRDF pass does not use the Schlick geometry term"
+        );
+        assert!(
+            include_str!("shaders/cube.wgsl").contains("fn geometry_schlick_ggx("),
+            "the shared geometry term is missing"
+        );
+    }
+
+    /// The CPU copy of the integration of `shaders/ibl_brdf.wgsl`.
+    fn reference_brdf_table(roughness: f32, normal_dot_view: f32) -> (f32, f32) {
+        let count = 128usize;
+        let normal = Vec3::Z;
+        let view = Vec3::new(
+            (1.0 - normal_dot_view * normal_dot_view).max(0.0).sqrt(),
+            0.0,
+            normal_dot_view,
+        );
+        let mut scale = 0.0;
+        let mut bias = 0.0;
+        for index in 0..count as u32 {
+            let xi = glam::Vec2::new(
+                index as f32 / count as f32,
+                reference_radical_inverse(index),
+            );
+            let half = reference_importance_sample_ggx(normal, roughness, xi);
+            let direction = (-view).reflect(half);
+            let normal_dot_direction = direction.z.max(0.0);
+            if normal_dot_direction > 0.0 {
+                let normal_dot_half = half.z.max(0.0);
+                let view_dot_half = view.dot(half).max(0.0);
+                let k = roughness * roughness / 2.0;
+                let geometry = normal_dot_view / (normal_dot_view * (1.0 - k) + k);
+                let visibility =
+                    geometry * view_dot_half / (normal_dot_half * normal_dot_view).max(0.0001);
+                let fresnel = (1.0 - view_dot_half).powi(5);
+                scale += (1.0 - fresnel) * visibility;
+                bias += fresnel * visibility;
+            }
+        }
+        (scale / count as f32, bias / count as f32)
+    }
+}

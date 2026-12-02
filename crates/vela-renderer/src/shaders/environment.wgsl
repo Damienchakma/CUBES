@@ -1,29 +1,7 @@
-struct Globals {
-    view_projection: mat4x4<f32>,
-    inverse_view_projection: mat4x4<f32>,
-    light_view_projection: mat4x4<f32>,
-    camera_position: vec4<f32>,
-    light_direction: vec4<f32>,
-    light_color: vec4<f32>,
-    ambient_color: vec4<f32>,
-    sky_solid_color: vec4<f32>,
-    sky_top_color: vec4<f32>,
-    sky_horizon_color: vec4<f32>,
-    sky_bottom_color: vec4<f32>,
-    environment_params: vec4<f32>,
-    render_params: vec4<f32>,
-    fog_color: vec4<f32>,
-    time_seconds: vec4<f32>,
-    atmosphere_params: vec4<f32>,
-    fog_params: vec4<f32>,
-};
-
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) ndc: vec2<f32>,
 };
-
-@group(0) @binding(0) var<uniform> globals: Globals;
 
 @vertex
 fn vertex_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {

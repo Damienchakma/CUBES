@@ -162,8 +162,13 @@ fn atmosphere_sky(direction: vec3<f32>, sun_direction: vec3<f32>) -> vec3<f32> {
         * strength;
 
     // Below the horizon there is no sky, only the ground and the haze over it.
-    let below = smoothstep(0.02, -0.06, direction.y);
-    let ground = globals.sky_bottom_color.rgb * sky_tint * strength * 0.25;
+    // The edges of the smoothstep have to be in order: a descending pair leaves the
+    // result undefined in WGSL.
+    let below = 1.0 - smoothstep(-0.06, 0.02, direction.y);
+    // The ground is a surface, not scattered light: its colour is an albedo and it
+    // must not be scaled by the strength of the atmosphere. Scaling it turned the
+    // ground into a white sheet and polluted the lower half of the environment.
+    let ground = globals.sky_bottom_color.rgb * sky_tint * 0.25;
     color = mix(color, ground, below);
 
     // The clouds are lit by the sun, so they are brighter on the side of the sun.

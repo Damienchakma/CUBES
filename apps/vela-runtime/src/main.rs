@@ -129,6 +129,17 @@ impl ApplicationHandler for RuntimeApplication {
             self.error = Some(error);
             event_loop.exit();
         }
+        if session.device_lost {
+            // The device is gone. The runtime stops instead of submitting to a driver
+            // that has already given up, and says why.
+            let reason = session
+                .device_lost_reason
+                .clone()
+                .unwrap_or_else(|| "the graphics device was lost".to_owned());
+            log::error!("the runtime stopped: {reason}");
+            self.error = Some(anyhow::anyhow!("the graphics device was lost: {reason}"));
+            event_loop.exit();
+        }
     }
 
     fn device_event(
@@ -208,6 +219,10 @@ struct RuntimeSession {
     post: PostProcessor,
     post_target: Option<PostTarget>,
     cursor_grabbed: bool,
+    /// Whether the graphics device was lost. The runtime stops drawing when it is.
+    device_lost: bool,
+    /// The reason the device was lost.
+    device_lost_reason: Option<String>,
     velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
     /// The start of the previous frame, used to measure the frame period.
@@ -434,6 +449,8 @@ impl RuntimeSession {
             post,
             post_target: None,
             cursor_grabbed: false,
+            device_lost: false,
+            device_lost_reason: None,
             velocities: HashMap::new(),
             last_frame: Instant::now(),
             last_frame_start: Instant::now(),
@@ -726,6 +743,14 @@ impl RuntimeSession {
     }
 
     fn draw(&mut self) -> Result<()> {
+        // A device that was lost cannot be used any more. Drawing on it anyway would
+        // submit work to a driver that has already given up, which turns a single
+        // timeout into a cascade of them. The runtime stops and says so instead.
+        if self.gpu.is_device_lost() {
+            self.device_lost = true;
+            self.device_lost_reason = self.gpu.device_lost_reason();
+            return Ok(());
+        }
         let now = Instant::now();
         let delta = (now.duration_since(self.last_frame).as_secs_f32()).min(0.05);
         self.last_frame = now;
@@ -1522,7 +1547,9 @@ impl RuntimeSession {
             (camera.position.z / 32.0).floor() as i32,
         );
         const CELL_RADIUS: i32 = 5;
-        let forward = camera.target - camera.position;
+        // The direction the camera looks at. It has to be a unit vector: the cone test
+        // below compares it with a distance.
+        let forward = (camera.target - camera.position).normalize_or_zero();
         for dx in -CELL_RADIUS..=CELL_RADIUS {
             for dz in -CELL_RADIUS..=CELL_RADIUS {
                 let Some(ids) = self.mesh_grid.get(&(center.0 + dx, center.1 + dz)) else {
@@ -1537,16 +1564,13 @@ impl RuntimeSession {
                     // entity translation culled the 1 km terrain as soon as the player walked away
                     // from the world origin.
                     let to_instance = cached.center - camera.position;
-                    let distance = to_instance.length();
                     // Grass is only drawn close to the player; the terrain texture carries the
                     // colour at distance, avoiding heavy alpha-cutout overdraw.
                     let max_distance = if cached.is_grass { 12.0 } else { 420.0 };
                     if cached.is_grass && grass_cards >= 96 {
                         continue;
                     }
-                    if distance > max_distance + cached.radius
-                        || (distance > 14.0 + cached.radius
-                            && to_instance.dot(forward) < distance * 0.16 - cached.radius)
+                    if !vela_renderer::is_visible(to_instance, forward, cached.radius, max_distance)
                     {
                         continue;
                     }

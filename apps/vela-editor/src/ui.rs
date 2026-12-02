@@ -1417,6 +1417,20 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
             });
         }
 
+        // The environment light of the sky. The sky is rendered into a cube map and
+        // convolved into the maps of the image based lighting, so this number decides
+        // how much of the sky reaches the surfaces.
+        design::labelled_field(ui, "Environment light", |ui| {
+            ui.add(
+                egui::Slider::new(&mut environment.sky.ibl_intensity, 0.0..=1.0).show_value(true),
+            )
+        });
+        ui.label(
+            RichText::new("How much of the light of the sky reaches the surfaces.")
+                .weak()
+                .small(),
+        );
+
         let response = ui.add(
             egui::Slider::new(&mut environment.sky.sun_disc_intensity, 0.0..=20.0).show_value(true),
         );
@@ -2859,6 +2873,21 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                     .map(|project| project.manifest().name.as_str())
                     .unwrap_or("No project");
                 ui.add(egui::Label::new(RichText::new(project).strong().small()).truncate());
+                if state.device_lost {
+                    // The device is gone: there is nothing to draw any more. The
+                    // editor says so instead of pretending that everything is fine.
+                    let reason = state
+                        .device_lost_reason
+                        .clone()
+                        .unwrap_or_else(|| "the graphics device was lost".to_owned());
+                    ui.label(
+                        RichText::new("graphics device lost")
+                            .color(design::ERROR)
+                            .strong()
+                            .small(),
+                    )
+                    .on_hover_text(reason);
+                }
                 if state.dirty {
                     design::status_pill(ui, "modified", WARNING);
                 }

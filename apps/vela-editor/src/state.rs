@@ -437,6 +437,10 @@ pub struct EditorState {
     pub command_palette_selected: usize,
     pub command_palette_focus_requested: bool,
     pub close_requested: bool,
+    /// Whether the graphics device was lost. The editor stops drawing when it is.
+    pub device_lost: bool,
+    /// The reason the device was lost.
+    pub device_lost_reason: Option<String>,
     pub viewport_rect: egui::Rect,
     /// The screen area of the play-mode controls, so the mouse capture never grabs
     /// the cursor while the user wants to press Pause or Stop.
@@ -576,6 +580,8 @@ impl Default for EditorState {
             command_palette_selected: 0,
             command_palette_focus_requested: false,
             close_requested: false,
+            device_lost: false,
+            device_lost_reason: None,
             viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)),
             play_controls_rect: None,
             last_input_time: None,
