@@ -21,4 +21,4 @@ pub use components::{
     PhysicsComponent, PrimitiveKind, Projection, ScriptComponent, Transform, WaterVolumeComponent,
 };
 pub use environment::{SkyMode, SkySettings, ToneMappingMode, WorldEnvironment};
-pub use scene::{EntityRecord, Scene, SceneError};
+pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};

@@ -11,23 +11,29 @@ const PI: f32 = 3.14159265359;
 /// The direction of the texel at `(sc, tc)` of the given face of a cube map.
 ///
 /// `sc` and `tc` are in the range -1 to 1.
+///
+/// The result is a unit vector. The table below gives a vector whose length is only
+/// one at the centre of a face: the corners of a face are the length square root of
+/// three. Every use of a direction in the shaders expects a unit vector — the tangent
+/// basis of the sampling needs a unit normal, and the sky needs the real angle of the
+/// texel — so the direction is normalised here, once, instead of at every call.
 fn cube_direction(face: u32, sc: f32, tc: f32) -> vec3<f32> {
     if (face == 0u) {
-        return vec3<f32>(1.0, -tc, -sc);
+        return normalize(vec3<f32>(1.0, -tc, -sc));
     }
     if (face == 1u) {
-        return vec3<f32>(-1.0, -tc, sc);
+        return normalize(vec3<f32>(-1.0, -tc, sc));
     }
     if (face == 2u) {
-        return vec3<f32>(sc, 1.0, tc);
+        return normalize(vec3<f32>(sc, 1.0, tc));
     }
     if (face == 3u) {
-        return vec3<f32>(sc, -1.0, -tc);
+        return normalize(vec3<f32>(sc, -1.0, -tc));
     }
     if (face == 4u) {
-        return vec3<f32>(sc, -tc, 1.0);
+        return normalize(vec3<f32>(sc, -tc, 1.0));
     }
-    return vec3<f32>(-sc, -tc, -1.0);
+    return normalize(vec3<f32>(-sc, -tc, -1.0));
 }
 
 /// The radical inverse in base two: the bits of the index in reverse order.

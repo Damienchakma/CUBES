@@ -1,0 +1,60 @@
+﻿file: docs/reports/ibl-test-maps-2026-12-03.bin
+entries: 43
+clouds of the replica: 0.0
+
+The sky cube map (64 x 64, six faces)
+  face 0                   worst    0.10 %   mean   0.04 %   0 texels over 5 %
+  face 1                   worst    0.11 %   mean   0.03 %   0 texels over 5 %
+  face 2                   worst    0.10 %   mean   0.03 %   0 texels over 5 %
+  face 3                   worst    0.05 %   mean   0.04 %   0 texels over 5 %
+  face 4                   worst    0.10 %   mean   0.04 %   0 texels over 5 %
+  face 5                   worst    0.10 %   mean   0.04 %   0 texels over 5 %
+  worst over the whole map: 0.11 %
+
+The irradiance map (32 x 32, six faces)
+  face 0                   worst    0.14 %   mean   0.07 %   0 texels over 5 %
+  face 1                   worst    0.21 %   mean   0.05 %   0 texels over 5 %
+  face 2                   worst    0.26 %   mean   0.06 %   0 texels over 5 %
+  face 3                   worst    0.29 %   mean   0.07 %   0 texels over 5 %
+  face 4                   worst    0.14 %   mean   0.07 %   0 texels over 5 %
+  face 5                   worst    0.22 %   mean   0.06 %   0 texels over 5 %
+  worst over the whole map: 0.29 %
+
+The prefiltered specular map (64 x 64 with five levels)
+  level 0 roughness 0.00   worst    0.45 %   mean   0.05 %   0 texels over 5 %
+  level 0 roughness 0.00   worst    0.56 %   mean   0.05 %   0 texels over 5 %
+  level 0 roughness 0.00   worst    0.19 %   mean   0.04 %   0 texels over 5 %
+  level 0 roughness 0.00   worst    0.12 %   mean   0.05 %   0 texels over 5 %
+  level 0 roughness 0.00   worst    0.47 %   mean   0.05 %   0 texels over 5 %
+  level 0 roughness 0.00   worst    0.61 %   mean   0.05 %   0 texels over 5 %
+  level 1 roughness 0.25   worst    0.15 %   mean   0.07 %   0 texels over 5 %
+  level 1 roughness 0.25   worst    0.15 %   mean   0.06 %   0 texels over 5 %
+  level 1 roughness 0.25   worst    0.14 %   mean   0.07 %   0 texels over 5 %
+  level 1 roughness 0.25   worst    0.14 %   mean   0.05 %   0 texels over 5 %
+  level 1 roughness 0.25   worst    0.15 %   mean   0.07 %   0 texels over 5 %
+  level 1 roughness 0.25   worst    0.18 %   mean   0.07 %   0 texels over 5 %
+  level 2 roughness 0.50   worst    0.13 %   mean   0.07 %   0 texels over 5 %
+  level 2 roughness 0.50   worst    0.13 %   mean   0.05 %   0 texels over 5 %
+  level 2 roughness 0.50   worst    0.20 %   mean   0.06 %   0 texels over 5 %
+  level 2 roughness 0.50   worst    0.14 %   mean   0.07 %   0 texels over 5 %
+  level 2 roughness 0.50   worst    0.14 %   mean   0.07 %   0 texels over 5 %
+  level 2 roughness 0.50   worst    0.15 %   mean   0.06 %   0 texels over 5 %
+  level 3 roughness 0.75   worst    0.13 %   mean   0.07 %   0 texels over 5 %
+  level 3 roughness 0.75   worst    0.14 %   mean   0.06 %   0 texels over 5 %
+  level 3 roughness 0.75   worst    0.18 %   mean   0.06 %   0 texels over 5 %
+  level 3 roughness 0.75   worst    0.13 %   mean   0.07 %   0 texels over 5 %
+  level 3 roughness 0.75   worst    0.14 %   mean   0.07 %   0 texels over 5 %
+  level 3 roughness 0.75   worst    0.12 %   mean   0.06 %   0 texels over 5 %
+  level 4 roughness 1.00   worst    0.11 %   mean   0.07 %   0 texels over 5 %
+  level 4 roughness 1.00   worst    0.14 %   mean   0.06 %   0 texels over 5 %
+  level 4 roughness 1.00   worst    0.24 %   mean   0.06 %   0 texels over 5 %
+  level 4 roughness 1.00   worst    0.12 %   mean   0.07 %   0 texels over 5 %
+  level 4 roughness 1.00   worst    0.12 %   mean   0.07 %   0 texels over 5 %
+  level 4 roughness 1.00   worst    0.12 %   mean   0.06 %   0 texels over 5 %
+  worst over the whole map: 0.61 %
+
+The lookup table of the environment BRDF (128 x 128)
+  worst    0.84 %   mean   0.03 %
+  the largest number of the table: 1.0000
+
+the maps of the file: ['brdf', 'irradiance', 'prefiltered', 'sky']

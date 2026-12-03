@@ -1,7 +1,7 @@
 # Agent handoff
 
-Current state of CUBES at the commit that follows `ea171c2`, with the message
-"engine: sandbox the scripting runtime and stop walking the scene every frame".
+Current state of CUBES at the commit that follows `6f1c7a2`, with the message
+"render: verify the image based lighting on the GPU and share the records of the scene".
 This file is the short, current handoff. `HANDOFF_PROMPT.md` holds the long-form project
 description and the compatibility rules.
 
@@ -24,6 +24,10 @@ The crates keep their `vela-*` names and the project format keeps `project.vela.
 | `crates/vela-scripting` | the Lua runtime, the sandbox and the bridge to the scene |
 | `tools/forest` | the Unity importer, the heightmap tools and the pond carver |
 | `tools/sky_probe.py` | the CPU replica of the sky and of the environment maps |
+| `tools/compare_ibl.py` | the GPU maps against the replica |
+| `tools/sample_png.py`, `tools/compare_png.py` | the pixels of a capture, read as numbers |
+| `tools/make_ibl_test_project.py` | the small project that proves the environment maps |
+| `projects/IBL Test` | six entities, no clouds: the test bed of the environment maps |
 | `docs/GPU_SAFETY.md` | binding rules for anything that touches the GPU |
 | `docs/GPU_SAFETY_REPORT.md` | the read-only investigation of the 2026-12-02 incident |
 | `docs/ENGINE_ROADMAP.md` | the plan of the engine workstream |
@@ -95,9 +99,30 @@ The user authorised one run on 2026-12-02. It was consumed by that run.
   blowout. **That image shows the flat-ambient fallback**, because the IBL encoder of
   that build was invalid.
 
+## The controlled GPU runs of 2026-12-03
+
+The user granted a standing authorisation on 2026-12-03 ("you can use it but dont mess
+it up alr"). Every run is still announced with what it does, how long it lasts, what it
+loads the GPU with, and that no setting is changed. Eight runs were made; every one of
+them was short, used the runtime only, and was surrounded by a read-only `nvidia-smi`.
+
+| Run | What it did | Result |
+|---|---|---|
+| 1 | the forest, 30 frames, benchmark | clean; the image showed the flat-ambient fallback |
+| 2 | the forest, 30 frames | **the IBL encoder was invalid**: `Copy at offset 0 for 384 bytes would end up overrunning the bounds of the Destination buffer of size 352` |
+| 3 | the forest, 30 frames, after the buffer-size fix | clean; the surfaces and the shadows brightened by 10 to 61 units — the signature of the environment light filling the shadows |
+| 4 | the forest, 30 frames, with the readback | the sky cube was 6 to 42 % away from the replica; the worst face was 507 % |
+| 5 | the forest, 30 frames, after the normalisation fix | clean; the sky cube came down to 0.04 to 4.0 % mean and 132 % worst |
+| 6, 7 | the small `projects/IBL Test` project | clean; the maps of the six faces matched the replica to 0.11 % with the clouds off |
+| 8 | the small project, with the readback of the BRDF table | **all four maps match**: sky 0.10 to 0.11 %, irradiance 0.29 %, prefiltered 0.61 %, BRDF 0.84 % |
+
+The heat and the power stayed where they should: 42.69 °C and 51.49 W before the last
+run, 44.12 °C and 58.12 W after it, no driver event, no timeout, no throttling. The
+reports are in `docs/reports/`.
+
 ## What was implemented in this cycle
 
-### Phase 2 — the image based lighting (implemented, numeric-verified, still not seen)
+### Phase 2 — the image based lighting (implemented and verified on the GPU)
 
 - `shaders/globals.wgsl` is the single uniform block of the renderer. The four copies of
   the `Globals` struct are gone, and a test compares the fields of the shader with the
@@ -117,35 +142,76 @@ The user authorised one run on 2026-12-02. It was consumed by that run.
   in the inspector. At zero the scene keeps the flat ambient it had before.
 - `tools/sky_probe.py` reproduces the whole chain on the CPU: the sky, the cube map,
   the irradiance, the prefiltered map, the lookup table and the light on a few
-  surfaces. The numbers are in `docs/reports/ibl-numeric-verification-2026-12-02.txt`.
+  surfaces.
 
-### The IBL binding defect, found by the first GPU run
+### The four defects that the GPU runs found
 
-The run rejected the IBL encoder:
+1. **A dynamic offset cannot share the `as_entire_binding()` binding.** The rule is
+   `offset + binding_size <= buffer_size`, and `as_entire_binding()` makes the binding
+   size the whole buffer. Every dynamic group now has an explicit size, each pass has
+   its own stride, and the buffers are sized to their last slot. Two regression tests
+   hold the last slot of every uniform buffer inside it and keep `as_entire_binding`
+   out of the module.
+2. **The buffers were too small.** They were sized `(slots - 1) * stride + structure_size`
+   while `slots * stride` bytes were written. The driver said so exactly:
+   `Copy at offset 0 for 384 bytes would end up overrunning the bounds of the
+   Destination buffer of size 352`. `uniform_buffer_size` now returns `slots * stride`,
+   with two more regression tests.
+3. **`cube_direction` did not return a unit vector.** The direction was only a unit
+   vector in the middle of a face and sqrt(3) times too long at the corners, so the
+   three lighting passes sampled the sky in the wrong directions. The function now
+   normalises, `tools/sky_probe.py` mirrors it, and two regression tests hold the
+   length of the six faces. The image changed: the sky is the same, and the lit ground
+   lost 5 to 13 units of light that it was never supposed to have
+   (`docs/reports/ibl-pixel-sampling-2026-12-03.txt`).
+4. **The read-back of the half-float textures was wrong for the subnormal values.**
+   The exponent of a subnormal half starts at -14 and not at -1, so the values came
+   back 8192 times too large. The map on the GPU was never wrong; the measurement was.
+   `half_to_f32_bits` is fixed and a test reads nine half-floats back.
 
-```
-Dynamic binding offset index 0 with offset 64 would overrun the buffer bound to
-'vela-ibl-face-bind-group' ... Buffer size is 384 bytes
-```
+The third one is the only defect that changed what the player sees. The second one
+stopped the passes from running at all, and the fourth one made the measurement of the
+third one impossible.
 
-A buffer bound with `as_entire_binding()` cannot take a dynamic offset: the rule is
-`offset + binding_size <= buffer_size`, and `as_entire_binding()` makes the binding
-size the whole buffer. The fix gives every dynamic group an explicit size, gives each
-pass its own stride, and sizes each buffer to its last slot. Two regression tests hold
-the last slot of every uniform buffer inside it and keep `as_entire_binding` out of the
-module. **The fix is unit-tested and has not run on the GPU.**
+### The measurement path
 
-### The two atmosphere defects, found numerically
+- `IblMaps::read_cube_face` reads a face of a cube map back from the GPU, and
+  `IblMaps::read_brdf_lut` reads the lookup table. The cube textures and the table
+  carry the `COPY_SRC` usage.
+- `SceneRenderer::read_environment_map` and `SceneRenderer::read_environment_brdf`
+  are the doors into them.
+- The runtime writes them with `--dump-ibl <path>` in a documented binary format: the
+  magic `VELAIBL1`, the number of entries, and then per entry the map, the face, the
+  mip level, the size and the four floats of every texel.
+- `tools/compare_ibl.py` compares the dump against `tools/sky_probe.py` face by face
+  and mip by mip. `tools/diagnose_ibl.py` finds which face of the CPU matches which
+  face of the GPU, which is how the face order was settled.
+- `tools/sample_png.py` and `tools/compare_png.py` read the pixels of a capture as
+  numbers. **No image enters the conversation.**
+- `tools/make_ibl_test_project.py` writes `projects/IBL Test`: the environment of the
+  forest with the clouds turned off, six entities and nothing else. The clouds cannot
+  be compared texel by texel because the noise is f32 on the GPU and f64 in the
+  replica.
 
-1. The ground below the horizon was `bottom_color × strength × 0.25`, which multiplies
-   a *surface albedo* with the strength of the atmosphere. It read `(2.21, 1.56, 1.47)`
-   linear — white after the tone mapper — and it polluted the lower half of the
-   irradiance map. The ground is an albedo and is no longer scaled. It now reads
-   `(0.085, 0.060, 0.057)`, and the sideways irradiance is below the upward one
-   instead of five times above it.
-2. `smoothstep(0.02, -0.06, y)` has descending edges, which leaves the result
-   undefined in WGSL. It is `1.0 - smoothstep(-0.06, 0.02, y)` now, and a test reads
-   every `smoothstep` of every shader and fails when the edges are in the wrong order.
+### The result
+
+All four environment maps of the GPU match the CPU replica:
+
+| Map | Worst | Mean |
+|---|---|---|
+| the sky cube, six faces | 0.10 to 0.11 % | 0.03 to 0.04 % |
+| the irradiance | 0.29 % | — |
+| the prefiltered specular, five mips | 0.61 % | — |
+| the BRDF lookup table | 0.84 % | 0.03 % |
+
+The report is `docs/reports/ibl-gpu-verification-2026-12-03.txt`, and the pixels of the
+capture of the small project are in `docs/reports/ibl-pixel-sampling-2026-12-03.txt`:
+no pure black, no pure white, no clipped patch, the ground below the horizon is a
+colour and not a hole.
+
+**The image based lighting is verified.** It is not finished: there is no roughness
+split of the ambient, no horizon occlusion, no specular occlusion and no importance
+sampling of the sky by the camera.
 
 ### Phase 3 — the engine: the scripting runtime
 
@@ -190,19 +256,64 @@ window, so the benchmark always ran with a visible window and always carried the
 compositor noise the flag exists to remove. It now reaches
 `WindowAttributes::with_visible`.
 
+### Phase 3 — the engine: a copy of the scene does not copy the records
+
+The forest scene is 113,703 entity records. The editor keeps 64 copies of it for the
+undo, and every copy was a deep copy of every record.
+
+- `Scene::entities` is now a `BTreeMap<EntityId, Arc<EntityRecord>>`. A copy of the
+  scene copies the table and not the records; a record is copied only when it is
+  written to, with `Arc::make_mut`. The `.velascene` format is unchanged: `serde`'s
+  `rc` feature writes an `Arc` as the record itself, and a test reads the JSON and
+  fails when the word `Arc` appears in it.
+- Measured on the forest: a copy went from **193 ms to 15.6 ms** (12×), a history of
+  64 copies from **988 ms and 4218 MiB to 624 MiB** (6.75× less memory), and a write
+  after 64 copies from a full copy to **25.2 µs**.
+
+### Phase 3 — the engine: the scene says what changed
+
+A number that changes on every write is not enough: the tools that keep a cache need
+to know *which* entities changed, or they rebuild everything.
+
+- `Scene::changed_entities` holds the entities that were written to, and
+  `Scene::take_changed_entities` hands them out and empties the set. The list never
+  grows past 8192 entries: when it is full the tools are told to look at every entity
+  instead, so a long run cannot make the scene grow without end.
+- `Scene::content_revision` is the coarse number, for a tool that only wants to know
+  that something changed. Neither number is written to the scene file.
+- The editor's cull cache holds the world-space bounds of the meshes in a list with a
+  table that says where the bounds of an entity are, so one changed entity costs one
+  lookup instead of a walk of 113,700. A child moves with its parent, so the index of
+  the hierarchy gives everything below a changed entity.
+- The camera and the light of the scene are resolved once. The walk of 113,703
+  entities took 923 µs; it only happens again when an entity that has a camera or a
+  light was written to.
+- The renderer writes the instance buffer only when its bytes change. The buffer was
+  written twice per frame, once for the scene pass and once for the shadow pass.
+
 ### The documents
 
 `docs/ENGINE_ROADMAP.md` and `docs/ENGINE_STATUS.md` are new. The status document holds
 the audit with file and line evidence, and it separates what is implemented from what
 is compiled, unit-tested, integration-tested, runtime-tested and visually verified.
 
-## Measured result (before the IBL cycle, on the Vulkan backend)
+## Measured result (the IBL cycle, on the Vulkan backend)
 
-Nature Forest, first person, `high` preset, 1280×720, 180 FPS target, vsync off:
-180.0 FPS average, 167.2 FPS 1% low, 6.73 ms worst frame, 5.57 ms CPU frame time,
-0.74 ms GPU scene pass, 8 draw calls, 4 shadow draw calls, 631,880 triangles,
-787 instances, 13 unique meshes, 8 unique textures, 25.7 MiB texture VRAM. The raw
-reports are in `docs/reports/`. Details in `docs/PERFORMANCE_BENCHMARKS.md`.
+Nature Forest, first person, `custom` preset, 1280×720, vsync off, 120 warm-up and 30
+measured frames:
+
+- average 5.55 ms (180.0 FPS), 1% low 5.64 ms (177.4 FPS), worst 5.65 ms (176.9 FPS)
+- CPU 5.54 ms (cull 0.26 ms, submit 0.56 ms, post 0.01 ms)
+- GPU scene pass 0.99 ms over 75 samples, GPU shadow pass 0.02 ms
+- 8 draw calls, 4 shadow draw calls, 631,880 triangles, 787 instances,
+  13 unique meshes, 8 unique textures, 25.7 MiB texture VRAM
+- the temperature went from 44.28 °C and 52.17 W to 45.25 °C and 69.26 W; no driver
+  event, no timeout, no throttling
+
+The earlier `high`-preset reference was 180.0 FPS average, 167.4 FPS 1% low, 6.73 ms
+worst, 5.57 ms CPU and 0.74 ms GPU scene pass. **The two are not comparable:** the
+preset and the frame count are different. The raw reports are in `docs/reports/`, and
+the details are in `docs/PERFORMANCE_BENCHMARKS.md`.
 
 The player spawns on the bank of the pond at (424, 5.006, −340). The camera transform
 in the scene is the eye position, not the character's feet.
@@ -244,68 +355,72 @@ running process still uses the old file; the next launch of the app uses the pat
 
 | What | Result |
 |---|---|
-| `cargo check --workspace` | clean, no warnings |
+| `cargo check --workspace --all-targets` | clean, no warnings |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `cargo fmt --all -- --check` | clean |
-| `cargo test --workspace` | all pass: 53 in `vela-renderer`, 97 in `vela-editor`, 51 in `vela-scene`, 36 in `vela-scripting`, 19 in `vela-core`, 13 in `vela-runtime`, and the rest |
+| `cargo test --workspace` | all pass: 60 in `vela-renderer`, 100 in `vela-editor`, 56 in `vela-scene`, 36 in `vela-scripting`, 19 in `vela-core`, 13 in `vela-runtime`, and the rest |
 | naga validation of every shader | passes, including the three new passes of the environment maps |
 | `python tools/sky_probe.py --scene` | the numbers in `docs/reports/ibl-numeric-verification-2026-12-02.txt` |
+| `python tools/compare_ibl.py … --maps sky,irradiance,prefiltered,brdf` | the numbers in `docs/reports/ibl-gpu-verification-2026-12-03.txt` |
 
 ## Known problems
 
-1. **The IBL has never run on the GPU.** It compiles, it passes naga, the CPU replica
-   reproduces it, but nobody has looked at it. The binding defect of the first run is
-   fixed and unit-tested, but the fix has not run on the GPU either. The next
-   controlled run has to check three things: that the sky is not white, that the
-   ground is not black, and that the metal of the pond is not a mirror of a black cube.
-2. **The editor crash (`0xc0000409`) is not fixed.** It is still open and it has to be
+1. **The editor crash (`0xc0000409`) is not fixed.** It is still open and it has to be
    fixed before the editor may touch the display again.
-3. **The ray tracing is reachable but not started.** The device advertises the three
+2. **The ray tracing is reachable but not started.** The device advertises the three
    extensions that decide it, but there is no BLAS, no TLAS, no ray query and no
    acceleration structure in the engine. The engine keeps
    `ExperimentalFeatures::disabled()` and the ray tracing stays off.
-4. The editor still re-evaluates every cull candidate every frame, with a recursive
-   `world_transform` and a full material clone per candidate.
-5. The instance data is uploaded again every frame, for the scene pass and for the
-   shadow pass.
-6. The shadow pass draws the whole visible set again every frame, with no frustum of
+3. **The image based lighting is verified but thin.** There is no roughness split of
+   the ambient, no horizon occlusion, no specular occlusion and no importance sampling
+   of the sky by the camera. The irradiance is 32² and the sky cube is 64², which is
+   enough to see that it works and not enough for a close-up of a shiny surface.
+4. The editor still tests every cull candidate against the camera on every frame. The
+   frustum test itself is 225 µs for 113,700 candidates; the way around it is a
+   spatial index, which the runtime has and the editor does not.
+5. The shadow pass draws the whole visible set again every frame, with no frustum of
    the light and no alpha cutout, so a foliage card writes a solid depth.
-7. The undo history clones the whole scene per step, 64 steps deep.
+6. The scene is still a 128 MB JSON document. The copy-on-write of the records made the
+   undo cheap, but the parse, the load and the file size are unchanged.
+7. `PhysicsComponent` still describes a world that does not exist, and there is still
+   no audio subsystem at all.
 
 ## The last commit
 
-The commit that carries this handoff, the one after `ea171c2`, with the message
-"engine: sandbox the scripting runtime and stop walking the scene every frame".
+The commit that carries this handoff, the one after `6f1c7a2`, with the message
+"render: verify the image based lighting on the GPU and share the records of the scene".
 It carries every file of the list below:
 
 ```
-crates/vela-scripting/src/lib.rs                   (the sandbox, the API, the budgets)
-crates/vela-scripting/src/scene_bridge.rs          (new: the bridge to the scene)
-crates/vela-scripting/Cargo.toml
-Cargo.toml                                           (the serde feature of mlua)
-crates/vela-scene/src/scene.rs                      (the revision and the identity)
-apps/vela-runtime/src/main.rs                       (the dispatch, the hidden window)
-apps/vela-editor/src/hierarchy.rs                   (new: the index of the tree)
-apps/vela-editor/src/ui.rs                          (the index)
-apps/vela-editor/src/state.rs                       (the cache, the script panel)
-apps/vela-editor/src/main.rs                        (the module)
-crates/vela-renderer/src/ibl.rs                     (the dynamic offset fix)
-docs/GPU_SAFETY_REPORT.md                           (the corrected Vulkan finding)
-docs/RENDERING_STATUS.md                            (the corrected Vulkan finding)
-docs/ENGINE_ROADMAP.md                              (new)
-docs/ENGINE_STATUS.md                               (new)
+crates/vela-renderer/src/ibl.rs                     (the buffer-size fix, the read-back, the half-float fix)
+crates/vela-renderer/src/renderer.rs                 (the read-back doors, the dirty instance upload)
+crates/vela-renderer/src/shaders/cube.wgsl           (the unit direction)
+crates/vela-renderer/src/lib.rs
+apps/vela-runtime/src/main.rs                        (the --dump-ibl flag)
+crates/vela-scene/src/scene.rs                       (the shared records, the changed entities)
+crates/vela-scene/src/lib.rs
+crates/vela-scene/Cargo.toml                         (the rc feature of serde)
+apps/vela-editor/src/app.rs                          (the cull cache, the lookups)
+apps/vela-editor/src/state.rs                        (the epoch of the scene)
+apps/vela-editor/src/hierarchy.rs                    (the descendants of a node)
+tools/sky_probe.py                                   (the unit direction)
+tools/compare_ibl.py, tools/compare_png.py           (new)
+tools/diagnose_ibl.py, tools/sample_png.py           (new)
+tools/make_ibl_test_project.py                       (new)
+projects/IBL Test/                                   (new)
+docs/RENDERING_STATUS.md                             (the verified image based lighting)
+docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md        (the cost of a frame)
 docs/AGENT_HANDOFF.md
 ```
 
 ## Next steps
 
 1. **Ask the user for the authorisation of the next controlled GPU run.** The proposed
-   run is short and fixed:
-   `target\release\vela-runtime.exe "<project>" --benchmark --benchmark-frames 30
-   --animation-time 2.0 --screenshot <path>`, with a read-only `nvidia-smi` before and
-   after and no capture from outside the process. It has to show that the IBL encoder
-   is valid now and that the scene uses the environment light instead of the flat
-   ambient.
+   run is short and fixed: the small `projects/IBL Test` project with the forest
+   environment, `--benchmark --benchmark-frames 30 --animation-time 2.0 --screenshot
+   <path> --dump-ibl <path>`, with a read-only `nvidia-smi` before and after and no
+   capture from outside the process. It has to show that the new copy-on-write scene
+   and the dirty instance upload did not change the image.
 2. **Fix the editor crash** (`0xc0000409`) before the editor is allowed to touch the
    display again. The crash dumps are in `C:\Users\damie\AppData\Local\CrashDumps`.
 3. Phase 4 of the rendering roadmap: cascaded shadow maps, GTAO, SSR, probe-based GI,
@@ -313,8 +428,8 @@ docs/AGENT_HANDOFF.md
 4. Phase 6 of the rendering roadmap: the ray-tracing path behind an explicit opt-in,
    with acceleration structures and a raster fallback. The path stays off on this
    device.
-5. The engine: the cull cache of the editor, the dirty tracking of the instance buffer,
-   the undo history, then the resource system and the scene architecture.
+5. The engine: the spatial index for the editor's cull test (E10), then the resource
+   system (E3), the scene architecture (E2) and the physics solver (E4).
 6. The editor: a 2D/3D/Script workspace switch, an asset browser with thumbnails, a
    timeline with real lanes, and breakpoints in the script debugger. See
    `docs/EDITOR_STATUS.md`.

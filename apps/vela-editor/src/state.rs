@@ -386,6 +386,14 @@ pub struct EditorState {
     /// It is built when the hierarchy changes and thrown away when the scene is
     /// replaced, so the tree of a large imported scene is not walked every frame.
     hierarchy_index: Option<Arc<HierarchyIndex>>,
+    /// A number that changes whenever the scene is replaced.
+    ///
+    /// The number of the contents of the scene is not enough to tell two states
+    /// apart: the undo history restores an older copy of the scene, and that copy
+    /// carries the number it had when it was taken. Two different states can have
+    /// the same number, so a cache that is keyed by it would keep the wrong
+    /// contents. This number never repeats, so it tells the states apart.
+    scene_epoch: u64,
     pub project: Option<Project>,
     /// Primary selection; `selected_ids` holds the full scene-tree selection.
     pub selected: Option<EntityId>,
@@ -521,7 +529,11 @@ impl Default for EditorState {
         // shortcut: debug-only mesh assignment via CUBES_MESH_ASSET; upgrade to a command flag if exposed to users
         let mut scene = Scene::starter_scene();
         if let Ok(asset) = std::env::var("CUBES_MESH_ASSET") {
-            for entity in scene.entities.values_mut() {
+            let ids: Vec<_> = scene.entities.keys().copied().collect();
+            for id in ids {
+                let Ok(entity) = scene.entity_mut(id) else {
+                    continue;
+                };
                 if let Some(Component::Mesh(mesh)) = entity.components.get_mut(&ComponentKind::Mesh)
                     && mesh.primitive == PrimitiveKind::Cube
                 {
@@ -532,6 +544,7 @@ impl Default for EditorState {
         Self {
             scene,
             hierarchy_index: None,
+            scene_epoch: 0,
             project: None,
             selected,
             selected_ids: selected.into_iter().collect(),
@@ -641,6 +654,14 @@ impl EditorState {
     pub fn set_scene(&mut self, scene: Scene) {
         self.scene = scene;
         self.hierarchy_index = None;
+        // The new scene is a different one, even when the old one was restored
+        // from the undo history. The number tells the caches apart.
+        self.scene_epoch += 1;
+    }
+
+    /// The number that tells the current scene apart from every other one.
+    pub fn scene_epoch(&self) -> u64 {
+        self.scene_epoch
     }
 
     /// The index of the hierarchy of the scene.

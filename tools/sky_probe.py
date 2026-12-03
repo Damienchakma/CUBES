@@ -213,17 +213,24 @@ def sky_dome(direction, strength):
 
 
 def cube_direction(face, sc, tc):
+    """The direction of a texel of a cube map, as `cube_direction` of the shader.
+
+    The result is a unit vector. The table of the shader is only a unit vector at
+    the centre of a face, so the shader normalises it, and the copy does the same.
+    """
     if face == 0:
-        return (1.0, -tc, -sc)
-    if face == 1:
-        return (-1.0, -tc, sc)
-    if face == 2:
-        return (sc, 1.0, tc)
-    if face == 3:
-        return (sc, -1.0, -tc)
-    if face == 4:
-        return (sc, -tc, 1.0)
-    return (-sc, -tc, -1.0)
+        direction = (1.0, -tc, -sc)
+    elif face == 1:
+        direction = (-1.0, -tc, sc)
+    elif face == 2:
+        direction = (sc, 1.0, tc)
+    elif face == 3:
+        direction = (sc, -1.0, -tc)
+    elif face == 4:
+        direction = (sc, -tc, 1.0)
+    else:
+        direction = (-sc, -tc, -1.0)
+    return normalize(direction)
 
 
 def radical_inverse(bits):
@@ -339,7 +346,7 @@ def build_sky_cube(strength, size=SKY_CUBE_SIZE):
                 uv_x = (px + 0.5) / size * 2.0 - 1.0
                 uv_y = (py + 0.5) / size * 2.0 - 1.0
                 direction = cube_direction(face, uv_x, uv_y)
-                row.append(sky_dome(normalize(direction), strength))
+                row.append(sky_dome(direction, strength))
             rows.append(row)
         cube.append(rows)
     return cube
@@ -355,7 +362,7 @@ def build_irradiance(cube, size=IRRADIANCE_SIZE, samples=IRRADIANCE_SAMPLES):
             for px in range(size):
                 uv_x = (px + 0.5) / size * 2.0 - 1.0
                 uv_y = (py + 0.5) / size * 2.0 - 1.0
-                normal = normalize(cube_direction(face, uv_x, uv_y))
+                normal = cube_direction(face, uv_x, uv_y)
                 total = [0.0, 0.0, 0.0]
                 for index in range(samples):
                     direction = cosine_direction(normal, hammersley(index, samples))
@@ -382,7 +389,7 @@ def build_prefiltered(cube, samples=PREFILTER_SAMPLES):
                 for px in range(size):
                     uv_x = (px + 0.5) / size * 2.0 - 1.0
                     uv_y = (py + 0.5) / size * 2.0 - 1.0
-                    normal = normalize(cube_direction(face, uv_x, uv_y))
+                    normal = cube_direction(face, uv_x, uv_y)
                     total = [0.0, 0.0, 0.0]
                     weight = 0.0
                     for index in range(samples):

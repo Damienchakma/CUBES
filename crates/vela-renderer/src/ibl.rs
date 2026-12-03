@@ -47,13 +47,267 @@ fn slot_stride(alignment: usize, structure_size: usize) -> usize {
     alignment.max(structure_size).next_multiple_of(alignment)
 }
 
+/// Which of the environment maps is read back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IblCube {
+    /// The sky cube map, the source of every other map.
+    Sky,
+    /// The diffuse irradiance map.
+    Irradiance,
+    /// The prefiltered specular map, one roughness per level.
+    Prefiltered,
+}
+
+impl IblMaps {
+    /// Reads one face of one of the environment maps back to the CPU.
+    ///
+    /// The maps are the only part of the renderer that cannot be checked by
+    /// reading the code: they are built by the GPU. This makes it possible to
+    /// compare the numbers of the GPU with the numbers of the replica in
+    /// `tools/sky_probe.py`, face by face and texel by texel.
+    ///
+    /// The result holds the red, green, blue and alpha of every texel, in the
+    /// order of the rows and the columns of the face.
+    pub fn read_cube_face(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cube: IblCube,
+        face: u32,
+        size: u32,
+        mip_level: u32,
+    ) -> Vec<[f32; 4]> {
+        let texture = match cube {
+            IblCube::Sky => &self._sky_cube,
+            IblCube::Irradiance => &self._irradiance_cube,
+            IblCube::Prefiltered => &self._prefiltered_cube,
+        };
+        let bytes_per_texel = 8u32; // Rgba16Float
+        let row_bytes = size * bytes_per_texel;
+        // A copy has to start and end on a row of 256 bytes.
+        let padded_row_bytes = row_bytes.div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-ibl-readback"),
+            size: u64::from(padded_row_bytes) * u64::from(size),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("vela-ibl-readback-encoder"),
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: face,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_bytes),
+                    rows_per_image: Some(size),
+                },
+            },
+            wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+        // The callback of `map_async` runs when the device is polled. The poll has to
+        // wait for the copy to be finished, so the loop gives the driver time to
+        // deliver the callback without blocking for a fixed duration.
+        let mut mapped = None;
+        for _ in 0..100 {
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_millis(100)),
+            });
+            if let Ok(result) = receiver.try_recv() {
+                mapped = Some(result);
+                break;
+            }
+        }
+        mapped
+            .and_then(|result| result.ok())
+            .expect("the environment map could not be read back");
+        let data = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("the readback buffer could not be read");
+        let mut texels = Vec::with_capacity((size * size) as usize);
+        for row in 0..size {
+            let start = row as usize * padded_row_bytes as usize;
+            for column in 0..size as usize {
+                let offset = start + column * bytes_per_texel as usize;
+                texels.push([
+                    half_to_f32(u16::from_le_bytes([data[offset], data[offset + 1]])),
+                    half_to_f32(u16::from_le_bytes([data[offset + 2], data[offset + 3]])),
+                    half_to_f32(u16::from_le_bytes([data[offset + 4], data[offset + 5]])),
+                    half_to_f32(u16::from_le_bytes([data[offset + 6], data[offset + 7]])),
+                ]);
+            }
+        }
+        drop(data);
+        buffer.unmap();
+        texels
+    }
+
+    /// Reads the lookup table of the environment BRDF back to the CPU.
+    ///
+    /// The table holds two numbers per texel: the scale and the bias of the split
+    /// sum. It is the fourth part of the environment, after the sky, the irradiance
+    /// and the prefiltered map.
+    pub fn read_brdf_lut(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: u32,
+    ) -> Vec<[f32; 2]> {
+        let bytes_per_texel = 4u32; // Rg16Float
+        let row_bytes = size * bytes_per_texel;
+        // A copy has to start and end on a row of 256 bytes.
+        let padded_row_bytes = row_bytes.div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-ibl-brdf-readback"),
+            size: u64::from(padded_row_bytes) * u64::from(size),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("vela-ibl-brdf-readback-encoder"),
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self._brdf_lut,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: 0, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_bytes),
+                    rows_per_image: Some(size),
+                },
+            },
+            wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+        let mut mapped = None;
+        for _ in 0..100 {
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_millis(100)),
+            });
+            if let Ok(result) = receiver.try_recv() {
+                mapped = Some(result);
+                break;
+            }
+        }
+        mapped
+            .and_then(|result| result.ok())
+            .expect("the lookup table could not be read back");
+        let data = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("the readback buffer could not be read");
+        let mut texels = Vec::with_capacity((size * size) as usize);
+        for row in 0..size {
+            let start = row as usize * padded_row_bytes as usize;
+            for column in 0..size as usize {
+                let offset = start + column * bytes_per_texel as usize;
+                texels.push([
+                    half_to_f32(u16::from_le_bytes([data[offset], data[offset + 1]])),
+                    half_to_f32(u16::from_le_bytes([data[offset + 2], data[offset + 3]])),
+                ]);
+            }
+        }
+        drop(data);
+        buffer.unmap();
+        texels
+    }
+}
+
+/// Turns a half-precision float into a normal one.
+fn half_to_f32(bits: u16) -> f32 {
+    f32::from_bits(half_to_f32_bits(bits))
+}
+
+/// The bit pattern of the normal float of a half-precision one.
+fn half_to_f32_bits(bits: u16) -> u32 {
+    let sign = u32::from(bits >> 15) << 31;
+    let exponent = u32::from((bits >> 10) & 0x1f);
+    let mantissa = u32::from(bits & 0x3ff);
+    match exponent {
+        0 => {
+            if mantissa == 0 {
+                sign
+            } else {
+                // A subnormal half has no exponent of its own: its value is the
+                // mantissa times two to the minus twenty fourth. The mantissa is
+                // moved up until the hidden bit appears, and the exponent is moved
+                // down by the same number of steps. The exponent of the smallest
+                // normal half is minus fourteen, so the loop starts there.
+                let mut exponent = -14i32;
+                let mut mantissa = mantissa;
+                while mantissa & 0x400 == 0 {
+                    mantissa <<= 1;
+                    exponent -= 1;
+                }
+                mantissa &= 0x3ff;
+                sign | (((exponent + 127) as u32) << 23) | (mantissa << 13)
+            }
+        }
+        0x1f => sign | 0x7f80_0000 | (mantissa << 13),
+        _ => {
+            // The exponent of a half is the power of two of the number, counted from
+            // minus fourteen. The arithmetic is done with a signed number, because a
+            // half can be smaller than one and the subtraction would run below zero.
+            let exponent = exponent as i32 - 15 + 127;
+            sign | ((exponent as u32) << 23) | (mantissa << 13)
+        }
+    }
+}
+
 /// The size of a uniform buffer that holds `slots` slots.
 ///
-/// The last slot does not need a full stride, but the buffer has to be large enough
-/// for it: the driver checks that the dynamic offset plus the size of the binding
-/// stays inside the buffer.
-fn uniform_buffer_size(slots: usize, stride: usize, structure_size: usize) -> u64 {
-    ((slots - 1) * stride + structure_size) as u64
+/// Every slot gets a full stride, so the buffer is exactly as large as the data
+/// that is written into it. Two checks of the driver meet here:
+///
+/// - `Queue::write_buffer` refuses a copy that ends outside the buffer, so the
+///   buffer has to hold every byte that is written;
+/// - a binding with a dynamic offset is checked with `offset + size <= buffer size`,
+///   so the last slot has to fit as well.
+///
+/// The last slot only needs its structure, but a buffer that is shorter than the
+/// data it holds is rejected, so the buffer is rounded up to the full stride.
+fn uniform_buffer_size(slots: usize, stride: usize) -> u64 {
+    (slots * stride) as u64
 }
 
 /// A binding of a uniform buffer that is addressed with a dynamic offset.
@@ -187,7 +441,9 @@ impl IblMaps {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: BRDF_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
 
@@ -279,23 +535,19 @@ impl IblMaps {
 
         let sky_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-ibl-sky-uniform"),
-            size: uniform_buffer_size(6, face_stride, std::mem::size_of::<FaceParams>()),
+            size: uniform_buffer_size(6, face_stride),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let convolution_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-ibl-convolution-uniform"),
-            size: uniform_buffer_size(
-                6 + 6 * PREFILTER_MIPS as usize,
-                convolution_stride,
-                std::mem::size_of::<ConvolutionParams>(),
-            ),
+            size: uniform_buffer_size(6 + 6 * PREFILTER_MIPS as usize, convolution_stride),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let brdf_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-ibl-brdf-uniform"),
-            size: uniform_buffer_size(1, brdf_stride, std::mem::size_of::<BrdfParams>()),
+            size: uniform_buffer_size(1, brdf_stride),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -815,7 +1067,11 @@ fn create_cube(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        // The maps can be copied back to the CPU, so the numbers of the GPU can be
+        // compared with the numbers of the replica in `tools/sky_probe.py`.
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
 }
@@ -885,6 +1141,42 @@ mod tests {
     }
 
     #[test]
+    fn the_half_floats_are_read_back_with_the_right_value() {
+        // The numbers of the environment maps are stored in half precision, and the
+        // readback turns them back into normal floats. A half that is smaller than
+        // the smallest normal half has no exponent of its own, so it needs a
+        // separate path. The bias of the lookup table of the environment BRDF is
+        // such a number: it is close to zero for a surface that is looked at from
+        // the front, and the controlled GPU run of 2026-12-03 found the numbers of
+        // the table too big by exactly a factor of 8192.
+        assert_eq!(half_to_f32(0x0000), 0.0, "zero");
+        assert_eq!(half_to_f32(0x3c00), 1.0, "one");
+        assert_eq!(half_to_f32(0x3800), 0.5, "a half");
+        assert_eq!(half_to_f32(0xbc00), -1.0, "minus one");
+        assert_eq!(
+            half_to_f32(0x0400),
+            2.0f32.powi(-14),
+            "the smallest normal half"
+        );
+        assert_eq!(half_to_f32(0x0001), 2.0f32.powi(-24), "the smallest half");
+        assert_eq!(
+            half_to_f32(0x0200),
+            2.0f32.powi(-15),
+            "a half below the normal"
+        );
+        assert_eq!(
+            half_to_f32(0x8001),
+            -2.0f32.powi(-24),
+            "a negative half below the normal"
+        );
+        assert_eq!(
+            half_to_f32(0x3555),
+            (1.0 + 0x155 as f32 / 1024.0) * 2.0f32.powi(-2),
+            "a half with a mantissa"
+        );
+    }
+
+    #[test]
     fn the_last_slot_of_every_uniform_buffer_stays_inside_the_buffer() {
         // The driver checks that the dynamic offset plus the size of the binding
         // stays inside the buffer. A buffer that is too small, or a binding that
@@ -902,7 +1194,7 @@ mod tests {
                     stride >= structure_size,
                     "a slot of the {name} buffer is too small for its structure"
                 );
-                let size = uniform_buffer_size(slots, stride, structure_size);
+                let size = uniform_buffer_size(slots, stride);
                 let last_offset = (slots - 1) * stride;
                 assert!(
                     last_offset + structure_size <= size as usize,
@@ -910,6 +1202,60 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_uniform_buffer_holds_the_data_that_is_written_into_it() {
+        // The driver refuses a copy that ends outside the buffer. The data of a
+        // buffer is `slots` full strides, so the buffer has to be at least that
+        // large. The second GPU run found this: the sky buffer held 352 bytes and
+        // 384 bytes were written into it.
+        for alignment in [64usize, 128, 256] {
+            for (name, slots, structure_size) in uniform_buffers() {
+                let stride = slot_stride(alignment, structure_size);
+                let size = uniform_buffer_size(slots, stride);
+                let written = slots * stride;
+                assert!(
+                    size as usize >= written,
+                    "the {name} buffer holds {size} bytes but {written} are written into it"
+                );
+                assert_eq!(
+                    size as usize, written,
+                    "the {name} buffer is larger than the data it holds"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_slots_of_the_environment_maps_stay_inside_their_buffers() {
+        // The same check with the real numbers of the three passes of the maps.
+        let alignment = 64usize;
+        let face_stride = slot_stride(alignment, std::mem::size_of::<FaceParams>());
+        let convolution_stride = slot_stride(alignment, std::mem::size_of::<ConvolutionParams>());
+        let brdf_stride = slot_stride(alignment, std::mem::size_of::<BrdfParams>());
+
+        let sky_size = uniform_buffer_size(6, face_stride);
+        let sky_written = 6 * face_stride;
+        assert_eq!(sky_size as usize, sky_written);
+        assert!(
+            5 * face_stride + std::mem::size_of::<FaceParams>() <= sky_size as usize,
+            "the last face does not fit in the sky buffer"
+        );
+
+        let convolution_slots = 6 + 6 * PREFILTER_MIPS as usize;
+        let convolution_size = uniform_buffer_size(convolution_slots, convolution_stride);
+        let convolution_written = convolution_slots * convolution_stride;
+        assert_eq!(convolution_size as usize, convolution_written);
+        assert!(
+            (convolution_slots - 1) * convolution_stride + std::mem::size_of::<ConvolutionParams>()
+                <= convolution_size as usize,
+            "the last convolution does not fit in its buffer"
+        );
+
+        let brdf_size = uniform_buffer_size(1, brdf_stride);
+        assert_eq!(brdf_size as usize, brdf_stride);
+        assert!(brdf_stride >= std::mem::size_of::<BrdfParams>());
     }
 
     #[test]
@@ -981,6 +1327,18 @@ mod tests {
         }
     }
 
+    /// The axis that decides the face of a texel: the largest of the three components.
+    fn dominant_axis(direction: Vec3) -> usize {
+        let absolute = direction.abs();
+        if absolute.x >= absolute.y && absolute.x >= absolute.z {
+            0
+        } else if absolute.y >= absolute.z {
+            1
+        } else {
+            2
+        }
+    }
+
     /// The CPU copy of the radical inverse of `shaders/cube.wgsl`.
     fn reference_radical_inverse(bits: u32) -> f32 {
         let mut value = bits;
@@ -1009,6 +1367,76 @@ mod tests {
         let bitangent = normal.cross(tangent);
         let local = Vec3::new(sin_theta * phi.cos(), sin_theta * phi.sin(), cos_theta);
         (glam::Mat3::from_cols(tangent, bitangent, normal) * local).normalize()
+    }
+
+    #[test]
+    fn the_cube_table_of_the_shader_returns_unit_directions() {
+        // The table of the shader is only a unit vector at the centre of a face. A
+        // direction that is not a unit vector carries the wrong angle, so the sky of
+        // the environment map is computed for a direction that does not exist and the
+        // tangent basis of the sampling is skewed towards the tangent axis. The
+        // controlled GPU run of 2026-12-03 found this: the numbers of the map did not
+        // match the numbers of the replica, except at the centre of the faces and
+        // below the horizon.
+        let source = include_str!("shaders/cube.wgsl");
+        let start = source
+            .find("fn cube_direction(")
+            .expect("the cube table of the shader is missing");
+        let body = &source[start..];
+        let end = body
+            .find("\n}")
+            .expect("the cube table of the shader has no end");
+        let returns: Vec<&str> = body[..end]
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("return "))
+            .collect();
+        assert_eq!(
+            returns.len(),
+            6,
+            "the cube table of the shader should have six faces"
+        );
+        for line in returns {
+            assert!(
+                line.contains("normalize("),
+                "the cube table of the shader returns a direction that is not a unit \
+                 vector: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_raw_cube_table_is_only_a_unit_vector_at_the_centre_of_a_face() {
+        // This is the reason the direction has to be normalised. The table gives a
+        // vector whose length is one at the centre of a face and the square root of
+        // three at its corners.
+        let centre = reference_cube_direction(0, 0.0, 0.0).length();
+        let corner = reference_cube_direction(0, -1.0, -1.0).length();
+        assert!(
+            (centre - 1.0).abs() < 1.0e-6,
+            "the centre of a face is not a unit vector"
+        );
+        assert!(
+            (corner - 3.0_f32.sqrt()).abs() < 1.0e-6,
+            "the corner of a face is not the length it should be"
+        );
+        // The direction itself does not change when it is normalised: the face of a
+        // texel is still chosen by the same axis.
+        for face in 0..6u32 {
+            for (sc, tc) in [(-1.0, -1.0), (0.0, 0.0), (1.0, 1.0), (-0.5, 0.75)] {
+                let raw = reference_cube_direction(face, sc, tc);
+                let unit = raw.normalize();
+                assert!(
+                    (unit.length() - 1.0).abs() < 1.0e-6,
+                    "the direction of a texel is not a unit vector"
+                );
+                assert_eq!(
+                    dominant_axis(raw),
+                    dominant_axis(unit),
+                    "the face of a texel changed when the direction was normalised"
+                );
+            }
+        }
     }
 
     #[test]

@@ -70,6 +70,23 @@ impl HierarchyIndex {
         self.children.contains_key(&Some(id))
     }
 
+    /// The node and everything below it.
+    ///
+    /// The place of a child in the world is the place of its parent multiplied by
+    /// its own transform, so a change of a parent moves every child below it. A
+    /// tool that keeps the world-space bounds of the meshes has to rebuild the
+    /// bounds of all of them.
+    pub fn with_descendants(&self, id: EntityId) -> Vec<EntityId> {
+        let mut all = vec![id];
+        let mut next = 0;
+        while next < all.len() {
+            let current = all[next];
+            next += 1;
+            all.extend_from_slice(self.children(Some(current)));
+        }
+        all
+    }
+
     /// The lower-case name of a node.
     pub fn name(&self, id: EntityId) -> &str {
         self.names.get(&id).map(|name| name.as_str()).unwrap_or("")
@@ -103,6 +120,24 @@ mod tests {
         let root = scene.entities.keys().next().copied().unwrap();
         assert_eq!(index.children(Some(root)).len(), 1);
         assert!(index.has_children(root));
+    }
+
+    #[test]
+    fn the_index_holds_a_node_and_everything_below_it() {
+        // A child moves with its parent, so the world-space bounds of everything
+        // below a moved node have to be rebuilt.
+        let mut scene = scene_with_tree();
+        let index = HierarchyIndex::build(&scene);
+        let root = scene.entities.keys().next().copied().unwrap();
+        let all = index.with_descendants(root);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0], root);
+        assert!(all.contains(&scene.entities.keys().nth(1).copied().unwrap()));
+
+        // A node without children only holds itself.
+        let alone = scene.create_entity("Alone");
+        let index = HierarchyIndex::build(&scene);
+        assert_eq!(index.with_descendants(alone), vec![alone]);
     }
 
     #[test]

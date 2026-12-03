@@ -179,10 +179,14 @@ pub struct EditorApp {
     last_autosave: Instant,
     mcp_sessions: HashMap<String, McpSession>,
     /// Cached world-space bounds, rebuilt only when the scene's entity set changes.
-    cull_cache: Vec<CullCandidate>,
-    cull_cache_key: (Option<PathBuf>, usize, u64),
-    /// Cached scene lookups (play camera, sun) so large scenes are not rescanned every frame.
+    cull_cache: CullCache,
+    /// The scene lookups (play camera, sun) so large scenes are not rescanned every frame.
     scene_lookups: SceneLookups,
+    /// The entities that changed since the last frame.
+    ///
+    /// The scene hands out the entities that changed once. The frame reads them
+    /// here, so the cull cache and the scene lookups can both use them.
+    frame_changes: vela_scene::ChangedEntities,
     /// The mouse of the play-mode camera.
     play_mouse: PlayMouse,
     /// The time of the next frame.
@@ -192,11 +196,63 @@ pub struct EditorApp {
 /// Entities resolved once per scene change instead of once per frame.
 #[derive(Default)]
 struct SceneLookups {
-    key: (usize, u64),
+    /// The scene the lookups belong to.
+    epoch: u64,
     play_camera: Option<vela_core::EntityId>,
     directional_light: Option<vela_core::EntityId>,
 }
 
+/// The cached world-space bounds of the meshes of the scene.
+///
+/// The bounds are held in a list, so the cull test walks them without the cost
+/// of a hash lookup. A second table says where the bounds of an entity are in
+/// that list, so the bounds of one entity can be replaced without walking the
+/// whole list. The forest has 113,700 meshes, and the timeline writes the
+/// transform of the selected entity on every frame while it plays.
+#[derive(Default)]
+struct CullCache {
+    /// The scene the bounds belong to.
+    epoch: u64,
+    /// The bounds of the meshes, in the order the entities were created.
+    candidates: Vec<CullCandidate>,
+    /// Where the bounds of an entity are in the list.
+    index: HashMap<vela_core::EntityId, usize>,
+}
+
+impl CullCache {
+    /// A cache for a scene.
+    fn new(epoch: u64) -> Self {
+        Self {
+            epoch,
+            candidates: Vec::new(),
+            index: HashMap::new(),
+        }
+    }
+
+    /// Puts the bounds of an entity in the cache, or replaces the ones it has.
+    fn set(&mut self, candidate: CullCandidate) {
+        match self.index.get(&candidate.id).copied() {
+            Some(slot) => self.candidates[slot] = candidate,
+            None => {
+                self.index.insert(candidate.id, self.candidates.len());
+                self.candidates.push(candidate);
+            }
+        }
+    }
+
+    /// Takes the bounds of an entity out of the cache.
+    fn remove(&mut self, id: vela_core::EntityId) {
+        let Some(slot) = self.index.remove(&id) else {
+            return;
+        };
+        self.candidates.swap_remove(slot);
+        // The last entry took the place of the one that was taken out, so the
+        // table has to say where it is now.
+        if let Some(moved) = self.candidates.get(slot) {
+            self.index.insert(moved.id, slot);
+        }
+    }
+}
 impl EditorApp {
     pub async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
         let mut state = EditorState::default();
@@ -360,9 +416,9 @@ impl EditorApp {
             authored_textures_loaded: false,
             last_autosave: Instant::now(),
             mcp_sessions: HashMap::new(),
-            cull_cache: Vec::new(),
-            cull_cache_key: (None, 0, 0),
+            cull_cache: CullCache::default(),
             scene_lookups: SceneLookups::default(),
+            frame_changes: vela_scene::ChangedEntities::default(),
             play_mouse: PlayMouse::default(),
             next_frame: Instant::now(),
         })
@@ -550,6 +606,10 @@ impl EditorApp {
         };
         let ui_time_ms = ui_start.elapsed().as_secs_f32() * 1_000.0;
         self.state.save_preferences_if_dirty();
+        // The entities that changed since the last frame are collected once, after
+        // the interface has had its say, so the cull cache and the scene lookups
+        // can both use them.
+        self.frame_changes = self.state.scene.take_changed_entities();
 
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
@@ -1007,12 +1067,33 @@ impl EditorApp {
     }
 
     /// Rebuilds the cached scene lookups once per scene change.
+    ///
+    /// The forest has 113,703 entities and walking them for a camera and a light
+    /// took almost a millisecond. The walk is only repeated when the change can
+    /// have changed the answer: an entity was created or removed, or an entity
+    /// that has a camera or a light was written to.
+    ///
+    /// The list of the changed entities is what drives this. An edit made by the
+    /// inspector is seen by the next frame, which is soon enough for a camera
+    /// and a light.
     fn refresh_scene_lookups(&mut self) {
-        let key = (
-            self.state.scene.entities.len(),
-            self.state.scene.next_entity_id,
-        );
-        if self.scene_lookups.key == key {
+        let epoch = self.state.scene_epoch();
+        if self.scene_lookups.epoch == epoch && self.frame_changes.is_empty() {
+            return;
+        }
+        // The entities that changed since the last time the scene was looked at.
+        let changed = &self.frame_changes;
+        let touched_camera_or_light = changed.all
+            || changed.ids.iter().any(|id| {
+                Some(*id) == self.scene_lookups.play_camera
+                    || Some(*id) == self.scene_lookups.directional_light
+                    || self.state.scene.entity(*id).is_ok_and(|entity| {
+                        entity.components.contains_key(&ComponentKind::Camera)
+                            || entity.components.contains_key(&ComponentKind::Light)
+                    })
+            });
+        if !touched_camera_or_light {
+            self.scene_lookups.epoch = epoch;
             return;
         }
         self.scene_lookups.play_camera = self
@@ -1040,7 +1121,7 @@ impl EditorApp {
                 )
             })
             .map(|entity| entity.id);
-        self.scene_lookups.key = key;
+        self.scene_lookups.epoch = epoch;
     }
 
     /// The camera used while the editor is in play mode.
@@ -1059,53 +1140,84 @@ impl EditorApp {
 
     /// Rebuilds the cached world-space bounds once per scene change. Without this the editor
     /// recomputed 114k matrices every frame, which dominated frame time at ~26 ms.
+    ///
+    /// The bounds of the meshes are only rebuilt for the entities that really changed.
+    /// A rebuild of the whole forest took 18 ms, and the timeline writes the transform
+    /// of the selected entity on every frame while it plays.
     fn refresh_cull_cache(&mut self) {
-        let key = (
-            self.loaded_project_root.clone(),
-            self.state.scene.entities.len(),
-            self.state.scene.next_entity_id,
-        );
-        if self.cull_cache_key == key {
+        let epoch = self.state.scene_epoch();
+        let changed = &self.frame_changes;
+        if self.cull_cache.epoch == epoch && changed.is_empty() {
             return;
         }
-        let mut cache = Vec::with_capacity(self.state.scene.entities.len());
-        for entity in self.state.scene.entities.values() {
-            if !entity.visible {
-                continue;
+        // The entities that changed. A scene that was replaced has no cache at all,
+        // so every entity is new.
+        let mut cache = std::mem::take(&mut self.cull_cache);
+        if cache.epoch != epoch || changed.all {
+            // The cache belongs to another scene, or so many entities changed that
+            // the list of them was dropped. Everything has to be built.
+            let mut rebuilt = CullCache::new(epoch);
+            for entity in self.state.scene.entities.values() {
+                if let Some(candidate) = self.cull_candidate(entity.id) {
+                    rebuilt.set(candidate);
+                }
             }
-            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
-                continue;
-            };
-            if !mesh.visible {
-                continue;
+            cache = rebuilt;
+        } else {
+            // Only the entities that changed have to be looked at again. The ones
+            // that no longer have a mesh that is drawn are taken out of the cache.
+            //
+            // A child moves with its parent, so the bounds of everything below a
+            // changed entity have to be rebuilt as well.
+            let index = self.state.hierarchy_index();
+            let mut touched: Vec<vela_core::EntityId> = Vec::new();
+            for id in &changed.ids {
+                touched.extend(index.with_descendants(*id));
             }
-            let Ok(model) = self.state.scene.world_transform(entity.id) else {
-                continue;
-            };
-            let (center, radius) = mesh
-                .asset
-                .as_deref()
-                .and_then(|asset| self.scene_renderer.mesh_bounds_sphere(asset))
-                .map(|(center, radius)| {
-                    (
-                        model.transform_point3(center),
-                        radius * model.x_axis.length(),
-                    )
-                })
-                .unwrap_or((model.w_axis.truncate(), 1.5));
-            let is_grass = mesh
-                .asset
-                .as_deref()
-                .is_some_and(|asset| asset.contains("grass"));
-            cache.push(CullCandidate {
-                id: entity.id,
-                center,
-                radius,
-                is_grass,
-            });
+            for id in touched {
+                match self.cull_candidate(id) {
+                    Some(candidate) => cache.set(candidate),
+                    None => cache.remove(id),
+                }
+            }
         }
         self.cull_cache = cache;
-        self.cull_cache_key = key;
+    }
+
+    /// The world-space bounds of the mesh of an entity, if it has one that is drawn.
+    fn cull_candidate(&self, id: vela_core::EntityId) -> Option<CullCandidate> {
+        let entity = self.state.scene.entity(id).ok()?;
+        if !entity.visible {
+            return None;
+        }
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            return None;
+        };
+        if !mesh.visible {
+            return None;
+        }
+        let model = self.state.scene.world_transform(entity.id).ok()?;
+        let (center, radius) = mesh
+            .asset
+            .as_deref()
+            .and_then(|asset| self.scene_renderer.mesh_bounds_sphere(asset))
+            .map(|(center, radius)| {
+                (
+                    model.transform_point3(center),
+                    radius * model.x_axis.length(),
+                )
+            })
+            .unwrap_or((model.w_axis.truncate(), 1.5));
+        let is_grass = mesh
+            .asset
+            .as_deref()
+            .is_some_and(|asset| asset.contains("grass"));
+        Some(CullCandidate {
+            id: entity.id,
+            center,
+            radius,
+            is_grass,
+        })
     }
 
     fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
@@ -1117,7 +1229,7 @@ impl EditorApp {
         // less. The orbit camera sits at a distance from its target, so the raw
         // difference is as long as the orbit distance.
         let forward = (camera.target - camera.position).normalize_or_zero();
-        for candidate in self.cull_cache.iter().copied() {
+        for candidate in self.cull_cache.candidates.iter().copied() {
             let selected = self.state.play_mode == PlayMode::Editing
                 && self.state.selected_ids.contains(&candidate.id);
             let to_instance = candidate.center - camera.position;
@@ -1422,6 +1534,78 @@ fn create_depth_texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cull_cache_replaces_the_bounds_of_one_entity() {
+        // The forest has 113,700 meshes. The bounds of one of them are replaced
+        // without walking the whole list.
+        let mut cache = CullCache::new(7);
+        let first = vela_core::EntityId(1);
+        let second = vela_core::EntityId(2);
+        let third = vela_core::EntityId(3);
+        for id in [first, second, third] {
+            cache.set(CullCandidate {
+                id,
+                center: Vec3::ZERO,
+                radius: 1.0,
+                is_grass: false,
+            });
+        }
+        assert_eq!(cache.candidates.len(), 3);
+
+        cache.set(CullCandidate {
+            id: second,
+            center: Vec3::new(0.0, 5.0, 0.0),
+            radius: 2.0,
+            is_grass: false,
+        });
+        assert_eq!(cache.candidates.len(), 3);
+        let moved = cache
+            .candidates
+            .iter()
+            .find(|candidate| candidate.id == second)
+            .expect("the entity is in the cache");
+        assert_eq!(moved.center, Vec3::new(0.0, 5.0, 0.0));
+        assert_eq!(moved.radius, 2.0);
+    }
+
+    #[test]
+    fn the_cull_cache_takes_an_entity_out_and_keeps_the_table_right() {
+        // Taking an entity out moves the last one into its place, so the table that
+        // says where the bounds are has to be told about it.
+        let mut cache = CullCache::new(1);
+        for raw in 1..=4 {
+            cache.set(CullCandidate {
+                id: vela_core::EntityId(raw),
+                center: Vec3::ZERO,
+                radius: 1.0,
+                is_grass: false,
+            });
+        }
+        cache.remove(vela_core::EntityId(2));
+        assert_eq!(cache.candidates.len(), 3);
+        assert!(!cache.index.contains_key(&vela_core::EntityId(2)));
+        for candidate in &cache.candidates {
+            let slot = cache.index[&candidate.id];
+            assert_eq!(
+                slot,
+                cache
+                    .candidates
+                    .iter()
+                    .position(|c| c.id == candidate.id)
+                    .unwrap()
+            );
+        }
+        // The bounds of the other entities are still right.
+        for raw in [1, 3, 4] {
+            let candidate = cache
+                .candidates
+                .iter()
+                .find(|candidate| candidate.id == vela_core::EntityId(raw))
+                .expect("the entity is in the cache");
+            assert_eq!(candidate.radius, 1.0);
+        }
+    }
 
     #[test]
     fn editor_presentation_mode_follows_project_vsync() {

@@ -175,6 +175,11 @@ asset loading, no physics thread. The frame pacing sleeps on the main thread
 | **A script can change its entity** | Implemented, unit-tested | the bridge writes the changes back into the scene through the same names and shapes the scene file uses |
 | **The hierarchy of the scene is not walked every frame** | Implemented, unit-tested | `apps/vela-editor/src/hierarchy.rs` — the child index is built once and kept until the hierarchy changes; the scene carries a revision and an identity for that |
 | **`--benchmark-hidden` hides the window** | Implemented, unit-tested | the flag was parsed and thrown away; `window_visibility` now reaches `WindowAttributes::with_visible` |
+| **A copy of the scene does not copy the records** | Implemented, unit-tested | `crates/vela-scene/src/scene.rs` — the entities are held behind `Arc` and copied only when they are written to; the file format is unchanged (`serde`'s `rc` feature writes an `Arc` as the record itself); measured on the forest scene: a copy went from 193 ms to 15.6 ms, a history of 64 copies from 988 ms and 4218 MiB to 624 MiB, and a write after 64 copies from a full copy to 25.2 µs |
+| **The scene says which entities changed** | Implemented, unit-tested | `Scene::changed_entities` and `Scene::take_changed_entities`; the list is emptied when it is read, and it never grows past 8192 entries: when it is full the tools are told to look at every entity instead |
+| **The cull cache is only rebuilt for the entities that changed** | Implemented, unit-tested | `apps/vela-editor/src/app.rs` — `CullCache` holds the bounds in a list with a table that says where the bounds of an entity are, so one changed entity costs one lookup; a child moves with its parent, so the index of the hierarchy gives everything below a changed entity |
+| **The camera and the light of the scene are not looked for every frame** | Implemented, unit-tested | the walk of 113,703 entities took 923 µs; it only happens again when an entity that has a camera or a light was written to |
+| **The renderer only writes the instance buffer when its bytes change** | Implemented, unit-tested | `UploadState` and `hash_bytes` in `crates/vela-renderer/src/renderer.rs`; the buffer was written twice per frame, once for the scene pass and once for the shadow pass |
 
 ## 3. What is still missing
 
@@ -190,8 +195,9 @@ The five deficiencies of §1 stand, with one part of each addressed:
    be passed around, resource access and physics queries.
 4. **No import, export or packaging.** Untouched.
 5. **Single-threaded, with per-frame work proportional to the whole scene.**
-   Three of the five known hot spots are fixed: the hierarchy walk, the script
-   dispatch and the culling. Two are not: the editor still re-evaluates every cull
-   candidate every frame, and the renderer still uploads the whole visible
-   instance set twice per frame.
+   Four of the five known hot spots are fixed: the hierarchy walk, the script
+   dispatch, the culling and the instance upload. The one that is left is the
+   editor, which still tests every cull candidate against the camera on every
+   frame — 225 µs for 113,700 candidates, which is the price of the frustum
+   test itself and not of the bookkeeping around it.
 

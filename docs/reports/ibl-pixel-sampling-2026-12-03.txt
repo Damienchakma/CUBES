@@ -1,0 +1,143 @@
+IBL pixel sampling — 2026-12-03
+================================
+
+The images are read with numbers, not with an image in the conversation. The tool is
+`tools/sample_png.py` (region means, sRGB and linear, black/white/clip shares) and
+`tools/compare_png.py` (a cell-by-cell comparison of two captures).
+
+The captures were taken by the runtime with `--screenshot` and `--dump-ibl`. No GPU
+setting was changed for any of them: the runtime only rendered frames and read the
+texture back.
+
+
+1. What the normalisation of the cube direction changed (the forest)
+--------------------------------------------------------------------
+
+The environment sky is built by sampling the sky in six directions per texel of a
+cube. `shaders/cube.wgsl` computed those directions with a formula that is only a
+unit vector in the middle of a face; at the corners it was sqrt(3) times too long.
+The three image-based lighting passes used the direction as it came out, so the
+environment was built for the wrong directions.
+
+Files: docs/reports/ibl-fourth-run-2026-12-03.png  (before the fix)
+         docs/reports/ibl-fifth-run-2026-12-03.png   (after the fix)
+
+The comparison is over a 6 x 6 grid of the 1280 x 720 image. The number is the mean
+of the absolute change of the three channels, in sRGB units.
+
+  cell 0,0 (   0,   0)  ( 231.6, 232.0, 228.2) -> ( 229.8, 230.7, 227.5)  change    1.3
+  cell 1,0 ( 213,   0)  ( 224.3, 232.1, 237.6) -> ( 224.2, 232.0, 237.6)  change    0.0
+  cell 2,0 ( 426,   0)  ( 192.2, 214.4, 228.2) -> ( 192.2, 214.4, 228.2)  change    0.0
+  cell 3,0 ( 639,   0)  ( 166.1, 198.9, 218.7) -> ( 166.1, 198.9, 218.7)  change    0.0
+  cell 4,0 ( 852,   0)  ( 156.7, 192.7, 213.4) -> ( 156.7, 192.6, 213.4)  change    0.0
+  cell 5,0 (1065,   0)  ( 131.4, 136.3, 116.1) -> ( 123.0, 130.7, 113.4)  change    5.6
+  cell 0,1 (   0, 120)  ( 183.4, 182.8, 166.0) -> ( 177.5, 178.5, 163.7)  change    4.2
+  cell 1,1 ( 213, 120)  ( 225.1, 230.6, 231.3) -> ( 223.9, 229.7, 230.9)  change    0.8
+  cell 2,1 ( 426, 120)  ( 208.8, 225.7, 234.8) -> ( 208.7, 225.7, 234.8)  change    0.0
+  cell 3,1 ( 639, 120)  ( 187.5, 213.8, 227.3) -> ( 187.5, 213.8, 227.3)  change    0.0
+  cell 4,1 ( 852, 120)  ( 178.5, 206.1, 217.8) -> ( 178.3, 205.9, 217.8)  change    0.1
+  cell 5,1 (1065, 120)  ( 129.7, 131.7, 107.8) -> ( 121.9, 126.8, 105.3)  change    5.1
+  cell 0,2 (   0, 240)  ( 169.9, 169.2, 149.0) -> ( 164.1, 165.1, 146.9)  change    4.0
+  cell 1,2 ( 213, 240)  ( 186.2, 187.2, 171.7) -> ( 181.5, 183.8, 170.1)  change    3.2
+  cell 2,2 ( 426, 240)  ( 190.0, 193.9, 181.9) -> ( 185.2, 190.5, 180.3)  change    3.3
+  cell 3,2 ( 639, 240)  ( 191.3, 200.1, 194.8) -> ( 188.9, 198.4, 194.1)  change    1.6
+  cell 4,2 ( 852, 240)  ( 185.5, 192.2, 182.9) -> ( 182.2, 190.0, 181.8)  change    2.2
+  cell 5,2 (1065, 240)  ( 152.5, 152.4, 131.7) -> ( 144.8, 147.4, 129.0)  change    5.2
+  cell 0,3 (   0, 360)  ( 170.3, 178.3, 146.9) -> ( 162.0, 173.2, 144.4)  change    5.3
+  cell 1,3 ( 213, 360)  ( 175.5, 182.7, 150.3) -> ( 164.4, 175.7, 147.7)  change    6.9
+  cell 2,3 ( 426, 360)  ( 152.5, 169.4, 144.8) -> ( 147.3, 166.2, 143.7)  change    3.2
+  cell 3,3 ( 639, 360)  ( 142.2, 163.1, 138.6) -> ( 138.8, 161.0, 137.6)  change    2.2
+  cell 4,3 ( 852, 360)  ( 159.4, 172.9, 140.9) -> ( 153.7, 169.4, 138.7)  change    3.8
+  cell 5,3 (1065, 360)  ( 173.1, 178.4, 144.1) -> ( 164.7, 173.2, 140.3)  change    5.8
+  cell 0,4 (   0, 480)  ( 161.6, 168.4, 133.6) -> ( 145.6, 157.7, 126.7)  change   11.2
+  cell 1,4 ( 213, 480)  ( 154.5, 157.1, 124.0) -> ( 135.5, 144.0, 117.0)  change   13.0
+  cell 2,4 ( 426, 480)  ( 160.5, 156.7, 127.4) -> ( 144.1, 145.2, 121.6)  change   11.3
+  cell 3,4 ( 639, 480)  ( 152.7, 146.1, 116.6) -> ( 138.0, 135.9, 111.8)  change    9.9
+  cell 4,4 ( 852, 480)  ( 166.4, 159.1, 125.7) -> ( 155.3, 151.2, 121.9)  change    7.6
+  cell 5,4 (1065, 480)  ( 184.6, 178.4, 140.3) -> ( 177.1, 172.9, 137.7)  change    5.2
+  cell 0,5 (   0, 600)  ( 204.7, 191.0, 171.0) -> ( 196.3, 183.5, 166.0)  change    7.0
+  cell 1,5 ( 213, 600)  ( 163.1, 159.2, 124.6) -> ( 146.3, 147.3, 117.4)  change   12.0
+  cell 2,5 ( 426, 600)  ( 168.7, 151.5, 130.0) -> ( 152.9, 139.9, 124.1)  change   11.1
+  cell 3,5 ( 639, 600)  ( 156.5, 145.8, 115.5) -> ( 140.7, 134.8, 110.2)  change   10.8
+  cell 4,5 ( 852, 600)  ( 188.5, 167.6, 140.4) -> ( 179.7, 160.4, 136.8)  change    6.5
+  cell 5,5 (1065, 600)  ( 193.7, 189.9, 144.7) -> ( 187.6, 185.3, 142.2)  change    4.4
+
+  mean change over the image: 4.83
+
+What the numbers say:
+
+* The sky itself is unchanged. The cells that look at the sky (rows 0 and 1, columns
+  1 to 4) move by 0.0 to 0.8 units. That is expected: the sky that is drawn on the
+  screen is the sky shader itself, which was never wrong. Only the light that the
+  sky throws onto the scene was wrong.
+* The lit ground moves by 5 to 13 units and gets darker. Before the fix the
+  environment was built for directions that were too long, so the light that fell on
+  the scene was too strong. The fix makes the light come from the right directions,
+  and the scene loses the extra light it was never supposed to have.
+* The direction of the change is the same everywhere (every channel goes down), so
+  this is a change of the amount of the light and not a change of the colour of the
+  scene.
+
+
+2. The small image-based lighting test project
+-----------------------------------------------
+
+File: docs/reports/ibl-test-project-2026-12-03.png  (1280 x 720)
+
+  sky top      mean sRGB (191.3, 214.1, 226.9)   linear (0.5230, 0.6734, 0.7671)
+  sky middle   mean sRGB (210.5, 226.9, 233.9)   linear (0.6481, 0.7672, 0.8221)
+  horizon      mean sRGB (232.5, 239.2, 239.1)   linear (0.8107, 0.8651, 0.8642)
+  ground       mean sRGB (235.4, 235.2, 234.6)   linear (0.8338, 0.8324, 0.8272)
+  whole image  mean sRGB (222.9, 230.5, 233.7)   linear (0.7370, 0.7954, 0.8200)
+
+  whole image min (103, 82, 79)      whole image max (251, 250, 249)
+  pure black 0.00 %   pure white 0.00 %   clipped high 0.00 %
+
+The atmosphere is intact:
+
+* Nothing is pure black and nothing is pure white. The darkest pixel of the whole
+  image is (103, 82, 79), which is the ground colour under the horizon, and the
+  brightest is (251, 250, 249), which is the brightest point of the sky near the
+  horizon. There is no hole in the image and no blown-out patch.
+* The sky gets brighter towards the horizon and the ground is bright, so the ground
+  below the horizon is not a dark band any more. That was the first atmosphere fix
+  of this cycle and it holds.
+* The horizon is smooth. There is no descending `smoothstep` edge left: the means
+  from the top of the sky to the horizon rise in one direction (191 -> 210 -> 232).
+
+
+3. The four environment maps
+----------------------------
+
+The maps themselves are compared numerically against the CPU replica of the whole
+chain (`tools/sky_probe.py`). The cloud noise is f32 on the GPU and f64 in the
+replica, so the cloud coverage is turned off for the comparison; the test project
+has `cloudCoverage = 0` for that reason.
+
+  sky cube      worst 0.10 - 0.11 %   mean 0.03 - 0.04 %   over the six faces
+  irradiance    worst 0.29 %
+  prefiltered  worst 0.61 %          over the five mip levels
+  BRDF LUT      worst 0.84 %          mean 0.03 %
+
+Full report: docs/reports/ibl-gpu-verification-2026-12-03.txt
+
+
+4. The four defects that the GPU runs found
+--------------------------------------------
+
+1. A binding with a dynamic offset cannot share the `as_entire_binding()` binding of
+   the other passes. Each pass needs its own binding with an explicit size.
+2. The uniform buffers were sized `(slots - 1) * stride + structure_size` while
+   `slots * stride` bytes were written. The driver reported the overrun:
+   `Copy at offset 0 for 384 bytes would end up overrunning the bounds of the
+   Destination buffer of size 352`.
+3. `cube_direction` returned a vector that was not a unit vector except in the
+   middle of a face, so the three lighting passes sampled the sky in the wrong
+   directions.
+4. The read-back of the half-float textures returned the subnormal values 8192
+   times too large. The exponent of a subnormal half starts at -14 and not at -1.
+   The map on the GPU was never wrong; the measurement was.
+
+Only the third one changed what the player sees. The second one stopped the passes
+from running at all, and the fourth one made the measurement of the third one
+impossible.

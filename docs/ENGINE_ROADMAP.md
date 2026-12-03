@@ -133,11 +133,32 @@ possible.
 ### E9 — Editor
 
 - [x] The hierarchy stops rebuilding a 113,703-entry index every frame.
-- [ ] Undo and redo stop cloning the whole scene per step.
+- [x] Undo and redo stop cloning the whole scene per step. The records are shared
+      until they are written to, so a copy of the forest scene went from 193 ms to
+      15.6 ms and a history of 64 copies from 988 ms and 4218 MiB to 624 MiB.
 - [ ] The asset browser shows real thumbnails.
 - [ ] A 2D workspace and a script workspace, next to the 3D one.
 - [ ] The debugger shows the runtime logs, the stack traces and the live variables.
 - [ ] The viewport gets an orthographic mode, snapping, and a local/world toggle.
+
+### E10 — The cost of a frame
+
+The work that is proportional to the size of the scene is the thing that makes the
+editor and the runtime feel slow on a big scene. It is tracked here because it cuts
+across the other steps.
+
+- [x] The hierarchy index is built once and kept until the hierarchy changes.
+- [x] The script dispatch visits only the entities that carry a script component.
+- [x] The cull cache holds the world-space bounds and is rebuilt only for the
+      entities that changed. A child moves with its parent, so the index of the
+      hierarchy gives everything below a changed entity.
+- [x] The camera and the light of the scene are resolved once and only again when
+      an entity that has one of them is written to.
+- [x] The renderer writes the instance buffer only when its bytes change.
+- [x] A copy of the scene shares the records until they are written to.
+- [ ] The editor tests every cull candidate against the camera on every frame. The
+      frustum test itself is 225 µs for 113,700 candidates; the way around it is a
+      spatial index, which the runtime already has and the editor does not.
 
 ## 3. Rules for this workstream
 

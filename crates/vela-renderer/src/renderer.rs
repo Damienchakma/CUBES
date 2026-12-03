@@ -157,6 +157,49 @@ pub struct RenderMetrics {
     pub instances: u32,
 }
 
+/// What the renderer knows about the last write into an instance buffer.
+///
+/// The buffer is written again when the bytes differ from the bytes of the last
+/// write. The hash is enough to tell them apart: the bytes are the vertices of the
+/// visible meshes, and a difference in the hash means that at least one byte of the
+/// buffer has to change.
+#[derive(Clone, Copy, Debug, Default)]
+struct UploadState {
+    /// The hash of the bytes of the last write.
+    hash: u64,
+    /// The number of bytes of the last write.
+    bytes: usize,
+}
+
+impl UploadState {
+    /// Returns true when the bytes have to be written into the buffer.
+    ///
+    /// The buffer is also written when it was made bigger, because a new buffer
+    /// holds nothing but zeros.
+    fn needs_write(&self, hash: u64, bytes: usize, resized: bool) -> bool {
+        resized || self.hash != hash || self.bytes != bytes
+    }
+
+    /// Remembers the bytes of a write.
+    fn remember(&mut self, hash: u64, bytes: usize) {
+        self.hash = hash;
+        self.bytes = bytes;
+    }
+}
+
+/// The hash of a block of bytes.
+///
+/// This is the same hash that the scene uses for the sky, so it is already in the
+/// code and it is fast enough to run over a whole instance buffer every frame.
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 struct MeshGpu {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
@@ -237,6 +280,15 @@ pub struct SceneRenderer {
     overlay_vertex_count: usize,
     /// Last uploaded lines; unchanged selections skip the per-frame GPU write entirely.
     overlay_uploaded: Vec<OverlayLine>,
+    /// The state of the two instance buffers.
+    ///
+    /// The renderer writes the whole visible instance buffer into the graphics card
+    /// twice a frame: once for the picture and once for the shadow map. When the
+    /// scene and the camera stand still, the bytes are the same both times, and the
+    /// write is pure waste. The hash of the bytes is compared with the hash of the
+    /// last write, and the write is only done when they differ.
+    instance_upload: UploadState,
+    shadow_instance_upload: UploadState,
     meshes: HashMap<MeshKey, MeshGpu>,
     grid: MeshGpu,
     /// Approximate bytes currently held by uploaded textures. Used to enforce the VRAM budget.
@@ -1037,6 +1089,8 @@ impl SceneRenderer {
             overlay_capacity,
             overlay_vertex_count: 0,
             overlay_uploaded: Vec::new(),
+            instance_upload: UploadState::default(),
+            shadow_instance_upload: UploadState::default(),
             meshes,
             grid,
             texture_vram_bytes: 0,
@@ -1055,6 +1109,41 @@ impl SceneRenderer {
     /// `None` restores the clock that runs from the start of the renderer.
     pub fn set_animation_time(&mut self, seconds: Option<f32>) {
         self.animation_time_override = seconds;
+    }
+
+    /// Reads the environment maps of the image based lighting back to the CPU.
+    ///
+    /// The maps are the only part of the renderer that cannot be checked by reading
+    /// the code: they are built by the GPU. This makes it possible to compare the
+    /// numbers of the GPU with the numbers of the replica in `tools/sky_probe.py`.
+    ///
+    /// The result holds the six faces of the requested map, each one as a list of
+    /// texels with their red, green, blue and alpha.
+    pub fn read_environment_map(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cube: crate::ibl::IblCube,
+        size: u32,
+        mip_level: u32,
+    ) -> Vec<Vec<[f32; 4]>> {
+        (0..6)
+            .map(|face| {
+                self.ibl
+                    .read_cube_face(device, queue, cube, face, size, mip_level)
+            })
+            .collect()
+    }
+
+    /// Reads the lookup table of the environment BRDF back to the CPU.
+    ///
+    /// The table holds the scale and the bias of the split sum, one pair per texel.
+    pub fn read_environment_brdf(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Vec<[f32; 2]> {
+        self.ibl.read_brdf_lut(device, queue, crate::ibl::BRDF_SIZE)
     }
 
     /// The timestamp writes for the measured scene pass, when the device supports them.
@@ -1613,6 +1702,7 @@ impl SceneRenderer {
             grouped,
             &mut self.instance_buffer,
             &mut self.instance_capacity,
+            &mut self.instance_upload,
         );
         let shadow_batches = Self::upload_batches(
             device,
@@ -1620,6 +1710,7 @@ impl SceneRenderer {
             shadow_grouped,
             &mut self.shadow_instance_buffer,
             &mut self.shadow_instance_capacity,
+            &mut self.shadow_instance_upload,
         );
 
         let shadow_draw_calls = if shadows_enabled {
@@ -1695,6 +1786,7 @@ impl SceneRenderer {
         mut grouped: HashMap<BatchKey, Vec<InstanceVertex>>,
         buffer: &mut wgpu::Buffer,
         capacity: &mut usize,
+        state: &mut UploadState,
     ) -> Vec<(BatchKey, u32, u32)> {
         let mut keys = grouped.keys().cloned().collect::<Vec<_>>();
         // The water is transparent and does not write depth, so it has to be drawn after
@@ -1710,12 +1802,22 @@ impl SceneRenderer {
             batches.push((key, first_instance, count));
         }
         let required = upload.len().max(1);
+        let mut resized = false;
         if required > *capacity {
             *capacity = required.next_power_of_two();
             *buffer = create_instance_buffer(device, *capacity);
+            resized = true;
         }
         if !upload.is_empty() {
-            queue.write_buffer(buffer, 0, bytemuck::cast_slice(&upload));
+            let bytes = bytemuck::cast_slice(&upload);
+            let hash = hash_bytes(bytes);
+            // The buffer only has to be written when the bytes are different from
+            // the ones of the last write. A scene that stands still writes its
+            // instances once and then leaves the graphics card alone.
+            if state.needs_write(hash, bytes.len(), resized) {
+                queue.write_buffer(buffer, 0, bytes);
+                state.remember(hash, bytes.len());
+            }
         }
         batches
     }
@@ -1988,6 +2090,41 @@ fn grid_mesh() -> MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_instance_buffer_is_only_written_when_the_bytes_change() {
+        // The renderer writes the whole visible instance buffer into the graphics card
+        // every frame. A scene that stands still writes it once and then leaves the
+        // card alone, so the write has to be skipped when the bytes are the same.
+        let mut state = UploadState::default();
+        let bytes = b"the instances of the forest";
+        let hash = hash_bytes(bytes);
+
+        // The first write always happens.
+        assert!(state.needs_write(hash, bytes.len(), false));
+        state.remember(hash, bytes.len());
+
+        // The same bytes are not written again.
+        assert!(!state.needs_write(hash, bytes.len(), false));
+
+        // Different bytes are written.
+        let other = b"the instances of the forest, one more tree";
+        assert!(state.needs_write(hash_bytes(other), other.len(), false));
+
+        // A buffer that was made bigger holds nothing, so it has to be written even
+        // when the bytes are the same.
+        assert!(state.needs_write(hash, bytes.len(), true));
+    }
+
+    #[test]
+    fn the_hash_of_the_bytes_tells_them_apart() {
+        assert_ne!(hash_bytes(b"one"), hash_bytes(b"two"));
+        assert_eq!(hash_bytes(b"same"), hash_bytes(b"same"));
+        // A difference in a single byte has to be found.
+        assert_ne!(hash_bytes(b"same"), hash_bytes(b"saml"));
+        // The empty block has a hash of its own.
+        assert_ne!(hash_bytes(b""), hash_bytes(b" "));
+    }
 
     /// The fields of the shared uniform block of the shader, in the order the shader
     /// declares them.

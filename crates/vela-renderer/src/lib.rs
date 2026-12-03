@@ -25,7 +25,9 @@ pub use gltf::{
     ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture,
     gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
 };
-pub use ibl::{BRDF_SIZE, IRRADIANCE_SIZE, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE};
+pub use ibl::{
+    BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,
+};
 pub use mesh::{Mesh, MeshData, Vertex};
 pub use post::{
     CaptureError, CapturedFrame, CapturedHdrFrame, HDR_FORMAT, PostProcessor, PostTarget,

@@ -1,0 +1,400 @@
+{
+  "schemaVersion": 1,
+  "name": "IBL Test",
+  "entities": {
+    "1": {
+      "id": 1,
+      "name": "Main Camera",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.2,
+              7.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "camera": {
+          "type": "camera",
+          "properties": {
+            "projection": "perspective",
+            "verticalFovDegrees": 55.0,
+            "near": 0.05,
+            "far": 500.0,
+            "clearColor": [
+              0.035,
+              0.047,
+              0.065,
+              1.0
+            ],
+            "controller": "fixed"
+          }
+        }
+      }
+    },
+    "2": {
+      "id": 2,
+      "name": "Directional Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              -0.42542792516361105,
+              -0.7309685073542773,
+              -0.0,
+              0.533569228636027
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "directional",
+            "color": [
+              1.0,
+              0.84,
+              0.62
+            ],
+            "intensity": 1.5,
+            "range": 20.0,
+            "castShadow": true
+          }
+        }
+      }
+    },
+    "3": {
+      "id": 3,
+      "name": "Ground",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              20.0,
+              1.0,
+              20.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "water": false,
+            "alphaCutout": false
+          }
+        }
+      }
+    },
+    "4": {
+      "id": 4,
+      "name": "Diffuse Sphere",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.6,
+              1.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.82,
+              0.8,
+              0.76,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.55,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "water": false,
+            "alphaCutout": false
+          }
+        }
+      }
+    },
+    "5": {
+      "id": 5,
+      "name": "Metal Cube",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.18,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "water": false,
+            "alphaCutout": false
+          }
+        }
+      }
+    },
+    "6": {
+      "id": 6,
+      "name": "Rough Sphere",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.6,
+              1.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.72,
+              0.68,
+              0.62,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "water": false,
+            "alphaCutout": false
+          }
+        }
+      }
+    }
+  },
+  "nextEntityId": 7,
+  "environment": {
+    "sky": {
+      "mode": "atmosphere",
+      "solidColor": [
+        0.78,
+        0.42,
+        0.58
+      ],
+      "topColor": [
+        0.78,
+        0.42,
+        0.58
+      ],
+      "horizonColor": [
+        1.0,
+        0.78,
+        0.62
+      ],
+      "bottomColor": [
+        0.34,
+        0.26,
+        0.28
+      ],
+      "sunDiscIntensity": 12.0,
+      "cloudCoverage": 0.0,
+      "atmosphereStrength": 26.0,
+      "mieAsymmetry": 0.76,
+      "cloudBrightness": 1.15
+    },
+    "ambientColor": [
+      0.72,
+      0.6,
+      0.52
+    ],
+    "ambientIntensity": 0.9,
+    "exposure": 1.25,
+    "toneMapping": "aces",
+    "fogColor": [
+      0.96,
+      0.76,
+      0.68
+    ],
+    "fogDensity": 0.0035,
+    "fogSkyBlend": 1.0,
+    "fogHeightFalloff": 0.02,
+    "fogBaseHeight": 0.0
+  }
+}

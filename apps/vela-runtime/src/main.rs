@@ -1018,7 +1018,102 @@ impl RuntimeSession {
                 Err(error) => log::error!("screenshot could not be written: {error:#}"),
             }
         }
+        if let Some(path) = options.ibl_dump.clone() {
+            match self.dump_environment_maps(&path) {
+                Ok(()) => log::info!("environment maps written to {}", path.display()),
+                Err(error) => log::error!("environment maps could not be written: {error:#}"),
+            }
+        }
         std::process::exit(0);
+    }
+
+    /// Writes the environment maps of the image based lighting to a file.
+    ///
+    /// The maps are the only part of the renderer that cannot be checked by reading the
+    /// code: the GPU builds them. The file holds their numbers, so they can be compared
+    /// with the numbers of the replica in `tools/sky_probe.py`, face by face and texel
+    /// by texel.
+    fn dump_environment_maps(&self, path: &std::path::Path) -> Result<()> {
+        use vela_renderer::IblCube;
+        // One entry per face: the map, the face, the mip level, the size and the
+        // four floats of every texel.
+        type MapEntry = (u32, u32, u32, u32, Vec<[f32; 4]>);
+        let mut entries: Vec<MapEntry> = Vec::new();
+
+        let sky = self.renderer.read_environment_map(
+            &self.gpu.device,
+            &self.gpu.queue,
+            IblCube::Sky,
+            vela_renderer::SKY_CUBE_SIZE,
+            0,
+        );
+        for (face, texels) in sky.into_iter().enumerate() {
+            entries.push((0, face as u32, 0, vela_renderer::SKY_CUBE_SIZE, texels));
+        }
+
+        let irradiance = self.renderer.read_environment_map(
+            &self.gpu.device,
+            &self.gpu.queue,
+            IblCube::Irradiance,
+            vela_renderer::IRRADIANCE_SIZE,
+            0,
+        );
+        for (face, texels) in irradiance.into_iter().enumerate() {
+            entries.push((1, face as u32, 0, vela_renderer::IRRADIANCE_SIZE, texels));
+        }
+
+        for mip in 0..vela_renderer::PREFILTER_MIPS {
+            let size = (vela_renderer::PREFILTER_SIZE >> mip).max(1);
+            let prefiltered = self.renderer.read_environment_map(
+                &self.gpu.device,
+                &self.gpu.queue,
+                IblCube::Prefiltered,
+                size,
+                mip,
+            );
+            for (face, texels) in prefiltered.into_iter().enumerate() {
+                entries.push((2, face as u32, mip, size, texels));
+            }
+        }
+
+        // The lookup table of the environment BRDF. It holds two numbers per texel,
+        // so it is written as a table of its own after the cube maps.
+        let brdf = self
+            .renderer
+            .read_environment_brdf(&self.gpu.device, &self.gpu.queue);
+        let brdf_texels: Vec<[f32; 4]> = brdf
+            .into_iter()
+            .map(|texel| [texel[0], texel[1], 0.0, 0.0])
+            .collect();
+
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.extend_from_slice(b"VELAIBL1");
+        bytes.extend_from_slice(&(entries.len() as u32 + 1).to_le_bytes());
+        for (map, face, mip, size, texels) in &entries {
+            bytes.extend_from_slice(&map.to_le_bytes());
+            bytes.extend_from_slice(&face.to_le_bytes());
+            bytes.extend_from_slice(&mip.to_le_bytes());
+            bytes.extend_from_slice(&size.to_le_bytes());
+            for texel in texels {
+                for channel in texel {
+                    bytes.extend_from_slice(&channel.to_le_bytes());
+                }
+            }
+        }
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&vela_renderer::BRDF_SIZE.to_le_bytes());
+        for texel in &brdf_texels {
+            for channel in texel {
+                bytes.extend_from_slice(&channel.to_le_bytes());
+            }
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, &bytes)?;
+        Ok(())
     }
 
     /// Writes the current frame to an image file.
@@ -1941,6 +2036,10 @@ pub struct BenchmarkOptions {
     /// A fixed animation time in seconds. It makes a capture reproducible: the waves and
     /// the wind are in the same place in every run.
     pub animation_time: Option<f32>,
+    /// When set, the environment maps of the image based lighting are written to this
+    /// path after the measurement. The file holds the numbers of the GPU, so they can
+    /// be compared with the numbers of the replica in `tools/sky_probe.py`.
+    pub ibl_dump: Option<PathBuf>,
 }
 
 impl Default for BenchmarkOptions {
@@ -1951,6 +2050,7 @@ impl Default for BenchmarkOptions {
             visible: true,
             screenshot: None,
             animation_time: None,
+            ibl_dump: None,
         }
     }
 }
@@ -1994,6 +2094,13 @@ pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions>
                     .and_then(|value| value.parse::<f32>().ok());
                 if let Some(seconds) = value {
                     options.animation_time = Some(seconds.max(0.0));
+                    index += 1;
+                }
+            }
+            "--dump-ibl" => {
+                enabled = true;
+                if let Some(path) = arguments.get(index + 1) {
+                    options.ibl_dump = Some(PathBuf::from(path));
                     index += 1;
                 }
             }
