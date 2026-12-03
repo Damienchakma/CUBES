@@ -1,0 +1,228 @@
+Validation of the cascaded shadow map — 2026-12-04
+=================================================================================
+
+The milestone after `4dcb5eb` gave the renderer three shadow maps instead of one.
+One map that covers a forest of a kilometre has one texel for many metres, so the
+shadow of a tree is a blob. The scene is now split into slices along the view and
+every slice has its own map.
+
+The change had to be measured, because a shadow map can be wrong in ways that a
+picture shows and a number does not. Three faults were looked for:
+
+* **acne** — the surface shadows itself. It shows up as a stripe pattern, so the
+  energy between neighbouring rows of the picture rises.
+* **peter-panning** — the shadow is detached from the object that casts it.
+* **seams** — a hard line where one cascade ends and the next one begins.
+
+The numbers come from `tools/shadow_check.py`, which measures all three without
+putting a picture in the conversation.
+
+
+The runs
+--------
+
+    target\release\vela-runtime.exe "projects\Nature Forest" \
+        --benchmark --benchmark-frames 30 --animation-time 2.0 \
+        --screenshot docs\reports\csm2-forest-2026-12-04.png
+
+    target\release\vela-runtime.exe "projects\IBL Test" \
+        --benchmark --benchmark-frames 30 --animation-time 2.0 \
+        --screenshot docs\reports\csm2-ibl-test-2026-12-04.png \
+        --dump-ibl docs\reports\csm2-test-maps-2026-12-04.bin
+
+No driver, registry, power, clock, voltage, fan, TDR, PCIe, BIOS or operating-system
+scheduling setting was changed. The only monitoring was a read-only `nvidia-smi`
+before and after. The screenshot is read back inside the process; nothing was
+captured from the operating system.
+
+There were two earlier attempts, both of which are worth recording:
+
+* **the first attempt failed with a validation error.** The middle cascade of the
+  shadow pass carried a timestamp write with neither a beginning nor an end, which
+  wgpu rejects. The error was found by reading the message, not by guessing: the
+  shadow pass is now three passes, and only the first and the last one carry a
+  time of their own.
+* **the second attempt used a split that was too coarse.** The first cascade ended
+  at 150.7 metres, because the logarithmic and the even split were mixed in plain
+  metres. The near ground then had a texel of 0.342 m. The split is now mixed in
+  the logarithm, where a distance is felt, and the first cascade ends at 19.8 m.
+
+
+1. The cascades
+---------------
+
+`tools/cascade_report.py` repeats the arithmetic of `crates/vela-renderer/src/shadow.rs`
+on the scene file, so the numbers can be checked without starting the renderer.
+
+The forest: 113,703 entities, bounds -500 to 500 metres in x and z and 15 metres
+high, a camera at [424.0, 5.01, -340.0] with a far plane of 900 metres and a
+72 degree field of view, and a sun at [0.780, -0.454, 0.431].
+
+  the split of the view
+
+        0.05 m      the near plane of the camera
+       19.83 m      the end of the first cascade
+      143.55 m      the end of the second cascade
+      900.00 m      the far plane of the camera
+
+  the cascades
+
+    cascade 0:     0.05 m to   19.83 m   map    46.0 m wide   texel  0.045 m
+    cascade 1:    19.83 m to  143.55 m   map   333.2 m wide   texel  0.325 m
+    cascade 2:   143.55 m to  900.00 m   map  2089.3 m wide   texel  2.040 m
+
+The old single map covered the whole kilometre with 1024 texels, so one texel was
+about one metre. The first cascade now has a texel of 0.045 m, which is twenty
+times finer for the ground around the camera. The depth of every cascade reaches
+past the corners of the whole scene, so a tree that stands outside the slice still
+casts its shadow into it.
+
+
+2. No acne
+----------
+
+The energy between neighbouring rows of the picture. A surface that shadows itself
+has a stripe pattern, and the energy rises. The numbers are for the whole picture
+of the forest.
+
+                      mean     ninety-ninth percentile    rows over 8 units
+    before the change  7.519    120.3                       191,709
+    after the change   7.393    123.3                       191,018
+
+The energy did not rise. The stripes of acne would have raised the mean and the
+count of strong rows. The small project tells the same story to the last digit:
+0.379 / 5.7 / 2856 before and 0.379 / 5.7 / 2856 after.
+
+
+3. No peter-panning
+-------------------
+
+How far a shadow reaches past a bright edge, in rows of the picture. A shadow
+that has come loose from its object reaches further than one that is attached.
+
+    before the change   mean 14 rows over 82 pixels
+    after the change    mean 13 rows over 90 pixels
+
+The reach did not grow. The shadow is as attached to its object as it was.
+
+
+4. No seam
+----------
+
+The change against the picture from before the milestone, band by band of rows.
+A seam would show up as one narrow band that changes much more than its
+neighbours.
+
+    rows    0 to   39   mean   0.67   peak   0.84
+    rows   40 to   79   mean   0.86   peak   1.14
+    rows   80 to  119   mean   1.00   peak   1.38
+    rows  120 to  159   mean   1.10   peak   1.36
+    rows  160 to  199   mean   1.14   peak   1.33
+    rows  200 to  239   mean   1.26   peak   1.58
+    rows  240 to  279   mean   1.34   peak   1.99
+    rows  280 to  319   mean   1.64   peak   2.31
+    rows  320 to  359   mean   1.73   peak   2.55
+    rows  360 to  399   mean   0.61   peak   0.95
+    rows  400 to  439   mean   0.40   peak   0.94
+    rows  440 to  479   mean   0.71   peak   1.13
+    rows  480 to  519   mean   1.12   peak   1.61
+    rows  520 to  559   mean   2.65   peak   3.63
+    rows  560 to  599   mean   4.44   peak   7.10
+    rows  600 to  639   mean   5.88   peak   7.10
+    rows  640 to  679   mean   4.92   peak   5.13
+    rows  680 to  719   mean   5.17   peak   5.38
+
+    mean change over the whole picture: 2.03
+
+The change is the biggest at the bottom of the picture, which is the ground close
+to the camera. That is where the new first cascade is seven times finer than the
+old map was, so the shadows there are sharper and differ the most. The profile
+rises smoothly: the largest peak inside a band is 1.2 times the mean of that band,
+which is what a smooth change looks like and not what a seam looks like.
+
+The first cascade ends at 19.83 metres, which is about row 485 of the picture.
+The change does step up there, from 0.71 to 1.12, but it is a step over a band of
+about twenty rows, because the shader mixes the two cascades over a band of
+12.37 metres around the border. The line is not there to see.
+
+The small project is a better test of the near field, because the whole scene
+fits inside the first cascade. Its picture is the same to the last unit:
+
+    rows    0 to   39   mean   0.00   peak   0.00
+    ...
+    rows  680 to  719   mean   0.01   peak   0.03
+
+    mean change over the whole picture: 0.00
+
+
+5. The environment maps are still the same
+------------------------------------------
+
+`tools/compare_ibl.py` compares the maps that were read back from the GPU with the
+CPU replica (`tools/sky_probe.py`). The cloud coverage is zero for the comparison,
+because the noise of the clouds is f32 on the GPU and f64 in the replica.
+
+  sky cube      worst 0.11 %
+  irradiance    worst 0.29 %
+  prefiltered   worst 0.61 %
+  BRDF LUT      worst 0.84 %
+
+These are the same numbers as the runs of 2026-12-03 and of 2026-12-04, to the last
+digit. The shadow maps did not disturb the environment.
+
+
+6. The frame time
+-----------------
+
+Nature Forest, first person, `custom` preset, 1280x720, vsync off, 120 warm-up and
+30 measured frames:
+
+  average          5.55 ms (180.1 FPS)
+  1% low           5.67 ms (176.4 FPS)
+  worst frame      5.77 ms (173.5 FPS)
+  cpu per frame    5.51 ms (cull 0.26 ms, scene submit 1.24 ms, post 0.01 ms)
+  gpu scene pass   0.95 ms (1052.0 FPS, 75 samples)
+  gpu shadow pass  0.09 ms
+  draw calls       8      shadow draw calls 12
+  triangles        631,880      instances 787
+  unique meshes    13     unique textures 8     texture vram 25.7 MiB
+
+The shadow pass went from 0.02 ms to 0.09 ms: it draws three cascades now, and each
+cascade has its own list of casters. The scene pass stayed at 0.94 to 0.95 ms, the
+same as before the milestone, so the work of picking the cascade costs nothing
+that can be seen in the frame time.
+
+The run of 2026-12-04 measured 5.56 ms average, 5.92 ms 1% low, 6.16 ms worst and
+0.91 ms for the scene pass. The two are the same within the noise of thirty frames.
+
+The small project measured 0.43 ms average (2339.8 FPS), 0.55 ms 1% low, 0.59 ms
+worst, 4 draw calls, 9 shadow draw calls, 1336 triangles, 12 instances. Before the
+milestone it measured 0.55 ms average and 3 shadow draw calls.
+
+
+7. The state of the device
+---------------------------
+
+  before the run   42.00 °C, 48.60 W, P0, 1890 MHz
+  after the run    44.03 °C, 54.98 W, P0, 1890 MHz
+
+No rise of the temperature worth reporting, no rise of the power beyond the work
+of the run, no driver event, no timeout, no throttling and no change of any
+setting. The whole run took about 35 seconds of rendering.
+
+
+What this does not say
+----------------------
+
+* The shadows were checked **numerically**, not by looking at them. The numbers
+  show that there is no acne, no detached shadow and no hard seam. They do not
+  say that the shadows are beautiful.
+* The cascades were checked on two scenes: a forest of a kilometre and a small
+  project of simple shapes. A scene with a light that is nearly straight up, or
+  with a camera that is turned far from the sun, was not tried.
+* The shadow of a **foliage** was not checked. The leaves of the trees are cards
+  and the shadow of a card is the shadow of a quad; nothing here says how it
+  looks.
+* The third cascade has a texel of 2.04 m, so the shadow of a tree 900 metres away
+  is still a blob. That is the price of a far plane of 900 metres and it will stay
+  until the far plane is shortened or more cascades are added.

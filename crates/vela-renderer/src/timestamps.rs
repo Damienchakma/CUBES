@@ -101,6 +101,14 @@ impl TimestampQueries {
         }
     }
 
+    /// The query set that holds the timestamps.
+    ///
+    /// The shadow pass is drawn in several passes now, one per cascade, so the
+    /// caller has to say where the clock starts and where it stops.
+    pub fn query_set(&self) -> &wgpu::QuerySet {
+        &self.query_set
+    }
+
     /// The timestamp writes for the shadow pass.
     pub fn shadow_writes(&self) -> wgpu::RenderPassTimestampWrites<'_> {
         wgpu::RenderPassTimestampWrites {

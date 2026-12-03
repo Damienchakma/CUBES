@@ -218,9 +218,36 @@ permission. It is recorded here so that the possibility is not lost.
 | 1 | Read-only investigation, this report | **done** |
 | 2 | Uncommitted work preserved and audited | **done** — `shaders/globals.wgsl`, `shaders/cube.wgsl` (new), `scene.wgsl`, `environment.wgsl` (migrated to the shared globals) |
 | 3 | Fix the editor crash (`0xc0000409`) before it may touch the display again | **open** |
-| 4 | Decide the Vulkan question (option A, B or C above) | **open — user decision** |
+| 4 | Decide the Vulkan question | **settled — the ICD is installed and working, no driver change is needed or wanted** (§4) |
 | 5 | CPU-only build, `cargo test --workspace`, Clippy, naga shader validation | run continuously |
 | 6 | A device that is watched, so that one timeout does not become a cascade | **done** — `GpuContext` registers the device-lost callback and the uncaptured-error handler; the editor and the runtime stop drawing and report it instead of submitting to a dead device |
 | 7 | The editor must not saturate the graphics card while it waits for a mouse movement | **done** — the editor draws at the frame rate of the project and the event loop waits for the next frame |
 | 8 | The editor must not submit more instances than the runtime | **done** — the cone of the culling was tested against an unnormalised direction and kept almost everything; the direction is a unit vector now and the rule lives in one tested place (`crates/vela-renderer/src/culling.rs`) |
-| 9 | First controlled GPU run | **blocked on user authorization** |
+| 9 | First controlled GPU run | **done** — eleven short runs on 2026-12-02, 2026-12-03 and 2026-12-04, every one of them announced with its duration and its workload, surrounded by a read-only `nvidia-smi`, with no driver event and no timeout |
+
+## 7. What the eleven runs showed
+
+The runs are listed in `docs/AGENT_HANDOFF.md`. The short version:
+
+| Run | What it proved |
+|---|---|
+| 1 | the renderer works on Vulkan; the image was the flat-ambient fallback |
+| 2 | the uniform buffers of the environment maps were too small; the driver said so exactly |
+| 3 | after the fix the encoder is valid and the environment light fills the shadows |
+| 4 | the sky cube was 6 to 42 % away from the CPU replica; the cause was a direction that was not a unit vector |
+| 5 | after the normalisation the sky cube came down to 0.04 to 4.0 % mean |
+| 6, 7 | the small test project matches the replica to 0.11 % on all six faces |
+| 8 | all four maps match: sky 0.10 %, irradiance 0.29 %, prefiltered 0.61 %, BRDF 0.84 % |
+| 9 | the copy-on-write scene and the dirty instance upload changed nothing: the image was identical to the last unit of every cell of a 4×4 grid |
+| 10, first attempt | the cascaded shadow pass was rejected by wgpu: a timestamp write with neither a beginning nor an end. A CPU-side validation error, not a driver fault |
+| 10 | the three cascades drew cleanly: 12 shadow draw calls instead of 4, and the shadow pass went from 0.02 ms to 0.09 ms of GPU time |
+| 11 | the split of the cascades, mixed in the logarithm instead of in plain metres, put the near texel at 0.045 m instead of 0.342 m; no acne, no detached shadow and no seam |
+
+The heat and the power stayed where they should: 42.00 °C and 48.60 W before run 11
+and 44.03 °C and 54.98 W after it. No driver event, no timeout, no throttling, no
+change of any setting. The whole evidence is in `docs/reports/`.
+
+**The rule that is still in force:** every new GPU benchmark or rendering validation
+is announced first with what it does, how long it lasts, what it loads the GPU with,
+and the statement that no setting is changed. The standing authorisation the user gave
+on 2026-12-03 covers the run that is announced; it does not cover a run that is not.

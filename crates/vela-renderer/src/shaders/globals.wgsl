@@ -10,8 +10,21 @@
 struct Globals {
     view_projection: mat4x4<f32>,
     inverse_view_projection: mat4x4<f32>,
-    light_view_projection: mat4x4<f32>,
+    /// The matrices of the cascades of the shadow map.
+    ///
+    /// The scene is split into slices along the view and every slice has its own
+    /// shadow map, so the near ground has a sharp shadow. The matrix of the
+    /// cascade that the fragment belongs to is chosen with the distances in
+    /// `shadow_params`.
+    light_view_projection_0: mat4x4<f32>,
+    light_view_projection_1: mat4x4<f32>,
+    light_view_projection_2: mat4x4<f32>,
     camera_position: vec4<f32>,
+    /// The direction the camera looks at.
+    ///
+    /// The cascades are split along the view, so the shader has to know how deep
+    /// a fragment is in the view and not how far it is from the camera.
+    camera_forward: vec4<f32>,
     light_direction: vec4<f32>,
     light_color: vec4<f32>,
     ambient_color: vec4<f32>,
@@ -30,6 +43,26 @@ struct Globals {
     /// x = how much of the environment light is used, y = the number of mip levels of
     /// the prefiltered map minus one, z = the roughness that the last mip level holds.
     ibl_params: vec4<f32>,
+    /// The parameters of the cascades of the shadow map.
+    ///
+    /// x = the distance where the first cascade ends, y = the distance where the
+    /// second one ends, z = the number of cascades, w = the distance where the
+    /// shadows stop.
+    shadow_params: vec4<f32>,
+    /// The depth range of the cascades of the shadow map.
+    ///
+    /// The bias of a shadow is a part of the depth of the map, so it has to
+    /// shrink when the depth range of the map grows. A bias that is right for
+    /// the near cascade would lift the shadow off the ground by metres in the
+    /// far one. The three values are the depth ranges of the three cascades, in
+    /// world metres.
+    cascade_params: vec4<f32>,
+    /// The size of a texel of the cascades of the shadow map.
+    ///
+    /// A texel of the far cascade covers many metres, so the shadow needs a
+    /// bigger margin there than in the near cascade. The three values are the
+    /// sizes of a texel of the three cascades, in world metres.
+    cascade_offsets: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

@@ -4,6 +4,10 @@
 *.swp
 .DS_Store
 
+# The Python tools of the repository leave their byte code behind.
+__pycache__/
+*.pyc
+
 # The runtime writes its benchmark report into the project it runs. The dated
 # copies that belong to the repository live in docs/reports.
 projects/*/docs/reports/benchmark-latest.txt

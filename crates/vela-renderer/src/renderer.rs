@@ -2,7 +2,10 @@ use crate::camera::Camera;
 use crate::mesh::{Mesh, MeshData, Vertex};
 use crate::post::HDR_FORMAT;
 use crate::scene_adapter::SceneRenderContext;
-use crate::shadow::{SceneBounds, directional_light_matrix};
+use crate::shadow::{
+    CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
+    frustum_corners,
+};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use vela_scene::{PrimitiveKind, SkyMode, ToneMappingMode};
@@ -10,13 +13,41 @@ use wgpu::util::DeviceExt;
 
 const GRID_SIZE: i32 = 10;
 
+/// The margin of a shadow in world metres.
+///
+/// The shadow of a surface is lifted a little away from it, so that the surface
+/// does not shadow itself.
+const SHADOW_WORLD_MARGIN: f32 = 0.03;
+
+/// The distance at which the shadow map starts.
+///
+/// A shadow map that starts a few centimetres in front of the camera spends its
+/// detail on the inside of the head of the player.
+const SHADOW_MIN_DISTANCE: f32 = 0.5;
+
+/// How far away the shadows reach.
+///
+/// The far plane of a camera can be a kilometre, but a shadow map that reaches
+/// that far has a texel of a metre and the shadow of a tree is a blob. The
+/// shadows therefore stop at a distance where they are still worth drawing, and
+/// they fade away over the last fifth of it.
+const SHADOW_DISTANCE: f32 = 300.0;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     view_projection: [[f32; 4]; 4],
     inverse_view_projection: [[f32; 4]; 4],
-    light_view_projection: [[f32; 4]; 4],
+    /// The matrices of the cascades of the shadow map.
+    light_view_projection_0: [[f32; 4]; 4],
+    light_view_projection_1: [[f32; 4]; 4],
+    light_view_projection_2: [[f32; 4]; 4],
     camera_position: [f32; 4],
+    /// The direction the camera looks at.
+    ///
+    /// The cascades are split along the view, so the shader has to know how deep
+    /// a fragment is in the view and not how far it is from the camera.
+    camera_forward: [f32; 4],
     light_direction: [f32; 4],
     light_color: [f32; 4],
     ambient_color: [f32; 4],
@@ -45,6 +76,25 @@ struct Globals {
     /// x = how much of the environment light is used, y = the number of mip levels of
     /// the prefiltered map minus one.
     ibl_params: [f32; 4],
+    /// The parameters of the cascades of the shadow map.
+    ///
+    /// x = the distance where the first cascade ends, y = the distance where the
+    /// second one ends, z = the number of cascades, w = the distance where the
+    /// shadows stop.
+    shadow_params: [f32; 4],
+    /// The depth range of the cascades of the shadow map.
+    ///
+    /// The bias of a shadow is a part of the depth of the map, so it has to
+    /// shrink when the depth range of the map grows. A bias that is right for
+    /// the near cascade would lift the shadow off the ground by metres in the
+    /// far one. The three values are the depth ranges of the three cascades.
+    cascade_params: [f32; 4],
+    /// The size of a texel of the cascades of the shadow map.
+    ///
+    /// A texel of the far cascade covers many metres, so the shadow needs a
+    /// bigger margin there than in the near cascade. The three values are the
+    /// sizes of a texel of the three cascades, in world metres.
+    cascade_offsets: [f32; 4],
 }
 
 #[repr(C)]
@@ -258,9 +308,15 @@ pub struct SceneRenderer {
     _neutral_normal: wgpu::Texture,
     _default_black: wgpu::Texture,
     _shadow_texture: wgpu::Texture,
-    shadow_view: wgpu::TextureView,
+    /// One view per cascade. Every cascade has its own map.
+    shadow_views: Vec<wgpu::TextureView>,
     shadow_map_size: u32,
     shadow_bind_group: wgpu::BindGroup,
+    shadow_cascade_bind_group: wgpu::BindGroup,
+    /// The matrices of the cascades, one per slot.
+    shadow_cascade_buffer: wgpu::Buffer,
+    /// The distance between two matrices in the cascade buffer.
+    shadow_cascade_alignment: u32,
     /// The layout of the bind group that holds the environment maps.
     ibl_layout: wgpu::BindGroupLayout,
     /// The environment maps of the image based lighting.
@@ -272,8 +328,8 @@ pub struct SceneRenderer {
     globals_buffer: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
     instance_capacity: usize,
-    shadow_instance_buffer: wgpu::Buffer,
-    shadow_instance_capacity: usize,
+    shadow_instance_buffers: Vec<wgpu::Buffer>,
+    shadow_instance_capacities: Vec<usize>,
     grid_instance_buffer: wgpu::Buffer,
     overlay_buffer: wgpu::Buffer,
     overlay_capacity: usize,
@@ -288,7 +344,8 @@ pub struct SceneRenderer {
     /// write is pure waste. The hash of the bytes is compared with the hash of the
     /// last write, and the write is only done when they differ.
     instance_upload: UploadState,
-    shadow_instance_upload: UploadState,
+    /// The state of the three shadow instance buffers, one per cascade.
+    shadow_instance_uploads: Vec<UploadState>,
     meshes: HashMap<MeshKey, MeshGpu>,
     grid: MeshGpu,
     /// Approximate bytes currently held by uploaded textures. Used to enforce the VRAM budget.
@@ -487,6 +544,9 @@ impl SceneRenderer {
                     },
                 ],
             });
+        // The second bind group of the scene shader: the shadow maps of the
+        // cascades. Every cascade has its own map, so the fragment can pick the
+        // one that has the detail it needs.
         let shadow_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("vela-shadow-layout"),
@@ -504,10 +564,47 @@ impl SceneRenderer {
                     wgpu::BindGroupLayoutEntry {
                         binding: 1,
                         visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                         count: None,
                     },
                 ],
+            });
+        // The second bind group of the shadow pass: the matrix of the cascade
+        // that is being drawn. The buffer holds one matrix per cascade and the
+        // pass picks its own with a dynamic offset.
+        let shadow_cascade_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("vela-shadow-cascade-layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(64),
+                    },
+                    count: None,
+                }],
             });
         // The fourth bind group of the scene shader: the environment maps.
         let ibl_layout = crate::ibl::IblMaps::layout(device);
@@ -530,7 +627,7 @@ impl SceneRenderer {
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("vela-shadow-pipeline-layout"),
-                bind_group_layouts: &[Some(&bind_group_layout)],
+                bind_group_layouts: &[Some(&bind_group_layout), Some(&shadow_cascade_layout)],
                 immediate_size: 0,
             });
 
@@ -651,12 +748,13 @@ impl SceneRenderer {
             ],
         });
 
+        // One texture holds the map of every cascade, one layer each.
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vela-directional-shadow-map"),
             size: wgpu::Extent3d {
                 width: shadow_map_size,
                 height: shadow_map_size,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: CASCADE_COUNT as u32,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -665,7 +763,16 @@ impl SceneRenderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let shadow_view = shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_views = (0..CASCADE_COUNT)
+            .map(|cascade| {
+                shadow_texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: cascade as u32,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect::<Vec<_>>();
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("vela-shadow-sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -680,13 +787,43 @@ impl SceneRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                    resource: wgpu::BindingResource::TextureView(&shadow_views[0]),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_views[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&shadow_views[2]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
                     resource: wgpu::BindingResource::Sampler(&shadow_sampler),
                 },
             ],
+        });
+
+        // The matrices of the cascades. The shadow pass reads the one of the
+        // cascade it draws with a dynamic offset.
+        let shadow_cascade_alignment = device.limits().min_uniform_buffer_offset_alignment.max(64);
+        let shadow_cascade_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-shadow-cascades"),
+            size: u64::from(shadow_cascade_alignment) * CASCADE_COUNT as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shadow_cascade_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-shadow-cascade-bind-group"),
+            layout: &shadow_cascade_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &shadow_cascade_buffer,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(64),
+                }),
+            }],
         });
 
         let vertex_layout = wgpu::VertexBufferLayout {
@@ -1019,7 +1156,11 @@ impl SceneRenderer {
         let grid = upload_mesh(device, &grid_mesh(), "grid");
         let instance_capacity = 256;
         let instance_buffer = create_instance_buffer(device, instance_capacity);
-        let shadow_instance_buffer = create_instance_buffer(device, instance_capacity);
+        // Every cascade has its own list of casters: a tree far outside the slice
+        // of a cascade cannot change the depth of its map.
+        let shadow_instance_buffers = (0..CASCADE_COUNT)
+            .map(|_| create_instance_buffer(device, instance_capacity))
+            .collect::<Vec<_>>();
         let grid_instance = InstanceVertex {
             model: Mat4::IDENTITY.to_cols_array_2d(),
             base_color: [0.22, 0.25, 0.31, 1.0],
@@ -1067,9 +1208,12 @@ impl SceneRenderer {
             _neutral_normal: neutral_normal,
             _default_black: default_black,
             _shadow_texture: shadow_texture,
-            shadow_view,
+            shadow_views,
             shadow_map_size,
             shadow_bind_group,
+            shadow_cascade_bind_group,
+            shadow_cascade_buffer,
+            shadow_cascade_alignment,
             ibl_layout: ibl_layout.clone(),
             ibl: crate::ibl::IblMaps::build(
                 device,
@@ -1082,15 +1226,15 @@ impl SceneRenderer {
             globals_buffer,
             instance_buffer,
             instance_capacity,
-            shadow_instance_buffer,
-            shadow_instance_capacity: instance_capacity,
+            shadow_instance_buffers,
+            shadow_instance_capacities: vec![instance_capacity; CASCADE_COUNT],
             grid_instance_buffer,
             overlay_buffer,
             overlay_capacity,
             overlay_vertex_count: 0,
             overlay_uploaded: Vec::new(),
             instance_upload: UploadState::default(),
-            shadow_instance_upload: UploadState::default(),
+            shadow_instance_uploads: vec![UploadState::default(); CASCADE_COUNT],
             meshes,
             grid,
             texture_vram_bytes: 0,
@@ -1519,8 +1663,47 @@ impl SceneRenderer {
             });
 
         let mut grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
-        let mut shadow_grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
+        // The bounds of the whole scene are needed before the cascades can be
+        // built, because the depth of a cascade has to hold every caster of the
+        // scene. They are therefore measured in a short pass of their own.
         let mut bounds = SceneBounds::empty();
+        if shadows_requested {
+            for instance in instances {
+                if !instance.cast_shadow {
+                    continue;
+                }
+                let mesh = instance
+                    .asset
+                    .as_ref()
+                    .map(|path| MeshKey::Asset(path.clone()))
+                    .unwrap_or(MeshKey::Primitive(instance.primitive));
+                self.expand_instance_bounds(&mesh, instance.model, &mut bounds);
+            }
+        }
+        // The cascades of the shadow map. Every cascade covers one slice of the
+        // view and has a map of its own, so the ground near the camera has a
+        // sharp shadow and the trees far away have a coarse one.
+        let shadow_near = camera.near.max(SHADOW_MIN_DISTANCE);
+        let shadow_far = camera.far.min(SHADOW_DISTANCE).max(shadow_near + 0.01);
+        let splits = cascade_splits(shadow_near, shadow_far, CASCADE_COUNT);
+        let mut cascades = [Cascade::default(); CASCADE_COUNT];
+        if shadows_requested && !bounds.is_empty() {
+            let scene_corners = bounds.corners();
+            for (index, cascade) in cascades.iter_mut().enumerate() {
+                let corners =
+                    frustum_corners(camera, aspect_ratio, splits[index], splits[index + 1]);
+                *cascade = cascade_projection(
+                    light_direction,
+                    &corners,
+                    &scene_corners,
+                    self.shadow_map_size,
+                );
+            }
+        }
+        // Every cascade has its own list of casters: a tree that cannot reach the
+        // map of a cascade cannot change the depth of that map.
+        let mut shadow_grouped: [HashMap<BatchKey, Vec<InstanceVertex>>; CASCADE_COUNT] =
+            std::array::from_fn(|_| HashMap::new());
         for instance in instances {
             let mesh = instance
                 .asset
@@ -1562,19 +1745,24 @@ impl SceneRenderer {
                     instance.emissive,
                 ],
             };
-            if shadows_requested && instance.cast_shadow {
-                self.expand_instance_bounds(&key.mesh, instance.model, &mut bounds);
-                shadow_grouped.entry(key.clone()).or_default().push(vertex);
+            if shadows_requested
+                && instance.cast_shadow
+                && let Some((minimum, maximum)) =
+                    self.instance_world_bounds(&key.mesh, instance.model)
+            {
+                for (index, cascade) in cascades.iter().enumerate() {
+                    if cascade.valid && cascade_reaches(&cascade.matrix, minimum, maximum) {
+                        shadow_grouped[index]
+                            .entry(key.clone())
+                            .or_default()
+                            .push(vertex);
+                    }
+                }
             }
             grouped.entry(key).or_default().push(vertex);
         }
-        let shadows_enabled = shadows_requested && !shadow_grouped.is_empty();
-
-        let light_view_projection = if shadows_enabled {
-            directional_light_matrix(light_direction, bounds)
-        } else {
-            Mat4::IDENTITY
-        };
+        let shadows_enabled =
+            shadows_requested && shadow_grouped.iter().any(|cascade| !cascade.is_empty());
         let sky_mode = if context.legacy_background {
             -1.0
         } else {
@@ -1597,8 +1785,14 @@ impl SceneRenderer {
         let globals = Globals {
             view_projection: view_projection.to_cols_array_2d(),
             inverse_view_projection: view_projection.inverse().to_cols_array_2d(),
-            light_view_projection: light_view_projection.to_cols_array_2d(),
+            light_view_projection_0: cascades[0].matrix.to_cols_array_2d(),
+            light_view_projection_1: cascades[1].matrix.to_cols_array_2d(),
+            light_view_projection_2: cascades[2].matrix.to_cols_array_2d(),
             camera_position: camera.position.extend(1.0).to_array(),
+            camera_forward: (camera.target - camera.position)
+                .normalize_or_zero()
+                .extend(0.0)
+                .to_array(),
             light_direction: light_direction.extend(0.0).to_array(),
             light_color: [light_color[0], light_color[1], light_color[2], 1.0],
             ambient_color: [
@@ -1641,7 +1835,10 @@ impl SceneRenderer {
                 tone_mapping,
                 f32::from(shadows_enabled),
                 1.0 / self.shadow_map_size as f32,
-                0.0015,
+                // The margin of the shadow in world metres. The shader turns it
+                // into the bias of the depth of the map, which depends on how
+                // deep the map reaches.
+                SHADOW_WORLD_MARGIN,
             ],
             fog_color: [
                 environment.fog_color[0],
@@ -1678,6 +1875,22 @@ impl SceneRenderer {
                 0.0,
                 0.0,
             ],
+            shadow_params: [splits[1], splits[2], CASCADE_COUNT as f32, shadow_far],
+            cascade_params: [
+                cascades[0].depth_range,
+                cascades[1].depth_range,
+                cascades[2].depth_range,
+                0.0,
+            ],
+            // The size of a texel of the map of the cascade, in world metres. The
+            // shader turns it into the margin of the shadow, which depends on
+            // how steep the surface is.
+            cascade_offsets: [
+                cascades[0].texel_size,
+                cascades[1].texel_size,
+                cascades[2].texel_size,
+                0.0,
+            ],
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
@@ -1704,17 +1917,21 @@ impl SceneRenderer {
             &mut self.instance_capacity,
             &mut self.instance_upload,
         );
-        let shadow_batches = Self::upload_batches(
-            device,
-            queue,
-            shadow_grouped,
-            &mut self.shadow_instance_buffer,
-            &mut self.shadow_instance_capacity,
-            &mut self.shadow_instance_upload,
-        );
+        let mut shadow_batches: [Vec<(BatchKey, u32, u32)>; CASCADE_COUNT] =
+            std::array::from_fn(|_| Vec::new());
+        for index in 0..CASCADE_COUNT {
+            shadow_batches[index] = Self::upload_batches(
+                device,
+                queue,
+                std::mem::take(&mut shadow_grouped[index]),
+                &mut self.shadow_instance_buffers[index],
+                &mut self.shadow_instance_capacities[index],
+                &mut self.shadow_instance_uploads[index],
+            );
+        }
 
         let shadow_draw_calls = if shadows_enabled {
-            self.render_shadow_map(device, queue, &shadow_batches)
+            self.render_shadow_maps(device, queue, &shadow_batches, &cascades)
         } else {
             0
         };
@@ -1837,44 +2054,107 @@ impl SceneRenderer {
         }
     }
 
-    fn render_shadow_map(
-        &self,
+    /// The bounds of one instance in the world.
+    ///
+    /// The box is the box of the mesh with the model matrix applied to its eight
+    /// corners. It is bigger than the real shape of a rotated mesh, which is
+    /// harmless: it only has to tell whether a caster can reach a shadow map.
+    fn instance_world_bounds(&self, mesh: &MeshKey, model: Mat4) -> Option<(Vec3, Vec3)> {
+        let mesh = self.meshes.get(mesh)?;
+        let minimum = Vec3::from_array(mesh.local_min);
+        let maximum = Vec3::from_array(mesh.local_max);
+        let mut low = Vec3::INFINITY;
+        let mut high = Vec3::NEG_INFINITY;
+        for x in [minimum.x, maximum.x] {
+            for y in [minimum.y, maximum.y] {
+                for z in [minimum.z, maximum.z] {
+                    let point = model.transform_point3(Vec3::new(x, y, z));
+                    low = low.min(point);
+                    high = high.max(point);
+                }
+            }
+        }
+        Some((low, high))
+    }
+
+    /// Draws the shadow map of every cascade.
+    ///
+    /// Every cascade has a map of its own and is drawn with its own matrix, so
+    /// the shadow of the ground near the camera is sharp and the shadow of a
+    /// tree far away is coarse.
+    fn render_shadow_maps(
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        batches: &[(BatchKey, u32, u32)],
+        batches: &[Vec<(BatchKey, u32, u32)>; CASCADE_COUNT],
+        cascades: &[Cascade; CASCADE_COUNT],
     ) -> u32 {
+        // The matrices of the cascades go into one buffer, one slot each. The
+        // shadow pass picks its slot with a dynamic offset.
+        let alignment = self.shadow_cascade_alignment as usize;
+        let mut data = vec![0u8; alignment * CASCADE_COUNT];
+        for (index, cascade) in cascades.iter().enumerate() {
+            let matrix = cascade.matrix.to_cols_array_2d();
+            let bytes = bytemuck::bytes_of(&matrix);
+            data[index * alignment..index * alignment + bytes.len()].copy_from_slice(bytes);
+        }
+        queue.write_buffer(&self.shadow_cascade_buffer, 0, &data);
+
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("vela-shadow-encoder"),
         });
         let mut draw_calls = 0;
-        {
+        for index in 0..CASCADE_COUNT {
+            let last = index + 1 == CASCADE_COUNT;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-shadow-pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.shadow_view,
+                    view: &self.shadow_views[index],
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: self
-                    .timestamps
-                    .as_ref()
-                    .map(|timestamps| timestamps.shadow_writes()),
+                timestamp_writes: self.timestamps.as_ref().and_then(|timestamps| {
+                    // The measurement covers the whole shadow pass, so the clock
+                    // starts at the first cascade and stops at the last one. The
+                    // passes in between carry no time of their own.
+                    if index != 0 && !last {
+                        return None;
+                    }
+                    Some(wgpu::RenderPassTimestampWrites {
+                        query_set: timestamps.query_set(),
+                        beginning_of_pass_write_index: if index == 0 {
+                            Some(crate::timestamps::SHADOW_START)
+                        } else {
+                            None
+                        },
+                        end_of_pass_write_index: if last {
+                            Some(crate::timestamps::SHADOW_END)
+                        } else {
+                            None
+                        },
+                    })
+                }),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(
+                1,
+                &self.shadow_cascade_bind_group,
+                &[(index as u32 * self.shadow_cascade_alignment)],
+            );
             pass.set_pipeline(&self.shadow_pipeline);
-            for (key, first_instance, count) in batches {
+            for (key, first_instance, count) in &batches[index] {
                 let Some(mesh) = self.meshes.get(&key.mesh) else {
                     continue;
                 };
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.set_vertex_buffer(1, self.shadow_instance_buffer.slice(..));
+                pass.set_vertex_buffer(1, self.shadow_instance_buffers[index].slice(..));
                 pass.draw_indexed(
                     0..mesh.index_count,
                     0,
@@ -2131,8 +2411,11 @@ mod tests {
     const SHARED_GLOBALS: &[(&str, &str)] = &[
         ("view_projection", "mat4x4<f32>"),
         ("inverse_view_projection", "mat4x4<f32>"),
-        ("light_view_projection", "mat4x4<f32>"),
+        ("light_view_projection_0", "mat4x4<f32>"),
+        ("light_view_projection_1", "mat4x4<f32>"),
+        ("light_view_projection_2", "mat4x4<f32>"),
         ("camera_position", "vec4<f32>"),
+        ("camera_forward", "vec4<f32>"),
         ("light_direction", "vec4<f32>"),
         ("light_color", "vec4<f32>"),
         ("ambient_color", "vec4<f32>"),
@@ -2147,6 +2430,9 @@ mod tests {
         ("atmosphere_params", "vec4<f32>"),
         ("fog_params", "vec4<f32>"),
         ("ibl_params", "vec4<f32>"),
+        ("shadow_params", "vec4<f32>"),
+        ("cascade_params", "vec4<f32>"),
+        ("cascade_offsets", "vec4<f32>"),
     ];
 
     #[test]
@@ -2197,8 +2483,8 @@ mod tests {
 
     #[test]
     fn the_globals_of_the_renderer_have_the_size_the_shader_expects() {
-        // Three matrices of four columns and fifteen vectors of four floats.
-        let expected = 3 * 64 + 15 * 16;
+        // Five matrices of four columns and nineteen vectors of four floats.
+        let expected = 5 * 64 + 19 * 16;
         assert_eq!(std::mem::size_of::<Globals>(), expected);
     }
 }

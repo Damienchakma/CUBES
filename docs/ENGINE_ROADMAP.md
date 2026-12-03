@@ -91,14 +91,35 @@ possible.
 
 ### E4 — Physics
 
-- [ ] A fixed timestep with an accumulator and interpolation between the two states.
-- [ ] Collision shapes that are used: box, sphere, capsule.
-- [ ] Layers and masks.
-- [ ] Triggers that raise events.
-- [ ] Raycasts and shape casts as engine APIs, not editor-only helpers.
+The crate `vela-physics` exists since 2026-12-04. The old "solver" was gravity and a
+floor that was always at the same height; it is gone.
+
+- [x] A fixed timestep with an accumulator. The world runs on a sixtieth of a second
+      and the number of steps depends on the length of the frame, not on the frame
+      rate. `PhysicsWorld::advance`.
+- [x] Collision shapes that are used: box, sphere, capsule. The shapes of the scene
+      are reused, so a body and a `PhysicsComponent` always mean the same thing.
+- [x] Layers and masks. Two bodies have to accept each other in both directions.
+- [x] Triggers that raise events. `EventKind::TriggerEnter` and `TriggerExit`.
+- [x] Raycasts as engine APIs, not editor-only helpers. `PhysicsWorld::raycast`,
+      `PhysicsWorld::overlaps`.
+- [x] A broad phase in a uniform grid, so that the forest with a hundred thousand
+      meshes does not cost a hundred thousand tests.
+- [x] Impulse solver with friction, restitution and a threshold under which a
+      landing does not bounce.
+- [x] Bodies that stand still fall asleep, and a body that is hit hard enough wakes
+      them up.
+- [x] The runtime builds the world from the scene and writes the bodies back into
+      it. A scene that declares no floor gets one at the old height, so the old
+      behaviour keeps working.
+- [ ] Interpolation between the two states of the fixed timestep.
+- [ ] Shape casts, not only raycasts.
 - [ ] Joints and constraints.
 - [ ] Debug drawing of the shapes, the contacts and the velocities in the editor.
-- [ ] The terrain collision and the first-person controller keep working.
+- [ ] The editor's Play mode drives the same world as the runtime.
+- [ ] The terrain collision and the first-person controller keep working. The
+      first-person controller has its own heightmap collision and has not been
+      touched; whether it should become a body of the world is still open.
 
 ### E5 — Audio
 

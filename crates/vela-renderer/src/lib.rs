@@ -41,5 +41,9 @@ pub use scene_adapter::{
     DirectionalLight, SceneRenderContext, camera_from_entity, directional_light_from_entity,
     scene_camera, scene_directional_light,
 };
+pub use shadow::{
+    CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
+    frustum_corners,
+};
 pub use timestamps::{GpuTimestamps, TIMESTAMP_COUNT, TimestampQueries};
 pub use wind::vegetation_wind;

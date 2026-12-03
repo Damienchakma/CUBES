@@ -5,6 +5,7 @@ members = [
     "crates/vela-input",
     "crates/vela-ecs",
     "crates/vela-scene",
+    "crates/vela-physics",
     "crates/vela-platform",
     "crates/vela-renderer",
     "crates/vela-assets",
@@ -26,6 +27,7 @@ license = "MIT"
 vela-core = { path = "crates/vela-core" }
 vela-input = { path = "crates/vela-input" }
 vela-scene = { path = "crates/vela-scene" }
+vela-physics = { path = "crates/vela-physics" }
 vela-platform = { path = "crates/vela-platform" }
 vela-renderer = { path = "crates/vela-renderer" }
 vela-assets = { path = "crates/vela-assets" }

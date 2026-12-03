@@ -1,7 +1,7 @@
 # Agent handoff
 
-Current state of CUBES at the commit that follows `6f1c7a2`, with the message
-"render: verify the image based lighting on the GPU and share the records of the scene".
+Current state of CUBES at the commit that follows `4dcb5eb`, which carries the
+cascaded shadow map and the physics solver.
 This file is the short, current handoff. `HANDOFF_PROMPT.md` holds the long-form project
 description and the compatibility rules.
 
@@ -22,10 +22,13 @@ The crates keep their `vela-*` names and the project format keeps `project.vela.
 | `crates/vela-scene` | the scene graph, the components and the shared character controller |
 | `crates/vela-renderer` | the wgpu renderer, the shaders and the post processor |
 | `crates/vela-scripting` | the Lua runtime, the sandbox and the bridge to the scene |
+| `crates/vela-physics` | the rigid body solver: the narrow phase, the broad phase and the impulses |
 | `tools/forest` | the Unity importer, the heightmap tools and the pond carver |
 | `tools/sky_probe.py` | the CPU replica of the sky and of the environment maps |
 | `tools/compare_ibl.py` | the GPU maps against the replica |
 | `tools/sample_png.py`, `tools/compare_png.py` | the pixels of a capture, read as numbers |
+| `tools/shadow_check.py` | the faults of a shadow map: acne, peter-panning and seams |
+| `tools/cascade_report.py` | the arithmetic of the cascades, repeated on the scene file |
 | `tools/make_ibl_test_project.py` | the small project that proves the environment maps |
 | `projects/IBL Test` | six entities, no clouds: the test bed of the environment maps |
 | `docs/GPU_SAFETY.md` | binding rules for anything that touches the GPU |
@@ -291,24 +294,113 @@ to know *which* entities changed, or they rebuild everything.
 - The renderer writes the instance buffer only when its bytes change. The buffer was
   written twice per frame, once for the scene pass and once for the shadow pass.
 
+## The controlled GPU runs of 2026-12-04
+
+The standing authorisation of 2026-12-03 covers the runs; each one is still announced
+with what it does, how long it lasts, what it loads the GPU with, and that no setting
+is changed.
+
+| Run | What it did | Result |
+|---|---|---|
+| 9 | the forest and the small project, after the copy-on-write scene and the dirty instance upload | the image was **identical** to the run before, to the last unit of every cell of a 4×4 grid; the four environment maps kept their numbers |
+| 10, first attempt | the forest, with the new shadow map | **a validation error**: the middle cascade of the shadow pass carried a timestamp write with neither a beginning nor an end, which wgpu rejects |
+| 10 | the forest and the small project, after the fix | clean; the shadow draw calls went from 4 to 12 (three cascades); the near texel was still 0.342 m, because the split was mixed in plain metres |
+| 11 | the forest and the small project, with the split mixed in the logarithm | clean; no acne, no detached shadow and no seam; the frame time did not move |
+
+The heat and the power stayed where they should: 42.00 °C and 48.60 W before run 11,
+44.03 °C and 54.98 W after it, no driver event, no timeout, no throttling. The reports
+are in `docs/reports/`.
+
+## What was implemented in this cycle
+
+### Phase 4 — the rendering: cascaded shadow maps
+
+One shadow map over a forest of a kilometre has one texel for a metre, so the shadow
+of a tree is a blob. The view is now split into slices and every slice has its own map.
+
+- **Three cascades**, one `Depth32Float` texture with three array layers. The forest
+  draws 12 shadow draw calls instead of 4 and the shadow pass went from 0.02 ms to
+  0.09 ms of GPU time.
+- **The split is mixed in the logarithm** (`cascade_splits`). Mixing the plain metres
+  pulled the first cascade out to 150.7 m, which left the near ground with a texel of
+  0.342 m. The logarithm puts the first cascade at 19.8 m and the texel at **0.045 m**,
+  which is twenty times finer than the old map.
+- **The projection is snapped to the texel grid**, so a shadow does not crawl when the
+  camera moves.
+- **The depth of every cascade reaches the whole scene**, so a tree outside the slice
+  still casts its shadow into it.
+- **Every cascade has its own list of casters**, culled with `cascade_reaches`.
+- **The fragment picks its cascade by the depth in the view**, not by the distance to
+  the camera, and the two cascades are mixed over a band around their border.
+- **The shadow fades out with the distance** and the margin grows with the slope of the
+  surface.
+
+The measurement is numerical: `tools/shadow_check.py` looks for acne (the energy
+between neighbouring rows), for peter-panning (how far a shadow reaches past a bright
+edge) and for seams (the change per band of rows). The report is
+`docs/reports/csm-validation-2026-12-04.txt`.
+
+| | before | after |
+|---|---|---|
+| the energy between neighbouring rows of the forest | 7.519 | 7.393 |
+| the reach of a shadow past a bright edge | 14 rows | 13 rows |
+| the mean change over the picture | — | 2.03 |
+| the picture of the small project | — | 0.00, the same to the last unit |
+
+### Phase 3 — the engine: a real physics solver
+
+The audit found that the physics was gravity and a floor that was always at the same
+height, that `PhysicsComponent` was inert, and that the shapes, the layers, the masks
+and the triggers were declared and never used. All of that is fixed:
+
+- **A new crate `crates/vela-physics`.** The shapes of the scene are reused, so a body
+  and a `PhysicsComponent` always mean the same thing.
+- **A fixed timestep with an accumulator.** The world runs on a sixtieth of a second;
+  the number of steps depends on the length of the frame and not on the frame rate.
+- **The narrow phase** is exact: point against point for two spheres, point against box
+  for a sphere and an oriented box, and the separating axis test for two oriented
+  boxes. A capsule is a chain of points.
+- **The contact point matters.** It is the middle of the two places where the shapes
+  come closest, never the far corner of a large floor. The first version took the
+  corner of the ground box, which gave the solver a lever of many metres and let a
+  body sink through the floor; the test `the_contact_of_a_box_on_a_large_floor_is_under_the_box`
+  holds it down.
+- **The broad phase** is a uniform grid of eight-metre cells, so the forest with a
+  hundred thousand meshes does not cost a hundred thousand tests.
+- **The solver** uses impulses with friction and restitution, a threshold under which a
+  landing does not bounce, and a positional correction for the overlap that is left.
+- **Bodies that stand still fall asleep**, and a body that is hit hard enough wakes
+  them up.
+- **Layers and masks, triggers and events, raycasts and overlaps** are all there.
+- **The runtime builds the world from the scene** and writes the bodies back into it
+  after every step. A scene that declares no body that stands still gets a floor at
+  the old height, so the old behaviour keeps working.
+
+Eighteen tests in the crate and two in the runtime. The old floor is gone from the
+runtime: `apps/vela-runtime/src/main.rs` has `build_physics_world` and
+`update_physics` instead.
+
 ### The documents
 
 `docs/ENGINE_ROADMAP.md` and `docs/ENGINE_STATUS.md` are new. The status document holds
 the audit with file and line evidence, and it separates what is implemented from what
 is compiled, unit-tested, integration-tested, runtime-tested and visually verified.
 
-## Measured result (the IBL cycle, on the Vulkan backend)
+## Measured result (the shadow map cycle, on the Vulkan backend)
 
 Nature Forest, first person, `custom` preset, 1280×720, vsync off, 120 warm-up and 30
 measured frames:
 
-- average 5.55 ms (180.0 FPS), 1% low 5.64 ms (177.4 FPS), worst 5.65 ms (176.9 FPS)
-- CPU 5.54 ms (cull 0.26 ms, submit 0.56 ms, post 0.01 ms)
-- GPU scene pass 0.99 ms over 75 samples, GPU shadow pass 0.02 ms
-- 8 draw calls, 4 shadow draw calls, 631,880 triangles, 787 instances,
+- average 5.55 ms (180.1 FPS), 1% low 5.67 ms (176.4 FPS), worst 5.77 ms (173.5 FPS)
+- CPU 5.51 ms (cull 0.26 ms, submit 1.24 ms, post 0.01 ms)
+- GPU scene pass 0.95 ms over 75 samples, GPU shadow pass 0.09 ms
+- 8 draw calls, 12 shadow draw calls, 631,880 triangles, 787 instances,
   13 unique meshes, 8 unique textures, 25.7 MiB texture VRAM
-- the temperature went from 44.28 °C and 52.17 W to 45.25 °C and 69.26 W; no driver
+- the temperature went from 42.00 °C and 48.60 W to 44.03 °C and 54.98 W; no driver
   event, no timeout, no throttling
+
+The small project measured 0.43 ms average (2339.8 FPS), 0.55 ms 1% low, 0.59 ms
+worst, 4 draw calls, 9 shadow draw calls, 1336 triangles, 12 instances.
 
 The earlier `high`-preset reference was 180.0 FPS average, 167.4 FPS 1% low, 6.73 ms
 worst, 5.57 ms CPU and 0.74 ms GPU scene pass. **The two are not comparable:** the
@@ -358,10 +450,12 @@ running process still uses the old file; the next launch of the app uses the pat
 | `cargo check --workspace --all-targets` | clean, no warnings |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `cargo fmt --all -- --check` | clean |
-| `cargo test --workspace` | all pass: 60 in `vela-renderer`, 100 in `vela-editor`, 56 in `vela-scene`, 36 in `vela-scripting`, 19 in `vela-core`, 13 in `vela-runtime`, and the rest |
+| `cargo test --workspace` | all pass: 69 in `vela-renderer`, 100 in `vela-editor`, 56 in `vela-scene`, 36 in `vela-scripting`, 18 in `vela-physics`, 19 in `vela-core`, 15 in `vela-runtime`, and the rest |
 | naga validation of every shader | passes, including the three new passes of the environment maps |
 | `python tools/sky_probe.py --scene` | the numbers in `docs/reports/ibl-numeric-verification-2026-12-02.txt` |
 | `python tools/compare_ibl.py … --maps sky,irradiance,prefiltered,brdf` | the numbers in `docs/reports/ibl-gpu-verification-2026-12-03.txt` |
+| `python tools/shadow_check.py <after> --before <before>` | the numbers in `docs/reports/csm-validation-2026-12-04.txt` |
+| `python tools/cascade_report.py "projects/Nature Forest/scenes/main.velascene"` | the split and the texels of the cascades |
 
 ## Known problems
 
@@ -379,37 +473,40 @@ running process still uses the old file; the next launch of the app uses the pat
    frustum test itself is 225 µs for 113,700 candidates; the way around it is a
    spatial index, which the runtime has and the editor does not.
 5. The shadow pass draws the whole visible set again every frame, with no frustum of
-   the light and no alpha cutout, so a foliage card writes a solid depth.
+   the light and no alpha cutout, so a foliage card writes a solid depth. The shadow
+   pass now draws the set **three times**, once for every cascade.
 6. The scene is still a 128 MB JSON document. The copy-on-write of the records made the
    undo cheap, but the parse, the load and the file size are unchanged.
-7. `PhysicsComponent` still describes a world that does not exist, and there is still
-   no audio subsystem at all.
+7. The physics solver has no joints, no shape casts, no interpolation between the two
+   states of the fixed timestep and no debug drawing. The editor's Play mode does not
+   drive it yet: it uses the first-person character controller, which has its own
+   heightmap collision.
+8. There is still no audio subsystem at all.
 
 ## The last commit
 
-The commit that carries this handoff, the one after `6f1c7a2`, with the message
-"render: verify the image based lighting on the GPU and share the records of the scene".
+The commit that carries this handoff, the one after `4dcb5eb`, with the message
+"render: give the sun three shadow maps and the engine a real physics solver".
 It carries every file of the list below:
 
 ```
-crates/vela-renderer/src/ibl.rs                     (the buffer-size fix, the read-back, the half-float fix)
-crates/vela-renderer/src/renderer.rs                 (the read-back doors, the dirty instance upload)
-crates/vela-renderer/src/shaders/cube.wgsl           (the unit direction)
+crates/vela-renderer/src/shadow.rs                    (the cascades, the split, the projection)
+crates/vela-renderer/src/renderer.rs                  (three shadow maps, the cascade matrices)
+crates/vela-renderer/src/shaders/globals.wgsl         (the matrices and the numbers of the cascades)
+crates/vela-renderer/src/shaders/scene.wgsl           (the choice of the cascade, the bias, the fade)
+crates/vela-renderer/src/shaders/shadow.wgsl          (the matrix of the cascade)
+crates/vela-renderer/src/timestamps.rs                (the clock of the shadow pass)
 crates/vela-renderer/src/lib.rs
-apps/vela-runtime/src/main.rs                        (the --dump-ibl flag)
-crates/vela-scene/src/scene.rs                       (the shared records, the changed entities)
-crates/vela-scene/src/lib.rs
-crates/vela-scene/Cargo.toml                         (the rc feature of serde)
-apps/vela-editor/src/app.rs                          (the cull cache, the lookups)
-apps/vela-editor/src/state.rs                        (the epoch of the scene)
-apps/vela-editor/src/hierarchy.rs                    (the descendants of a node)
-tools/sky_probe.py                                   (the unit direction)
-tools/compare_ibl.py, tools/compare_png.py           (new)
-tools/diagnose_ibl.py, tools/sample_png.py           (new)
-tools/make_ibl_test_project.py                       (new)
-projects/IBL Test/                                   (new)
-docs/RENDERING_STATUS.md                             (the verified image based lighting)
-docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md        (the cost of a frame)
+crates/vela-physics/                                  (new: the solver, 18 tests)
+crates/vela-physics/Cargo.toml
+Cargo.toml                                            (the crate in the workspace)
+apps/vela-runtime/src/main.rs                         (the world, the step, the write-back)
+apps/vela-runtime/Cargo.toml
+tools/shadow_check.py                                 (new: acne, peter-panning, seams)
+tools/cascade_report.py                               (new: the arithmetic of the cascades)
+docs/reports/csm-validation-2026-12-04.txt            (new)
+docs/RENDERING_STATUS.md, docs/RENDERING_ROADMAP.md
+docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md
 docs/AGENT_HANDOFF.md
 ```
 
@@ -419,17 +516,17 @@ docs/AGENT_HANDOFF.md
    run is short and fixed: the small `projects/IBL Test` project with the forest
    environment, `--benchmark --benchmark-frames 30 --animation-time 2.0 --screenshot
    <path> --dump-ibl <path>`, with a read-only `nvidia-smi` before and after and no
-   capture from outside the process. It has to show that the new copy-on-write scene
-   and the dirty instance upload did not change the image.
+   capture from outside the process.
 2. **Fix the editor crash** (`0xc0000409`) before the editor is allowed to touch the
    display again. The crash dumps are in `C:\Users\damie\AppData\Local\CrashDumps`.
-3. Phase 4 of the rendering roadmap: cascaded shadow maps, GTAO, SSR, probe-based GI,
-   leaf translucency, TAA. Every one of them needs its own authorised GPU run.
+3. Phase 4 of the rendering roadmap: GTAO, SSR, probe-based GI, leaf translucency and
+   TAA. Every one of them needs its own authorised GPU run.
 4. Phase 6 of the rendering roadmap: the ray-tracing path behind an explicit opt-in,
    with acceleration structures and a raster fallback. The path stays off on this
    device.
 5. The engine: the spatial index for the editor's cull test (E10), then the resource
-   system (E3), the scene architecture (E2) and the physics solver (E4).
+   system (E3), the scene architecture (E2), the rest of the physics (E4: the joints,
+   the debug drawing, the editor's Play mode) and the audio (E5).
 6. The editor: a 2D/3D/Script workspace switch, an asset browser with thumbnails, a
    timeline with real lanes, and breakpoints in the script debugger. See
    `docs/EDITOR_STATUS.md`.

@@ -1,0 +1,108 @@
+Validation of the copy-on-write scene and the dirty instance upload — 2026-12-04
+=================================================================================
+
+The milestone `4dcb5eb` changed two things that touch every frame:
+
+* the records of the scene are held behind a shared pointer and are copied only when
+  they are written to,
+* the renderer writes the instance buffer only when its bytes change.
+
+Both change the way the engine holds the scene, so the image had to be compared with
+the one of the run before them.
+
+The run
+
+    target\release\vela-runtime.exe "projects\Nature Forest" \
+        --benchmark --benchmark-frames 30 --animation-time 2.0 \
+        --screenshot docs\reports\ibl-sixth-run-2026-12-04.png
+
+    target\release\vela-runtime.exe "projects\IBL Test" \
+        --benchmark --benchmark-frames 30 --animation-time 2.0 \
+        --screenshot docs\reports\ibl-test-project-2026-12-04.png \
+        --dump-ibl docs\reports\ibl-test-maps-2026-12-04.bin
+
+No driver, registry, power, clock, fan, TDR or operating-system scheduling setting was
+changed. The only monitoring was a read-only `nvidia-smi` before and after.
+
+
+1. The image is the same
+------------------------
+
+`tools/compare_png.py` compares the capture of this run with the capture of the run
+before the milestone (`ibl-fifth-run-2026-12-03.png`). The grid is 4 x 4 over the
+1280 x 720 image and the number is the mean of the absolute change of the three
+channels, in sRGB units.
+
+  cell 0,0 (   0,   0)  ( 220.2, 222.4, 218.9) -> ( 220.2, 222.4, 218.9)  change    0.0
+  cell 1,0 ( 320,   0)  ( 203.8, 221.3, 232.1) -> ( 203.8, 221.3, 232.1)  change    0.0
+  cell 2,0 ( 640,   0)  ( 168.0, 200.6, 219.5) -> ( 168.0, 200.6, 219.5)  change    0.0
+  cell 3,0 ( 960,   0)  ( 135.1, 150.7, 144.0) -> ( 135.1, 150.7, 144.0)  change    0.0
+  cell 0,1 (   0, 180)  ( 168.7, 170.1, 153.3) -> ( 168.7, 170.1, 153.3)  change    0.0
+  cell 1,1 ( 320, 180)  ( 201.5, 208.7, 204.7) -> ( 201.5, 208.7, 204.7)  change    0.0
+  cell 2,1 ( 640, 180)  ( 186.9, 201.0, 201.1) -> ( 186.9, 201.0, 201.1)  change    0.0
+  cell 3,1 ( 960, 180)  ( 153.5, 160.0, 145.7) -> ( 153.5, 160.0, 145.7)  change    0.0
+  cell 0,2 (   0, 360)  ( 153.8, 165.4, 137.2) -> ( 153.8, 165.4, 137.2)  change    0.0
+  cell 1,2 ( 320, 360)  ( 147.4, 159.9, 134.7) -> ( 147.4, 159.9, 134.7)  change    0.0
+  cell 2,2 ( 640, 360)  ( 138.3, 154.3, 127.2) -> ( 138.3, 154.3, 127.2)  change    0.0
+  cell 3,2 ( 960, 360)  ( 166.3, 170.3, 137.7) -> ( 166.3, 170.3, 137.7)  change    0.0
+  cell 0,3 (   0, 540)  ( 170.0, 168.3, 142.8) -> ( 170.0, 168.3, 142.8)  change    0.0
+  cell 1,3 ( 320, 540)  ( 148.3, 142.9, 122.4) -> ( 148.3, 142.9, 122.4)  change    0.0
+  cell 2,3 ( 640, 540)  ( 151.8, 140.7, 119.5) -> ( 151.8, 140.7, 119.5)  change    0.0
+  cell 3,3 ( 960, 540)  ( 182.1, 176.8, 138.9) -> ( 182.1, 176.8, 138.9)  change    0.0
+
+  mean change over the image: 0.00
+
+**The image is the same to the last unit.** The copy-on-write scene and the dirty
+instance upload are invisible in the result, which is what they have to be.
+
+
+2. The environment maps are still the same
+-------------------------------------------
+
+`tools/compare_ibl.py` compares the maps that were read back from the GPU with the CPU
+replica (`tools/sky_probe.py`). The cloud coverage is zero for the comparison, because
+the noise of the clouds is f32 on the GPU and f64 in the replica.
+
+  sky cube      worst 0.11 %   mean 0.03 - 0.04 %   over the six faces
+  irradiance    worst 0.29 %   mean 0.05 - 0.07 %
+  prefiltered   worst 0.61 %   over the five mip levels
+  BRDF LUT      worst 0.84 %   mean 0.03 %
+
+These are the same numbers as the run of 2026-12-03, to the last digit.
+
+
+3. The frame time
+-----------------
+
+Nature Forest, first person, `custom` preset, 1280x720, vsync off, 120 warm-up and 30
+measured frames:
+
+  average          5.56 ms (179.8 FPS)
+  1% low           5.92 ms (169.1 FPS)
+  worst frame      6.16 ms (162.4 FPS)
+  cpu per frame    5.54 ms (cull 0.47 ms, scene submit 0.80 ms, post 0.01 ms)
+  gpu scene pass   0.91 ms (1100.4 FPS, 75 samples)
+  gpu shadow pass  0.02 ms
+  draw calls       8      shadow draw calls 4
+  triangles        631,880      instances 787
+  unique meshes    13     unique textures 8     texture vram 25.7 MiB
+
+The run of 2026-12-03 measured 5.55 ms average, 5.64 ms 1% low, 5.65 ms worst and
+0.99 ms for the scene pass. The two are the same within the noise of thirty frames.
+The cull went from 0.26 ms to 0.47 ms and the submit from 0.56 ms to 0.80 ms: both are
+the hash of the instance bytes that the dirty tracking computes, and both are paid for
+by a frame that is still inside its budget.
+
+The small project measured 0.55 ms average (1809.6 FPS), 1.06 ms 1% low, 1.08 ms
+worst, 4 draw calls, 3 shadow draw calls, 1336 triangles, 12 instances.
+
+
+4. The state of the device
+---------------------------
+
+  before the run   44.09 °C, 51.53 W, P0, 1890 MHz
+  after the run    44.09 °C, 51.76 W, P0, 1890 MHz
+
+No rise of the temperature, no rise of the power, no driver event, no timeout, no
+throttling and no change of any setting. The whole run took about 35 seconds of
+rendering.

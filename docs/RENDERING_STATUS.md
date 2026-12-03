@@ -7,6 +7,8 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | Cross-platform wgpu 30 renderer, Vulkan/D3D12/GL/Metal policies | Verified | editor + runtime on Vulkan; capability probe |
 | Deferred-free forward scene pass, instanced meshes | Verified | forest runtime 180 FPS at the 180 FPS target, 8 draw calls |
 | Shadow map (single directional light) | Verified | runtime draw-call logs, 4 shadow draw calls, 0.05 ms GPU shadow pass |
+| Cascaded shadow map: three maps, split along the view, texel snapping, distance fade | Implemented, unit-tested, GPU-verified | `crates/vela-renderer/src/shadow.rs` (3 cascades, `cascade_splits`, `cascade_projection`, `cascade_reaches`); the forest runs 12 shadow draw calls and 0.09 ms of GPU shadow time; the near texel went from 1.0 m to 0.045 m; the report `reports/csm-validation-2026-12-04.txt` shows no acne (the energy between neighbouring rows did not rise: 7.393 against 7.519), no peter-panning (the reach of a shadow past a bright edge did not grow) and no seam (the change per band of rows is smooth) |
+| The split of the cascades is mixed in the logarithm | Implemented, unit-tested | `cascade_splits` in `crates/vela-renderer/src/shadow.rs`; mixing the plain metres pulled the first cascade out to 150.7 m, the logarithm puts it at 19.8 m; `tools/cascade_report.py` repeats the arithmetic on the scene file |
 | Splatmap terrain blending (4 Unity layers) | Tested | screenshot `nature-forest-fidelity.png` |
 | Alpha-cutout foliage, double-sided pipeline | Verified | eight-tree diagnostic |
 | Mipmaps, sRGB vs linear data textures | Implemented | renderer.rs |
@@ -40,7 +42,7 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | The ground below the horizon is not blown out to white | Tested, GPU-verified | the ground is an albedo and is no longer scaled with the strength of the atmosphere; `tools/sky_probe.py`: linear `(0.085, 0.060, 0.057)`, sRGB `(103, 82, 79)` against `(249, 244, 244)` before the fix; the capture of the test project has no pure white and no pure black |
 | The lower half of the environment no longer contaminates the irradiance | Tested | the side irradiance is `(0.206, 0.294, 0.372)` against `(0.277, 0.388, 0.523)` upwards; before the fix the side was five times the top |
 | The uniforms of the renderer cannot drift between the shader and the code | Implemented | `shaders/globals.wgsl` is shared by every pass; a test compares its fields with the Rust struct |
-| Cascaded shadow maps, SSAO/GTAO, SSR, volumetric fog, DOF, TAA | Not implemented | — |
+| Cascaded shadow maps, SSAO/GTAO, SSR, volumetric fog, DOF, TAA | Cascaded shadow maps **done**; the rest not implemented | the report `reports/csm-validation-2026-12-04.txt`; GTAO, SSR, probe GI, volumetric fog, DOF and TAA are still to do |
 | Anisotropic filtering, texture streaming | Not implemented | — |
 | Wind zones, a wind tree, collision of the branches | Not implemented | the wind is one global direction with one strength |
 | The graphics device is watched: a lost device stops the editor and the runtime | Implemented | `GpuContext::is_device_lost`; the callback is registered in `backend.rs`; the editor shows it in the status bar |

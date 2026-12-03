@@ -3807,6 +3807,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vela-physics"
+version = "0.1.0-dev"
+dependencies = [
+ "glam",
+ "vela-scene",
+]
+
+[[package]]
 name = "vela-platform"
 version = "0.1.0-dev"
 dependencies = [
@@ -3846,6 +3854,7 @@ dependencies = [
  "pollster",
  "vela-core",
  "vela-input",
+ "vela-physics",
  "vela-renderer",
  "vela-scene",
  "vela-scripting",

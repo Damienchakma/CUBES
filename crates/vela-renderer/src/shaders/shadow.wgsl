@@ -14,6 +14,16 @@ struct VertexInput {
     @location(13) wind_height: f32,
 };
 
+/// The matrix of the cascade that is being drawn.
+///
+/// Every cascade has a map of its own, so the shadow pass reads the matrix of
+/// the cascade from its own slot of the buffer.
+struct Cascade {
+    light_view_projection: mat4x4<f32>,
+};
+
+@group(1) @binding(0) var<uniform> cascade: Cascade;
+
 @vertex
 fn vertex_main(input: VertexInput) -> @builtin(position) vec4<f32> {
     let model = mat4x4<f32>(
@@ -32,5 +42,5 @@ fn vertex_main(input: VertexInput) -> @builtin(position) vec4<f32> {
         input.wind,
         globals.time_seconds.x,
     );
-    return globals.light_view_projection * vec4<f32>(world_position, 1.0);
+    return cascade.light_view_projection * vec4<f32>(world_position, 1.0);
 }

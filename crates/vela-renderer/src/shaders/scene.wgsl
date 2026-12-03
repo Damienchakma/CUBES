@@ -39,8 +39,10 @@ struct VertexOutput {
 @group(1) @binding(7) var layer1_texture: texture_2d<f32>;
 @group(1) @binding(8) var layer2_texture: texture_2d<f32>;
 @group(1) @binding(9) var layer3_texture: texture_2d<f32>;
-@group(2) @binding(0) var shadow_map: texture_depth_2d;
-@group(2) @binding(1) var shadow_sampler: sampler_comparison;
+@group(2) @binding(0) var shadow_map_0: texture_depth_2d;
+@group(2) @binding(1) var shadow_map_1: texture_depth_2d;
+@group(2) @binding(2) var shadow_map_2: texture_depth_2d;
+@group(2) @binding(3) var shadow_sampler: sampler_comparison;
 // The environment maps of the image based lighting.
 @group(3) @binding(0) var irradiance_cube: texture_cube<f32>;
 @group(3) @binding(1) var prefiltered_cube: texture_cube<f32>;
@@ -91,12 +93,31 @@ fn geometry_schlick(normal_dot_view: f32, roughness: f32) -> f32 {
     return normal_dot_view / max(normal_dot_view * (1.0 - k) + k, 0.0001);
 }
 
-fn shadow_visibility(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
-    if (globals.render_params.y < 0.5) {
-        return 1.0;
-    }
-    let biased_position = world_position + normal * 0.025;
-    let light_clip = globals.light_view_projection * vec4<f32>(biased_position, 1.0);
+/// The visibility of one cascade at one point of the screen.
+///
+/// The five taps are the corners and the middle of a square that is one texel
+/// wide. The comparison sampler takes the average of them, so the shadow has a
+/// soft edge.
+///
+/// `depth_range` is how deep the map of the cascade reaches and `texel_size` is
+/// the size of one texel of it in world metres. Both grow towards the far
+/// cascade, so the margin of the shadow grows with them.
+fn cascade_visibility(
+    map: texture_depth_2d,
+    matrix: mat4x4<f32>,
+    world_position: vec3<f32>,
+    normal: vec3<f32>,
+    depth_range: f32,
+    texel_size: f32,
+) -> f32 {
+    // The shadow of a surface that is nearly parallel to the light needs a
+    // bigger margin, because the depth of the map changes quickly over one
+    // texel. A surface that faces the light does not shadow itself at all.
+    let towards_light = normalize(-globals.light_direction.xyz);
+    let cosine = max(abs(dot(normal, towards_light)), 0.15);
+    let slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
+    let biased_position = world_position + normal * (texel_size * min(slope, 8.0));
+    let light_clip = matrix * vec4<f32>(biased_position, 1.0);
     if (light_clip.w <= 0.0) {
         return 1.0;
     }
@@ -109,34 +130,137 @@ fn shadow_visibility(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
     }
 
     let uv = light_ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
-    let reference_depth = light_ndc.z - globals.render_params.w;
+    // The bias is a margin in world metres, but the depth of the map is a
+    // fraction, so it has to be turned into one.
+    let bias = clamp(
+        globals.render_params.w / max(depth_range * 0.5, 0.001),
+        0.00001,
+        0.05,
+    );
+    let reference_depth = light_ndc.z - bias;
     let texel = globals.render_params.z;
-    var visibility = textureSampleCompareLevel(shadow_map, shadow_sampler, uv, reference_depth);
+    var visibility = textureSampleCompareLevel(map, shadow_sampler, uv, reference_depth);
     visibility = visibility + textureSampleCompareLevel(
-        shadow_map,
+        map,
         shadow_sampler,
         uv + vec2<f32>(-texel, -texel),
         reference_depth,
     );
     visibility = visibility + textureSampleCompareLevel(
-        shadow_map,
+        map,
         shadow_sampler,
         uv + vec2<f32>(texel, texel),
         reference_depth,
     );
     visibility = visibility + textureSampleCompareLevel(
-        shadow_map,
+        map,
         shadow_sampler,
         uv + vec2<f32>(-texel, texel),
         reference_depth,
     );
     visibility = visibility + textureSampleCompareLevel(
-        shadow_map,
+        map,
         shadow_sampler,
         uv + vec2<f32>(texel, -texel),
         reference_depth,
     );
     return visibility / 5.0;
+}
+
+/// The visibility of the shadow of the sun.
+///
+/// The scene is split into cascades along the view and every cascade has its own
+/// shadow map. The fragment picks the cascade it belongs to by its depth in the
+/// view. Near the edge of a cascade the two are mixed, so that there is no
+/// hard line where one map ends and the other begins.
+fn shadow_visibility(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if (globals.render_params.y < 0.5) {
+        return 1.0;
+    }
+    // The cascades are split along the view, so the depth of the fragment in the
+    // view decides the cascade and not the distance to the camera.
+    let depth = dot(world_position - globals.camera_position.xyz, globals.camera_forward.xyz);
+    let first_end = globals.shadow_params.x;
+    let second_end = globals.shadow_params.y;
+    // The width of the band where two cascades are mixed.
+    let blend = max((second_end - first_end) * 0.1, 0.05);
+
+    var visibility = 1.0;
+    if (depth < first_end - blend) {
+        visibility = cascade_visibility(
+            shadow_map_0,
+            globals.light_view_projection_0,
+            world_position,
+            normal,
+            globals.cascade_params.x,
+            globals.cascade_offsets.x,
+        );
+    } else if (depth < first_end + blend) {
+        let near = cascade_visibility(
+            shadow_map_0,
+            globals.light_view_projection_0,
+            world_position,
+            normal,
+            globals.cascade_params.x,
+            globals.cascade_offsets.x,
+        );
+        let far = cascade_visibility(
+            shadow_map_1,
+            globals.light_view_projection_1,
+            world_position,
+            normal,
+            globals.cascade_params.y,
+            globals.cascade_offsets.y,
+        );
+        let weight = smoothstep(first_end - blend, first_end + blend, depth);
+        visibility = mix(near, far, weight);
+    } else if (depth < second_end - blend) {
+        visibility = cascade_visibility(
+            shadow_map_1,
+            globals.light_view_projection_1,
+            world_position,
+            normal,
+            globals.cascade_params.y,
+            globals.cascade_offsets.y,
+        );
+    } else if (depth < second_end + blend) {
+        let near = cascade_visibility(
+            shadow_map_1,
+            globals.light_view_projection_1,
+            world_position,
+            normal,
+            globals.cascade_params.y,
+            globals.cascade_offsets.y,
+        );
+        let far = cascade_visibility(
+            shadow_map_2,
+            globals.light_view_projection_2,
+            world_position,
+            normal,
+            globals.cascade_params.z,
+            globals.cascade_offsets.z,
+        );
+        let weight = smoothstep(second_end - blend, second_end + blend, depth);
+        visibility = mix(near, far, weight);
+    } else {
+        visibility = cascade_visibility(
+            shadow_map_2,
+            globals.light_view_projection_2,
+            world_position,
+            normal,
+            globals.cascade_params.z,
+            globals.cascade_offsets.z,
+        );
+    }
+
+    // The shadows stop at the distance where they are still worth drawing. They
+    // fade away over the last fifth of it, so there is no line where they end.
+    let shadow_far = globals.shadow_params.w;
+    if (shadow_far > 0.0) {
+        let fade = 1.0 - smoothstep(shadow_far * 0.8, shadow_far, depth);
+        visibility = mix(1.0, visibility, fade);
+    }
+    return visibility;
 }
 
 fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {

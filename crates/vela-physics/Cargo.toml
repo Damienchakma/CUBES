@@ -1,0 +1,10 @@
+[package]
+name = "vela-physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+vela-scene.workspace = true

@@ -54,6 +54,9 @@ baseline this document is measured against.
 
 ### 0.4 Physics
 
+> **This section is the audit of 2026-12-03 and is kept as it was.** The physics was
+> written after it; see §2 for what changed.
+
 | Area | Status | Evidence |
 |---|---|---|
 | Component | Implemented, inert | `vela-scene/src/components.rs:337-377`; `mass` is never read, `is_trigger` is never simulated |
@@ -180,6 +183,8 @@ asset loading, no physics thread. The frame pacing sleeps on the main thread
 | **The cull cache is only rebuilt for the entities that changed** | Implemented, unit-tested | `apps/vela-editor/src/app.rs` — `CullCache` holds the bounds in a list with a table that says where the bounds of an entity are, so one changed entity costs one lookup; a child moves with its parent, so the index of the hierarchy gives everything below a changed entity |
 | **The camera and the light of the scene are not looked for every frame** | Implemented, unit-tested | the walk of 113,703 entities took 923 µs; it only happens again when an entity that has a camera or a light was written to |
 | **The renderer only writes the instance buffer when its bytes change** | Implemented, unit-tested | `UploadState` and `hash_bytes` in `crates/vela-renderer/src/renderer.rs`; the buffer was written twice per frame, once for the scene pass and once for the shadow pass |
+| **The physics is a real solver** | Implemented, unit-tested | `crates/vela-physics` — a fixed timestep with an accumulator, box, sphere and capsule shapes, layers and masks, triggers with events, raycasts, a broad phase in a uniform grid, an impulse solver with friction and restitution, and sleeping bodies; 18 tests |
+| **The runtime runs the solver and writes the bodies back into the scene** | Implemented, unit-tested | `apps/vela-runtime/src/main.rs` — `build_physics_world` and `update_physics`; the old floor at `y = -1` is only used when the scene declares no body that stands still |
 
 ## 3. What is still missing
 
@@ -188,8 +193,11 @@ The five deficiencies of §1 stand, with one part of each addressed:
 1. **No scene or resource runtime architecture.** The 128 MB JSON, the missing
    prefabs and the missing resource cache are untouched. The hierarchy index is a
    step towards it, not the architecture itself.
-2. **No real physics.** Untouched. The `PhysicsComponent` still describes a
-   world that does not exist.
+2. **No real physics.** Addressed. The crate `vela-physics` simulates the bodies
+   that carry a physics component, and the runtime drives it. What is still
+   missing: the joints, the shape casts, the interpolation between the two states
+   of the fixed timestep, the debug drawing and the editor's Play mode using the
+   same world as the runtime.
 3. **The scripting API exists and the sandbox holds.** What is missing is the
    rest of the surface: timers, signals, entity and component handles that can
    be passed around, resource access and physics queries.

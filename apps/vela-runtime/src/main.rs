@@ -12,6 +12,7 @@ use vela_core::{EntityId, Project, RenderSettings};
 use vela_input::{
     ActionKind, GamepadAxis, GamepadButton, InputMap, InputState, KeyboardKey, MouseButton,
 };
+use vela_physics::{Body, BodyId, EventKind, PhysicsWorld, Shape};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, PostProcessor,
     PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
@@ -19,9 +20,9 @@ use vela_renderer::{
     vegetation_wind, write_rgba_png,
 };
 use vela_scene::{
-    BodyType, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, ColliderShape,
-    Component, ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene,
-    WaterVolumeComponent, advance_animation, eye_position, step_character,
+    BodyType, CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
+    ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene, WaterVolumeComponent,
+    advance_animation, eye_position, step_character,
 };
 use vela_scripting::{SceneScripts, ScriptEvent};
 use winit::application::ApplicationHandler;
@@ -225,8 +226,11 @@ struct RuntimeSession {
     active_light: Option<EntityId>,
     /// Mesh assets are loaded once; the scene is static during a runtime session.
     mesh_assets_loaded: bool,
-    /// Cached dynamic physics bodies and camera clear colour (scene is static in runtime).
-    physics_bodies: Vec<(EntityId, f32, f32, f32)>,
+    /// The physics world of the session. It holds the bodies of the entities
+    /// that carry a physics component.
+    physics: PhysicsWorld,
+    /// The entities of the physics world and the number of their body.
+    physics_entities: Vec<(EntityId, BodyId)>,
     post: PostProcessor,
     post_target: Option<PostTarget>,
     cursor_grabbed: bool,
@@ -236,7 +240,6 @@ struct RuntimeSession {
     device_lost_reason: Option<String>,
     /// The time since the game started, in seconds. The scripts see it.
     elapsed: f32,
-    velocities: HashMap<EntityId, Vec3>,
     last_frame: Instant,
     /// The start of the previous frame, used to measure the frame period.
     last_frame_start: Instant,
@@ -463,14 +466,14 @@ impl RuntimeSession {
             active_camera: None,
             active_light: None,
             mesh_assets_loaded: false,
-            physics_bodies: Vec::new(),
+            physics: PhysicsWorld::default(),
+            physics_entities: Vec::new(),
             post,
             post_target: None,
             cursor_grabbed: false,
             device_lost: false,
             device_lost_reason: None,
             elapsed: 0.0,
-            velocities: HashMap::new(),
             last_frame: Instant::now(),
             last_frame_start: Instant::now(),
             frame_interval,
@@ -539,25 +542,7 @@ impl RuntimeSession {
                 )
             })
             .map(|entity| entity.id);
-        for entity in session.scene.entities.values() {
-            let Some(Component::Physics(physics)) = entity.components.get(&ComponentKind::Physics)
-            else {
-                continue;
-            };
-            if physics.body_type != BodyType::Dynamic {
-                continue;
-            }
-            let half_height = match physics.collider {
-                ColliderShape::Box { half_extents } => half_extents[1],
-                ColliderShape::Sphere { radius } | ColliderShape::Capsule { radius, .. } => radius,
-            };
-            session.physics_bodies.push((
-                entity.id,
-                half_height,
-                physics.restitution,
-                physics.friction.min(1.0),
-            ));
-        }
+        session.physics = build_physics_world(&session.scene, &mut session.physics_entities);
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
         }
@@ -1296,32 +1281,66 @@ impl RuntimeSession {
         self.update_first_person_camera(delta);
         self.update_animations(delta);
         self.update_scripts(delta);
-
-        let floor = -1.0;
-        for (id, half_height, restitution, friction) in self.physics_bodies.clone() {
-            let velocity = self.velocities.entry(id).or_default();
-            velocity.y -= 9.81 * delta;
-            let velocity = *velocity;
-            if let Ok(Component::Transform(transform)) =
-                self.scene.component_mut(id, ComponentKind::Transform)
-            {
-                transform.translation += velocity * delta;
-                let minimum = floor + half_height;
-                if transform.translation.y < minimum {
-                    transform.translation.y = minimum;
-                    let mut bounced = velocity;
-                    bounced.y = if velocity.y.abs() > 0.2 {
-                        -velocity.y * restitution
-                    } else {
-                        0.0
-                    };
-                    bounced.x *= 1.0 - friction;
-                    bounced.z *= 1.0 - friction;
-                    self.velocities.insert(id, bounced);
-                }
-            }
-        }
+        self.update_physics(delta);
         self.input.advance_frame();
+    }
+
+    /// Moves the bodies of the physics world and writes them back into the scene.
+    ///
+    /// The world runs on its own fixed timestep, so the result does not depend
+    /// on how fast the frames come.
+    fn update_physics(&mut self, delta: f32) {
+        if self.physics_entities.is_empty() {
+            return;
+        }
+        self.physics.advance(delta);
+        for (entity, body_id) in self.physics_entities.clone() {
+            let Some(body) = self.physics.body(body_id) else {
+                continue;
+            };
+            if body.body_type == BodyType::Static {
+                continue;
+            }
+            let position = body.position;
+            let rotation = body.rotation;
+            let Ok(Component::Transform(transform)) =
+                self.scene.component_mut(entity, ComponentKind::Transform)
+            else {
+                continue;
+            };
+            transform.translation = position;
+            transform.rotation = rotation;
+            // The cached render data has to follow the body, or the object would
+            // move on screen but leave the culling bounds where they were.
+            let slot = entity.raw() as usize;
+            let Some(cached) = self.instance_cache.get_mut(slot).and_then(|c| c.as_mut()) else {
+                continue;
+            };
+            let Ok(world) = self.scene.world_transform(entity) else {
+                continue;
+            };
+            cached.model = world;
+            cached.center = world.transform_point3(cached.local_center);
+        }
+        self.report_physics_events();
+    }
+
+    /// Writes what happened in the physics world to the log of the engine.
+    fn report_physics_events(&mut self) {
+        for event in self.physics.take_events() {
+            let kind = match event.kind {
+                EventKind::TriggerEnter => "entered a trigger",
+                EventKind::TriggerExit => "left a trigger",
+                EventKind::ContactBegin => "touched",
+                EventKind::ContactEnd => "stopped touching",
+            };
+            log::info!(
+                "the bodies {} and {} {kind} at {:?}",
+                event.first,
+                event.second,
+                event.point
+            );
+        }
     }
 
     /// Advances the keyframe animations and moves the entities they drive.
@@ -1879,6 +1898,58 @@ fn has_first_person_camera(scene: &Scene) -> bool {
     })
 }
 
+/// The height of the floor that a scene gets when it declares no floor of its
+/// own, in metres.
+const DEFAULT_FLOOR_Y: f32 = -1.0;
+
+/// Builds the physics world of a scene.
+///
+/// Every entity that carries a physics component becomes a body. The entities
+/// that move are written back into the scene after every step.
+///
+/// A scene that declares no body that stands still gets a floor at
+/// `DEFAULT_FLOOR_Y`, so that the old behaviour of the runtime — things fell
+/// down and landed on a floor — keeps working.
+fn build_physics_world(scene: &Scene, entities: &mut Vec<(EntityId, BodyId)>) -> PhysicsWorld {
+    let mut world = PhysicsWorld::default();
+    let mut has_static = false;
+    for entity in scene.entities.values() {
+        let Some(Component::Physics(physics)) = entity.components.get(&ComponentKind::Physics)
+        else {
+            continue;
+        };
+        let mut body = Body::new(0, Shape::from_collider(&physics.collider));
+        body.body_type = physics.body_type;
+        body.mass = physics.mass.max(0.0);
+        body.friction = physics.friction.clamp(0.0, 1.0);
+        body.restitution = physics.restitution.clamp(0.0, 1.0);
+        body.is_trigger = physics.is_trigger;
+        if let Some(Component::Transform(transform)) =
+            entity.components.get(&ComponentKind::Transform)
+        {
+            body.position = transform.translation;
+            body.rotation = transform.rotation;
+        }
+        if physics.body_type == BodyType::Static {
+            has_static = true;
+        }
+        let id = world.add(body);
+        entities.push((entity.id, id));
+    }
+    if !has_static {
+        let mut floor = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::new(500.0, 0.5, 500.0),
+            },
+        );
+        floor.body_type = BodyType::Static;
+        floor.position = Vec3::new(0.0, DEFAULT_FLOOR_Y - 0.5, 0.0);
+        world.add(floor);
+    }
+    world
+}
+
 /// Writes what the scripts did to the log of the engine.
 fn report_script_events(events: Vec<ScriptEvent>) {
     for event in events {
@@ -2131,6 +2202,80 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
 mod tests {
     use super::*;
     use vela_input::{AxisBinding, Binding, ButtonBinding};
+    use vela_scene::{ColliderShape, PhysicsComponent};
+
+    #[test]
+    fn the_physics_world_gets_a_body_for_every_physics_entity() {
+        let mut scene = Scene::default();
+        let dynamic = scene.create_entity("Ball");
+        scene
+            .add_component(
+                dynamic,
+                Component::Transform(vela_scene::Transform {
+                    translation: Vec3::new(0.0, 3.0, 0.0),
+                    rotation: glam::Quat::IDENTITY,
+                    scale: Vec3::ONE,
+                }),
+            )
+            .expect("the transform");
+        scene
+            .add_component(dynamic, Component::Physics(PhysicsComponent::default()))
+            .expect("the physics");
+        let resting = scene.create_entity("Crate");
+        {
+            let physics = PhysicsComponent {
+                body_type: BodyType::Static,
+                collider: ColliderShape::Box {
+                    half_extents: [2.0, 0.5, 2.0],
+                },
+                ..PhysicsComponent::default()
+            };
+            scene
+                .add_component(resting, Component::Physics(physics))
+                .expect("the physics");
+        }
+        scene
+            .add_component(
+                resting,
+                Component::Transform(vela_scene::Transform {
+                    translation: Vec3::new(0.0, -0.5, 0.0),
+                    rotation: glam::Quat::IDENTITY,
+                    scale: Vec3::ONE,
+                }),
+            )
+            .expect("the transform");
+
+        let mut entities = Vec::new();
+        let world = build_physics_world(&scene, &mut entities);
+        assert_eq!(entities.len(), 2, "one body per physics entity");
+        // The scene declares a body that stands still, so it gets no extra floor.
+        assert_eq!(world.len(), 2, "the world has two bodies");
+        let body = world.body(entities[0].1).expect("the body is in the world");
+        assert_eq!(body.position, Vec3::new(0.0, 3.0, 0.0));
+        assert_eq!(body.body_type, BodyType::Dynamic);
+    }
+
+    #[test]
+    fn a_scene_without_a_floor_gets_one() {
+        let mut scene = Scene::default();
+        let ball = scene.create_entity("Ball");
+        scene
+            .add_component(ball, Component::Physics(PhysicsComponent::default()))
+            .expect("the physics");
+        let mut entities = Vec::new();
+        let world = build_physics_world(&scene, &mut entities);
+        // The ball and the floor.
+        assert_eq!(world.len(), 2, "the world has the ball and the floor");
+        let floor = world
+            .bodies()
+            .find(|body| body.body_type == BodyType::Static)
+            .expect("the floor is in the world");
+        assert!(
+            (floor.position.y - (DEFAULT_FLOOR_Y - 0.5)).abs() < 1e-4,
+            "the floor is at {}",
+            floor.position.y
+        );
+    }
 
     #[test]
     fn project_argument_rejoins_paths_with_spaces() {
