@@ -1,3 +1,4 @@
+use crate::cull::{CullCache, CullCandidate, reach_for_zoom};
 use crate::state::{EditorState, PlayMode};
 use crate::ui;
 use anyhow::{Context, Result, anyhow};
@@ -18,16 +19,6 @@ use winit::event::{DeviceEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
 use winit::window::{CursorGrabMode, Window, WindowId};
-
-/// Precomputed bounds for a visible mesh. The forest has 114k entities, so world transforms
-/// must be computed once per scene change rather than once per frame.
-#[derive(Clone, Copy)]
-struct CullCandidate {
-    id: vela_core::EntityId,
-    center: Vec3,
-    radius: f32,
-    is_grass: bool,
-}
 
 pub struct EditorApplication {
     app: Option<EditorApp>,
@@ -202,57 +193,18 @@ struct SceneLookups {
     directional_light: Option<vela_core::EntityId>,
 }
 
-/// The cached world-space bounds of the meshes of the scene.
-///
-/// The bounds are held in a list, so the cull test walks them without the cost
-/// of a hash lookup. A second table says where the bounds of an entity are in
-/// that list, so the bounds of one entity can be replaced without walking the
-/// whole list. The forest has 113,700 meshes, and the timeline writes the
-/// transform of the selected entity on every frame while it plays.
-#[derive(Default)]
-struct CullCache {
-    /// The scene the bounds belong to.
-    epoch: u64,
-    /// The bounds of the meshes, in the order the entities were created.
-    candidates: Vec<CullCandidate>,
-    /// Where the bounds of an entity are in the list.
-    index: HashMap<vela_core::EntityId, usize>,
+/// What the cull of the editor needs to know about the camera.
+struct DrawContext {
+    /// Where the camera is.
+    camera_position: Vec3,
+    /// The direction the camera looks at, as a unit vector.
+    forward: Vec3,
+    /// How far the editor looks, in metres.
+    reach: f32,
+    /// The grass cards that are already drawn.
+    grass_cards: usize,
 }
 
-impl CullCache {
-    /// A cache for a scene.
-    fn new(epoch: u64) -> Self {
-        Self {
-            epoch,
-            candidates: Vec::new(),
-            index: HashMap::new(),
-        }
-    }
-
-    /// Puts the bounds of an entity in the cache, or replaces the ones it has.
-    fn set(&mut self, candidate: CullCandidate) {
-        match self.index.get(&candidate.id).copied() {
-            Some(slot) => self.candidates[slot] = candidate,
-            None => {
-                self.index.insert(candidate.id, self.candidates.len());
-                self.candidates.push(candidate);
-            }
-        }
-    }
-
-    /// Takes the bounds of an entity out of the cache.
-    fn remove(&mut self, id: vela_core::EntityId) {
-        let Some(slot) = self.index.remove(&id) else {
-            return;
-        };
-        self.candidates.swap_remove(slot);
-        // The last entry took the place of the one that was taken out, so the
-        // table has to say where it is now.
-        if let Some(moved) = self.candidates.get(slot) {
-            self.index.insert(moved.id, slot);
-        }
-    }
-}
 impl EditorApp {
     pub async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
         let mut state = EditorState::default();
@@ -1223,107 +1175,183 @@ impl EditorApp {
     fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
         self.refresh_cull_cache();
         let mut instances = Vec::new();
-        let mut grass_cards = 0_usize;
         // The direction the camera looks at. It has to be a unit vector: the cone test
         // below compares it with a distance, so a longer vector would cull less and
         // less. The orbit camera sits at a distance from its target, so the raw
         // difference is as long as the orbit distance.
         let forward = (camera.target - camera.position).normalize_or_zero();
-        for candidate in self.cull_cache.candidates.iter().copied() {
-            let selected = self.state.play_mode == PlayMode::Editing
-                && self.state.selected_ids.contains(&candidate.id);
-            let to_instance = candidate.center - camera.position;
-            let max_distance = if candidate.is_grass { 12.0 } else { 420.0 };
-            // Grass is only drawn close to the player: the terrain texture carries the colour
-            // at distance, so the cards never need to cover the whole forest.
-            if !selected
-                && (candidate.is_grass && grass_cards >= 96
-                    || !vela_renderer::is_visible(
-                        to_instance,
-                        forward,
-                        candidate.radius,
-                        max_distance,
-                    ))
+        // The grid of the editor only looks at the meshes around the camera. The
+        // reach follows the zoom: at the default zoom the editor shows what the
+        // runtime shows, and a wide view reaches the whole scene. The selected
+        // entities are always drawn, so the user can see what they picked.
+        let zoom = (camera.target - camera.position).length();
+        let reach = reach_for_zoom(zoom);
+        let always: Vec<vela_core::EntityId> = if self.state.play_mode == PlayMode::Editing {
+            self.state.selected_ids.iter().copied().collect()
+        } else {
+            Vec::new()
+        };
+        self.cull_cache.set_selected(&always);
+        let mut context = DrawContext {
+            camera_position: camera.position,
+            forward,
+            reach,
+            grass_cards: 0,
+        };
+        // The meshes of the cells around the camera. The cells are visited from
+        // the middle outwards, so the meshes that are closest to the camera come
+        // first.
+        for slot in self.cull_cache.nearby_slots(camera.position, reach) {
+            let Some(candidate) = self.cull_cache.candidate(slot) else {
+                continue;
+            };
+            // The selected meshes are drawn at the end, whatever the reach is.
+            if self.cull_cache.is_selected(slot) {
+                continue;
+            }
+            if let Some(instance) =
+                self.build_render_instance(&candidate, false, false, &mut context)
             {
+                instances.push(instance);
+            }
+        }
+        // The wide meshes, such as the ground of the forest, are drawn from
+        // everywhere: they are one draw call and they hold the whole world.
+        for &slot in self.cull_cache.wide_slots() {
+            let Some(candidate) = self.cull_cache.candidate(slot) else {
+                continue;
+            };
+            if self.cull_cache.is_selected(slot) {
                 continue;
             }
-            let entity = match self.state.scene.entity(candidate.id) {
-                Ok(entity) => entity,
-                Err(_) => continue,
-            };
-            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
-                continue;
-            };
-            let Ok(model) = self.state.scene.world_transform(entity.id) else {
-                continue;
-            };
-            if candidate.is_grass {
-                grass_cards += 1;
+            if let Some(instance) =
+                self.build_render_instance(&candidate, false, true, &mut context)
+            {
+                instances.push(instance);
             }
-            let material = match entity.components.get(&ComponentKind::Material) {
-                Some(Component::Material(material)) => material.clone(),
-                _ => MaterialComponent::default(),
+        }
+        // The selected meshes, even the ones that are outside the reach: the
+        // user has to be able to see what they picked.
+        for id in &always {
+            let Some(candidate) = self.cull_cache.candidate_of(*id) else {
+                continue;
             };
-            // The vegetation moves with the wind, in the editor as well as in the
-            // runtime, so the viewport shows what the game will show.
-            let wind_strength = self
-                .state
-                .project
-                .as_ref()
-                .map(|project| project.manifest().render.effective_values().wind_strength)
-                .unwrap_or(1.0);
-            let wind = mesh
-                .asset
-                .as_deref()
-                .map(vela_renderer::vegetation_wind)
-                .unwrap_or_default()
-                * wind_strength;
-            let wind_height = mesh
-                .asset
-                .as_deref()
-                .and_then(|asset| self.scene_renderer.mesh_local_height(asset))
-                .map(|height| height * model.y_axis.length())
-                .unwrap_or_default();
-            instances.push(RenderInstance {
-                primitive: mesh.primitive,
-                asset: mesh.asset.clone(),
-                texture: material.base_color_texture.clone(),
-                model,
-                base_color: if selected {
-                    [
-                        material.base_color[0] * 0.7 + 0.18,
-                        material.base_color[1] * 0.7 + 0.55,
-                        material.base_color[2] * 0.7 + 0.58,
-                        material.base_color[3],
-                    ]
-                } else {
-                    material.base_color
-                },
-                metallic: material.metallic,
-                roughness: material.roughness,
-                emissive: if selected { 0.18 } else { 0.0 },
-                cast_shadow: mesh.cast_shadow,
-                maps: MaterialTextures {
-                    base_color: material.base_color_texture.clone(),
-                    normal: material.normal_texture.clone(),
-                    metallic_roughness: material.metallic_roughness_texture.clone(),
-                    occlusion: material.occlusion_texture.clone(),
-                    emissive: material.emissive_texture.clone(),
-                    splat: material.splat_texture.clone(),
-                    layer1: material.layer1_texture.clone(),
-                    layer2: material.layer2_texture.clone(),
-                    layer3: material.layer3_texture.clone(),
-                },
-                emissive_factor: material.emissive_factor,
-                splat_blend: material.splat_texture.is_some(),
-                water: material.water,
-                alpha_cutout: material.alpha_cutout,
-                alpha_threshold: material.alpha_threshold,
-                wind,
-                wind_height,
-            });
+            if let Some(instance) =
+                self.build_render_instance(&candidate, true, false, &mut context)
+            {
+                instances.push(instance);
+            }
         }
         instances
+    }
+
+    /// Builds the instance of a mesh that is drawn.
+    ///
+    /// The mesh is dropped when it is behind the camera, when it is too far
+    /// away, or when there are already enough grass cards. A wide mesh, such
+    /// as the ground, is always drawn.
+    fn build_render_instance(
+        &self,
+        candidate: &CullCandidate,
+        selected: bool,
+        wide: bool,
+        context: &mut DrawContext,
+    ) -> Option<RenderInstance> {
+        let to_instance = candidate.center - context.camera_position;
+        let max_distance = if candidate.is_grass {
+            12.0
+        } else {
+            context.reach
+        };
+        // Grass is only drawn close to the player: the terrain texture carries the colour
+        // at distance, so the cards never need to cover the whole forest.
+        if !wide
+            && !selected
+            && (candidate.is_grass && context.grass_cards >= 96
+                || !vela_renderer::is_visible(
+                    to_instance,
+                    context.forward,
+                    candidate.radius,
+                    max_distance,
+                ))
+        {
+            return None;
+        }
+        let entity = match self.state.scene.entity(candidate.id) {
+            Ok(entity) => entity,
+            Err(_) => return None,
+        };
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            return None;
+        };
+        let Ok(model) = self.state.scene.world_transform(entity.id) else {
+            return None;
+        };
+        if candidate.is_grass {
+            context.grass_cards += 1;
+        }
+        let material = match entity.components.get(&ComponentKind::Material) {
+            Some(Component::Material(material)) => material.clone(),
+            _ => MaterialComponent::default(),
+        };
+        // The vegetation moves with the wind, in the editor as well as in the
+        // runtime, so the viewport shows what the game will show.
+        let wind_strength = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.manifest().render.effective_values().wind_strength)
+            .unwrap_or(1.0);
+        let wind = mesh
+            .asset
+            .as_deref()
+            .map(vela_renderer::vegetation_wind)
+            .unwrap_or_default()
+            * wind_strength;
+        let wind_height = mesh
+            .asset
+            .as_deref()
+            .and_then(|asset| self.scene_renderer.mesh_local_height(asset))
+            .map(|height| height * model.y_axis.length())
+            .unwrap_or_default();
+        Some(RenderInstance {
+            primitive: mesh.primitive,
+            asset: mesh.asset.clone(),
+            texture: material.base_color_texture.clone(),
+            model,
+            base_color: if selected {
+                [
+                    material.base_color[0] * 0.7 + 0.18,
+                    material.base_color[1] * 0.7 + 0.55,
+                    material.base_color[2] * 0.7 + 0.58,
+                    material.base_color[3],
+                ]
+            } else {
+                material.base_color
+            },
+            metallic: material.metallic,
+            roughness: material.roughness,
+            emissive: if selected { 0.18 } else { 0.0 },
+            cast_shadow: mesh.cast_shadow,
+            maps: MaterialTextures {
+                base_color: material.base_color_texture.clone(),
+                normal: material.normal_texture.clone(),
+                metallic_roughness: material.metallic_roughness_texture.clone(),
+                occlusion: material.occlusion_texture.clone(),
+                emissive: material.emissive_texture.clone(),
+                splat: material.splat_texture.clone(),
+                layer1: material.layer1_texture.clone(),
+                layer2: material.layer2_texture.clone(),
+                layer3: material.layer3_texture.clone(),
+            },
+            emissive_factor: material.emissive_factor,
+            splat_blend: material.splat_texture.is_some(),
+            water: material.water,
+            alpha_cutout: material.alpha_cutout,
+            alpha_threshold: material.alpha_threshold,
+            wind,
+            wind_height,
+        })
     }
 
     fn poll_mcp_sessions(&mut self) {
@@ -1534,78 +1562,6 @@ fn create_depth_texture(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_cull_cache_replaces_the_bounds_of_one_entity() {
-        // The forest has 113,700 meshes. The bounds of one of them are replaced
-        // without walking the whole list.
-        let mut cache = CullCache::new(7);
-        let first = vela_core::EntityId(1);
-        let second = vela_core::EntityId(2);
-        let third = vela_core::EntityId(3);
-        for id in [first, second, third] {
-            cache.set(CullCandidate {
-                id,
-                center: Vec3::ZERO,
-                radius: 1.0,
-                is_grass: false,
-            });
-        }
-        assert_eq!(cache.candidates.len(), 3);
-
-        cache.set(CullCandidate {
-            id: second,
-            center: Vec3::new(0.0, 5.0, 0.0),
-            radius: 2.0,
-            is_grass: false,
-        });
-        assert_eq!(cache.candidates.len(), 3);
-        let moved = cache
-            .candidates
-            .iter()
-            .find(|candidate| candidate.id == second)
-            .expect("the entity is in the cache");
-        assert_eq!(moved.center, Vec3::new(0.0, 5.0, 0.0));
-        assert_eq!(moved.radius, 2.0);
-    }
-
-    #[test]
-    fn the_cull_cache_takes_an_entity_out_and_keeps_the_table_right() {
-        // Taking an entity out moves the last one into its place, so the table that
-        // says where the bounds are has to be told about it.
-        let mut cache = CullCache::new(1);
-        for raw in 1..=4 {
-            cache.set(CullCandidate {
-                id: vela_core::EntityId(raw),
-                center: Vec3::ZERO,
-                radius: 1.0,
-                is_grass: false,
-            });
-        }
-        cache.remove(vela_core::EntityId(2));
-        assert_eq!(cache.candidates.len(), 3);
-        assert!(!cache.index.contains_key(&vela_core::EntityId(2)));
-        for candidate in &cache.candidates {
-            let slot = cache.index[&candidate.id];
-            assert_eq!(
-                slot,
-                cache
-                    .candidates
-                    .iter()
-                    .position(|c| c.id == candidate.id)
-                    .unwrap()
-            );
-        }
-        // The bounds of the other entities are still right.
-        for raw in [1, 3, 4] {
-            let candidate = cache
-                .candidates
-                .iter()
-                .find(|candidate| candidate.id == vela_core::EntityId(raw))
-                .expect("the entity is in the cache");
-            assert_eq!(candidate.radius, 1.0);
-        }
-    }
 
     #[test]
     fn editor_presentation_mode_follows_project_vsync() {

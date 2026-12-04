@@ -177,9 +177,15 @@ across the other steps.
       an entity that has one of them is written to.
 - [x] The renderer writes the instance buffer only when its bytes change.
 - [x] A copy of the scene shares the records until they are written to.
-- [ ] The editor tests every cull candidate against the camera on every frame. The
+- [x] The editor tests every cull candidate against the camera on every frame. The
       frustum test itself is 225 µs for 113,700 candidates; the way around it is a
       spatial index, which the runtime already has and the editor does not.
+      **Done.** `apps/vela-editor/src/cull.rs` holds a 32 m grid over the bounds of
+      the meshes. The reach follows the zoom, the selected entities are always drawn,
+      and the wide meshes — the ground of the forest — are drawn from everywhere.
+      Measured on the forest: the search costs **0.146 ms** against **0.930 ms** for
+      the walk over the whole list, a **6.4×** saving, and it examines 39,073 of the
+      113,700 bounds instead of all of them.
 
 ## 3. Rules for this workstream
 

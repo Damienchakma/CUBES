@@ -5,6 +5,7 @@
 
 mod app;
 mod commands;
+mod cull;
 mod design;
 mod hierarchy;
 mod properties;

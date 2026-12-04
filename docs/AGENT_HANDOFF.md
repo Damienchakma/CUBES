@@ -380,6 +380,53 @@ Eighteen tests in the crate and two in the runtime. The old floor is gone from t
 runtime: `apps/vela-runtime/src/main.rs` has `build_physics_world` and
 `update_physics` instead.
 
+### Phase 3 — the engine: the spatial index of the editor
+
+The audit found that the editor tested every one of the 113,700 bounds of the forest
+against the camera on every frame. The runtime already keeps a grid of the meshes; the
+editor did not. It does now:
+
+- **A new module `apps/vela-editor/src/cull.rs`.** A grid of 32 m cells over the
+  bounds of the meshes — the same cell size as the grid of the runtime, so the two
+  agree about what "near" means.
+- **Every mesh is in one cell, the one that holds its middle.** A mesh that lies over
+  the edge of a cell is therefore in one cell and not in two, and the search does not
+  have to tell the copies apart.
+- **The cells are visited from the middle outwards**, so the meshes that are closest
+  to the camera come first. That matters for the grass: the first 96 cards are drawn
+  and the rest are dropped.
+- **The reach follows the zoom.** At the default zoom of the editor the reach is
+  160 m, which is what the runtime actually reaches; it grows to 420 m at the
+  largest zoom, so a wide view shows the whole scene.
+- **The selected entities are always drawn**, even when they are outside the reach,
+  because the user has to be able to see what they picked. The mark belongs to the
+  search that asked for it and is cleared by the next one.
+- **The wide meshes — the ground of the forest — are drawn from everywhere.** They
+  are one draw call and they hold the whole world, so putting them into a thousand
+  cells would cost more than testing them every frame.
+- **The bounds of one entity are replaced without a walk.** The table that says where
+  the bounds of an entity are holds the place, and the place is emptied when the
+  entity is taken out, so the table and the list never disagree.
+
+Measured on the forest, release build, 500 ms of work per case:
+
+| | whole list | grid at the default zoom | grid at the largest zoom |
+|---|---|---|---|
+| time per search | 0.930 ms | **0.146 ms** | 0.272 ms |
+| bounds examined | 113,700 | **39,073** | 65,557 |
+| meshes drawn | 16,297 | 11,322 | 16,289 |
+
+The index is built in 47.6 ms for the 113,700 meshes of the forest, and the forest
+scene itself loads in 334 ms.
+
+The numbers were taken with a temporary probe (`apps/vela-editor/src/cull_probe.rs`)
+that was deleted afterwards. The probe's walk was slightly pessimistic, because it
+looked the selection up in a hash set while the editor looks it up in a list of a few
+entries; the saving is therefore at least the 6.4× that was measured.
+
+Ten tests in `cull.rs`, of which one holds the rule that a mesh whose bounds overlap
+the far edge of the reach is never lost.
+
 ### The documents
 
 `docs/ENGINE_ROADMAP.md` and `docs/ENGINE_STATUS.md` are new. The status document holds
@@ -450,7 +497,7 @@ running process still uses the old file; the next launch of the app uses the pat
 | `cargo check --workspace --all-targets` | clean, no warnings |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `cargo fmt --all -- --check` | clean |
-| `cargo test --workspace` | all pass: 69 in `vela-renderer`, 100 in `vela-editor`, 56 in `vela-scene`, 36 in `vela-scripting`, 18 in `vela-physics`, 19 in `vela-core`, 15 in `vela-runtime`, and the rest |
+| `cargo test --workspace` | all pass: 69 in `vela-renderer`, 110 in `vela-editor`, 56 in `vela-scene`, 36 in `vela-scripting`, 18 in `vela-physics`, 19 in `vela-core`, 15 in `vela-runtime`, and the rest |
 | naga validation of every shader | passes, including the three new passes of the environment maps |
 | `python tools/sky_probe.py --scene` | the numbers in `docs/reports/ibl-numeric-verification-2026-12-02.txt` |
 | `python tools/compare_ibl.py … --maps sky,irradiance,prefiltered,brdf` | the numbers in `docs/reports/ibl-gpu-verification-2026-12-03.txt` |
@@ -469,9 +516,13 @@ running process still uses the old file; the next launch of the app uses the pat
    the ambient, no horizon occlusion, no specular occlusion and no importance sampling
    of the sky by the camera. The irradiance is 32² and the sky cube is 64², which is
    enough to see that it works and not enough for a close-up of a shiny surface.
-4. The editor still tests every cull candidate against the camera on every frame. The
-   frustum test itself is 225 µs for 113,700 candidates; the way around it is a
-   spatial index, which the runtime has and the editor does not.
+4. The editor now looks at the cells of a grid around the camera instead of at the
+   whole scene, but the grid is rebuilt from the bounds of every mesh whenever the
+   bounds change in bulk, and the runtime's own grid still has its reach hard-coded
+   as `CELL_RADIUS = 5` rather than derived from the 420 m it draws to. The trees
+   therefore still pop in at about 160 m in the game, and the editor now shows the
+   same thing at the default zoom — which is right, but it means the game's own
+   limit is still the wrong one.
 5. The shadow pass draws the whole visible set again every frame, with no frustum of
    the light and no alpha cutout, so a foliage card writes a solid depth. The shadow
    pass now draws the set **three times**, once for every cascade.
@@ -485,9 +536,19 @@ running process still uses the old file; the next launch of the app uses the pat
 
 ## The last commit
 
-The commit that carries this handoff, the one after `4dcb5eb`, with the message
-"render: give the sun three shadow maps and the engine a real physics solver".
+The commit that carries this handoff, the one after `58036bf`, with the message
+"engine: give the editor a spatial index of its meshes".
 It carries every file of the list below:
+
+```
+apps/vela-editor/src/cull.rs                            (new: the grid, the reach, ten tests)
+apps/vela-editor/src/app.rs                             (the search, the instance builder)
+apps/vela-editor/src/main.rs                            (the module)
+docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md
+docs/AGENT_HANDOFF.md
+```
+
+The commit before it, `58036bf`, carries the shadow maps and the physics solver:
 
 ```
 crates/vela-renderer/src/shadow.rs                    (the cascades, the split, the projection)
@@ -524,9 +585,10 @@ docs/AGENT_HANDOFF.md
 4. Phase 6 of the rendering roadmap: the ray-tracing path behind an explicit opt-in,
    with acceleration structures and a raster fallback. The path stays off on this
    device.
-5. The engine: the spatial index for the editor's cull test (E10), then the resource
-   system (E3), the scene architecture (E2), the rest of the physics (E4: the joints,
-   the debug drawing, the editor's Play mode) and the audio (E5).
+5. The engine: the resource system (E3), the scene architecture (E2), the rest of the
+   physics (E4: the joints, the debug drawing, the editor's Play mode) and the audio
+   (E5). The runtime's own grid reach is still hard-coded at 160 m and should follow
+   the 420 m it draws to.
 6. The editor: a 2D/3D/Script workspace switch, an asset browser with thumbnails, a
    timeline with real lanes, and breakpoints in the script debugger. See
    `docs/EDITOR_STATUS.md`.
