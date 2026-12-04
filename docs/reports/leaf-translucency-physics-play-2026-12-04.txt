@@ -1,0 +1,92 @@
+Leaf translucency and the physics of Play mode — validation, 2026-12-04
+=======================================================================
+
+Two things were validated in this cycle, one of the rendering and one of the
+engine.
+
+1. The sun through a leaf
+-------------------------
+The cards of the foliage are single surfaces, so the light that leaves the
+back of a tree against the sun was missing: the direct term of the shader is
+scaled by `normal_dot_light`, which is zero on the back of a card. The
+transmitted light is now added on its own in `shaders/scene.wgsl`:
+
+    transmitted = base_color * light_color
+        * (LEAF_TRANSLUCENCY * pow(max(dot(-view, light), 0), SHARPNESS))
+        * visibility;
+
+with `LEAF_TRANSLUCENCY = 0.35` and `LEAF_TRANSLUCENCY_SHARPNESS = 4.0`. The
+colour of the leaf tints the light that passes. A leaf in the shadow of
+another passes nothing (`visibility`). Only the vegetation sways in the wind,
+so the sway attribute is the mark of a leaf; every other surface is untouched.
+The term was added after the direct light, and it is not scaled by
+`normal_dot_light` — that is the point of it.
+
+GPU run 15 (announced: three short visible captures of 30 measured frames,
+in-process captures only, read-only `nvidia-smi` before and after, no setting
+changed). Device before 46.47 C, 24.67 W, P8; after 56.06 C, 87.03 W, P0 —
+the idle state before and the normal working state after, no throttle, no
+driver event.
+
+Nature Forest, identical arguments to the run-14 capture, so the pixel
+difference isolates the new term (`tools/compare_png.py`,
+`ao2-forest-2026-12-04.png` against `leaf-forest-2026-12-04.png`):
+
+- the sun of the scene comes from the left and 27 degrees up, so the cells
+  that changed are the left canopy cells: 0,1 5.9, 1,1 4.4, 0,2 8.3, 1,2 6.6,
+  0,3 9.0, 1,3 5.2, 2,3 4.2, and the top-left corner 2.0 — all brighter, as
+  backlit leaves are
+- every sky cell: 0.0
+- the right half of the picture, which faces the sun: 0.0
+- the ground rows: 0.0
+- the mean over the picture: 0.74
+
+`AO Test` (no vegetation at all): mean change 0.00 — the image is the same to
+the last unit. The image based lighting is unchanged: sky 0.11 %, irradiance
+0.29 %, prefiltered 0.61 %, BRDF 0.84 %, the same numbers as every run since
+the maps were fixed.
+
+The frame time did not move: 5.56 ms average in the forest, the same as the
+two runs before.
+
+What this does not say:
+
+- the verification is a pixel comparison over an 8x8 grid, not a proof on
+  every pixel; the cells are 160x90 pixels
+- the strength and the sharpness are constants of the shader, not settings of
+  the project; a scene that wants a different leaf needs a code change
+- the term uses the sway attribute as the mark of a leaf. A mesh that sways
+  but is not foliage (a flag, a banner) would glow against the sun too
+- the transmitted light is not shadowed by the card itself — the depth of the
+  card cannot tell the front from the back, and the shadow visibility of the
+  prepass is sampled at the surface, which is the leaf itself
+
+2. The physics of Play mode
+---------------------------
+The audit said the editor's Play mode and the runtime moved bodies in two
+different ways; in fact the editor's Play mode did not move physics bodies at
+all — it only ran the first-person character. The world now lives in one
+place, `crates/vela-physics/src/scene_bridge.rs`:
+
+- `ScenePhysics::bind(scene)` builds the world from the physics components of
+  a scene and invents a floor at `DEFAULT_FLOOR_Y` when the scene has none
+- `ScenePhysics::step(delta, scene)` advances the world and writes the
+  transforms of the moving bodies back, through `Scene::component_mut`, so
+  the scene marks the entities that moved as changed
+- the runtime uses the bridge (`update_physics` now steps it and moves its
+  own instance cache from the list of moved entities), and the editor's Play
+  mode uses the same bridge
+
+In the editor, `set_play_mode(Playing)` builds the world after the demo
+player moved the camera to its feet, `step_play_physics` runs it while the
+mode is Playing (not while Paused), and the world is thrown away when Play
+ends or the scene is replaced, so a stale body can never move an entity of a
+new scene.
+
+24 tests in `vela-physics` (6 new: one body per entity, the invented floor,
+the floor of the scene, the write-back marks the moved entity, a world
+without moving bodies marks nothing, a scene without physics steps without
+work), 17 in the runtime, 114 in the editor (4 new: Play builds the world and
+the crate falls and is marked, nothing steps while editing or paused, leaving
+Play throws the world away, replacing the scene throws the stale world away).
+The whole workspace is green: 371 tests, `cargo clippy -D warnings` clean.

@@ -3773,6 +3773,7 @@ dependencies = [
  "vela-core",
  "vela-input",
  "vela-mcp",
+ "vela-physics",
  "vela-platform",
  "vela-renderer",
  "vela-scene",
@@ -3811,6 +3812,7 @@ name = "vela-physics"
 version = "0.1.0-dev"
 dependencies = [
  "glam",
+ "vela-core",
  "vela-scene",
 ]
 

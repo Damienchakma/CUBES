@@ -30,6 +30,9 @@ struct VertexOutput {
     @location(6) splat_mode: f32,
     @location(7) water_mode: f32,
     @location(8) emissive_color: vec3<f32>,
+    /// The sway of the instance. Only the vegetation sways, so this is also
+    /// the mark of a leaf.
+    @location(9) wind: f32,
 };
 
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
@@ -54,6 +57,20 @@ struct VertexOutput {
 // The ambient occlusion of the screen.
 @group(4) @binding(0) var occlusion_map: texture_2d<f32>;
 @group(4) @binding(1) var occlusion_sampler: sampler;
+
+/// How much of the sun passes through a leaf, from nothing to one.
+///
+/// A real leaf lets a part of the light through and colours it with its own
+/// pigment. The card of a tree is one surface, so without this term the back
+/// of a tree against the sun is as dark as the front.
+const LEAF_TRANSLUCENCY: f32 = 0.35;
+
+/// How tightly the light through a leaf hugs the direction of the sun.
+///
+/// The bigger the number, the narrower the cone of the light that comes
+/// through: at four, a leaf glows while it stands against the sun and is dark
+/// a few degrees to the side.
+const LEAF_TRANSLUCENCY_SHARPNESS: f32 = 4.0;
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
@@ -84,6 +101,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     output.splat_mode = input.splat_mode;
     output.water_mode = input.water_mode;
     output.emissive_color = input.emissive_color.rgb;
+    output.wind = input.wind;
     return output;
 }
 
@@ -580,6 +598,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     let has_light = step(0.0001, light_length)
         * step(0.0001, max(globals.light_color.r, max(globals.light_color.g, globals.light_color.b)));
     var direct = vec3<f32>(0.0);
+    // The sun that passes through a leaf. A card of foliage is one surface,
+    // so the light that comes out of its back has to be added by hand.
+    var transmitted = vec3<f32>(0.0);
     if (has_light > 0.5) {
         let light_direction = normalize(-globals.light_direction.xyz);
         let halfway = normalize(view_direction + light_direction);
@@ -598,6 +619,22 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
             / 3.14159265;
         let visibility = shadow_visibility(input.world_position, normal);
         direct = (diffuse + specular) * globals.light_color.rgb * normal_dot_light * visibility;
+        // A leaf that stands between the camera and the sun glows with the
+        // light that passes through it. The face of the leaf points away from
+        // the sun, so the direct term above is zero there and the transmitted
+        // light is added on its own. The colour of the leaf tints the light,
+        // and a shadowed leaf passes nothing. Only the vegetation sways, so
+        // the sway is the mark of a leaf.
+        if (input.wind > 0.0) {
+            let through = pow(
+                max(dot(-view_direction, light_direction), 0.0),
+                LEAF_TRANSLUCENCY_SHARPNESS,
+            );
+            transmitted = base_color
+                * globals.light_color.rgb
+                * (LEAF_TRANSLUCENCY * through)
+                * visibility;
+        }
     }
 
     let ao = textureSample(occlusion_texture, base_color_sampler, uv).r;
@@ -658,7 +695,7 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     // wrong for the other two.
     let emissive = input.emissive_factor.rgb * emissive_map
         + base_color * max(input.emissive_color, vec3<f32>(0.0));
-    var mapped = ambient + direct + environment_specular + emissive;
+    var mapped = ambient + direct + environment_specular + transmitted + emissive;
 
     mapped = apply_fog(mapped, input.world_position);
 

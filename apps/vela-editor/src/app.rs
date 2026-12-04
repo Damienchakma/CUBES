@@ -528,7 +528,7 @@ impl EditorApp {
             self.frame_times.push_back(elapsed);
         }
 
-        self.update_play_preview();
+        self.update_play_preview(elapsed / 1000.0);
         // The animation timeline runs on the editor clock, so it also works while the
         // editor is not in play mode.
         self.state.advance_animation_timeline(elapsed);
@@ -1481,11 +1481,15 @@ impl EditorApp {
         }
     }
 
-    fn update_play_preview(&mut self) {
+    fn update_play_preview(&mut self, delta: f32) {
         self.sync_play_mouse();
         if self.state.play_mode != PlayMode::Playing {
             return;
         }
+        // The bodies of the scene move with the same world the runtime uses.
+        // The write-back marks the entities as changed, so the caches below
+        // follow them.
+        self.state.step_play_physics(delta);
         let sensitivity = self.state.preferences.look_sensitivity;
         let invert_y = self.state.preferences.invert_look_y;
         let (delta, forward, right, sprint, jump, turn) = self.egui_context.input(|input| {

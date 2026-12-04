@@ -192,8 +192,10 @@ Planned order, each item behind its own evidence:
 4. **Probe-based GI** — a small volume of irradiance probes placed on a grid over the
    terrain, baked from the sky and the shadowed scene. This is the scalable answer to
    global illumination for an outdoor scene and costs one texture fetch per pixel.
-5. **Vegetation** — leaf translucency (the sun seen through a leaf), bark shading,
-   and a distance-based LOD for the grass.
+5. **Vegetation** — leaf translucency is **done** (the transmitted sun for the
+   foliage cards, verified against the capture before it: only the backlit canopy
+   cells change, see `reports/leaf-translucency-physics-play-2026-12-04.txt`). Bark
+   shading and a distance-based LOD for the grass are still to do.
 6. **Anti-aliasing** — TAA once the frame is stable enough for a history buffer.
 
 ---

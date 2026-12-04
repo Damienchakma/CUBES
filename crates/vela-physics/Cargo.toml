@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 glam.workspace = true
+vela-core.workspace = true
 vela-scene.workspace = true

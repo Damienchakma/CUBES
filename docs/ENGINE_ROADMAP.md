@@ -116,7 +116,11 @@ floor that was always at the same height; it is gone.
 - [ ] Shape casts, not only raycasts.
 - [ ] Joints and constraints.
 - [ ] Debug drawing of the shapes, the contacts and the velocities in the editor.
-- [ ] The editor's Play mode drives the same world as the runtime.
+- [x] The editor's Play mode drives the same world as the runtime. `ScenePhysics`
+  in `crates/vela-physics/src/scene_bridge.rs` builds the world from the scene,
+  steps it and writes the moving transforms back; the runtime and the editor's
+  Play mode both use it, and the editor throws it away when Play ends or the
+  scene is replaced.
 - [ ] The terrain collision and the first-person controller keep working. The
       first-person controller has its own heightmap collision and has not been
       touched; whether it should become a body of the world is still open.

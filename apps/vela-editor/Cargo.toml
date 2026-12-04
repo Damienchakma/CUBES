@@ -23,6 +23,7 @@ pollster.workspace = true
 rmcp.workspace = true
 tokio.workspace = true
 vela-mcp.workspace = true
+vela-physics.workspace = true
 vela-platform.workspace = true
 wgpu.workspace = true
 winit.workspace = true

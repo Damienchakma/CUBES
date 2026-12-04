@@ -16,9 +16,11 @@
 
 mod body;
 mod collide;
+pub mod scene_bridge;
 
 pub use body::{Body, BodyId, Shape};
 pub use collide::{Contact, Core, collide_cores, cores};
+pub use scene_bridge::{DEFAULT_FLOOR_Y, ScenePhysics};
 
 use glam::{Quat, Vec3};
 use std::collections::{HashMap, HashSet};

@@ -491,6 +491,50 @@ The temporary probes `crates/vela-renderer/examples/projection_probe.rs` and
 `scene_camera_probe.rs` were deleted; `examples/probe_rt.rs` stays, it is the
 read-only capability probe of the ray tracing.
 
+### Phase 4 - the rendering: the sun through a leaf
+
+The foliage of the engine is cards, and a card is one surface: the direct term
+is scaled by `normal_dot_light`, which is zero on the back of the card, so a
+tree against the sun was black. `shaders/scene.wgsl` now adds a transmitted
+term for the swaying (vegetation) surfaces — the colour of the leaf tinted by
+the sun, strongest when the camera looks into the sun through the card, cut
+off by the shadow visibility so a leaf in the shadow of another passes
+nothing. The constants are `LEAF_TRANSLUCENCY = 0.35` and
+`LEAF_TRANSLUCENCY_SHARPNESS = 4.0`. The sway attribute doubles as the mark of
+a leaf, so no instance data had to grow.
+
+GPU run 15 verified it against the capture of the run before, with identical
+arguments: only the left canopy cells changed (4 to 9 sRGB units, brighter —
+the sun comes from the left and 27 degrees up), every sky cell, the right
+half and the ground rows stayed 0.0, and the image of the scene without
+vegetation (`AO Test`) is the same to the last unit. The image based lighting
+is unchanged and the frame time did not move (5.56 ms). The details are in
+`reports/leaf-translucency-physics-play-2026-12-04.txt`.
+
+### Phase 3 - the engine: the play mode drives the same physics world
+
+The audit said the editor's Play mode and the runtime moved bodies in two
+different ways; in fact the editor's Play mode did not move physics bodies at
+all. The world now lives in one place:
+
+- `crates/vela-physics/src/scene_bridge.rs` — `ScenePhysics::bind` builds the
+  world from the physics components of a scene (and invents a floor at
+  `DEFAULT_FLOOR_Y` when the scene has none), `ScenePhysics::step` advances
+  it and writes the moving transforms back through `Scene::component_mut`,
+  which marks the moved entities as changed.
+- the runtime steps the same bridge (`update_physics` now takes the list of
+  moved entities from it and moves its instance cache from that list); the
+  duplicated `build_physics_world` of the runtime is gone.
+- the editor builds the world when Play starts (after the demo player moved
+  the camera to its feet), steps it while the mode is Playing, and throws it
+  away when Play ends or the scene is replaced, so a stale body can never
+  move an entity of a new scene.
+
+`vela-physics` now depends on `vela-core` for `EntityId` (no cycle: core
+depends only on input). 24 tests in `vela-physics` (6 new), 17 in the
+runtime, 114 in the editor (4 new): the whole workspace is green with 371
+tests and `cargo clippy -D warnings` is clean.
+
 ### The documents
 
 `docs/ENGINE_ROADMAP.md` and `docs/ENGINE_STATUS.md` are new. The status document holds
@@ -624,61 +668,43 @@ running process still uses the old file; the next launch of the app uses the pat
 
 ## The last commit
 
-The commit that carries this handoff, the one after `6b07024`, with the message
-"render: let the surfaces keep the sky they cannot see" — the screen-space ambient
-occlusion and the full emissive colour. It carries every file of the list below:
+The commit that carries this handoff, the one after `faf05b4`, with the message
+"render: let the sun through the leaves" — the leaf translucency and the physics
+of Play mode. It carries every file of the list below:
 
 ```
-crates/vela-renderer/src/ao.rs                          (new: the settings, the targets, the octahedral tests)
-crates/vela-renderer/src/shaders/ao.wgsl                (new: the hemisphere search)
-crates/vela-renderer/src/shaders/ao_blur.wgsl           (new: the smoothing)
-crates/vela-renderer/src/shaders/ao_common.wgsl         (new: the triangle and the unprojection)
-crates/vela-renderer/src/shaders/octahedral.wgsl        (new: the packing of the normals)
-crates/vela-renderer/src/shaders/scene.wgsl             (the prepass, the occlusion, the emissive colour)
-crates/vela-renderer/src/shaders/globals.wgsl           (ao_params, screen_params)
-crates/vela-renderer/src/renderer.rs                    (the split of the renderer, the prepass, attribute 14)
-crates/vela-renderer/src/scene_adapter.rs
-crates/vela-renderer/src/shader_validation.rs
-crates/vela-renderer/src/lib.rs
-crates/vela-core/src/project.rs                         (ambientOcclusion, ambientOcclusionRadius)
-crates/vela-scene/src/components.rs                     (the physics layer and mask)
-apps/vela-runtime/src/main.rs                           (the frame order, --dump-ao, the grid reach, the layers)
-apps/vela-editor/src/properties.rs                      (the body, the collider, the layer, the mask)
-apps/vela-editor/src/ui.rs
-apps/vela-editor/src/app.rs                             (the emissive colour of the selection)
-benchmarks/vela-bench/src/main.rs
-tools/ao_replica.py                                     (new: the search over the exact geometry)
-tools/check_ao.py                                       (new: the places of the scene)
-tools/make_ao_test_project.py                           (new: the test scene)
-tools/make_ibl_test_project.py                          (the emissive factor of the test scene)
-projects/AO Test/                                       (new)
-projects/IBL Test/scenes/main.velascene                 (regenerated)
-docs/reports/ao-validation-2026-12-04.txt               (new)
-docs/reports/ao2-test-2026-12-04.png, ao2-test-map-2026-12-04.bin
-docs/reports/ao2-forest-2026-12-04.png, ibl2-test-2026-12-04.png, ibl2-test-maps-2026-12-04.bin
+crates/vela-physics/src/scene_bridge.rs                 (new: the one physics world of the scene)
+crates/vela-physics/src/lib.rs                          (the module)
+crates/vela-physics/Cargo.toml                          (vela-core for EntityId)
+crates/vela-renderer/src/shaders/scene.wgsl             (the transmitted sun of the leaves)
+apps/vela-runtime/src/main.rs                           (the bridge in, the duplicate out)
+apps/vela-editor/src/state.rs                           (the world of the play mode)
+apps/vela-editor/src/app.rs                             (the step of the play mode)
+apps/vela-editor/Cargo.toml                             (vela-physics)
+docs/reports/leaf-translucency-physics-play-2026-12-04.txt (new)
+docs/reports/leaf-forest-2026-12-04.png, leaf-ao-test-2026-12-04.png
+docs/reports/leaf-ibl-test-2026-12-04.png, leaf-ibl-maps-2026-12-04.bin
 docs/RENDERING_STATUS.md, docs/RENDERING_ROADMAP.md
 docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md
 docs/GPU_SAFETY_REPORT.md
 docs/AGENT_HANDOFF.md
 ```
 
-The commit before it, `6b07024`, carries the editor's spatial index of its meshes.
+The commit before it, `faf05b4`, carries the screen-space ambient occlusion and the
+full emissive colour.
 
 ## Next steps
 
-1. **Wire the physics world into the editor's Play mode** (E4). The solver exists and
-   the runtime runs it; the editor's Play mode still uses the first-person character
-   controller with its own heightmap collision. A small step with a clear test: build
-   the world from the scene when Play starts, step it, write the transforms back.
-2. **Fix the editor crash** (`0xc0000409`) before the editor is allowed to touch the
+1. **Fix the editor crash** (`0xc0000409`) before the editor is allowed to touch the
    display again. The crash dumps are in `C:\Users\damie\AppData\Local\CrashDumps`.
-3. Phase 4 of the rendering roadmap: SSR, probe-based GI, leaf translucency and
-   TAA, and the roughness split of the ambient that the occlusion's application to
-   the environment light still lacks. Every one of them needs its own authorised GPU
-   run.
-4. Phase 6 of the rendering roadmap: the ray-tracing path behind an explicit opt-in,
+   The physics of Play mode now needs the editor working to be checked on the screen.
+2. Phase 4 of the rendering roadmap: SSR, probe-based GI, TAA, bark shading and the
+   grass LOD, and the roughness split of the ambient that the occlusion's application
+   to the environment light still lacks. Every one of them needs its own authorised
+   GPU run.
+3. Phase 6 of the rendering roadmap: the ray-tracing path behind an explicit opt-in,
    with acceleration structures and a raster fallback. The path stays off on this
    device.
-5. The engine: the resource system (E3), the scene architecture (E2), the rest of the
+4. The engine: the resource system (E3), the scene architecture (E2), the rest of the
    physics (the joints, the shape casts, the interpolation, the debug drawing) and
    the audio (E5).

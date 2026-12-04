@@ -12,6 +12,7 @@ use vela_core::{
 };
 use vela_input::{AxisBinding, Binding, ButtonBinding, InputMap, KeyboardKey};
 use vela_mcp::{McpCapabilities, McpStatus};
+use vela_physics::ScenePhysics;
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
@@ -466,6 +467,10 @@ pub struct EditorState {
     pub play_backup: Option<Scene>,
     /// Play-mode demo player (third-person character + camera follow).
     pub play_demo: Option<PlayDemo>,
+    /// The physics world of Play mode. It holds the bodies of the entities
+    /// that carry a physics component, and it is the same bridge the runtime
+    /// uses, so Play mode moves the bodies the way the game does.
+    pub physics: Option<ScenePhysics>,
     /// Original terrain heightmap for play-mode ground collision.
     pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Water bodies declared by `WaterVolume` components, cached for play-mode swimming.
@@ -610,6 +615,7 @@ impl Default for EditorState {
             graphics: GraphicsStatus::default(),
             play_backup: None,
             play_demo: None,
+            physics: None,
             terrain_heights: None,
             water_volumes: Vec::new(),
             water_volumes_key: (0, 0),
@@ -654,6 +660,9 @@ impl EditorState {
     pub fn set_scene(&mut self, scene: Scene) {
         self.scene = scene;
         self.hierarchy_index = None;
+        // The bodies of the old scene are gone: a world that holds their
+        // numbers would move entities of the new one by mistake.
+        self.physics = None;
         // The new scene is a different one, even when the old one was restored
         // from the undo history. The number tells the caches apart.
         self.scene_epoch += 1;
@@ -1206,12 +1215,16 @@ impl EditorState {
                     self.load_terrain_heightmap();
                 }
                 self.play_demo = None;
+                self.physics = None;
                 self.play_mode = PlayMode::Editing;
             }
             PlayMode::Playing => {
                 if self.play_mode == PlayMode::Editing {
                     self.play_backup = Some(self.scene.clone());
                     self.spawn_play_demo();
+                    // The world is built after the demo moved the camera to
+                    // its feet, so the bodies start where the scene says.
+                    self.physics = Some(ScenePhysics::bind(&self.scene));
                 }
                 self.play_mode = PlayMode::Playing;
             }
@@ -1495,6 +1508,22 @@ impl EditorState {
         };
         self.play_demo = Some(demo);
         self.dirty = false;
+    }
+
+    /// Advances the physics world of Play mode and writes the moving bodies
+    /// back into the scene.
+    ///
+    /// The world is the same bridge the runtime uses, so a crate falls and
+    /// bounces the same way in the editor as in the game. The write-back
+    /// marks the entities as changed, so the caches of the editor follow.
+    pub fn step_play_physics(&mut self, delta: f32) {
+        if self.play_mode != PlayMode::Playing {
+            return;
+        }
+        let Some(physics) = self.physics.as_mut() else {
+            return;
+        };
+        physics.step(delta, &mut self.scene);
     }
 
     /// Advances the playable character: input-driven movement, gravity and terrain collision.
@@ -3398,6 +3427,127 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_mode_builds_the_physics_world_and_it_moves_a_falling_body() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Crate".to_owned());
+        let _ = state.scene.add_component(
+            id,
+            Component::Transform(Transform {
+                translation: Vec3::new(0.0, 2.0, 0.0),
+                ..Default::default()
+            }),
+        );
+        let _ = state.scene.add_component(
+            id,
+            Component::Physics(PhysicsComponent {
+                collider: vela_scene::ColliderShape::Box {
+                    half_extents: [0.5, 0.5, 0.5],
+                },
+                ..Default::default()
+            }),
+        );
+        state.set_play_mode(PlayMode::Playing);
+        let Some(physics) = state.physics.as_ref() else {
+            panic!("play mode builds the world");
+        };
+        // The starter scene can carry physics entities of its own, so the
+        // crate is looked up by its entity and not by the count.
+        assert!(
+            physics.entities().iter().any(|(entity, _)| *entity == id),
+            "the crate became a body"
+        );
+
+        state.step_play_physics(1.0);
+        let Component::Transform(transform) = state
+            .scene
+            .component(id, ComponentKind::Transform)
+            .expect("the crate keeps its transform")
+        else {
+            panic!("the component is a transform");
+        };
+        assert!(
+            transform.translation.y < 2.0,
+            "the crate fell: it is at {:?}",
+            transform.translation
+        );
+        let changed = state.scene.take_changed_entities();
+        assert!(changed.ids.contains(&id), "the editor caches are told");
+    }
+
+    #[test]
+    fn the_physics_of_play_mode_does_not_step_while_editing_or_paused() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Crate".to_owned());
+        let _ = state
+            .scene
+            .add_component(id, Component::Physics(PhysicsComponent::default()));
+        // While editing there is no world at all, and a step does nothing.
+        state.step_play_physics(1.0);
+        assert!(state.physics.is_none(), "editing mode has no world");
+
+        state.set_play_mode(PlayMode::Playing);
+        state.set_play_mode(PlayMode::Paused);
+        let before = state
+            .scene
+            .component(id, ComponentKind::Transform)
+            .ok()
+            .and_then(|component| match component {
+                Component::Transform(transform) => Some(transform.translation),
+                _ => None,
+            });
+        state.step_play_physics(1.0);
+        let after = state
+            .scene
+            .component(id, ComponentKind::Transform)
+            .ok()
+            .and_then(|component| match component {
+                Component::Transform(transform) => Some(transform.translation),
+                _ => None,
+            });
+        assert_eq!(before, after, "a paused world does not move");
+    }
+
+    #[test]
+    fn leaving_play_mode_throws_the_world_away() {
+        let mut state = EditorState::default();
+        state.set_play_mode(PlayMode::Playing);
+        assert!(state.physics.is_some());
+        // The play session adds a body of its own.
+        let id = state.scene.create_entity("Session Crate".to_owned());
+        let _ = state
+            .scene
+            .add_component(id, Component::Physics(PhysicsComponent::default()));
+        state.set_play_mode(PlayMode::Editing);
+        assert!(
+            state.physics.is_none(),
+            "the world of the old scene is gone"
+        );
+        // The scene of the editor is the backup again, without the changes of
+        // the play session.
+        assert!(
+            state.scene.component(id, ComponentKind::Physics).is_err(),
+            "the crate of the play session is not in the editing scene"
+        );
+    }
+
+    #[test]
+    fn replacing_the_scene_throws_the_stale_world_away() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Crate".to_owned());
+        let _ = state
+            .scene
+            .add_component(id, Component::Physics(PhysicsComponent::default()));
+        state.set_play_mode(PlayMode::Playing);
+        assert!(state.physics.is_some());
+        state.set_scene(Scene::default());
+        assert!(
+            state.physics.is_none(),
+            "a stale world would move new entities"
+        );
+        assert!(state.scene.component(id, ComponentKind::Physics).is_err());
+    }
 
     #[test]
     fn the_animation_timeline_adds_and_removes_keyframes() {
