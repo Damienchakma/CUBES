@@ -186,6 +186,7 @@ asset loading, no physics thread. The frame pacing sleeps on the main thread
 | **The physics is a real solver** | Implemented, unit-tested | `crates/vela-physics` — a fixed timestep with an accumulator, box, sphere and capsule shapes, layers and masks, triggers with events, raycasts, a broad phase in a uniform grid, an impulse solver with friction and restitution, and sleeping bodies; 18 tests |
 | **The runtime runs the solver and writes the bodies back into the scene** | Implemented, unit-tested | `apps/vela-runtime/src/main.rs` — `build_physics_world` and `update_physics`; the old floor at `y = -1` is only used when the scene declares no body that stands still |
 | **The editor does not test every mesh against the camera** | Implemented, unit-tested | `apps/vela-editor/src/cull.rs` — a 32 m grid over the bounds of the meshes; the reach follows the zoom, the selected entities are always drawn and the wide meshes — the ground of the forest — are drawn from everywhere; measured on the forest: 0.146 ms for the search against 0.930 ms for the walk over the whole list, 6.4× faster, and 39,073 of the 113,700 bounds are examined instead of all of them |
+| **The emissive colour of a material reaches the shader in full** | Implemented, unit-tested, GPU-verified | `RenderInstance.emissive_color: [f32; 3]` and instance attribute 14; the old form carried only `material.emissive[0]`, so the editor's emissive picker was wrong for green and blue; the glTF-style map term (`emissive_factor.rgb * emissive_map.rgb`) is unchanged |
 
 ## 3. What is still missing
 

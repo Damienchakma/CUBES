@@ -1,5 +1,6 @@
 //! Hardware-accelerated wgpu renderer for CUBES.
 
+mod ao;
 mod backend;
 mod camera;
 mod culling;
@@ -17,6 +18,7 @@ mod wind;
 #[cfg(test)]
 mod shader_validation;
 
+pub use ao::{AoSettings, AoTargets, octahedral_decode, octahedral_encode};
 pub use backend::{AdapterReport, BackendPolicy, GpuContext, GraphicsCapabilities, RendererError};
 pub use camera::{Camera, CameraProjection};
 pub use culling::{is_outside_view_cone, is_visible};
@@ -35,7 +37,7 @@ pub use post::{
 };
 pub use renderer::{
     MAX_TEXTURE_VRAM_BYTES, MAX_UNIQUE_MESHES, MAX_UNIQUE_TEXTURES, MaterialTextures, OverlayLine,
-    RenderInstance, RenderMetrics, SceneRenderer, write_rgba_png,
+    RenderInstance, RenderMetrics, SceneRenderer, Viewport, write_rgba_png,
 };
 pub use scene_adapter::{
     DirectionalLight, SceneRenderContext, camera_from_entity, directional_light_from_entity,

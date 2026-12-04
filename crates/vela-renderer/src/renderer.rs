@@ -95,6 +95,17 @@ struct Globals {
     /// bigger margin there than in the near cascade. The three values are the
     /// sizes of a texel of the three cascades, in world metres.
     cascade_offsets: [f32; 4],
+    /// The parameters of the ambient occlusion.
+    ///
+    /// x = how far the search reaches, in metres, y = how much the occlusion
+    /// darkens the ambient light, z = the number of points the search takes in
+    /// the hemisphere above every pixel, w = reserved.
+    ao_params: [f32; 4],
+    /// The size of the picture.
+    ///
+    /// x = the width in pixels, y = the height in pixels, z = one divided by
+    /// the width, w = one divided by the height.
+    screen_params: [f32; 4],
 }
 
 #[repr(C)]
@@ -110,6 +121,10 @@ struct InstanceVertex {
     wind: f32,
     /// The world height of the mesh, used to normalise the height of the vertex.
     wind_height: f32,
+    /// The colour of the light that the surface gives off by itself. The map
+    /// term of the emissive (`emissive_factor` times the emissive texture) is
+    /// separate: this colour lights the surface even without a map.
+    emissive_color: [f32; 4],
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -150,7 +165,9 @@ pub struct RenderInstance {
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,
-    pub emissive: f32,
+    /// The colour of the light that the surface gives off by itself. Every
+    /// channel reaches the shader, so a scene can light itself green or blue.
+    pub emissive_color: [f32; 3],
     pub cast_shadow: bool,
     /// Full glTF PBR map set. `texture` is kept as the base-colour alias for older callers.
     pub maps: MaterialTextures,
@@ -177,7 +194,7 @@ impl Default for RenderInstance {
             base_color: [1.0; 4],
             metallic: 0.0,
             roughness: 0.65,
-            emissive: 0.0,
+            emissive_color: [0.0; 3],
             cast_shadow: true,
             maps: MaterialTextures::default(),
             emissive_factor: [0.0; 3],
@@ -283,6 +300,32 @@ pub struct OverlayLine {
     pub color: [f32; 4],
 }
 
+/// The part of the picture that is drawn.
+///
+/// The editor draws its viewport into a corner of the window, so the picture is
+/// not always the whole window. The depth that the ambient occlusion reads has
+/// to be drawn in the same place as the picture, or the occlusion would belong
+/// to a different image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Viewport {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Viewport {
+    /// The whole picture.
+    pub const fn full(width: u32, height: u32) -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            width: width as f32,
+            height: height as f32,
+        }
+    }
+}
+
 pub struct SceneRenderer {
     /// When rendering into an HDR target, skip the scene shader's tonemap/gamma.
     target_is_hdr: bool,
@@ -293,6 +336,26 @@ pub struct SceneRenderer {
     environment_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    /// The pipeline that draws the depth and the normals for the ambient occlusion.
+    ao_prepass_pipeline: wgpu::RenderPipeline,
+    /// The same for the foliage cards, which are cut out and double sided.
+    ao_prepass_cutout_pipeline: wgpu::RenderPipeline,
+    /// The passes of the ambient occlusion.
+    ao_pass: crate::ao::AoPass,
+    /// The textures of the ambient occlusion, when they have been made.
+    ao_targets: Option<crate::ao::AoTargets>,
+    /// The group that the search of the occlusion reads.
+    ao_search_bind_group: Option<wgpu::BindGroup>,
+    /// The group that the smoothing of the occlusion reads.
+    ao_blur_bind_group: Option<wgpu::BindGroup>,
+    /// The group that the scene shader reads the occlusion from.
+    ao_read_bind_group: Option<wgpu::BindGroup>,
+    /// The group that stands in for the occlusion when it is not computed.
+    ao_white_bind_group: wgpu::BindGroup,
+    /// The batches of the frame, ready to be drawn.
+    frame_batches: Vec<(BatchKey, u32, u32)>,
+    /// The number of draw calls the shadow maps of the last frame needed.
+    shadow_draw_calls: u32,
     bind_group: wgpu::BindGroup,
     /// The layout of the bind group that holds the uniforms of the renderer.
     globals_layout: wgpu::BindGroupLayout,
@@ -391,6 +454,7 @@ impl SceneRenderer {
                     include_str!("shaders/globals.wgsl"),
                     include_str!("shaders/wind.wgsl"),
                     include_str!("shaders/sky.wgsl"),
+                    include_str!("shaders/octahedral.wgsl"),
                     include_str!("shaders/scene.wgsl")
                 )
                 .into(),
@@ -608,6 +672,8 @@ impl SceneRenderer {
             });
         // The fourth bind group of the scene shader: the environment maps.
         let ibl_layout = crate::ibl::IblMaps::layout(device);
+        // The fifth bind group of the scene shader: the ambient occlusion.
+        let ao_pass = crate::ao::AoPass::new(device, &bind_group_layout);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("vela-scene-pipeline-layout"),
             bind_group_layouts: &[
@@ -615,6 +681,7 @@ impl SceneRenderer {
                 Some(&texture_bind_group_layout),
                 Some(&shadow_bind_group_layout),
                 Some(&ibl_layout),
+                Some(&ao_pass.read_layout),
             ],
             immediate_size: 0,
         });
@@ -748,6 +815,22 @@ impl SceneRenderer {
             ],
         });
 
+        // The occlusion stands in for a white texture when it is not computed.
+        let ao_white_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-ao-white-bind-group"),
+            layout: &ao_pass.read_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&ao_pass.sampler),
+                },
+            ],
+        });
+
         // One texture holds the map of every cascade, one layer each.
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vela-directional-shadow-map"),
@@ -850,6 +933,7 @@ impl SceneRenderer {
                 11 => Float32,
                 12 => Float32,
                 13 => Float32,
+                14 => Float32x4,
             ],
         };
 
@@ -1008,6 +1092,97 @@ impl SceneRenderer {
             multiview_mask: None,
             cache: None,
         });
+
+        // The pass that draws the depth and the normals for the ambient occlusion.
+        // It uses the same vertex shader as the picture, so that the wind moves the
+        // vegetation the same way in both and the depth belongs to the picture.
+        // The layout holds only the two groups that the pass really uses: the
+        // uniforms of the renderer and the textures of the material.
+        let ao_prepass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("vela-ao-prepass-pipeline-layout"),
+            bind_group_layouts: &[Some(&bind_group_layout), Some(&texture_bind_group_layout)],
+            immediate_size: 0,
+        });
+        let ao_prepass_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vela-ao-prepass-pipeline"),
+            layout: Some(&ao_prepass_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(vertex_layout.clone()), Some(instance_layout.clone())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::ao::DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("prepass_fragment"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: crate::ao::NORMAL_FORMAT,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        // The same for the foliage cards, which are cut out and double sided.
+        let ao_prepass_cutout_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("vela-ao-prepass-foliage-pipeline"),
+                layout: Some(&ao_prepass_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vertex_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(vertex_layout.clone()), Some(instance_layout.clone())],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: crate::ao::DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("prepass_fragment"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: crate::ao::NORMAL_FORMAT,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         // Transparent water: no depth writes, alpha blending, double-sided.
         let water_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1170,6 +1345,7 @@ impl SceneRenderer {
             wind: 0.0,
             wind_height: 0.0,
             emissive_factor: [0.0; 4],
+            emissive_color: [0.0; 4],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid-instance"),
@@ -1194,6 +1370,16 @@ impl SceneRenderer {
             environment_pipeline,
             grid_pipeline,
             shadow_pipeline,
+            ao_prepass_pipeline,
+            ao_prepass_cutout_pipeline,
+            ao_pass,
+            ao_targets: None,
+            ao_search_bind_group: None,
+            ao_blur_bind_group: None,
+            ao_read_bind_group: None,
+            ao_white_bind_group,
+            frame_batches: Vec::new(),
+            shadow_draw_calls: 0,
             bind_group: bind_group.clone(),
             globals_layout: bind_group_layout.clone(),
             texture_bind_group_layout,
@@ -1628,17 +1814,23 @@ impl SceneRenderer {
         self.textures.contains_key(key)
     }
 
+    /// Makes the frame ready to be drawn.
+    ///
+    /// The uniforms of the renderer are written, the shadow maps are drawn and
+    /// the instances are put into the buffer of the graphics card. The picture
+    /// itself is drawn by `draw_scene`, and the depth and the normals that the
+    /// ambient occlusion needs are drawn by `render_ambient_occlusion`.
     #[allow(clippy::too_many_arguments)]
-    pub fn render(
+    pub fn prepare(
         &mut self,
-        render_pass: &mut wgpu::RenderPass<'_>,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         camera: &Camera,
         aspect_ratio: f32,
+        size: (u32, u32),
         instances: &[RenderInstance],
         context: &SceneRenderContext,
-    ) -> RenderMetrics {
+    ) {
         let view_projection = camera.view_projection(aspect_ratio);
         let environment = &context.environment;
         let light = context.directional_light;
@@ -1727,7 +1919,7 @@ impl SceneRenderer {
                 material: [
                     instance.metallic,
                     instance.roughness.clamp(0.04, 1.0),
-                    instance.emissive,
+                    0.0,
                     if instance.alpha_cutout {
                         instance.alpha_threshold.max(0.01)
                     } else {
@@ -1742,7 +1934,13 @@ impl SceneRenderer {
                     instance.emissive_factor[0],
                     instance.emissive_factor[1],
                     instance.emissive_factor[2],
-                    instance.emissive,
+                    0.0,
+                ],
+                emissive_color: [
+                    instance.emissive_color[0],
+                    instance.emissive_color[1],
+                    instance.emissive_color[2],
+                    0.0,
                 ],
             };
             if shadows_requested
@@ -1891,6 +2089,28 @@ impl SceneRenderer {
                 cascades[2].texel_size,
                 0.0,
             ],
+            // The ambient occlusion. The radius says how far the search reaches
+            // and the strength says how much of the finding is used. When the
+            // occlusion is switched off, the strength is zero, so the sky light
+            // is left alone.
+            ao_params: [
+                context.ambient_occlusion.radius.max(0.01),
+                if context.ambient_occlusion.enabled {
+                    context.ambient_occlusion.intensity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                crate::ao::SAMPLES as f32,
+                0.0,
+            ],
+            // The size of the picture, so that the shaders can turn a place on
+            // the screen into a place in the texture.
+            screen_params: [
+                size.0.max(1) as f32,
+                size.1.max(1) as f32,
+                1.0 / size.0.max(1) as f32,
+                1.0 / size.1.max(1) as f32,
+            ],
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
@@ -1930,24 +2150,252 @@ impl SceneRenderer {
             );
         }
 
-        let shadow_draw_calls = if shadows_enabled {
+        self.shadow_draw_calls = if shadows_enabled {
             self.render_shadow_maps(device, queue, &shadow_batches, &cascades)
         } else {
             0
         };
+        self.frame_batches = batches;
+    }
 
+    /// Draws the depth and the normals of the scene and finds the occlusion.
+    ///
+    /// The depth and the normals are drawn into textures of their own, so that
+    /// they can be read while the picture is being drawn. The search then looks
+    /// for the horizon of the sky around every pixel, and the smoothing takes
+    /// the noise out of the result.
+    ///
+    /// The picture has to be drawn with the same viewport, or the depth would
+    /// belong to a different image.
+    pub fn render_ambient_occlusion(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        viewport: Option<Viewport>,
+    ) {
+        let Some(targets) = self.ao_targets.as_ref() else {
+            return;
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-ao-prepass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.normal_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some(viewport) = viewport {
+                pass.set_viewport(
+                    viewport.x,
+                    viewport.y,
+                    viewport.width.max(1.0),
+                    viewport.height.max(1.0),
+                    0.0,
+                    1.0,
+                );
+                pass.set_scissor_rect(
+                    viewport.x.max(0.0) as u32,
+                    viewport.y.max(0.0) as u32,
+                    viewport.width.max(1.0) as u32,
+                    viewport.height.max(1.0) as u32,
+                );
+            }
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            self.draw_prepass(&mut pass);
+        }
+        let (Some(search), Some(blur)) = (
+            self.ao_search_bind_group.as_ref(),
+            self.ao_blur_bind_group.as_ref(),
+        ) else {
+            return;
+        };
+        self.ao_pass
+            .render(encoder, &self.bind_group, search, blur, targets);
+        let _ = device;
+    }
+
+    /// Draws the geometry into the depth and the normals of the occlusion.
+    ///
+    /// The water is left out: it is transparent, so it does not block the sky.
+    fn draw_prepass(&self, pass: &mut wgpu::RenderPass<'_>) {
+        for (key, first_instance, count) in &self.frame_batches {
+            if key.water {
+                continue;
+            }
+            let Some(mesh) = self.meshes.get(&key.mesh) else {
+                continue;
+            };
+            if key.double_sided {
+                pass.set_pipeline(&self.ao_prepass_cutout_pipeline);
+            } else {
+                pass.set_pipeline(&self.ao_prepass_pipeline);
+            }
+            let material_bind_group = self
+                .material_bind_groups
+                .get(&key.maps)
+                .unwrap_or(&self.default_texture_bind_group);
+            pass.set_bind_group(1, material_bind_group, &[]);
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+            pass.draw_indexed(
+                0..mesh.index_count,
+                0,
+                *first_instance..*first_instance + *count,
+            );
+        }
+    }
+
+    /// Makes sure that the textures of the occlusion have the size of the picture.
+    ///
+    /// The textures are made when they are needed and thrown away when the
+    /// picture changes size, so that a small window does not hold the textures
+    /// of a large one.
+    pub fn ensure_ambient_occlusion_targets(
+        &mut self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) {
+        let width = width.max(1);
+        let height = height.max(1);
+        if self
+            .ao_targets
+            .as_ref()
+            .is_some_and(|targets| targets.width == width && targets.height == height)
+        {
+            return;
+        }
+        let targets = crate::ao::AoTargets::new(device, width, height);
+        self.ao_search_bind_group = Some(self.ao_pass.search_bind_group(device, &targets));
+        self.ao_blur_bind_group = Some(self.ao_pass.blur_bind_group(device, &targets));
+        self.ao_read_bind_group = Some(self.ao_pass.read_bind_group(device, &targets));
+        self.ao_targets = Some(targets);
+    }
+
+    /// Reads the smoothed occlusion back to the CPU.
+    ///
+    /// The occlusion is found by the graphics card, so the only way to check it
+    /// is to read the numbers back and look at them. The result holds one byte
+    /// per pixel, in the order of the rows and the columns of the picture.
+    pub fn read_ambient_occlusion(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Option<(u32, u32, Vec<u8>)> {
+        let targets = self.ao_targets.as_ref()?;
+        let width = targets.width;
+        let height = targets.height;
+        // A copy has to start and end on a row of 256 bytes.
+        let padded_row_bytes = width.div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-ao-readback"),
+            size: u64::from(padded_row_bytes) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("vela-ao-readback-encoder"),
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &targets.blurred,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_bytes),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+        let mut mapped = None;
+        for _ in 0..100 {
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_millis(100)),
+            });
+            if let Ok(result) = receiver.try_recv() {
+                mapped = Some(result);
+                break;
+            }
+        }
+        mapped
+            .and_then(|result| result.ok())
+            .expect("the ambient occlusion could not be read back");
+        let data = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("the readback buffer could not be read");
+        let mut pixels = Vec::with_capacity((width * height) as usize);
+        for row in 0..height {
+            let start = row as usize * padded_row_bytes as usize;
+            pixels.extend_from_slice(&data[start..start + width as usize]);
+        }
+        drop(data);
+        buffer.unmap();
+        Some((width, height, pixels))
+    }
+
+    /// Draws the picture.
+    pub fn draw_scene(
+        &mut self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        context: &SceneRenderContext,
+    ) -> RenderMetrics {
         render_pass.set_bind_group(0, &self.bind_group, &[]);
         render_pass.set_pipeline(&self.environment_pipeline);
         render_pass.draw(0..3, 0..1);
         let mut metrics = RenderMetrics {
             draw_calls: 1,
-            shadow_draw_calls,
+            shadow_draw_calls: self.shadow_draw_calls,
             ..RenderMetrics::default()
         };
 
         render_pass.set_bind_group(1, &self.default_texture_bind_group, &[]);
         render_pass.set_bind_group(2, &self.shadow_bind_group, &[]);
         render_pass.set_bind_group(3, &self.ibl.bind_group, &[]);
+        // The occlusion of the screen. When it is not computed, a white texture
+        // stands in for it and leaves the ambient light alone.
+        if context.ambient_occlusion.enabled
+            && let Some(group) = self.ao_read_bind_group.as_ref()
+        {
+            render_pass.set_bind_group(4, group, &[]);
+        } else {
+            render_pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
+        }
         if context.show_grid {
             render_pass.set_pipeline(&self.grid_pipeline);
             render_pass.set_vertex_buffer(0, self.grid.vertex_buffer.slice(..));
@@ -1958,7 +2406,7 @@ impl SceneRenderer {
             metrics.draw_calls += 1;
         }
 
-        for (key, first_instance, count) in batches {
+        for (key, first_instance, count) in &self.frame_batches {
             let Some(mesh) = self.meshes.get(&key.mesh) else {
                 continue;
             };
@@ -1980,7 +2428,7 @@ impl SceneRenderer {
             render_pass.draw_indexed(
                 0..mesh.index_count,
                 0,
-                first_instance..first_instance + count,
+                *first_instance..*first_instance + *count,
             );
             metrics.draw_calls += 1;
             metrics.triangles += mesh.index_count / 3 * count;
@@ -2433,6 +2881,8 @@ mod tests {
         ("shadow_params", "vec4<f32>"),
         ("cascade_params", "vec4<f32>"),
         ("cascade_offsets", "vec4<f32>"),
+        ("ao_params", "vec4<f32>"),
+        ("screen_params", "vec4<f32>"),
     ];
 
     #[test]
@@ -2483,8 +2933,8 @@ mod tests {
 
     #[test]
     fn the_globals_of_the_renderer_have_the_size_the_shader_expects() {
-        // Five matrices of four columns and nineteen vectors of four floats.
-        let expected = 5 * 64 + 19 * 16;
+        // Five matrices of four columns and twenty-one vectors of four floats.
+        let expected = 5 * 64 + 21 * 16;
         assert_eq!(std::mem::size_of::<Globals>(), expected);
     }
 }

@@ -146,9 +146,9 @@
               0.0
             ],
             "emissiveFactor": [
-              1.0,
-              1.0,
-              1.0
+              0.0,
+              0.0,
+              0.0
             ],
             "water": false,
             "alphaCutout": false
@@ -210,9 +210,9 @@
               0.0
             ],
             "emissiveFactor": [
-              1.0,
-              1.0,
-              1.0
+              0.0,
+              0.0,
+              0.0
             ],
             "water": false,
             "alphaCutout": false
@@ -274,9 +274,9 @@
               0.0
             ],
             "emissiveFactor": [
-              1.0,
-              1.0,
-              1.0
+              0.0,
+              0.0,
+              0.0
             ],
             "water": false,
             "alphaCutout": false
@@ -338,9 +338,9 @@
               0.0
             ],
             "emissiveFactor": [
-              1.0,
-              1.0,
-              1.0
+              0.0,
+              0.0,
+              0.0
             ],
             "water": false,
             "alphaCutout": false

@@ -427,6 +427,70 @@ entries; the saving is therefore at least the 6.4× that was measured.
 Ten tests in `cull.rs`, of which one holds the rule that a mesh whose bounds overlap
 the far edge of the reach is never lost.
 
+### Phase 4 - the rendering: screen-space ambient occlusion
+
+New `crates/vela-renderer/src/ao.rs` and four shaders: `octahedral.wgsl` (the
+normals of the prepass, with a drift test against the Rust replicas),
+`ao_common.wgsl` (the full-screen triangle and the unprojection),
+`ao.wgsl` (the search) and `ao_blur.wgsl` (the smoothing). A depth prepass
+draws the scene into its own `Depth32Float` texture and writes the world
+normal, octahedral-packed, into an `Rgba8Unorm` buffer; the search takes 16
+points in the cosine-weighted hemisphere above every pixel, spread on a
+golden spiral and turned by a per-pixel number; a point is hidden when the
+depth at the pixel it projects to is nearer to the camera than the point and
+within the reach of the search. The smoothing averages the nine neighbours
+that lie on the same surface. The result darkens the ambient and the
+specular environment light in `shaders/scene.wgsl`, never the sun. The sky
+is exactly unoccluded.
+
+`SceneRenderer` was split into `prepare` / `render_ambient_occlusion` /
+`draw_scene`; the AO textures are always the size of the render target and
+the prepass uses the same viewport as the scene pass. The prepass pipelines
+got their own pipeline layout — reusing the scene layout made wgpu reject
+the draw with "expects a BindGroup to be set at index 2".
+
+Two defects the verification found and fixed:
+
+1. The search read the depth of a pixel with the place of another: it
+   reconstructed the sampled surface from the continuous sample position
+   instead of from the middle of the sampled pixel. At a grazing angle the
+   half pixel is worth metres, the floor hid itself, and the open ground
+   read 221 of 255. The search now reconstructs from `(pixel + 0.5) / size`
+   and compares with a 1 cm margin (`AO_DEPTH_MARGIN`).
+2. The generated test scenes carried `"emissiveFactor": [1,1,1]` with no
+   emissive map, and the engine's default emissive mask is white: every
+   surface gave off constant white light that swamped the picture and hid
+   the occlusion. The generators now write `[0,0,0]` and the scenes were
+   regenerated. The engine's emissive picker defect was fixed too — see the
+   engine part of this cycle.
+
+The verification path: `--dump-ao` writes the blurred map
+(`VELAAO01`, 16-byte header, one byte per pixel); `tools/check_ao.py` checks
+the map against the places of the scene (the sky exactly 255, the contact
+band 76.9 units darker than the open floor); `tools/ao_replica.py` walks the
+exact geometry of the scene — the floor plane and the two boxes — performs
+the same search and the same smoothing and compares over a grid of 3600
+places: **mean difference -0.08 of 255, worst 12.7, 95.6 % of the places
+within four units**. Before the fixes the worst was 71.4. One bug in the
+replica itself was found on the way: a loop variable shadowed the picture
+height, so every sample after the first read the sky row.
+
+### Phase 3 - the engine: the emissive colour is not only red
+
+`RenderInstance.emissive: f32` carried `material.emissive[0]` — the red
+channel — so the editor's emissive picker was wrong for green and blue. It
+is now `emissive_color: [f32; 3]`, a fourth instance attribute (location 14)
+carries the colour to the shader, and the self-illumination term of
+`shaders/scene.wgsl` is `base_color * emissive_color.rgb`. The glTF-style
+map term (`emissive_factor.rgb * emissive_map.rgb`) is unchanged. The stride
+of the instance buffer is derived from `size_of::<InstanceVertex>()` and
+grew with the field; the packing, the runtime's `CachedInstance`, the
+editor's selection glow and the bench were updated.
+
+The temporary probes `crates/vela-renderer/examples/projection_probe.rs` and
+`scene_camera_probe.rs` were deleted; `examples/probe_rt.rs` stays, it is the
+read-only capability probe of the ray tracing.
+
 ### The documents
 
 `docs/ENGINE_ROADMAP.md` and `docs/ENGINE_STATUS.md` are new. The status document holds
@@ -454,7 +518,29 @@ worst, 5.57 ms CPU and 0.74 ms GPU scene pass. **The two are not comparable:** t
 preset and the frame count are different. The raw reports are in `docs/reports/`, and
 the details are in `docs/PERFORMANCE_BENCHMARKS.md`.
 
-The player spawns on the bank of the pond at (424, 5.006, −340). The camera transform
+## Measured result (the ambient occlusion cycle, on the Vulkan backend)
+
+Run 14 of 2026-12-04, three short visible runs of 30 measured frames, read-only
+`nvidia-smi` before and after, one repeated capture (the first forest capture did not
+write its screenshot):
+
+- Nature Forest: 5.56 ms average (179.8 FPS), worst 8.34 ms, CPU 6.20 ms
+  (cull 1.49, submit 2.92), GPU scene pass 1.08 ms, shadow pass 0.10 ms —
+  the frame time is unchanged from the run before the occlusion (5.55 ms)
+- `AO Test`: 0.85 ms average (1172.2 FPS), worst 1.38 ms, CPU 0.78 ms
+- `IBL Test`: 0.79 ms average (1273.0 FPS), worst 1.20 ms
+- the temperature went from 42.88 °C and 51.29 W to 43.41 °C and 51.29 W; no driver
+  event, no timeout, no throttling
+
+The occlusion map against the exact geometry (`tools/ao_replica.py`, 3600 places):
+mean -0.08 of 255, worst 12.7, 85.6 % the same, 95.6 % within four units. The sky of
+the map is exactly 255; the floor at the foot of a box is 76.9 units darker than the
+open floor. The image based lighting is unchanged (sky 0.11 %, irradiance 0.29 %,
+prefiltered 0.61 %, BRDF 0.84 %). In the forest picture every sky cell and the
+nearest ground are unchanged to the last unit; the mid-field forest cells are 4 to 11
+sRGB units darker. The details are in `docs/reports/ao-validation-2026-12-04.txt`.
+
+The player spawns on the bank of the pond at (424, 5.006, —340). The camera transform
 in the scene is the eye position, not the character's feet.
 
 ## What the sky looks like now
@@ -518,11 +604,13 @@ running process still uses the old file; the next launch of the app uses the pat
    enough to see that it works and not enough for a close-up of a shiny surface.
 4. The editor now looks at the cells of a grid around the camera instead of at the
    whole scene, but the grid is rebuilt from the bounds of every mesh whenever the
-   bounds change in bulk, and the runtime's own grid still has its reach hard-coded
-   as `CELL_RADIUS = 5` rather than derived from the 420 m it draws to. The trees
-   therefore still pop in at about 160 m in the game, and the editor now shows the
-   same thing at the default zoom — which is right, but it means the game's own
-   limit is still the wrong one.
+   bounds change in bulk. The runtime's grid reach follows the draw distance now
+   (`grid_cell_radius` from `DRAW_DISTANCE = 420`), so the trees no longer pop in at
+   160 m; the bulk rebuild of the editor's grid is the part that is left.
+5. The shadow pass draws the whole visible set again every frame, with no frustum of
+   the light and no alpha cutout, so a foliage card writes a solid depth. The shadow
+   pass now draws the set **three times**, once for every cascade. The occlusion
+   prepass adds a fourth draw of the set.
 5. The shadow pass draws the whole visible set again every frame, with no frustum of
    the light and no alpha cutout, so a foliage card writes a solid depth. The shadow
    pass now draws the set **three times**, once for every cascade.
@@ -536,59 +624,61 @@ running process still uses the old file; the next launch of the app uses the pat
 
 ## The last commit
 
-The commit that carries this handoff, the one after `58036bf`, with the message
-"engine: give the editor a spatial index of its meshes".
-It carries every file of the list below:
+The commit that carries this handoff, the one after `6b07024`, with the message
+"render: let the surfaces keep the sky they cannot see" — the screen-space ambient
+occlusion and the full emissive colour. It carries every file of the list below:
 
 ```
-apps/vela-editor/src/cull.rs                            (new: the grid, the reach, ten tests)
-apps/vela-editor/src/app.rs                             (the search, the instance builder)
-apps/vela-editor/src/main.rs                            (the module)
-docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md
-docs/AGENT_HANDOFF.md
-```
-
-The commit before it, `58036bf`, carries the shadow maps and the physics solver:
-
-```
-crates/vela-renderer/src/shadow.rs                    (the cascades, the split, the projection)
-crates/vela-renderer/src/renderer.rs                  (three shadow maps, the cascade matrices)
-crates/vela-renderer/src/shaders/globals.wgsl         (the matrices and the numbers of the cascades)
-crates/vela-renderer/src/shaders/scene.wgsl           (the choice of the cascade, the bias, the fade)
-crates/vela-renderer/src/shaders/shadow.wgsl          (the matrix of the cascade)
-crates/vela-renderer/src/timestamps.rs                (the clock of the shadow pass)
+crates/vela-renderer/src/ao.rs                          (new: the settings, the targets, the octahedral tests)
+crates/vela-renderer/src/shaders/ao.wgsl                (new: the hemisphere search)
+crates/vela-renderer/src/shaders/ao_blur.wgsl           (new: the smoothing)
+crates/vela-renderer/src/shaders/ao_common.wgsl         (new: the triangle and the unprojection)
+crates/vela-renderer/src/shaders/octahedral.wgsl        (new: the packing of the normals)
+crates/vela-renderer/src/shaders/scene.wgsl             (the prepass, the occlusion, the emissive colour)
+crates/vela-renderer/src/shaders/globals.wgsl           (ao_params, screen_params)
+crates/vela-renderer/src/renderer.rs                    (the split of the renderer, the prepass, attribute 14)
+crates/vela-renderer/src/scene_adapter.rs
+crates/vela-renderer/src/shader_validation.rs
 crates/vela-renderer/src/lib.rs
-crates/vela-physics/                                  (new: the solver, 18 tests)
-crates/vela-physics/Cargo.toml
-Cargo.toml                                            (the crate in the workspace)
-apps/vela-runtime/src/main.rs                         (the world, the step, the write-back)
-apps/vela-runtime/Cargo.toml
-tools/shadow_check.py                                 (new: acne, peter-panning, seams)
-tools/cascade_report.py                               (new: the arithmetic of the cascades)
-docs/reports/csm-validation-2026-12-04.txt            (new)
+crates/vela-core/src/project.rs                         (ambientOcclusion, ambientOcclusionRadius)
+crates/vela-scene/src/components.rs                     (the physics layer and mask)
+apps/vela-runtime/src/main.rs                           (the frame order, --dump-ao, the grid reach, the layers)
+apps/vela-editor/src/properties.rs                      (the body, the collider, the layer, the mask)
+apps/vela-editor/src/ui.rs
+apps/vela-editor/src/app.rs                             (the emissive colour of the selection)
+benchmarks/vela-bench/src/main.rs
+tools/ao_replica.py                                     (new: the search over the exact geometry)
+tools/check_ao.py                                       (new: the places of the scene)
+tools/make_ao_test_project.py                           (new: the test scene)
+tools/make_ibl_test_project.py                          (the emissive factor of the test scene)
+projects/AO Test/                                       (new)
+projects/IBL Test/scenes/main.velascene                 (regenerated)
+docs/reports/ao-validation-2026-12-04.txt               (new)
+docs/reports/ao2-test-2026-12-04.png, ao2-test-map-2026-12-04.bin
+docs/reports/ao2-forest-2026-12-04.png, ibl2-test-2026-12-04.png, ibl2-test-maps-2026-12-04.bin
 docs/RENDERING_STATUS.md, docs/RENDERING_ROADMAP.md
 docs/ENGINE_STATUS.md, docs/ENGINE_ROADMAP.md
+docs/GPU_SAFETY_REPORT.md
 docs/AGENT_HANDOFF.md
 ```
+
+The commit before it, `6b07024`, carries the editor's spatial index of its meshes.
 
 ## Next steps
 
-1. **Ask the user for the authorisation of the next controlled GPU run.** The proposed
-   run is short and fixed: the small `projects/IBL Test` project with the forest
-   environment, `--benchmark --benchmark-frames 30 --animation-time 2.0 --screenshot
-   <path> --dump-ibl <path>`, with a read-only `nvidia-smi` before and after and no
-   capture from outside the process.
+1. **Wire the physics world into the editor's Play mode** (E4). The solver exists and
+   the runtime runs it; the editor's Play mode still uses the first-person character
+   controller with its own heightmap collision. A small step with a clear test: build
+   the world from the scene when Play starts, step it, write the transforms back.
 2. **Fix the editor crash** (`0xc0000409`) before the editor is allowed to touch the
    display again. The crash dumps are in `C:\Users\damie\AppData\Local\CrashDumps`.
-3. Phase 4 of the rendering roadmap: GTAO, SSR, probe-based GI, leaf translucency and
-   TAA. Every one of them needs its own authorised GPU run.
+3. Phase 4 of the rendering roadmap: SSR, probe-based GI, leaf translucency and
+   TAA, and the roughness split of the ambient that the occlusion's application to
+   the environment light still lacks. Every one of them needs its own authorised GPU
+   run.
 4. Phase 6 of the rendering roadmap: the ray-tracing path behind an explicit opt-in,
    with acceleration structures and a raster fallback. The path stays off on this
    device.
 5. The engine: the resource system (E3), the scene architecture (E2), the rest of the
-   physics (E4: the joints, the debug drawing, the editor's Play mode) and the audio
-   (E5). The runtime's own grid reach is still hard-coded at 160 m and should follow
-   the 420 m it draws to.
-6. The editor: a 2D/3D/Script workspace switch, an asset browser with thumbnails, a
-   timeline with real lanes, and breakpoints in the script debugger. See
-   `docs/EDITOR_STATUS.md`.
+   physics (the joints, the shape casts, the interpolation, the debug drawing) and
+   the audio (E5).

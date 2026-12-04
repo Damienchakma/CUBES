@@ -1,0 +1,146 @@
+Ambient occlusion — validation on the graphics card, 2026-12-04
+================================================================
+
+What was validated
+------------------
+The screen-space ambient occlusion pass: the depth prepass, the hemisphere
+search (`shaders/ao.wgsl`), the bilateral smoothing (`shaders/ao_blur.wgsl`)
+and the application of the result to the ambient and the specular image based
+lighting (`shaders/scene.wgsl`, bind group 4).
+
+Two defects were found since the last run and fixed before this run:
+
+1. The search read the depth of one pixel with the place of another. The
+   depth belongs to the middle of a pixel, but the place was reconstructed
+   from the continuous sample position — a half-pixel mismatch that, at a
+   grazing angle, moves the surface by metres and lets the floor hide
+   itself. The search now reconstructs the sampled surface from the middle
+   of the sampled pixel, and compares with a depth margin of 1 cm
+   (`AO_DEPTH_MARGIN`), so the rounding of the depth cannot invent a hiding.
+2. Every material of the two generated test scenes carried
+   `"emissiveFactor": [1,1,1]` with no emissive map, and the engine's default
+   emissive mask is white — every surface gave off constant white light that
+   swamped the sun and the sky and hid the occlusion. The generators
+   (`tools/make_ao_test_project.py`, `tools/make_ibl_test_project.py`) now
+   write `[0,0,0]` and the scenes were regenerated.
+
+The engine defect behind the emissive picker was also fixed this cycle: the
+scene's emissive colour reached the shader only through its red channel.
+`RenderInstance.emissive: f32` became `emissive_color: [f32; 3]`, a fourth
+instance attribute (location 14) carries the full colour, and the
+self-illumination term of `shaders/scene.wgsl` is now
+`base_color * emissive_color.rgb`. The glTF-style map term
+(`emissive_factor.rgb * emissive_map.rgb`) is unchanged.
+
+The runs
+--------
+All three runs: visible window, 1280x720, 30 measured frames after 120
+warm-up frames, `--animation-time 2.0`, read-only `nvidia-smi` before and
+after. No driver, OS or GPU setting was touched. One extra run: the first
+forest capture did not write its screenshot; the identical run was repeated.
+
+Device before the first run: 42.88 C, 51.29 W, P0, 1890 MHz.
+Device after the last run:   43.41 C, 51.29 W, P0, 1875 MHz.
+No driver event, no timeout, no throttling.
+
+Scene            average        1% low         worst frame
+---------------- -------------- -------------- --------------
+AO Test          0.85 ms (1172) 1.27 ms (788)  1.38 ms (727)
+Nature Forest    5.56 ms (180)  —              8.34 ms (120)
+IBL Test         0.79 ms (1273) 1.18 ms (849)  1.20 ms (832)
+
+AO Test, 4 draw calls, 1336 triangles: CPU 0.78 ms per frame, the occlusion
+included. Nature Forest: 8 draw calls, 12 shadow draw calls, 636848
+triangles, 1408 instances — the frame time is unchanged from the run before
+the occlusion (5.55 ms), so the pass costs nothing measurable there.
+
+The occlusion map itself
+------------------------
+`tools/check_ao.py docs/reports/ao2-test-map-2026-12-04.bin --sky-rows 82`:
+
+  the sky (rows 0 to 81, 104960 pixels): lowest value 255 of 255 —
+  the sky is exactly unoccluded. (The old map darkened it to 221 through the
+  grazing-angle self-occlusion; the defect is gone.)
+
+  the floor at the foot of the left box   178.11
+  the floor at the foot of the right box  178.83
+  the floor between the two boxes         236.72
+  the open floor near the camera          254.38
+
+The floor at the foot of a box is 76.9 units darker than the open floor; the
+corner between the two boxes is 17.7 units darker. The open floor reads
+254.4 — the self-occlusion of the flat ground is gone.
+
+The map against the geometry
+----------------------------
+`tools/ao_replica.py` walks the real geometry of the scene (the floor plane
+and the two boxes), performs the same 16-point cosine-weighted hemisphere
+search and the same bilateral smoothing, and compares with the numbers of the
+graphics card over a grid of 3600 places (step 16):
+
+  mean difference            -0.08 of 255
+  biggest difference         12.73      at 880, 464
+  3082 of 3600 places are the same        (85.6 %)
+  3440 of 3600 places are within four     (95.6 %)
+
+Before the two fixes the same comparison gave a mean of -3.6 and a worst of
+71.4 — the card occluded the floor at the foot of a box by up to 71 units
+more than the geometry allows. The remaining +/-12 disagreements sit at the
+edges of the contact bands, where a sample point beside a box edge lands on
+the box in the rasterised depth buffer and beside it in the exact ray — the
+expected difference between a rasterised depth buffer and an exact ray, well
+inside the noise of a 16-point stochastic search.
+
+One bug in the replica itself was found on the way: the loop variable that
+holds the height of a sample point shadowed the picture height, so every
+sample after the first read the sky row and found nothing. It is fixed; the
+fixed replica agrees with the card as reported above.
+
+The final image
+---------------
+`docs/reports/ao2-test-2026-12-04.png` against the old
+`ao-test-2026-12-04.png`, read pixel by pixel:
+
+  sky (640,40)      210,217,223   (old: flat white ~239 everywhere)
+  floor (640,552)   194,199,204   (old: 239,239,240)
+  contact (425,424) 179,183,188   (old: 238,238,238 — invisible)
+  box face (300,300) 233,233,234
+
+The contact band is 15 to 25 sRGB units darker than the floor around it —
+the occlusion is visible in the picture, not only in the map.
+
+The forest against the run before the occlusion
+-----------------------------------------------
+`tools/compare_png.py` between `csm2-forest-2026-12-04.png` and
+`ao2-forest-2026-12-04.png`, a 8x8 grid of 160x90-pixel cells:
+
+  every sky cell: change 0.0 (the sky is untouched).
+  the nearest ground (rows 540 and 630): change 0.0 — beyond the reach of the
+  1 m search of this project.
+  the mid-field forest cells: 4 to 11 sRGB units darker, strongest on the
+  right at canopy height (cell 7,2: 11.2) — where trunks, canopies and the
+  folds of the terrain hide the sky from each other.
+
+The image based lighting is unchanged: `tools/compare_ibl.py` on the new
+`ibl2-test-maps-2026-12-04.bin` with `--clouds 0` gives sky 0.11 %,
+irradiance 0.29 %, prefiltered 0.61 %, BRDF 0.84 % — the same numbers as
+before the occlusion existed.
+
+What this does not say
+----------------------
+- The agreement of the map and the geometry is checked numerically over a
+  grid, not on every pixel; the edge behaviour of the rasterised depth buffer
+  against an exact ray is understood, not proven pixel by pixel.
+- Two scenes were checked: the synthetic AO Test and the forest. A city, an
+  interior or a skinned character may still expose something.
+- The search is 16 points per pixel with a 3x3 bilateral smoothing; banding
+  at low sample counts is expected and was not measured.
+- The forest's foliage shadows are card shadows (the quads of the leaves),
+  not shadowed leaves; the occlusion of the foliage is the occlusion of the
+  cards.
+- The prepass draws every mesh a second time; the cost on this machine is
+  under the measurement noise of the forest (5.56 ms against 5.55 ms) but it
+  is not free on a scene with many unique meshes.
+- The horizon of the search is not tested against a scene where occluders
+  stand further than the radius from every surface — the AO Test was built
+  with a 2 m radius around 2 m gaps on purpose.

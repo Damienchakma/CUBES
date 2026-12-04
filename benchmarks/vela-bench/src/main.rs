@@ -68,6 +68,7 @@ fn main() -> Result<()> {
             &depth_view,
             &camera,
             aspect,
+            (options.width, options.height),
             &instances,
         )?;
     }
@@ -83,6 +84,7 @@ fn main() -> Result<()> {
             &depth_view,
             &camera,
             aspect,
+            (options.width, options.height),
             &instances,
         )?;
         gpu.device
@@ -140,6 +142,7 @@ fn render_frame(
     depth_view: &wgpu::TextureView,
     camera: &Camera,
     aspect: f32,
+    size: (u32, u32),
     instances: &[RenderInstance],
 ) -> Result<vela_renderer::RenderMetrics> {
     let mut encoder = gpu
@@ -147,6 +150,29 @@ fn render_frame(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("vela-bench-encoder"),
         });
+    let context = SceneRenderContext {
+        shadows_enabled: true,
+        directional_light: Some(DirectionalLight {
+            direction: Vec3::new(-0.4, -1.0, -0.3).normalize(),
+            color: [1.0, 0.93, 0.84],
+            intensity: 3.0,
+            cast_shadow: true,
+        }),
+        ..SceneRenderContext::default()
+    };
+    renderer.prepare(
+        &gpu.device,
+        &gpu.queue,
+        camera,
+        aspect,
+        size,
+        instances,
+        &context,
+    );
+    if context.ambient_occlusion.enabled {
+        renderer.ensure_ambient_occlusion_targets(&gpu.device, size.0, size.1);
+        renderer.render_ambient_occlusion(&mut encoder, &gpu.device, None);
+    }
     let metrics = {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vela-bench-pass"),
@@ -171,25 +197,7 @@ fn render_frame(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let context = SceneRenderContext {
-            shadows_enabled: true,
-            directional_light: Some(DirectionalLight {
-                direction: Vec3::new(-0.4, -1.0, -0.3).normalize(),
-                color: [1.0, 0.93, 0.84],
-                intensity: 3.0,
-                cast_shadow: true,
-            }),
-            ..SceneRenderContext::default()
-        };
-        renderer.render(
-            &mut pass,
-            &gpu.device,
-            &gpu.queue,
-            camera,
-            aspect,
-            instances,
-            &context,
-        )
+        renderer.draw_scene(&mut pass, &context)
     };
     gpu.queue.submit([encoder.finish()]);
     Ok(metrics)
@@ -248,7 +256,6 @@ fn benchmark_instances(count: usize) -> Vec<RenderInstance> {
             base_color: [0.18 + random as f32 * 0.3, 0.52, 0.85, 1.0],
             metallic: 0.05,
             roughness: 0.5,
-            emissive: 0.0,
             cast_shadow: true,
             ..RenderInstance::default()
         });

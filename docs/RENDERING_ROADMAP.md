@@ -178,8 +178,15 @@ Planned order, each item behind its own evidence:
    split snaps to a texel grid so the shadow does not shimmer when the camera
    moves), PCF, distance-based cascade selection, and the same wind displacement
    in the shadow pass as in the scene pass.
-2. **GTAO** — horizon-based ambient occlusion from the depth buffer, with a bilateral
-   blur that respects the depth discontinuities, applied to the indirect light only.
+2. **Screen-space ambient occlusion** — **done** (a cosine-weighted hemisphere
+   search rather than the horizon-based GTAO formulation; the map is verified
+   against the exact geometry of a test scene to a mean difference of 0.08 of
+   255, see `reports/ao-validation-2026-12-04.txt`). The depth prepass that
+   serves the search also writes octahedral normals, the smoothing respects
+   depth discontinuities, and the result darkens the ambient and the specular
+   environment light but never the sun. What is not there yet: a roughness
+   split of the ambient, horizon/specular occlusion, and importance sampling
+   of the sky by the camera.
 3. **SSR** — screen-space reflections for the water and for the wet ground, with the
    environment map as the fallback when the ray leaves the screen.
 4. **Probe-based GI** — a small volume of irradiance probes placed on a grid over the

@@ -124,6 +124,18 @@ pub struct RenderSettings {
     /// Multiplier for the wind that moves the vegetation. Zero keeps the forest still.
     #[serde(default = "default_wind_strength")]
     pub wind_strength: f32,
+    /// Whether the ambient occlusion is computed.
+    ///
+    /// The occlusion darkens the sky light where the sky is hidden: in a
+    /// corner, under a table, between two walls. It costs a pass over the
+    /// whole geometry and a pass over every pixel.
+    #[serde(default = "default_ambient_occlusion")]
+    pub ambient_occlusion: bool,
+    /// How far the search for the occlusion reaches, in metres.
+    ///
+    /// Only the geometry within this distance of a surface can darken it.
+    #[serde(default = "default_ambient_occlusion_radius")]
+    pub ambient_occlusion_radius: f32,
     /// Extension fields written by other tools are retained when CUBES saves the manifest.
     #[serde(flatten, default)]
     pub extensions: BTreeMap<String, serde_json::Value>,
@@ -151,6 +163,8 @@ impl Default for RenderSettings {
             bloom_threshold: default_bloom_threshold(),
             bloom_intensity: default_bloom_intensity(),
             wind_strength: default_wind_strength(),
+            ambient_occlusion: default_ambient_occlusion(),
+            ambient_occlusion_radius: default_ambient_occlusion_radius(),
             extensions: BTreeMap::new(),
         }
     }
@@ -170,6 +184,7 @@ impl RenderSettings {
                 self.vsync = true;
                 self.bloom = false;
                 self.exposure = 1.0;
+                self.ambient_occlusion = false;
             }
             GraphicsPreset::Low => {
                 self.shadows_enabled = true;
@@ -179,6 +194,7 @@ impl RenderSettings {
                 self.vsync = true;
                 self.bloom = false;
                 self.exposure = 1.0;
+                self.ambient_occlusion = false;
             }
             GraphicsPreset::Balanced | GraphicsPreset::Medium => {
                 self.shadows_enabled = true;
@@ -189,6 +205,7 @@ impl RenderSettings {
                 self.bloom = true;
                 self.bloom_intensity = 0.35;
                 self.exposure = 1.0;
+                self.ambient_occlusion = true;
             }
             GraphicsPreset::High => {
                 self.shadows_enabled = true;
@@ -199,6 +216,7 @@ impl RenderSettings {
                 self.bloom = true;
                 self.bloom_intensity = 0.55;
                 self.exposure = 1.05;
+                self.ambient_occlusion = true;
             }
             GraphicsPreset::Ultra => {
                 self.shadows_enabled = true;
@@ -209,6 +227,7 @@ impl RenderSettings {
                 self.bloom = true;
                 self.bloom_intensity = 0.7;
                 self.exposure = 1.1;
+                self.ambient_occlusion = true;
             }
             GraphicsPreset::Cinematic => {
                 self.shadows_enabled = true;
@@ -219,6 +238,7 @@ impl RenderSettings {
                 self.bloom = true;
                 self.bloom_intensity = 0.8;
                 self.exposure = 1.15;
+                self.ambient_occlusion = true;
             }
             GraphicsPreset::Custom => {}
         }
@@ -250,6 +270,8 @@ impl RenderSettings {
             _ => 1,
         };
         self.shadow_resolution = self.shadow_resolution.clamp(256, 4_096);
+        self.ambient_occlusion_radius =
+            finite_scale(self.ambient_occlusion_radius, 1.0).clamp(0.05, 100.0);
         self.dynamic_resolution_scale =
             finite_scale(self.dynamic_resolution_scale, 1.0).clamp(0.25, 2.0);
         self.wind_strength = finite_scale(self.wind_strength, 1.0).clamp(0.0, 8.0);
@@ -270,6 +292,16 @@ fn default_bloom_intensity() -> f32 {
 
 /// The default strength of the wind that moves the vegetation.
 fn default_wind_strength() -> f32 {
+    1.0
+}
+
+/// The default state of the ambient occlusion.
+fn default_ambient_occlusion() -> bool {
+    true
+}
+
+/// The default reach of the search for the ambient occlusion, in metres.
+fn default_ambient_occlusion_radius() -> f32 {
     1.0
 }
 

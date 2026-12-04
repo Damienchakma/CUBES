@@ -1113,7 +1113,63 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         && properties::section_matches("Physics", &query)
     {
         design::property_section(ui, "inspector-physics", "Physics", |ui| {
-            ui.label(format!("Body: {:?}", physics.body_type));
+            // The type of the body. A static body does not move, a dynamic body
+            // falls and a kinematic body is moved by the game.
+            let key = properties::PropertyKey::PhysicsBody;
+            let mut body_name = format!("{:?}", physics.body_type);
+            let (changed, revert) = design::property_row(
+                ui,
+                "Body",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let before = body_name.clone();
+                    egui::ComboBox::from_id_salt("inspector-physics-body")
+                        .selected_text(body_name.clone())
+                        .show_ui(ui, |ui| {
+                            for option in ["Static", "Dynamic", "Kinematic"] {
+                                ui.selectable_value(&mut body_name, option.to_owned(), option);
+                            }
+                        });
+                    before != body_name
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed && let Some(body_type) = properties::body_type_from_name(&body_name) {
+                physics.body_type = body_type;
+                state.set_physics(physics);
+            }
+            // The shape of the collider. Changing the shape replaces it with the
+            // default of that shape, because the numbers of two shapes cannot be
+            // carried over from one to the other.
+            let key = properties::PropertyKey::PhysicsCollider;
+            let mut shape_name = properties::collider_name(&physics.collider);
+            let (changed, revert) = design::property_row(
+                ui,
+                "Collider",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let before = shape_name.clone();
+                    egui::ComboBox::from_id_salt("inspector-physics-collider")
+                        .selected_text(shape_name.clone())
+                        .show_ui(ui, |ui| {
+                            for option in ["Box", "Sphere", "Capsule"] {
+                                ui.selectable_value(&mut shape_name, option.to_owned(), option);
+                            }
+                        });
+                    before != shape_name
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed && let Some(collider) = properties::collider_from_name(&shape_name) {
+                physics.collider = collider;
+                state.set_physics(physics);
+            }
             let key = properties::PropertyKey::Mass;
             let (changed, revert) = design::property_row(
                 ui,
@@ -1166,6 +1222,47 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 state.set_physics(physics);
             }
             if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
+                state.set_physics(physics);
+            }
+            // The layers. Two bodies touch only when the layer of the one is in
+            // the mask of the other and the layer of the other is in the mask of
+            // the one.
+            let key = properties::PropertyKey::PhysicsLayer;
+            let mut layer = physics.layer as f32;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Layer",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::DragValue::new(&mut layer).range(0..=255).speed(1.0))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                physics.layer = layer.round().clamp(0.0, 255.0) as u8;
+                state.set_physics(physics);
+            }
+            let key = properties::PropertyKey::PhysicsMask;
+            let mut mask = physics.mask as f32;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Mask",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::DragValue::new(&mut mask).range(0..=255).speed(1.0))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                physics.mask = mask.round().clamp(0.0, 255.0) as u8;
                 state.set_physics(physics);
             }
         });

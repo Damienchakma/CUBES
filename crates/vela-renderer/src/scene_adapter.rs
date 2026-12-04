@@ -23,6 +23,8 @@ pub struct SceneRenderContext {
     pub shadows_enabled: bool,
     /// Legacy scenes keep their original display-space clear colour without sky transforms.
     pub legacy_background: bool,
+    /// The ambient occlusion that darkens the sky light where the sky is hidden.
+    pub ambient_occlusion: crate::ao::AoSettings,
 }
 
 impl Default for SceneRenderContext {
@@ -33,6 +35,7 @@ impl Default for SceneRenderContext {
             show_grid: false,
             shadows_enabled: true,
             legacy_background: false,
+            ambient_occlusion: crate::ao::AoSettings::default(),
         }
     }
 }
@@ -45,6 +48,7 @@ impl SceneRenderContext {
             show_grid,
             shadows_enabled: true,
             legacy_background: scene.environment.is_none(),
+            ambient_occlusion: crate::ao::AoSettings::default(),
         }
     }
 }

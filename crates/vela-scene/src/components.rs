@@ -342,6 +342,17 @@ pub struct PhysicsComponent {
     pub friction: f32,
     pub restitution: f32,
     pub is_trigger: bool,
+    /// The layer the body is on.
+    ///
+    /// The layers are a set of eight switches. Two bodies touch only when the
+    /// layer of the one is in the mask of the other and the layer of the other
+    /// is in the mask of the one. A trigger touches everything, because it only
+    /// reports that something entered it.
+    #[serde(default = "default_physics_layer")]
+    pub layer: u8,
+    /// The layers the body touches.
+    #[serde(default = "default_physics_mask")]
+    pub mask: u8,
 }
 
 impl Default for PhysicsComponent {
@@ -355,8 +366,20 @@ impl Default for PhysicsComponent {
             friction: 0.6,
             restitution: 0.1,
             is_trigger: false,
+            layer: default_physics_layer(),
+            mask: default_physics_mask(),
         }
     }
+}
+
+/// The layer a body is on when the scene does not say.
+fn default_physics_layer() -> u8 {
+    1
+}
+
+/// The layers a body touches when the scene does not say: all of them.
+fn default_physics_mask() -> u8 {
+    u8::MAX
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

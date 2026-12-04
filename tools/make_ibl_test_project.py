@@ -81,7 +81,10 @@ def material(base_color, metallic=0.0, roughness=0.6) -> dict:
             "metallic": metallic,
             "roughness": roughness,
             "emissive": [0.0, 0.0, 0.0],
-            "emissiveFactor": [1.0, 1.0, 1.0],
+            # The factor of the emissive map. The map is missing here, so a
+            # factor above zero would make every surface of the scene give off
+            # white light and hide the light of the sky in the glare.
+            "emissiveFactor": [0.0, 0.0, 0.0],
             "water": False,
             "alphaCutout": False,
         },

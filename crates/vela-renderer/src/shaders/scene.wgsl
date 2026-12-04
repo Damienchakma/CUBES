@@ -15,6 +15,8 @@ struct VertexInput {
     @location(12) wind: f32,
     /// The world height of the mesh, used to normalise the height of the vertex.
     @location(13) wind_height: f32,
+    /// The colour of the light that the surface gives off by itself.
+    @location(14) emissive_color: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -27,6 +29,7 @@ struct VertexOutput {
     @location(5) emissive_factor: vec4<f32>,
     @location(6) splat_mode: f32,
     @location(7) water_mode: f32,
+    @location(8) emissive_color: vec3<f32>,
 };
 
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
@@ -48,6 +51,9 @@ struct VertexOutput {
 @group(3) @binding(1) var prefiltered_cube: texture_cube<f32>;
 @group(3) @binding(2) var brdf_lut: texture_2d<f32>;
 @group(3) @binding(3) var ibl_sampler: sampler;
+// The ambient occlusion of the screen.
+@group(4) @binding(0) var occlusion_map: texture_2d<f32>;
+@group(4) @binding(1) var occlusion_sampler: sampler;
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
@@ -77,6 +83,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     output.emissive_factor = input.emissive_factor;
     output.splat_mode = input.splat_mode;
     output.water_mode = input.water_mode;
+    output.emissive_color = input.emissive_color.rgb;
     return output;
 }
 
@@ -594,13 +601,23 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     }
 
     let ao = textureSample(occlusion_texture, base_color_sampler, uv).r;
+    // The ambient occlusion of the screen. The occlusion pass looked for the
+    // horizon of the sky around every pixel, and the strength decides how much
+    // of that finding is used.
+    // The place of this pixel in the texture of the occlusion. The half pixel
+    // is added because the place of a pixel is the middle of its texel.
+    let screen_uv = (input.clip_position.xy + vec2<f32>(0.5)) * globals.screen_params.zw;
+    let screen_occlusion = textureSampleLevel(occlusion_map, occlusion_sampler, screen_uv, 0.0).r;
+    let screen_ao = mix(1.0, screen_occlusion, clamp(globals.ao_params.y, 0.0, 1.0));
+    let occlusion = clamp(ao * screen_ao, 0.0, 1.0);
     // The image based lighting: the sky lights the surface, and the ambient colour is
     // the light that bounces off the ground. The stronger the environment light is,
     // the less of the flat ambient is left, so the two can be mixed without doubling
     // the light of the scene.
     let ibl_strength = clamp(globals.ibl_params.x, 0.0, 1.0);
-    var ambient = base_color * globals.ambient_color.rgb * ao;
+    var ambient = base_color * globals.ambient_color.rgb * occlusion;
     var environment_specular = vec3<f32>(0.0);
+    let normal_dot_view = max(dot(normal, view_direction), 0.0);
     if (ibl_strength > 0.0) {
         let irradiance = textureSampleLevel(irradiance_cube, ibl_sampler, normal, 0.0).rgb;
         let reflection = reflect(-view_direction, normal);
@@ -611,22 +628,36 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
             reflection,
             roughness_level,
         ).rgb;
-        let normal_dot_view = max(dot(normal, view_direction), 0.0);
         let environment_brdf = textureSampleLevel(
             brdf_lut,
             ibl_sampler,
             vec2<f32>(normal_dot_view, roughness),
             0.0,
         ).rg;
-        let sky_light = base_color * irradiance * ao;
+        let sky_light = base_color * irradiance * occlusion;
         ambient = mix(ambient, sky_light, ibl_strength)
-            + base_color * globals.ambient_color.rgb * ao * ibl_strength * 0.5;
+            + base_color * globals.ambient_color.rgb * occlusion * ibl_strength * 0.5;
+        // The reflection of the sky is blocked where the sky is blocked. A rough
+        // surface sees more of the sky than a smooth one, so the blocking grows
+        // with the roughness.
+        let specular_occlusion = clamp(
+            pow(
+                max(normal_dot_view + screen_ao, 0.0),
+                exp2(-16.0 * roughness - 1.0),
+            ) - 1.0 + screen_ao,
+            0.0,
+            1.0,
+        );
         environment_specular = prefiltered * (f0 * environment_brdf.x + environment_brdf.y)
-            * ibl_strength;
+            * ibl_strength * specular_occlusion;
     }
     let emissive_map = textureSample(emissive_texture, base_color_sampler, uv).rgb;
+    // The light of a surface without a map. The colour reaches the shader in
+    // full, so a scene can light itself green or blue; the old form carried
+    // only the red channel of the colour, which made the picker of the editor
+    // wrong for the other two.
     let emissive = input.emissive_factor.rgb * emissive_map
-        + base_color * max(input.emissive_factor.w, 0.0);
+        + base_color * max(input.emissive_color, vec3<f32>(0.0));
     var mapped = ambient + direct + environment_specular + emissive;
 
     mapped = apply_fog(mapped, input.world_position);
@@ -639,4 +670,18 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     }
     let gamma = pow(max(tone_mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     return vec4<f32>(gamma, alpha);
+}
+
+/// The depth and the normals of the scene, for the ambient occlusion.
+///
+/// The pass writes the normal of the surface, packed into two numbers, and
+/// leaves the depth to the depth buffer. The cutout of the foliage is applied
+/// here as well, so that the depth of this pass is the depth of the picture.
+@fragment
+fn prepass_fragment(input: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = textureSample(base_color_texture, base_color_sampler, input.uv);
+    if (input.material.w > 0.0 && texel.a < input.material.w) {
+        discard;
+    }
+    return vec4<f32>(octahedral_encode(normalize(input.normal)), 0.0, 1.0);
 }

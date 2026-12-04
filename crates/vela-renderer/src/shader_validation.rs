@@ -17,7 +17,25 @@ const SHADERS: &[(&str, &str)] = &[
             include_str!("shaders/globals.wgsl"),
             include_str!("shaders/wind.wgsl"),
             include_str!("shaders/sky.wgsl"),
+            include_str!("shaders/octahedral.wgsl"),
             include_str!("shaders/scene.wgsl")
+        ),
+    ),
+    (
+        "ao.wgsl",
+        concat!(
+            include_str!("shaders/globals.wgsl"),
+            include_str!("shaders/octahedral.wgsl"),
+            include_str!("shaders/ao_common.wgsl"),
+            include_str!("shaders/ao.wgsl")
+        ),
+    ),
+    (
+        "ao_blur.wgsl",
+        concat!(
+            include_str!("shaders/globals.wgsl"),
+            include_str!("shaders/ao_common.wgsl"),
+            include_str!("shaders/ao_blur.wgsl")
         ),
     ),
     (
@@ -238,6 +256,62 @@ fn the_scene_shader_lights_the_surfaces_with_the_environment() {
     assert!(
         scene.contains("globals.ibl_params.x"),
         "the strength of the environment light is not read"
+    );
+}
+
+#[test]
+fn the_ambient_occlusion_darkens_the_ambient_light_and_not_the_sun() {
+    // The occlusion says where the sky cannot reach. It has to darken the
+    // ambient light and the reflection of the sky, and it must leave the light
+    // of the sun alone: the shadow map already says where the sun cannot reach.
+    let scene = include_str!("shaders/scene.wgsl");
+    assert!(
+        scene.contains("occlusion_map"),
+        "the scene shader does not read the occlusion"
+    );
+    assert!(
+        scene.contains("specular_occlusion"),
+        "the reflection of the sky is not blocked where the sky is blocked"
+    );
+    assert!(
+        scene.contains("let occlusion = clamp(ao * screen_ao, 0.0, 1.0);"),
+        "the occlusion is not mixed with the occlusion of the material"
+    );
+    // The sun is shaded before the occlusion is read, and the occlusion is
+    // never multiplied into the direct light.
+    let direct = scene
+        .split("var direct = vec3<f32>(0.0);")
+        .nth(1)
+        .and_then(|rest| rest.split("let ao =").next())
+        .expect("the direct light of the sun is missing");
+    assert!(
+        !direct.contains("screen_ao"),
+        "the occlusion darkens the light of the sun"
+    );
+}
+
+#[test]
+fn the_depth_of_the_occlusion_is_the_depth_of_the_picture() {
+    // The occlusion pass draws the depth and the normals of the scene. It has
+    // to use the same vertex shader as the picture, so that the wind moves the
+    // vegetation the same way in both, and it has to cut out the foliage, so
+    // that the depth of the picture and the depth of the occlusion agree.
+    let scene = include_str!("shaders/scene.wgsl");
+    assert!(
+        scene.contains("fn prepass_fragment("),
+        "the scene shader lost the pass of the occlusion"
+    );
+    let prepass = scene
+        .split("fn prepass_fragment(")
+        .nth(1)
+        .expect("the pass of the occlusion is missing");
+    assert!(
+        prepass.contains("discard;"),
+        "the pass of the occlusion does not cut out the foliage"
+    );
+    assert!(
+        prepass.contains("octahedral_encode("),
+        "the pass of the occlusion does not write the normal"
     );
 }
 

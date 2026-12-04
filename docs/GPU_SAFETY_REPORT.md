@@ -223,9 +223,9 @@ permission. It is recorded here so that the possibility is not lost.
 | 6 | A device that is watched, so that one timeout does not become a cascade | **done** — `GpuContext` registers the device-lost callback and the uncaptured-error handler; the editor and the runtime stop drawing and report it instead of submitting to a dead device |
 | 7 | The editor must not saturate the graphics card while it waits for a mouse movement | **done** — the editor draws at the frame rate of the project and the event loop waits for the next frame |
 | 8 | The editor must not submit more instances than the runtime | **done** — the cone of the culling was tested against an unnormalised direction and kept almost everything; the direction is a unit vector now and the rule lives in one tested place (`crates/vela-renderer/src/culling.rs`) |
-| 9 | First controlled GPU run | **done** — eleven short runs on 2026-12-02, 2026-12-03 and 2026-12-04, every one of them announced with its duration and its workload, surrounded by a read-only `nvidia-smi`, with no driver event and no timeout |
+| 9 | First controlled GPU run | **done** - thirteen short runs on 2026-12-02, 2026-12-03 and 2026-12-04, every one of them announced with its duration and its workload, surrounded by a read-only `nvidia-smi`, with no driver event and no timeout |
 
-## 7. What the eleven runs showed
+## 7. What the thirteen runs showed
 
 The runs are listed in `docs/AGENT_HANDOFF.md`. The short version:
 
@@ -242,9 +242,11 @@ The runs are listed in `docs/AGENT_HANDOFF.md`. The short version:
 | 10, first attempt | the cascaded shadow pass was rejected by wgpu: a timestamp write with neither a beginning nor an end. A CPU-side validation error, not a driver fault |
 | 10 | the three cascades drew cleanly: 12 shadow draw calls instead of 4, and the shadow pass went from 0.02 ms to 0.09 ms of GPU time |
 | 11 | the split of the cascades, mixed in the logarithm instead of in plain metres, put the near texel at 0.045 m instead of 0.342 m; no acne, no detached shadow and no seam |
+| 14 | the ambient occlusion, with the half-pixel reconstruction fixed and the emissive glare of the test scenes removed: the sky of the occlusion map is exactly 255, the floor at the foot of a box is 76.9 units darker than the open floor, and the map agrees with the exact geometry to a mean of 0.08 of 255; the image based lighting is unchanged |
+| 14, second capture | the first forest capture did not write its screenshot; the identical run was repeated and the capture landed. The frame time was the same both times (5.56 ms, 5.57 ms) |
 
-The heat and the power stayed where they should: 42.00 °C and 48.60 W before run 11
-and 44.03 °C and 54.98 W after it. No driver event, no timeout, no throttling, no
+The heat and the power stayed where they should: 42.88 °C and 51.29 W before run 14
+and 43.41 °C and 51.29 W after it. No driver event, no timeout, no throttling, no
 change of any setting. The whole evidence is in `docs/reports/`.
 
 **The rule that is still in force:** every new GPU benchmark or rendering validation

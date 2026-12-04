@@ -286,7 +286,7 @@ struct CachedInstance {
     base_color: [f32; 4],
     metallic: f32,
     roughness: f32,
-    emissive: f32,
+    emissive_color: [f32; 3],
     emissive_factor: [f32; 3],
     cast_shadow: bool,
     maps: MaterialTextures,
@@ -311,7 +311,7 @@ impl CachedInstance {
             base_color: self.base_color,
             metallic: self.metallic,
             roughness: self.roughness,
-            emissive: self.emissive,
+            emissive_color: self.emissive_color,
             cast_shadow: self.cast_shadow,
             maps: self.maps.clone(),
             emissive_factor: self.emissive_factor,
@@ -781,6 +781,13 @@ impl RuntimeSession {
         };
         let width = self.surface_config.width.max(1);
         let height = self.surface_config.height.max(1);
+        if !self.mesh_assets_loaded {
+            self.load_asset_meshes();
+            self.load_authored_textures();
+            // The real bounds of the meshes are only known after the import, so the
+            // cache and the spatial index are built again with them.
+            self.build_instance_cache();
+        }
         if self.post_target.as_ref().is_none_or(|target| {
             let extents = target.hdr_view.texture().size();
             extents.width != width || extents.height != height
@@ -808,6 +815,43 @@ impl RuntimeSession {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("vela-runtime-encoder"),
             });
+        let cull_start = Instant::now();
+        let instances = self.render_instances(&camera);
+        self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
+        // The camera and directional light were resolved at load time; re-scanning the scene
+        // every frame was a measurable cost in the 114k-entity forest.
+        let context = SceneRenderContext {
+            environment: self.scene.effective_environment(),
+            directional_light: self
+                .active_light
+                .and_then(|id| directional_light_from_entity(&self.scene, id)),
+            show_grid: false,
+            shadows_enabled: self.render.shadows_enabled,
+            legacy_background: self.scene.environment.is_none(),
+            ambient_occlusion: vela_renderer::AoSettings {
+                enabled: self.render.ambient_occlusion,
+                radius: self.render.ambient_occlusion_radius,
+                intensity: 1.0,
+            },
+        };
+        let scene_start = Instant::now();
+        // The uniforms, the shadow maps and the buffer of the instances are made
+        // ready before the picture is drawn.
+        self.renderer.prepare(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &camera,
+            self.surface_config.width as f32 / self.surface_config.height as f32,
+            (width, height),
+            &instances,
+            &context,
+        );
+        if context.ambient_occlusion.enabled {
+            self.renderer
+                .ensure_ambient_occlusion_targets(&self.gpu.device, width, height);
+            self.renderer
+                .render_ambient_occlusion(&mut encoder, &self.gpu.device, None);
+        }
         let metrics = {
             let timestamp_writes = self.renderer.timestamp_writes();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -833,40 +877,9 @@ impl RuntimeSession {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if !self.mesh_assets_loaded {
-                self.load_asset_meshes();
-                self.load_authored_textures();
-                // The real bounds of the meshes are only known after the import, so the
-                // cache and the spatial index are built again with them.
-                self.build_instance_cache();
-            }
-            let cull_start = Instant::now();
-            let instances = self.render_instances(&camera);
-            self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
-            // The camera and directional light were resolved at load time; re-scanning the scene
-            // every frame was a measurable cost in the 114k-entity forest.
-            let context = SceneRenderContext {
-                environment: self.scene.effective_environment(),
-                directional_light: self
-                    .active_light
-                    .and_then(|id| directional_light_from_entity(&self.scene, id)),
-                show_grid: false,
-                shadows_enabled: self.render.shadows_enabled,
-                legacy_background: self.scene.environment.is_none(),
-            };
-            let scene_start = Instant::now();
-            let metrics = self.renderer.render(
-                &mut pass,
-                &self.gpu.device,
-                &self.gpu.queue,
-                &camera,
-                self.surface_config.width as f32 / self.surface_config.height as f32,
-                &instances,
-                &context,
-            );
-            self.scene_submit_ms = scene_start.elapsed().as_secs_f32() * 1_000.0;
-            metrics
+            self.renderer.draw_scene(&mut pass, &context)
         };
+        self.scene_submit_ms = scene_start.elapsed().as_secs_f32() * 1_000.0;
         let post_start = Instant::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1009,7 +1022,44 @@ impl RuntimeSession {
                 Err(error) => log::error!("environment maps could not be written: {error:#}"),
             }
         }
+        if let Some(path) = options.ao_dump.clone() {
+            match self.dump_ambient_occlusion(&path) {
+                Ok(()) => log::info!("ambient occlusion written to {}", path.display()),
+                Err(error) => log::error!("ambient occlusion could not be written: {error:#}"),
+            }
+        }
         std::process::exit(0);
+    }
+
+    /// Writes the ambient occlusion of the last frame to a file.
+    ///
+    /// The occlusion is found by the graphics card, so the only way to check it
+    /// is to read the numbers back. The file holds the width, the height and one
+    /// byte per pixel, in the order of the rows and the columns.
+    fn dump_ambient_occlusion(&self, path: &std::path::Path) -> Result<()> {
+        let Some((width, height, pixels)) = self
+            .renderer
+            .read_ambient_occlusion(&self.gpu.device, &self.gpu.queue)
+        else {
+            return Err(anyhow::anyhow!(
+                "the ambient occlusion was not computed in this frame"
+            ));
+        };
+        let mut bytes: Vec<u8> = Vec::with_capacity(12 + pixels.len());
+        bytes.extend_from_slice(b"VELAAO01");
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        bytes.extend_from_slice(&pixels);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, &bytes).with_context(|| {
+            format!(
+                "the ambient occlusion could not be written to {}",
+                path.display()
+            )
+        })?;
+        Ok(())
     }
 
     /// Writes the environment maps of the image based lighting to a file.
@@ -1481,7 +1531,7 @@ impl RuntimeSession {
                 base_color: material.base_color,
                 metallic: material.metallic,
                 roughness: material.roughness,
-                emissive: material.emissive[0],
+                emissive_color: material.emissive,
                 emissive_factor: material.emissive_factor,
                 cast_shadow: mesh.cast_shadow,
                 maps: MaterialTextures {
@@ -1715,15 +1765,18 @@ impl RuntimeSession {
         let mut instances = Vec::new();
         let mut grass_cards = 0_usize;
         let center = (
-            (camera.position.x / 32.0).floor() as i32,
-            (camera.position.z / 32.0).floor() as i32,
+            (camera.position.x / GRID_CELL_SIZE).floor() as i32,
+            (camera.position.z / GRID_CELL_SIZE).floor() as i32,
         );
-        const CELL_RADIUS: i32 = 5;
+        // The reach of the grid follows the distance at which the meshes are
+        // drawn. When the two drift apart, the trees appear out of nothing in
+        // the middle of the picture.
+        let cell_radius = grid_cell_radius(DRAW_DISTANCE);
         // The direction the camera looks at. It has to be a unit vector: the cone test
         // below compares it with a distance.
         let forward = (camera.target - camera.position).normalize_or_zero();
-        for dx in -CELL_RADIUS..=CELL_RADIUS {
-            for dz in -CELL_RADIUS..=CELL_RADIUS {
+        for dx in -cell_radius..=cell_radius {
+            for dz in -cell_radius..=cell_radius {
                 let Some(ids) = self.mesh_grid.get(&(center.0 + dx, center.1 + dz)) else {
                     continue;
                 };
@@ -1738,7 +1791,11 @@ impl RuntimeSession {
                     let to_instance = cached.center - camera.position;
                     // Grass is only drawn close to the player; the terrain texture carries the
                     // colour at distance, avoiding heavy alpha-cutout overdraw.
-                    let max_distance = if cached.is_grass { 12.0 } else { 420.0 };
+                    let max_distance = if cached.is_grass {
+                        GRASS_DISTANCE
+                    } else {
+                        DRAW_DISTANCE
+                    };
                     if cached.is_grass && grass_cards >= 96 {
                         continue;
                     }
@@ -1902,6 +1959,30 @@ fn has_first_person_camera(scene: &Scene) -> bool {
 /// own, in metres.
 const DEFAULT_FLOOR_Y: f32 = -1.0;
 
+/// The size of one cell of the spatial index of the scene, in metres.
+///
+/// The index puts every mesh in the cell that holds its middle, so the cell
+/// has to be big enough that the trees of one cell can be looked at together.
+const GRID_CELL_SIZE: f32 = 32.0;
+
+/// How far the meshes are drawn, in metres.
+///
+/// This is the distance at which a mesh disappears. The grid has to reach at
+/// least this far, or the meshes appear out of nothing in the middle of the
+/// picture.
+const DRAW_DISTANCE: f32 = 420.0;
+
+/// How far the grass is drawn, in metres.
+const GRASS_DISTANCE: f32 = 12.0;
+
+/// The number of cells around the camera that have to be visited.
+///
+/// The reach has to be at least the distance at which the meshes are drawn, so
+/// the two cannot drift apart.
+fn grid_cell_radius(reach: f32) -> i32 {
+    ((reach / GRID_CELL_SIZE).ceil() as i32) + 1
+}
+
 /// Builds the physics world of a scene.
 ///
 /// Every entity that carries a physics component becomes a body. The entities
@@ -1924,6 +2005,8 @@ fn build_physics_world(scene: &Scene, entities: &mut Vec<(EntityId, BodyId)>) ->
         body.friction = physics.friction.clamp(0.0, 1.0);
         body.restitution = physics.restitution.clamp(0.0, 1.0);
         body.is_trigger = physics.is_trigger;
+        body.layer = physics.layer;
+        body.mask = physics.mask;
         if let Some(Component::Transform(transform)) =
             entity.components.get(&ComponentKind::Transform)
         {
@@ -2111,6 +2194,10 @@ pub struct BenchmarkOptions {
     /// path after the measurement. The file holds the numbers of the GPU, so they can
     /// be compared with the numbers of the replica in `tools/sky_probe.py`.
     pub ibl_dump: Option<PathBuf>,
+    /// When set, the ambient occlusion of the last frame is written to this path
+    /// after the measurement. The file holds one byte per pixel, so the finding
+    /// of the search can be checked against the numbers of the CPU.
+    pub ao_dump: Option<PathBuf>,
 }
 
 impl Default for BenchmarkOptions {
@@ -2122,6 +2209,7 @@ impl Default for BenchmarkOptions {
             screenshot: None,
             animation_time: None,
             ibl_dump: None,
+            ao_dump: None,
         }
     }
 }
@@ -2172,6 +2260,13 @@ pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions>
                 enabled = true;
                 if let Some(path) = arguments.get(index + 1) {
                     options.ibl_dump = Some(PathBuf::from(path));
+                    index += 1;
+                }
+            }
+            "--dump-ao" => {
+                enabled = true;
+                if let Some(path) = arguments.get(index + 1) {
+                    options.ao_dump = Some(PathBuf::from(path));
                     index += 1;
                 }
             }
@@ -2274,6 +2369,50 @@ mod tests {
             (floor.position.y - (DEFAULT_FLOOR_Y - 0.5)).abs() < 1e-4,
             "the floor is at {}",
             floor.position.y
+        );
+    }
+
+    #[test]
+    fn the_grid_reaches_as_far_as_the_meshes_are_drawn() {
+        // The meshes disappear at the draw distance. If the grid did not reach
+        // that far, the trees would appear out of nothing in the middle of the
+        // picture.
+        let radius = grid_cell_radius(DRAW_DISTANCE);
+        let reach = radius as f32 * GRID_CELL_SIZE;
+        assert!(
+            reach >= DRAW_DISTANCE,
+            "the grid reaches {reach} m but the meshes are drawn to {DRAW_DISTANCE} m"
+        );
+        // The reach must not be much larger either: every cell that is visited
+        // is work that is done in every frame.
+        assert!(
+            reach < DRAW_DISTANCE + 3.0 * GRID_CELL_SIZE,
+            "the grid reaches {reach} m, which is far more than needed"
+        );
+    }
+
+    #[test]
+    fn the_layers_of_a_body_reach_the_physics_world() {
+        let mut scene = Scene::default();
+        let crate_entity = scene.create_entity("Crate");
+        let physics = PhysicsComponent {
+            layer: 4,
+            mask: 0b1010,
+            ..PhysicsComponent::default()
+        };
+        scene
+            .add_component(crate_entity, Component::Physics(physics))
+            .expect("the physics");
+        let mut entities = Vec::new();
+        let world = build_physics_world(&scene, &mut entities);
+        let body = world.body(entities[0].1).expect("the body is in the world");
+        assert_eq!(
+            body.layer, 4,
+            "the layer of the body is the layer of the scene"
+        );
+        assert_eq!(
+            body.mask, 0b1010,
+            "the mask of the body is the mask of the scene"
         );
     }
 

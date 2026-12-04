@@ -6,9 +6,9 @@
 //! revert all come from one registry.
 
 use vela_scene::{
-    BodyType, CameraComponent, CameraControllerMode, Component, ComponentKind, EntityRecord,
-    LightComponent, LightType, MaterialComponent, PhysicsComponent, PrimitiveKind, SkyMode,
-    ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
+    BodyType, CameraComponent, CameraControllerMode, ColliderShape, Component, ComponentKind,
+    EntityRecord, LightComponent, LightType, MaterialComponent, PhysicsComponent, PrimitiveKind,
+    SkyMode, ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -43,6 +43,9 @@ pub enum PropertyKey {
     Friction,
     Restitution,
     Trigger,
+    PhysicsCollider,
+    PhysicsLayer,
+    PhysicsMask,
     WaterCenterX,
     WaterCenterZ,
     WaterRadius,
@@ -346,6 +349,27 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "false",
     },
     PropertyDescriptor {
+        key: PropertyKey::PhysicsCollider,
+        label: "Collider",
+        section: "Physics",
+        kind: PropertyKind::Choice,
+        default: "Box",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::PhysicsLayer,
+        label: "Layer",
+        section: "Physics",
+        kind: PropertyKind::Float,
+        default: "1",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::PhysicsMask,
+        label: "Mask",
+        section: "Physics",
+        kind: PropertyKind::Float,
+        default: "255",
+    },
+    PropertyDescriptor {
         key: PropertyKey::WaterCenterX,
         label: "Center X",
         section: "Water",
@@ -536,6 +560,11 @@ impl PropertyKey {
             K::Friction => PropertyValue::Float(PhysicsComponent::default().friction),
             K::Restitution => PropertyValue::Float(PhysicsComponent::default().restitution),
             K::Trigger => PropertyValue::Bool(PhysicsComponent::default().is_trigger),
+            K::PhysicsCollider => {
+                PropertyValue::Choice(format!("{:?}", PhysicsComponent::default().collider))
+            }
+            K::PhysicsLayer => PropertyValue::Float(PhysicsComponent::default().layer as f32),
+            K::PhysicsMask => PropertyValue::Float(PhysicsComponent::default().mask as f32),
             K::WaterCenterX => PropertyValue::Float(WaterVolumeComponent::default().center[0]),
             K::WaterCenterZ => PropertyValue::Float(WaterVolumeComponent::default().center[1]),
             K::WaterRadius => PropertyValue::Float(WaterVolumeComponent::default().radius),
@@ -661,7 +690,14 @@ impl PropertyKey {
                     _ => Some(PropertyValue::Float(camera.vertical_fov_degrees)),
                 }
             }
-            K::PhysicsBody | K::Mass | K::Friction | K::Restitution | K::Trigger => {
+            K::PhysicsBody
+            | K::Mass
+            | K::Friction
+            | K::Restitution
+            | K::Trigger
+            | K::PhysicsCollider
+            | K::PhysicsLayer
+            | K::PhysicsMask => {
                 let Some(Component::Physics(physics)) = component(ComponentKind::Physics) else {
                     return None;
                 };
@@ -672,6 +708,11 @@ impl PropertyKey {
                     K::Mass => Some(PropertyValue::Float(physics.mass)),
                     K::Friction => Some(PropertyValue::Float(physics.friction)),
                     K::Restitution => Some(PropertyValue::Float(physics.restitution)),
+                    K::PhysicsCollider => {
+                        Some(PropertyValue::Choice(format!("{:?}", physics.collider)))
+                    }
+                    K::PhysicsLayer => Some(PropertyValue::Float(physics.layer as f32)),
+                    K::PhysicsMask => Some(PropertyValue::Float(physics.mask as f32)),
                     _ => Some(PropertyValue::Bool(physics.is_trigger)),
                 }
             }
@@ -930,7 +971,14 @@ impl PropertyKey {
                     },
                 }
             }
-            K::PhysicsBody | K::Mass | K::Friction | K::Restitution | K::Trigger => {
+            K::PhysicsBody
+            | K::Mass
+            | K::Friction
+            | K::Restitution
+            | K::Trigger
+            | K::PhysicsCollider
+            | K::PhysicsLayer
+            | K::PhysicsMask => {
                 let Some(Component::Physics(physics)) =
                     entity.components.get_mut(&ComponentKind::Physics)
                 else {
@@ -961,6 +1009,29 @@ impl PropertyKey {
                     K::Restitution => match value.as_float() {
                         Some(restitution) => {
                             physics.restitution = restitution;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::PhysicsCollider => {
+                        match value.as_text().and_then(|text| parse_collider(&text)) {
+                            Some(collider) => {
+                                physics.collider = collider;
+                                true
+                            }
+                            None => false,
+                        }
+                    }
+                    K::PhysicsLayer => match value.as_float() {
+                        Some(layer) => {
+                            physics.layer = layer.round().clamp(0.0, 255.0) as u8;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::PhysicsMask => match value.as_float() {
+                        Some(mask) => {
+                            physics.mask = mask.round().clamp(0.0, 255.0) as u8;
                             true
                         }
                         None => false,
@@ -1156,6 +1227,48 @@ fn parse_body(text: &str) -> Option<BodyType> {
         "Kinematic" => Some(BodyType::Kinematic),
         _ => None,
     }
+}
+
+/// Reads the shape of the collider out of the name of the shape.
+///
+/// The name of the shape carries its numbers, so the whole text has to be
+/// looked at: `Box { half_extents: [1.0, 1.0, 1.0] }` is a box of one metre
+/// in every direction.
+fn parse_collider(text: &str) -> Option<ColliderShape> {
+    let head = text.split('{').next()?.trim();
+    match head {
+        "Box" => Some(ColliderShape::Box {
+            half_extents: [0.5, 0.5, 0.5],
+        }),
+        "Sphere" => Some(ColliderShape::Sphere { radius: 0.5 }),
+        "Capsule" => Some(ColliderShape::Capsule {
+            radius: 0.5,
+            half_height: 0.5,
+        }),
+        _ => None,
+    }
+}
+
+/// The name of the shape of a collider, for the inspector.
+pub fn collider_name(collider: &ColliderShape) -> String {
+    match collider {
+        ColliderShape::Box { .. } => "Box".to_owned(),
+        ColliderShape::Sphere { .. } => "Sphere".to_owned(),
+        ColliderShape::Capsule { .. } => "Capsule".to_owned(),
+    }
+}
+
+/// The shape of a collider with the numbers of that shape put in.
+///
+/// The numbers of two shapes cannot be carried over from one to the other, so
+/// the shape is replaced with the default of the new shape.
+pub fn collider_from_name(name: &str) -> Option<ColliderShape> {
+    parse_collider(name)
+}
+
+/// The type of a body with the name of the type.
+pub fn body_type_from_name(name: &str) -> Option<BodyType> {
+    parse_body(name)
 }
 
 fn parse_sky_mode(text: &str) -> Option<SkyMode> {

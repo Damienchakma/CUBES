@@ -63,6 +63,17 @@ struct Globals {
     /// bigger margin there than in the near cascade. The three values are the
     /// sizes of a texel of the three cascades, in world metres.
     cascade_offsets: vec4<f32>,
+    /// The parameters of the ambient occlusion.
+    ///
+    /// x = how far the search reaches, in metres, y = how much the occlusion
+    /// darkens the ambient light, z = the number of points the search takes in
+    /// the hemisphere above every pixel, w = reserved.
+    ao_params: vec4<f32>,
+    /// The size of the picture.
+    ///
+    /// x = the width in pixels, y = the height in pixels, z = one divided by
+    /// the width, w = one divided by the height.
+    screen_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

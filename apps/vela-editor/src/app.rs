@@ -604,7 +604,84 @@ impl EditorApp {
         let mut overlay_time_ms = 0.0;
         let mut render_time_ms = 0.0;
 
-        {
+        if width > 0.0 && height > 0.0 {
+            let editing = self.state.play_mode == PlayMode::Editing;
+            let camera = if editing {
+                self.state.editor_camera()
+            } else {
+                self.play_camera()
+                    .unwrap_or_else(|| self.state.editor_camera())
+            };
+            let aspect = width / height;
+            // The directional light is resolved once per scene change: scanning 114k entities
+            // for it every frame was a measurable cost in the imported forest.
+            let render_settings = self
+                .state
+                .project
+                .as_ref()
+                .map(|project| project.manifest().render.effective_values())
+                .unwrap_or_default();
+            let context = SceneRenderContext {
+                environment: self.state.scene.effective_environment(),
+                directional_light: self
+                    .directional_light()
+                    .and_then(|id| directional_light_from_entity(&self.state.scene, id)),
+                show_grid: editing,
+                shadows_enabled: render_settings.shadows_enabled,
+                legacy_background: self.state.scene.environment.is_none(),
+                ambient_occlusion: vela_renderer::AoSettings {
+                    enabled: render_settings.ambient_occlusion,
+                    radius: render_settings.ambient_occlusion_radius,
+                    intensity: 1.0,
+                },
+            };
+            self.load_asset_meshes();
+            self.load_authored_textures();
+            let overlay_start = Instant::now();
+            let overlay_lines = if editing {
+                self.selection_outlines()
+            } else {
+                Vec::new()
+            };
+            self.scene_renderer.set_overlay_lines(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &overlay_lines,
+            );
+            overlay_time_ms = overlay_start.elapsed().as_secs_f32() * 1_000.0;
+            let instances = self.render_instances(&camera);
+            let render_start = Instant::now();
+            // The uniforms, the shadow maps and the buffer of the instances are made
+            // ready before the picture is drawn.
+            self.scene_renderer.prepare(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &camera,
+                aspect,
+                (self.surface_config.width, self.surface_config.height),
+                &instances,
+                &context,
+            );
+            if context.ambient_occlusion.enabled {
+                self.scene_renderer.ensure_ambient_occlusion_targets(
+                    &self.gpu.device,
+                    self.surface_config.width,
+                    self.surface_config.height,
+                );
+                // The occlusion is found in the same place as the picture, so that
+                // the depth belongs to the image that is on the screen.
+                self.scene_renderer.render_ambient_occlusion(
+                    &mut encoder,
+                    &self.gpu.device,
+                    Some(vela_renderer::Viewport {
+                        x,
+                        y,
+                        width,
+                        height,
+                    }),
+                );
+            }
+            render_time_ms = render_start.elapsed().as_secs_f32() * 1_000.0;
             let mut scene_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-editor-viewport"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -633,60 +710,9 @@ impl EditorApp {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if width > 0.0 && height > 0.0 {
-                scene_pass.set_viewport(x, y, width, height, 0.0, 1.0);
-                scene_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
-                let editing = self.state.play_mode == PlayMode::Editing;
-                let camera = if editing {
-                    self.state.editor_camera()
-                } else {
-                    self.play_camera()
-                        .unwrap_or_else(|| self.state.editor_camera())
-                };
-                let aspect = width / height;
-                // The directional light is resolved once per scene change: scanning 114k entities
-                // for it every frame was a measurable cost in the imported forest.
-                let context = SceneRenderContext {
-                    environment: self.state.scene.effective_environment(),
-                    directional_light: self
-                        .directional_light()
-                        .and_then(|id| directional_light_from_entity(&self.state.scene, id)),
-                    show_grid: editing,
-                    shadows_enabled: self
-                        .state
-                        .project
-                        .as_ref()
-                        .map(|project| project.manifest().render.effective_values().shadows_enabled)
-                        .unwrap_or(true),
-                    legacy_background: self.state.scene.environment.is_none(),
-                };
-                self.load_asset_meshes();
-                self.load_authored_textures();
-                let overlay_start = Instant::now();
-                let overlay_lines = if editing {
-                    self.selection_outlines()
-                } else {
-                    Vec::new()
-                };
-                self.scene_renderer.set_overlay_lines(
-                    &self.gpu.device,
-                    &self.gpu.queue,
-                    &overlay_lines,
-                );
-                overlay_time_ms = overlay_start.elapsed().as_secs_f32() * 1_000.0;
-                let instances = self.render_instances(&camera);
-                let render_start = Instant::now();
-                self.metrics = self.scene_renderer.render(
-                    &mut scene_pass,
-                    &self.gpu.device,
-                    &self.gpu.queue,
-                    &camera,
-                    aspect,
-                    &instances,
-                    &context,
-                );
-                render_time_ms = render_start.elapsed().as_secs_f32() * 1_000.0;
-            }
+            scene_pass.set_viewport(x, y, width, height, 0.0, 1.0);
+            scene_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
+            self.metrics = self.scene_renderer.draw_scene(&mut scene_pass, &context);
         }
 
         let clipped_primitives = self
@@ -1331,7 +1357,11 @@ impl EditorApp {
             },
             metallic: material.metallic,
             roughness: material.roughness,
-            emissive: if selected { 0.18 } else { 0.0 },
+            emissive_color: if selected {
+                [0.18, 0.18, 0.18]
+            } else {
+                [0.0; 3]
+            },
             cast_shadow: mesh.cast_shadow,
             maps: MaterialTextures {
                 base_color: material.base_color_texture.clone(),
