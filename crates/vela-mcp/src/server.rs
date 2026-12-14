@@ -143,6 +143,20 @@ impl ServerHandler for VelaMcpServer {
                 })),
             ),
             Tool::new(
+                "vela_erode_terrain",
+                "Run thermal erosion passes over a terrain entity, stored as sculpt deltas. Set dryRun to preview the peak change without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "terrainEntityId": { "type": "integer", "minimum": 1 },
+                        "passes": { "type": "integer", "minimum": 1, "maximum": 64 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project", "terrainEntityId"]
+                })),
+            ),
+            Tool::new(
                 "vela_apply_preset",
                 "Apply a named artistic environment preset (sky, fog, ambient, exposure) to a project's main scene. Set dryRun to preview without saving.",
                 schema(json!({
@@ -328,6 +342,49 @@ impl ServerHandler for VelaMcpServer {
                     )
                     .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
                 json!({ "id": id.0, "name": name })
+            }
+            "vela_erode_terrain" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let terrain_id = EntityId(u64_argument(arguments, "terrainEntityId")?);
+                let passes = arguments.get("passes").and_then(Value::as_u64).unwrap_or(6);
+                if !(1..=64).contains(&passes) {
+                    return Err(ErrorData::invalid_params(
+                        "passes must be within 1..=64",
+                        None,
+                    ));
+                }
+                let dry_run = arguments
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let scene_path = project
+                    .paths()
+                    .resolve_existing(&project.manifest().main_scene)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let mut scene = Scene::load(scene_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                let (peak_before, peak_after) =
+                    erode_terrain(&mut scene, terrain_id, passes as u32)?;
+                if !dry_run {
+                    scene
+                        .save(
+                            project
+                                .paths()
+                                .resolve_for_write(&project.manifest().main_scene)
+                                .map_err(|error| {
+                                    ErrorData::invalid_params(error.to_string(), None)
+                                })?,
+                        )
+                        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                }
+                json!({
+                    "terrainEntityId": terrain_id.0,
+                    "passes": passes,
+                    "peakBefore": peak_before,
+                    "peakAfter": peak_after,
+                    "saved": !dry_run,
+                })
             }
             "vela_apply_preset" => {
                 let arguments = require_arguments(arguments)?;
@@ -797,6 +854,50 @@ fn apply_preset(scene: &mut Scene, name: &str) -> Result<(), ErrorData> {
     Ok(())
 }
 
+/// Erodes one terrain entity in place; returns (peak before, peak after)
+/// in local sheet metres so callers can report what changed.
+fn erode_terrain(
+    scene: &mut Scene,
+    terrain_id: EntityId,
+    passes: u32,
+) -> Result<(f32, f32), ErrorData> {
+    let invalid = |message: String| ErrorData::invalid_params(message, None);
+    let entity = scene
+        .entity(terrain_id)
+        .map_err(|_| invalid(format!("terrain entity {terrain_id} does not exist")))?;
+    let Some(Component::Mesh(mesh)) = entity.components.get(&vela_scene::ComponentKind::Mesh)
+    else {
+        return Err(invalid(format!(
+            "entity {terrain_id} has no mesh component"
+        )));
+    };
+    if mesh.primitive != PrimitiveKind::Terrain {
+        return Err(invalid(format!("entity {terrain_id} is not a terrain")));
+    }
+    let params = mesh.terrain_params();
+    let peak_of = |deltas: &[f32]| {
+        vela_scene::effective_heightfield(&params, deltas)
+            .iter()
+            .copied()
+            .fold(0.0_f32, f32::max)
+    };
+    let peak_before = peak_of(&mesh.terrain_deltas);
+    let eroded = vela_scene::erode_deltas(&params, &mesh.terrain_deltas, passes, 0.015);
+    let peak_after = peak_of(&eroded);
+    let Some(Component::Mesh(mesh)) = scene
+        .entity_mut(terrain_id)
+        .ok()
+        .and_then(|entity| entity.components.get_mut(&vela_scene::ComponentKind::Mesh))
+    else {
+        return Err(ErrorData::internal_error(
+            "terrain mesh vanished while eroding".to_owned(),
+            None,
+        ));
+    };
+    mesh.terrain_deltas = eroded;
+    Ok((peak_before, peak_after))
+}
+
 fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth: usize) {
     if depth > 8 || output.len() >= MAX_ASSET_FILES {
         return;
@@ -883,6 +984,17 @@ mod tests {
         assert!(apply_preset(&mut scene, "No Such Place").is_err());
         // A rejected preset leaves the previous environment untouched.
         assert_eq!(scene.environment, Some(expected));
+    }
+
+    #[test]
+    fn eroding_a_generated_terrain_lowers_its_peak() {
+        let mut scene = Scene::default();
+        let terrain = add_terrain(&mut scene, "Island", 200.0, 20.0, 5, 32, true).unwrap();
+        let (before, after) = erode_terrain(&mut scene, terrain, 6).unwrap();
+        assert!(before > 0.0);
+        assert!(after <= before, "erosion lowered {before} to {after}");
+        let plain = scene.create_entity("Plain");
+        assert!(erode_terrain(&mut scene, plain, 6).is_err());
     }
 
     #[test]
