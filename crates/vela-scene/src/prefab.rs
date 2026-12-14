@@ -42,11 +42,13 @@ pub fn collect_subtree(scene: &Scene, root: EntityId) -> Option<Scene> {
     for (index, old_id) in order.iter().enumerate() {
         remap.insert(*old_id, EntityId(index as u64 + 1));
     }
-    let mut prefab = Scene::default();
-    prefab.name = scene
-        .entity(root)
-        .map(|entity| entity.name.clone())
-        .unwrap_or_default();
+    let mut prefab = Scene {
+        name: scene
+            .entity(root)
+            .map(|entity| entity.name.clone())
+            .unwrap_or_default(),
+        ..Scene::default()
+    };
     for old_id in &order {
         let record = &scene.entities[old_id];
         let new_id = remap[old_id];
@@ -117,12 +119,12 @@ pub fn append_prefab(
             target.locked = record.locked;
             target.components = record.components.clone();
         }
-        if *old_id == prefab_root && offset != Vec3::ZERO {
-            if let Ok(Component::Transform(transform)) =
+        if *old_id == prefab_root
+            && offset != Vec3::ZERO
+            && let Ok(Component::Transform(transform)) =
                 scene.component_mut(new_id, ComponentKind::Transform)
-            {
-                transform.translation += offset;
-            }
+        {
+            transform.translation += offset;
         }
     }
     new_root
