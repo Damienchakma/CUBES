@@ -263,7 +263,7 @@ pub fn effective_heightfield(params: &TerrainParams, deltas: &[f32]) -> Vec<f32>
 /// `radius` is in the same units, and the falloff is a raised cosine so
 /// the brush edge blends into the untouched surface.
 pub fn apply_brush(
-    deltas: &mut Vec<f32>,
+    deltas: &mut [f32],
     resolution: u32,
     center_u: f32,
     center_v: f32,
