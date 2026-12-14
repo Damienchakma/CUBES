@@ -36,6 +36,7 @@ pub enum CommandId {
     TransformMove,
     TransformRotate,
     TransformScale,
+    TransformSculpt,
     ToggleHierarchy,
     ToggleInspector,
     ToggleBottomPanel,
@@ -90,6 +91,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::TransformMove,
     CommandId::TransformRotate,
     CommandId::TransformScale,
+    CommandId::TransformSculpt,
     CommandId::ToggleHierarchy,
     CommandId::ToggleInspector,
     CommandId::ToggleBottomPanel,
@@ -144,6 +146,7 @@ impl CommandId {
             Self::TransformMove => "transform.move",
             Self::TransformRotate => "transform.rotate",
             Self::TransformScale => "transform.scale",
+            Self::TransformSculpt => "transform.sculpt",
             Self::ToggleHierarchy => "view.toggle_hierarchy",
             Self::ToggleInspector => "view.toggle_inspector",
             Self::ToggleBottomPanel => "view.toggle_bottom_panel",
@@ -504,6 +507,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         title: "Scale Tool",
         category: CommandCategory::Transform,
         shortcuts: &[SCALE_TOOL_SHORTCUT],
+        show_in_palette: true,
+        is_enabled: editing_enabled,
+    },
+    CommandSpec {
+        id: CommandId::TransformSculpt,
+        title: "Sculpt Tool",
+        category: CommandCategory::Transform,
+        shortcuts: &[],
         show_in_palette: true,
         is_enabled: editing_enabled,
     },
@@ -885,6 +896,10 @@ pub fn execute(
             state.transform_tool = TransformTool::Scale;
             CommandOutcome::Executed
         }
+        CommandId::TransformSculpt => {
+            state.transform_tool = TransformTool::Sculpt;
+            CommandOutcome::Executed
+        }
         CommandId::ToggleHierarchy => {
             let visible = !state.preferences.show_hierarchy;
             state.set_hierarchy_visible(visible);
@@ -1194,6 +1209,7 @@ mod tests {
             "transform.move",
             "transform.rotate",
             "transform.scale",
+            "transform.sculpt",
             "view.toggle_hierarchy",
             "view.toggle_inspector",
             "view.toggle_bottom_panel",

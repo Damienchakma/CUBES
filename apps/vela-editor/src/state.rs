@@ -18,8 +18,8 @@ use vela_scene::{
     AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
     CharacterState, CharacterTuning, Component, ComponentKind, Interpolation, LightComponent,
     MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
-    Transform, WaterVolumeComponent, WorldEnvironment, eye_position, sample_animation,
-    step_character,
+    Transform, WaterVolumeComponent, WorldEnvironment, apply_brush, effective_heightfield,
+    eye_position, sample_animation, sample_heightfield, step_character,
 };
 use vela_scripting::ScriptDiagnostic;
 
@@ -117,6 +117,9 @@ pub enum TransformTool {
     Translate,
     Rotate,
     Scale,
+    /// Raises/lowers the selected terrain under the pointer instead of
+    /// dragging the gizmo.
+    Sculpt,
 }
 
 impl TransformTool {
@@ -125,6 +128,7 @@ impl TransformTool {
             Self::Translate => "Move",
             Self::Rotate => "Rotate",
             Self::Scale => "Scale",
+            Self::Sculpt => "Sculpt",
         }
     }
 }
@@ -495,6 +499,8 @@ pub struct EditorState {
     play_scripts: Option<vela_scripting::SceneScripts>,
     /// Seconds since Play started, handed to scripts as `vela.time`.
     play_elapsed: f32,
+    /// The terrain being sculpted by the current pointer drag, if any.
+    sculpt_active: Option<vela_core::EntityId>,
     /// Original terrain heightmap for play-mode ground collision.
     pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Water bodies declared by `WaterVolume` components, cached for play-mode swimming.
@@ -644,6 +650,7 @@ impl Default for EditorState {
             play_audio_voices: Vec::new(),
             play_scripts: None,
             play_elapsed: 0.0,
+            sculpt_active: None,
             terrain_heights: None,
             water_volumes: Vec::new(),
             water_volumes_key: (0, 0),
@@ -695,6 +702,7 @@ impl EditorState {
         self.play_audio_voices.clear();
         self.play_scripts = None;
         self.play_elapsed = 0.0;
+        self.sculpt_active = None;
         // The new scene is a different one, even when the old one was restored
         // from the undo history. The number tells the caches apart.
         self.scene_epoch += 1;
@@ -1923,6 +1931,9 @@ impl EditorState {
             TransformTool::Rotate => {
                 primary.rotation_degrees[drag.axis.index()] += rotation_delta.to_degrees();
             }
+            // Sculpting never starts a gizmo drag (the viewport handles it
+            // first); keep the match exhaustive without inventing motion.
+            TransformTool::Sculpt => {}
         }
         let delta = Self::transform_from_snapshot(primary).local_matrix()
             * Self::transform_from_snapshot(drag.start_transform)
@@ -2266,6 +2277,148 @@ impl EditorState {
             format!("Scattered {created} rocks on terrain {id} (seed {seed})"),
         );
         created
+    }
+
+    /// Begins a sculpt drag on the selected terrain: checkpoints once so
+    /// the whole stroke is one undo step, then applies the first dab.
+    pub fn sculpt_begin(&mut self, pointer: egui::Pos2, viewport: egui::Rect, amount: f32) -> bool {
+        let Some(id) = self.selected else {
+            return false;
+        };
+        let Some(hit) = self.sculpt_hit_at(id, pointer, viewport) else {
+            return false;
+        };
+        self.checkpoint();
+        self.sculpt_active = Some(id);
+        self.apply_sculpt_at(id, hit, amount)
+    }
+
+    /// Continues the sculpt drag. Returns true while a drag is active,
+    /// even when the pointer has left the terrain, so the camera does not
+    /// start orbiting mid-stroke.
+    pub fn sculpt_drag_to(
+        &mut self,
+        pointer: egui::Pos2,
+        viewport: egui::Rect,
+        amount: f32,
+    ) -> bool {
+        let Some(id) = self.sculpt_active else {
+            return false;
+        };
+        if let Some(hit) = self.sculpt_hit_at(id, pointer, viewport) {
+            self.apply_sculpt_at(id, hit, amount);
+        }
+        true
+    }
+
+    pub fn sculpt_end(&mut self) {
+        self.sculpt_active = None;
+    }
+
+    pub fn sculpt_active(&self) -> bool {
+        self.sculpt_active.is_some()
+    }
+
+    fn sculpt_hit_at(
+        &self,
+        terrain_id: vela_core::EntityId,
+        pointer: egui::Pos2,
+        viewport: egui::Rect,
+    ) -> Option<Vec3> {
+        let camera = self.editor_camera();
+        let (origin, direction) = pointer_ray(&camera, pointer, viewport)?;
+        self.sculpt_ray_hit(terrain_id, origin, direction)
+    }
+
+    /// Marches a ray against the terrain's effective heightfield.
+    fn sculpt_ray_hit(
+        &self,
+        terrain_id: vela_core::EntityId,
+        origin: Vec3,
+        direction: Vec3,
+    ) -> Option<Vec3> {
+        let entity = self.scene.entity(terrain_id).ok()?;
+        let Component::Mesh(mesh) = entity.components.get(&ComponentKind::Mesh)? else {
+            return None;
+        };
+        if mesh.primitive != PrimitiveKind::Terrain {
+            return None;
+        }
+        let params = mesh.terrain_params();
+        let heights = effective_heightfield(&params, &mesh.terrain_deltas);
+        let world = self.scene.world_transform(terrain_id).ok()?;
+        let center = world.w_axis.truncate();
+        let scale_x = world.x_axis.length().max(0.001);
+        let scale_y = world.y_axis.length();
+        let sample_params = vela_scene::TerrainParams {
+            size_m: 2.0 * scale_x,
+            ..params
+        };
+        let mut distance = 0.0_f32;
+        while distance < 4000.0 {
+            let step = (distance * 0.02).max(0.1);
+            distance += step;
+            let point = origin + direction * distance;
+            let local_x = (point.x - center.x) / scale_x;
+            let local_z = (point.z - center.z) / scale_x;
+            if local_x.abs() > 1.3 || local_z.abs() > 1.3 {
+                continue;
+            }
+            let height = sample_heightfield(
+                &sample_params,
+                &heights,
+                point.x - center.x,
+                point.z - center.z,
+            );
+            let surface_y = center.y + height * scale_y;
+            if point.y <= surface_y {
+                return Some(Vec3::new(point.x, surface_y, point.z));
+            }
+        }
+        None
+    }
+
+    /// Applies one brush dab at a world point on the given terrain.
+    /// `amount` is in local sheet metres (the canonical mountain is 0.42),
+    /// so callers scale by the terrain's own proportions, not the screen.
+    pub fn apply_sculpt_at(
+        &mut self,
+        terrain_id: vela_core::EntityId,
+        world_point: Vec3,
+        amount: f32,
+    ) -> bool {
+        let world = match self.scene.world_transform(terrain_id) {
+            Ok(world) => world,
+            Err(_) => return false,
+        };
+        let center = world.w_axis.truncate();
+        let scale_x = world.x_axis.length().max(0.001);
+        let u = ((world_point.x - center.x) / (2.0 * scale_x) + 0.5).clamp(0.0, 1.0);
+        let v = ((world_point.z - center.z) / (2.0 * scale_x) + 0.5).clamp(0.0, 1.0);
+        let Ok(Component::Mesh(mesh)) = self.scene.component_mut(terrain_id, ComponentKind::Mesh)
+        else {
+            return false;
+        };
+        if mesh.primitive != PrimitiveKind::Terrain {
+            return false;
+        }
+        let params = mesh.terrain_params();
+        let expected = params.sample_count();
+        if mesh.terrain_deltas.len() != expected {
+            mesh.terrain_deltas = vec![0.0; expected];
+        }
+        let changed = apply_brush(
+            &mut mesh.terrain_deltas,
+            params.resolution,
+            u,
+            v,
+            0.12,
+            amount,
+        );
+        if changed > 0 {
+            self.dirty = true;
+        }
+        changed > 0
     }
 
     pub fn delete_selected(&mut self) {
@@ -4984,6 +5137,40 @@ mod tests {
         // Nothing selected / not terrain: no-op.
         let mut empty = EditorState::default();
         assert_eq!(empty.scatter_rocks_on_selected_terrain(4, 1), 0);
+    }
+
+    #[test]
+    fn sculpting_raises_the_selected_terrain_and_undoes_as_one_stroke() {
+        let mut state = EditorState::default();
+        let id = state.add_entity(NewEntityKind::Terrain);
+        // A vertical ray over the centre hits the generated surface.
+        let hit = state
+            .sculpt_ray_hit(id, Vec3::new(0.0, 60.0, 0.0), Vec3::NEG_Y)
+            .expect("the downward ray must hit the island");
+        assert!(hit.y > 0.0 && hit.y < 30.0, "hit height was {}", hit.y);
+
+        state.checkpoint();
+        assert!(state.apply_sculpt_at(id, Vec3::ZERO, 0.05));
+        let mesh = match state.scene.component(id, ComponentKind::Mesh) {
+            Ok(Component::Mesh(mesh)) => mesh,
+            _ => panic!("expected the terrain mesh"),
+        };
+        assert_eq!(mesh.terrain_deltas.len(), 49 * 49);
+        let peak_delta = mesh.terrain_deltas.iter().copied().fold(f32::MIN, f32::max);
+        assert!(
+            peak_delta > 0.04,
+            "brush barely moved the centre: {peak_delta}"
+        );
+
+        assert!(state.undo());
+        let mesh = match state.scene.component(id, ComponentKind::Mesh) {
+            Ok(Component::Mesh(mesh)) => mesh,
+            _ => panic!("expected the terrain mesh"),
+        };
+        assert!(
+            mesh.terrain_deltas.is_empty(),
+            "undo must restore untouched terrain"
+        );
     }
 
     #[test]

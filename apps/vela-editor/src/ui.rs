@@ -219,6 +219,12 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                         CommandId::TransformScale,
                         "Scale tool (R)",
                     ),
+                    (
+                        design::Icon::Sculpt,
+                        TransformTool::Sculpt,
+                        CommandId::TransformSculpt,
+                        "Sculpt terrain (drag on a terrain; Shift lowers)",
+                    ),
                 ] {
                     if design::icon_button(
                         ui,
@@ -479,6 +485,12 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                         TransformTool::Scale,
                         CommandId::TransformScale,
                         "Scale tool (R)",
+                    ),
+                    (
+                        design::Icon::Sculpt,
+                        TransformTool::Sculpt,
+                        CommandId::TransformSculpt,
+                        "Sculpt terrain (drag on a terrain; Shift lowers)",
                     ),
                 ] {
                     if design::icon_button(
@@ -2980,9 +2992,22 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 state.end_viewport_navigation();
             }
 
+            // Sculpt strokes: Shift lowers, plain drag raises. The amount is
+            // in local sheet metres per frame while the button is held.
+            let sculpt_amount = |ui: &Ui| {
+                if ui.input(|input| input.modifiers.shift) {
+                    -0.0025
+                } else {
+                    0.0025
+                }
+            };
             if primary_pressed && state.gizmo_drag.is_none() {
                 state.begin_viewport_press(pointer);
-                if let Some(axis) = gizmo_handle_near(state, &camera, rect, aspect, pointer) {
+                let sculpting = state.transform_tool == TransformTool::Sculpt
+                    && state.sculpt_begin(pointer, rect, sculpt_amount(ui));
+                if !sculpting
+                    && let Some(axis) = gizmo_handle_near(state, &camera, rect, aspect, pointer)
+                {
                     state.checkpoint();
                     state.gizmo_axis = Some(axis);
                     state.gizmo_drag = Some(GizmoDrag {
@@ -3004,7 +3029,8 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 state.update_viewport_pointer(pointer);
             }
             if primary_released {
-                let gizmo_was_active = state.gizmo_drag.is_some();
+                let gizmo_was_active = state.gizmo_drag.is_some() || state.sculpt_active();
+                state.sculpt_end();
                 let press = state.finish_viewport_press();
                 state.gizmo_axis = None;
                 state.gizmo_drag = None;
@@ -3042,6 +3068,10 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                         }
                     }
                 }
+            } else if state.transform_tool == TransformTool::Sculpt
+                && state.sculpt_drag_to(pointer, rect, sculpt_amount(ui))
+            {
+                // Stroke in progress: the camera stays put while the brush works.
             } else {
                 // Godot-style navigation: right-drag orbits, middle-drag pans, wheel zooms in.
                 if right_down {

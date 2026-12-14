@@ -313,6 +313,7 @@ pub enum Icon {
     Move,
     Rotate,
     Scale,
+    Sculpt,
     Undo,
     Redo,
     Play,
@@ -391,6 +392,14 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
             painter.add(line(point(6.0, -6.0), point(6.0, -2.0)));
             painter.add(line(point(-6.0, 6.0), point(-2.0, 6.0)));
             painter.add(line(point(-6.0, 6.0), point(-6.0, 2.0)));
+        }
+        Icon::Sculpt => {
+            // A brush over a rising mound: circle brush, filled tip, handle.
+            painter.add(Shape::circle_stroke(point(-2.0, 2.0), 5.0, stroke));
+            painter.add(Shape::circle_filled(point(-2.0, 2.0), 1.8, strong));
+            painter.add(line(point(1.5, -1.5), point(6.5, -6.5)));
+            painter.add(line(point(-7.0, 7.0), point(4.0, 7.0)));
+            painter.add(line(point(-7.0, 7.0), point(-7.0, 4.5)));
         }
         Icon::Undo | Icon::Redo => {
             let direction = if icon == Icon::Undo { -1.0 } else { 1.0 };
