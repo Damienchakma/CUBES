@@ -3120,19 +3120,23 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 state.end_viewport_navigation();
             }
 
-            // Sculpt strokes: Shift lowers, plain drag raises. The amount is
-            // in local sheet metres per frame while the button is held.
-            let sculpt_amount = |ui: &Ui| {
-                if ui.input(|input| input.modifiers.shift) {
-                    -0.0025
+            // Sculpt strokes: plain drag raises, Shift lowers, Alt smooths.
+            // The amount is in local sheet metres per frame while held.
+            let sculpt_stroke = |ui: &Ui| {
+                let modifiers = ui.input(|input| input.modifiers);
+                if modifiers.alt {
+                    (0.0, true)
+                } else if modifiers.shift {
+                    (-0.0025, false)
                 } else {
-                    0.0025
+                    (0.0025, false)
                 }
             };
             if primary_pressed && state.gizmo_drag.is_none() {
                 state.begin_viewport_press(pointer);
+                let (amount, smooth) = sculpt_stroke(ui);
                 let sculpting = state.transform_tool == TransformTool::Sculpt
-                    && state.sculpt_begin(pointer, rect, sculpt_amount(ui));
+                    && state.sculpt_begin(pointer, rect, amount, smooth);
                 if !sculpting
                     && let Some(axis) = gizmo_handle_near(state, &camera, rect, aspect, pointer)
                 {
@@ -3173,6 +3177,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 }
             }
 
+            let (sculpt_amount, sculpt_smooth) = sculpt_stroke(ui);
             if let Some(drag) = state.gizmo_drag.clone() {
                 if let Some(origin) = state.gizmo_origin() {
                     let center = world_to_screen(origin, &camera, rect, aspect);
@@ -3197,7 +3202,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     }
                 }
             } else if state.transform_tool == TransformTool::Sculpt
-                && state.sculpt_drag_to(pointer, rect, sculpt_amount(ui))
+                && state.sculpt_drag_to(pointer, rect, sculpt_amount, sculpt_smooth)
             {
                 // Stroke in progress: the camera stays put while the brush works.
             } else {

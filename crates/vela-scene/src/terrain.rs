@@ -299,6 +299,58 @@ pub fn apply_brush(
     changed
 }
 
+/// Smooths a delta grid inside one brush dab: each vertex moves toward the
+/// average of its four neighbours by `strength` (0..1) times a raised-cosine
+/// falloff, which is how a flatten/smooth sculpt pass behaves without a
+/// separate flatten mode. Returns how many vertices moved.
+pub fn apply_smooth(
+    deltas: &mut [f32],
+    resolution: u32,
+    center_u: f32,
+    center_v: f32,
+    radius: f32,
+    strength: f32,
+) -> usize {
+    let resolution = resolution.clamp(2, 512) as usize;
+    let side = resolution + 1;
+    if deltas.len() != side * side
+        || !center_u.is_finite()
+        || !center_v.is_finite()
+        || !strength.is_finite()
+    {
+        return 0;
+    }
+    let radius = radius.max(0.001);
+    let strength = strength.clamp(0.0, 1.0);
+    let snapshot = deltas.to_vec();
+    let mut changed = 0_usize;
+    for row in 0..side {
+        let v = row as f32 / resolution as f32;
+        for column in 0..side {
+            let u = column as f32 / resolution as f32;
+            let distance =
+                ((u - center_u) * (u - center_u) + (v - center_v) * (v - center_v)).sqrt();
+            if distance >= radius {
+                continue;
+            }
+            let at = |c: usize, r: usize| snapshot[r.min(resolution) * side + c.min(resolution)];
+            let neighbours = (at(column + 1, row)
+                + at(column.saturating_sub(1), row)
+                + at(column, row + 1)
+                + at(column, row.saturating_sub(1)))
+                / 4.0;
+            let index = row * side + column;
+            let falloff = 0.5 + 0.5 * (std::f32::consts::PI * distance / radius).cos();
+            let blended = snapshot[index] + (neighbours - snapshot[index]) * strength * falloff;
+            if (blended - deltas[index]).abs() > 1e-9 {
+                deltas[index] = blended;
+                changed += 1;
+            }
+        }
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,6 +500,24 @@ mod tests {
         let effective = effective_heightfield(&params, &deltas);
         assert!((effective[40] - (generated[40] + 2.5)).abs() < 1e-4);
         assert_eq!(effective[41], 0.0, "heights never go below the base plane");
+    }
+
+    #[test]
+    fn smoothing_a_spike_lowers_its_peak() {
+        let mut deltas = vec![0.0; 17 * 17];
+        deltas[8 * 17 + 8] = 10.0;
+        let changed = apply_smooth(&mut deltas, 16, 0.5, 0.5, 0.25, 1.0);
+        assert!(changed > 1);
+        let peak = deltas[8 * 17 + 8];
+        assert!(
+            peak < 10.0,
+            "peak should fall toward its neighbours, was {peak}"
+        );
+        assert!(deltas[8 * 17 + 9] > 0.0, "energy spreads to neighbours");
+        // Zero strength changes nothing.
+        let before = deltas.clone();
+        assert_eq!(apply_smooth(&mut deltas, 16, 0.5, 0.5, 0.25, 0.0), 0);
+        assert_eq!(deltas, before);
     }
 
     #[test]

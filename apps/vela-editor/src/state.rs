@@ -18,8 +18,8 @@ use vela_scene::{
     AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
     CharacterState, CharacterTuning, Component, ComponentKind, Interpolation, LightComponent,
     MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
-    Transform, WaterVolumeComponent, WorldEnvironment, apply_brush, effective_heightfield,
-    eye_position, sample_animation, sample_heightfield, step_character,
+    Transform, WaterVolumeComponent, WorldEnvironment, apply_brush, apply_smooth,
+    effective_heightfield, eye_position, sample_animation, sample_heightfield, step_character,
 };
 use vela_scripting::ScriptDiagnostic;
 
@@ -2358,7 +2358,13 @@ impl EditorState {
 
     /// Begins a sculpt drag on the selected terrain: checkpoints once so
     /// the whole stroke is one undo step, then applies the first dab.
-    pub fn sculpt_begin(&mut self, pointer: egui::Pos2, viewport: egui::Rect, amount: f32) -> bool {
+    pub fn sculpt_begin(
+        &mut self,
+        pointer: egui::Pos2,
+        viewport: egui::Rect,
+        amount: f32,
+        smooth: bool,
+    ) -> bool {
         let Some(id) = self.selected else {
             return false;
         };
@@ -2367,7 +2373,7 @@ impl EditorState {
         };
         self.checkpoint();
         self.sculpt_active = Some(id);
-        self.apply_sculpt_at(id, hit, amount)
+        self.apply_sculpt_at(id, hit, amount, smooth)
     }
 
     /// Continues the sculpt drag. Returns true while a drag is active,
@@ -2378,12 +2384,13 @@ impl EditorState {
         pointer: egui::Pos2,
         viewport: egui::Rect,
         amount: f32,
+        smooth: bool,
     ) -> bool {
         let Some(id) = self.sculpt_active else {
             return false;
         };
         if let Some(hit) = self.sculpt_hit_at(id, pointer, viewport) {
-            self.apply_sculpt_at(id, hit, amount);
+            self.apply_sculpt_at(id, hit, amount, smooth);
         }
         true
     }
@@ -2463,6 +2470,7 @@ impl EditorState {
         terrain_id: vela_core::EntityId,
         world_point: Vec3,
         amount: f32,
+        smooth: bool,
     ) -> bool {
         let world = match self.scene.world_transform(terrain_id) {
             Ok(world) => world,
@@ -2484,14 +2492,18 @@ impl EditorState {
         if mesh.terrain_deltas.len() != expected {
             mesh.terrain_deltas = vec![0.0; expected];
         }
-        let changed = apply_brush(
-            &mut mesh.terrain_deltas,
-            params.resolution,
-            u,
-            v,
-            0.12,
-            amount,
-        );
+        let changed = if smooth {
+            apply_smooth(&mut mesh.terrain_deltas, params.resolution, u, v, 0.12, 0.5)
+        } else {
+            apply_brush(
+                &mut mesh.terrain_deltas,
+                params.resolution,
+                u,
+                v,
+                0.12,
+                amount,
+            )
+        };
         if changed > 0 {
             self.dirty = true;
         }
@@ -5249,7 +5261,7 @@ mod tests {
         assert!(hit.y > 0.0 && hit.y < 30.0, "hit height was {}", hit.y);
 
         state.checkpoint();
-        assert!(state.apply_sculpt_at(id, Vec3::ZERO, 0.05));
+        assert!(state.apply_sculpt_at(id, Vec3::ZERO, 0.05, false));
         let mesh = match state.scene.component(id, ComponentKind::Mesh) {
             Ok(Component::Mesh(mesh)) => mesh,
             _ => panic!("expected the terrain mesh"),
@@ -5259,6 +5271,17 @@ mod tests {
         assert!(
             peak_delta > 0.04,
             "brush barely moved the centre: {peak_delta}"
+        );
+        // A smooth dab lowers that peak toward its neighbours.
+        assert!(state.apply_sculpt_at(id, Vec3::ZERO, 0.0, true));
+        let mesh = match state.scene.component(id, ComponentKind::Mesh) {
+            Ok(Component::Mesh(mesh)) => mesh,
+            _ => panic!("expected the terrain mesh"),
+        };
+        let smoothed_peak = mesh.terrain_deltas.iter().copied().fold(f32::MIN, f32::max);
+        assert!(
+            smoothed_peak < peak_delta,
+            "smooth must lower the peak: {smoothed_peak} !< {peak_delta}"
         );
 
         assert!(state.undo());
