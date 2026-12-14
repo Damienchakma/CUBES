@@ -11,3 +11,7 @@ __pycache__/
 # The runtime writes its benchmark report into the project it runs. The dated
 # copies that belong to the repository live in docs/reports.
 projects/*/docs/reports/benchmark-latest.txt
+
+# Per-project editor caches are generated state (the Nature Forest cache was
+# committed before this rule and stays tracked; do not add new ones).
+projects/Emerald Horizons/.vela/
