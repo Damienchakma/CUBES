@@ -2047,6 +2047,15 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
             }
         }
     });
+    if ui
+        .button("Render landscape proof (CPU)")
+        .on_hover_text(
+            "Raymarch the selected terrain on the CPU and save a PNG into assets/renders (no GPU)",
+        )
+        .clicked()
+    {
+        state.render_landscape_proof();
+    }
     if ui.button("Reset to daylight").clicked() {
         commands::execute(CommandRequest::new(CommandId::ResetWorld), state, ui.ctx());
         environment = state.scene.effective_environment();

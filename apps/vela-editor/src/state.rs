@@ -2510,6 +2510,127 @@ impl EditorState {
         changed > 0
     }
 
+    /// Builds the CPU proof-render job for the Render Lab: the selected
+    /// terrain if there is one, else the terrain under the editor camera,
+    /// else the largest terrain. `None` when the scene has no terrain.
+    pub fn landscape_proof_job(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Option<vela_scene::OfflineRenderJob> {
+        let camera = self.editor_camera();
+        let mut choice: Option<(bool, f32, vela_scene::OfflineTerrain)> = None;
+        let mut water_level = None;
+        for entity in self.scene.entities.values() {
+            if water_level.is_none()
+                && let Some(Component::WaterVolume(volume)) =
+                    entity.components.get(&ComponentKind::WaterVolume)
+            {
+                water_level = Some(volume.level);
+            }
+            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+                continue;
+            };
+            if mesh.primitive != PrimitiveKind::Terrain {
+                continue;
+            }
+            let Ok(world) = self.scene.world_transform(entity.id) else {
+                continue;
+            };
+            let scale_x = world.x_axis.length();
+            let scale_z = world.z_axis.length();
+            let center = world.w_axis.truncate();
+            let contains = (camera.position.x - center.x).abs() <= scale_x
+                && (camera.position.z - center.z).abs() <= scale_z;
+            let selected_boost = if self.selected == Some(entity.id) {
+                4.0
+            } else {
+                1.0
+            };
+            let area = scale_x * scale_z * selected_boost;
+            let better = match &choice {
+                None => true,
+                Some((best_contains, best_area, _)) => {
+                    (contains && !*best_contains)
+                        || (contains == *best_contains && area > *best_area)
+                }
+            };
+            if better {
+                choice = Some((
+                    contains,
+                    area,
+                    vela_scene::OfflineTerrain {
+                        params: mesh.terrain_params(),
+                        deltas: mesh.terrain_deltas.clone(),
+                        center: center.to_array(),
+                        scale: [2.0 * scale_x, world.y_axis.length(), 2.0 * scale_z],
+                    },
+                ));
+            }
+        }
+        let (_, _, terrain) = choice?;
+        let environment = self.scene.effective_environment();
+        let (sun_direction, sun_color) = match vela_renderer::scene_directional_light(&self.scene) {
+            Some(light) => (
+                (-light.direction).to_array(),
+                [
+                    light.color[0] * light.intensity,
+                    light.color[1] * light.intensity,
+                    light.color[2] * light.intensity,
+                ],
+            ),
+            None => ([-0.45, 0.62, -0.35], [1.0, 0.84, 0.62]),
+        };
+        Some(vela_scene::OfflineRenderJob {
+            width: width.max(2),
+            height: height.max(2),
+            camera_position: camera.position.to_array(),
+            camera_forward: (camera.target - camera.position).to_array(),
+            vertical_fov_degrees: EDITOR_VERTICAL_FOV_DEGREES,
+            terrain,
+            water_level,
+            water_color: [0.035, 0.10, 0.115],
+            sun_direction,
+            sun_color,
+            sky_top: environment.sky.top_color,
+            sky_horizon: environment.sky.horizon_color,
+            fog_color: environment.fog_color,
+            fog_density: environment.fog_density,
+            ambient: [
+                environment.ambient_color[0] * environment.ambient_intensity,
+                environment.ambient_color[1] * environment.ambient_intensity,
+                environment.ambient_color[2] * environment.ambient_intensity,
+            ],
+            exposure: environment.exposure.max(0.05),
+        })
+    }
+
+    /// Renders the CPU landscape proof at a modest size and writes it into
+    /// the project's asset browser (`assets/renders/`). Synchronous: a
+    /// 640x360 proof takes on the order of a second on a desktop CPU.
+    pub fn render_landscape_proof(&mut self) -> Option<PathBuf> {
+        let job = self.landscape_proof_job(640, 360)?;
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let pixels = vela_scene::render_landscape(&job, &cancel, &|_| {}).ok()?;
+        let project = self.project.as_ref()?;
+        let dir = project.paths().root().join("assets").join("renders");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join("landscape-proof.png");
+        image::save_buffer(
+            &path,
+            &pixels,
+            job.width,
+            job.height,
+            image::ColorType::Rgba8,
+        )
+        .ok()?;
+        self.log(
+            LogLevel::Info,
+            format!("Rendered CPU landscape proof to {}", path.display()),
+        );
+        Some(path)
+    }
+
     pub fn delete_selected(&mut self) {
         let ids = self.selection_ids();
         if ids.is_empty() {
@@ -5292,6 +5413,29 @@ mod tests {
         assert!(
             mesh.terrain_deltas.is_empty(),
             "undo must restore untouched terrain"
+        );
+    }
+
+    #[test]
+    fn landscape_proof_job_uses_the_selected_terrain() {
+        let mut state = EditorState::default();
+        assert!(state.landscape_proof_job(320, 180).is_none());
+        let id = state.add_entity(NewEntityKind::Terrain);
+        // Give the terrain a distinguishing seed through its mesh.
+        {
+            let entity = state.scene.entity_mut(id).unwrap();
+            if let Some(Component::Mesh(mesh)) = entity.components.get_mut(&ComponentKind::Mesh) {
+                mesh.terrain_seed = Some(777);
+            }
+        }
+        let job = state
+            .landscape_proof_job(320, 180)
+            .expect("a terrain was just added");
+        assert_eq!(job.terrain.params.seed, 777);
+        assert_eq!(job.width, 320);
+        assert_eq!(
+            job.terrain.scale[0], 80.0,
+            "spawn scale 40 -> 80 m footprint"
         );
     }
 
