@@ -71,13 +71,26 @@ pub fn decode_wav(bytes: &[u8]) -> Result<DecodedClip, String> {
         let body_end = body_start.saturating_add(size).min(bytes.len());
         match kind {
             b"fmt " => {
-                let tag = read_u16(bytes, body_start).ok_or("short fmt chunk")?;
+                if body_end < body_start + 16 {
+                    return Err("short fmt chunk".to_owned());
+                }
+                let mut tag = read_u16(bytes, body_start).ok_or("short fmt chunk")?;
                 let channels = read_u16(bytes, body_start + 2).ok_or("short fmt chunk")?;
                 let rate = read_u32(bytes, body_start + 4).ok_or("short fmt chunk")?;
                 let bits = read_u16(bytes, body_start + 14).ok_or("short fmt chunk")?;
+                if tag == 0xFFFE && body_end >= body_start + 26 {
+                    // WAVE_FORMAT_EXTENSIBLE: the SubFormat GUID starts at
+                    // byte 24 of the fmt body; its first word is the real tag.
+                    if let Some(real_tag) = read_u16(bytes, body_start + 24) {
+                        tag = real_tag;
+                    }
+                }
                 format = Some((tag, channels, rate, bits));
             }
             b"data" => {
+                if body_end < body_start + size {
+                    return Err("truncated data chunk".to_owned());
+                }
                 data = Some(&bytes[body_start..body_end]);
             }
             _ => {}
@@ -95,6 +108,14 @@ pub fn decode_wav(bytes: &[u8]) -> Result<DecodedClip, String> {
     let bytes_per_sample = (bits / 8) as usize;
     if bytes_per_sample == 0 {
         return Err("WAV bit depth is zero".to_owned());
+    }
+    match (tag, bits) {
+        (1, 8) | (1, 16) | (1, 32) | (3, 32) => {}
+        _ => {
+            return Err(format!(
+                "unsupported WAV encoding (format tag {tag}, {bits} bits)"
+            ));
+        }
     }
     let frame_bytes = bytes_per_sample * channels as usize;
     let usable = data.len() - (data.len() % frame_bytes.max(1));
@@ -247,6 +268,7 @@ fn normalize3(value: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
 
 #[derive(Clone)]
 struct Voice {
+    clip_key: String,
     clip: Arc<DecodedClip>,
     position: usize,
     gain_l: f32,
@@ -318,13 +340,19 @@ impl Mixer {
     }
 
     /// Starts/updates the voices for this frame and drops the rest.
+    /// A voice whose clip changed swaps clips and restarts; a voice whose
+    /// clip vanished stops instead of playing the stale sound forever.
     pub fn sync(&mut self, descriptions: &[VoiceDesc], listener: &Listener) {
         let mut wanted = std::collections::BTreeSet::new();
+        let mut stale: Vec<u64> = Vec::new();
         for description in descriptions {
-            wanted.insert(description.entity.raw());
             let Some(clip) = self.clips.get(&description.clip).cloned() else {
+                if self.voices.contains_key(&description.entity.raw()) {
+                    stale.push(description.entity.raw());
+                }
                 continue;
             };
+            wanted.insert(description.entity.raw());
             let (gain_l, gain_r) = spatial_gains(
                 description.volume,
                 description.spatial,
@@ -333,6 +361,11 @@ impl Mixer {
             );
             match self.voices.get_mut(&description.entity.raw()) {
                 Some(voice) => {
+                    if voice.clip_key != description.clip {
+                        voice.clip_key = description.clip.clone();
+                        voice.clip = clip;
+                        voice.position = 0;
+                    }
                     voice.gain_l = gain_l;
                     voice.gain_r = gain_r;
                     voice.looping = description.looping;
@@ -341,6 +374,7 @@ impl Mixer {
                     self.voices.insert(
                         description.entity.raw(),
                         Voice {
+                            clip_key: description.clip.clone(),
                             clip,
                             position: 0,
                             gain_l,
@@ -351,6 +385,9 @@ impl Mixer {
                     );
                 }
             }
+        }
+        for entity in stale {
+            self.voices.remove(&entity);
         }
         self.voices
             .retain(|entity, voice| voice.transient || wanted.contains(entity));
@@ -372,6 +409,7 @@ impl Mixer {
         self.voices.insert(
             id,
             Voice {
+                clip_key: clip_key.to_owned(),
                 clip,
                 position: 0,
                 gain_l,
@@ -549,6 +587,19 @@ impl AudioEngine {
         mixer.play_once(clip_key, gain_l, gain_r)
     }
 
+    /// Advances silent voices when no output device is driving the mixer.
+    /// With a device this is a no-op (the stream callback renders).
+    /// Call once per frame alongside `sync`.
+    pub fn tick(&self) {
+        if self.has_device {
+            return;
+        }
+        if let Ok(mut mixer) = self.mixer.lock() {
+            let mut scratch = vec![0.0_f32; 1024 * 2];
+            mixer.render(&mut scratch);
+        }
+    }
+
     pub fn voice_count(&self) -> usize {
         self.mixer
             .lock()
@@ -575,8 +626,8 @@ fn render_into_device(mixer: &Arc<Mutex<Mixer>>, output: &mut [f32], channels: u
         match channels {
             1 => output[frame] = (left + right) * 0.5,
             _ => {
-                output[frame * 2] = left;
-                output[frame * 2 + 1] = right;
+                output[frame * channels] = left;
+                output[frame * channels + 1] = right;
                 for channel in 2..channels {
                     output[frame * channels + channel] = (left + right) * 0.5;
                 }
@@ -598,8 +649,8 @@ fn render_into_device_i16(mixer: &Arc<Mutex<Mixer>>, output: &mut [i16], channel
         match channels {
             1 => output[frame] = convert((left + right) * 0.5),
             _ => {
-                output[frame * 2] = convert(left);
-                output[frame * 2 + 1] = convert(right);
+                output[frame * channels] = convert(left);
+                output[frame * channels + 1] = convert(right);
                 for channel in 2..channels {
                     output[frame * channels + channel] = convert((left + right) * 0.5);
                 }
@@ -621,8 +672,8 @@ fn render_into_device_u16(mixer: &Arc<Mutex<Mixer>>, output: &mut [u16], channel
         match channels {
             1 => output[frame] = convert((left + right) * 0.5),
             _ => {
-                output[frame * 2] = convert(left);
-                output[frame * 2 + 1] = convert(right);
+                output[frame * channels] = convert(left);
+                output[frame * channels + 1] = convert(right);
                 for channel in 2..channels {
                     output[frame * channels + channel] = convert((left + right) * 0.5);
                 }
@@ -773,6 +824,24 @@ mod tests {
         mixer.render(&mut out);
         assert_eq!(mixer.voice_count(), 0, "the one-shot played out");
         assert!((out[0] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tick_advances_voices_on_the_silent_path() {
+        // Zero-amplitude clip: inaudible whether the device stream or the
+        // silent tick renders it.
+        let engine = AudioEngine::new();
+        engine.register_clip("silence", clip(vec![0.0; 480], 48_000));
+        assert!(engine.play_sound("silence", 1.0, false, [0.0; 3], &Listener::default()));
+        for _ in 0..100 {
+            engine.tick();
+            if engine.voice_count() == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(engine.voice_count(), 0, "the one-shot must play out");
+        assert!(!engine.play_sound("missing", 1.0, false, [0.0; 3], &Listener::default()));
     }
 
     #[test]

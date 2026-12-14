@@ -50,6 +50,7 @@ pub enum BottomDockTab {
     Animation,
     Script,
     Debugger,
+    Renders,
 }
 
 impl<'de> Deserialize<'de> for BottomDockTab {
@@ -64,6 +65,7 @@ impl<'de> Deserialize<'de> for BottomDockTab {
             Some("animation") => Self::Animation,
             Some("script") => Self::Script,
             Some("debugger") => Self::Debugger,
+            Some("renders") => Self::Renders,
             _ => Self::Assets,
         })
     }

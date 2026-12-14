@@ -1723,15 +1723,9 @@ impl EditorState {
                     clip,
                     volume,
                     spatial,
+                    position: captured_position,
                 } => {
-                    let position = if spatial {
-                        self.scene
-                            .world_transform(entity)
-                            .map(|model| model.w_axis.truncate().to_array())
-                            .unwrap_or_default()
-                    } else {
-                        [0.0; 3]
-                    };
+                    let position = if spatial { captured_position } else { [0.0; 3] };
                     let camera = self.editor_camera();
                     let listener = vela_audio::Listener {
                         position: camera.position.to_array(),
@@ -1803,11 +1797,12 @@ impl EditorState {
                         Vec3::from_array(particle.position),
                     ),
                     base_color: [0.02, 0.02, 0.02, 1.0],
-                    emissive_color: [
+                    emissive_factor: [
                         spec.color[0] * fade,
                         spec.color[1] * fade,
                         spec.color[2] * fade,
                     ],
+                    emissive_color: [0.0; 3],
                     cast_shadow: false,
                     ..vela_renderer::RenderInstance::default()
                 });
@@ -1822,6 +1817,7 @@ impl EditorState {
         let Some(engine) = &self.audio else {
             return;
         };
+        engine.tick();
         if self.play_audio_voices.is_empty() {
             return;
         }

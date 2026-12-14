@@ -186,7 +186,9 @@ impl TerrainMeshParams {
 
     fn scene_params(&self) -> vela_scene::TerrainParams {
         vela_scene::TerrainParams {
-            seed: if self.seed == 0 { 1337 } else { self.seed },
+            // Seed 0 is a legitimate explicit seed and must generate seed
+            // 0's terrain everywhere; only resolution 0 means "unset".
+            seed: self.seed,
             resolution: if self.resolution == 0 {
                 48
             } else {
@@ -224,8 +226,8 @@ impl MeshKey {
             Self::Asset(path) => path.clone(),
             Self::Terrain(params) => {
                 format!(
-                    "terrain:{}:{}:{}",
-                    params.seed, params.resolution, params.island
+                    "terrain:{}:{}:{}:{}",
+                    params.seed, params.resolution, params.island, params.overrides_hash
                 )
             }
         }
@@ -1758,20 +1760,22 @@ impl SceneRenderer {
         device: &wgpu::Device,
         params: TerrainMeshParams,
         overrides: &[f32],
-    ) {
+    ) -> MeshKey {
         let key = MeshKey::Terrain(params);
         if self.meshes.contains_key(&key) {
-            return;
+            return key;
         }
         if self.meshes.len() >= MAX_UNIQUE_MESHES {
             log::error!(
-                "terrain mesh refused: the unique-mesh limit of {MAX_UNIQUE_MESHES} was reached"
+                "terrain mesh refused: the unique-mesh limit of {MAX_UNIQUE_MESHES} was reached; \
+                 drawing the canonical terrain instead"
             );
-            return;
+            return MeshKey::Primitive(PrimitiveKind::Terrain);
         }
         let data = crate::mesh::terrain_mesh_with_deltas(&params.scene_params(), overrides);
         self.meshes
-            .insert(key, upload_mesh(device, &data, "terrain-mesh"));
+            .insert(key.clone(), upload_mesh(device, &data, "terrain-mesh"));
+        key
     }
 
     /// The mesh key of one instance, uploading its terrain variant first.
@@ -1779,10 +1783,17 @@ impl SceneRenderer {
         if let Some(path) = &instance.asset {
             return MeshKey::Asset(path.clone());
         }
-        if let Some(params) = instance.terrain {
+        if let Some(mut params) = instance.terrain {
             let overrides: &[f32] = instance.terrain_overrides.as_deref().unwrap_or(&[]);
-            self.ensure_terrain_mesh(device, params, overrides);
-            return MeshKey::Terrain(params);
+            // Normalize once, here, so the key and the generated mesh can
+            // never disagree: resolution 0 means canonical, and the hash is
+            // recomputed from the actual slice rather than trusting the
+            // caller-supplied field.
+            if params.resolution == 0 {
+                params.resolution = 48;
+            }
+            params.overrides_hash = TerrainMeshParams::hash_deltas(overrides);
+            return self.ensure_terrain_mesh(device, params, overrides);
         }
         MeshKey::Primitive(instance.primitive)
     }

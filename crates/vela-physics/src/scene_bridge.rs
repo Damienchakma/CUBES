@@ -104,6 +104,45 @@ impl ScenePhysics {
         if self.entities.is_empty() {
             return moved;
         }
+        // External writes win once: scripts, animation and the editor move
+        // transforms directly, so pull them into the bodies (with velocity
+        // zeroed on teleport) before advancing — otherwise the solver would
+        // silently overwrite a script's teleport with the body's old path.
+        let written: Vec<(EntityId, glam::Vec3, glam::Quat)> = self
+            .entities
+            .iter()
+            .filter_map(|(entity, _)| {
+                let transform = scene
+                    .entity(*entity)
+                    .ok()?
+                    .components
+                    .get(&ComponentKind::Transform)?;
+                let Component::Transform(transform) = transform else {
+                    return None;
+                };
+                Some((*entity, transform.translation, transform.rotation))
+            })
+            .collect();
+        for (entity, position, rotation) in written {
+            let Some(body_id) = self
+                .entities
+                .iter()
+                .find(|(candidate, _)| *candidate == entity)
+                .map(|(_, body_id)| *body_id)
+            else {
+                continue;
+            };
+            if let Some(body) = self.world.body_mut(body_id)
+                && (body.position != position || body.rotation != rotation)
+            {
+                body.position = position;
+                body.rotation = rotation;
+                body.linear_velocity = glam::Vec3::ZERO;
+                body.angular_velocity = glam::Vec3::ZERO;
+                body.sleeping = false;
+                body.still_time = 0.0;
+            }
+        }
         self.world.advance(delta);
         for (entity, body_id) in self.entities.clone() {
             let Some(body) = self.world.body(body_id) else {

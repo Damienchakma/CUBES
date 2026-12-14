@@ -12,7 +12,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::terrain::{TerrainParams, effective_heightfield, sample_heightfield};
+use crate::terrain::{TerrainParams, effective_heightfield};
 
 /// Everything the offline renderer needs to know about one terrain entity.
 /// `params` are the unit-sheet parameters (as `MeshComponent::terrain_params`
@@ -92,6 +92,8 @@ impl Default for OfflineRenderJob {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OfflineRenderError {
     Cancelled,
+    /// The requested image is beyond the renderer's size budget.
+    TooLarge,
 }
 
 fn normalize(v: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
@@ -140,29 +142,32 @@ impl Surface {
         if (x - self.center[0]).abs() > half_x || (z - self.center[2]).abs() > half_z {
             return None;
         }
-        let sample_params = TerrainParams {
-            size_m: self.scale[0],
-            ..self.params
-        };
-        Some(
-            self.center[1]
-                + sample_heightfield(
-                    &sample_params,
-                    &self.heights,
-                    x - self.center[0],
-                    z - self.center[2],
-                ) * self.scale[1],
-        )
+        // Bilinear over the grid with per-axis footprints: sample_heightfield
+        // assumes a square sheet, which would stretch a non-square terrain.
+        let resolution = self.params.resolution.max(1);
+        let side = resolution as usize + 1;
+        let gx = (((x - self.center[0]) / self.scale[0].max(0.001)) + 0.5) * resolution as f32;
+        let gz = (((z - self.center[2]) / self.scale[2].max(0.001)) + 0.5) * resolution as f32;
+        let ix = (gx.floor() as usize).min(side - 2);
+        let iz = (gz.floor() as usize).min(side - 2);
+        let fx = (gx - ix as f32).clamp(0.0, 1.0);
+        let fz = (gz - iz as f32).clamp(0.0, 1.0);
+        let at = |column: usize, row: usize| self.heights[row * side + column];
+        let low = at(ix, iz) + (at(ix + 1, iz) - at(ix, iz)) * fx;
+        let high = at(ix, iz + 1) + (at(ix + 1, iz + 1) - at(ix, iz + 1)) * fx;
+        Some(self.center[1] + (low + (high - low) * fz) * self.scale[1])
     }
 
     fn normal_at(&self, x: f32, z: f32, height: f32) -> [f32; 3] {
-        let e = (self.scale[0] / self.params.resolution.max(1) as f32 * 0.5).max(0.01);
-        let hx = self.height_at(x + e, z).unwrap_or(height);
-        let lx = self.height_at(x - e, z).unwrap_or(height);
-        let hz = self.height_at(x, z + e).unwrap_or(height);
-        let lz = self.height_at(x, z - e).unwrap_or(height);
+        let resolution = self.params.resolution.max(1) as f32;
+        let ex = (self.scale[0] / resolution * 0.5).max(0.01);
+        let ez = (self.scale[2] / resolution * 0.5).max(0.01);
+        let hx = self.height_at(x + ex, z).unwrap_or(height);
+        let lx = self.height_at(x - ex, z).unwrap_or(height);
+        let hz = self.height_at(x, z + ez).unwrap_or(height);
+        let lz = self.height_at(x, z - ez).unwrap_or(height);
         normalize(
-            [-(hx - lx) / (2.0 * e), 1.0, -(hz - lz) / (2.0 * e)],
+            [-(hx - lx) / (2.0 * ex), 1.0, -(hz - lz) / (2.0 * ez)],
             [0.0, 1.0, 0.0],
         )
     }
@@ -185,8 +190,14 @@ fn sky_color(job: &OfflineRenderJob, direction: [f32; 3]) -> [f32; 3] {
 /// Cheap horizon shadow: marches toward the sun and asks whether the
 /// terrain rises above the light ray. Returns 1 for lit, 0.35 for shaded.
 fn sun_visibility(surface: &Surface, point: [f32; 3], sun_dir: [f32; 3]) -> f32 {
+    // Bound by the sheet diagonal (nothing beyond it can occlude), and cap
+    // step growth at two cells so narrow ridges are not jumped over.
+    let diagonal =
+        (surface.scale[0] * surface.scale[0] + surface.scale[2] * surface.scale[2]).sqrt() * 1.5;
+    let cell = (surface.scale[0].max(surface.scale[2]) / surface.params.resolution.max(1) as f32)
+        .max(0.01);
     let mut distance = 2.0_f32;
-    while distance < 400.0 {
+    while distance < diagonal {
         let probe = [
             point[0] + sun_dir[0] * distance,
             point[1] + sun_dir[1] * distance,
@@ -197,7 +208,7 @@ fn sun_visibility(surface: &Surface, point: [f32; 3], sun_dir: [f32; 3]) -> f32 
         {
             return 0.35;
         }
-        distance *= 1.45;
+        distance = (distance * 1.45).min(distance + cell * 2.0);
     }
     1.0
 }
@@ -268,13 +279,18 @@ fn trace_ray(
     let mut previous_distance = 0.0_f32;
     let mut distance = 0.0_f32;
     let mut hit: Option<([f32; 3], f32)> = None;
+    let mut entered_sheet = false;
     while distance < 3000.0 {
         let step = (distance * 0.03).max(0.25);
         let next = distance + step;
         let px = origin[0] + direction[0] * next;
         let py = origin[1] + direction[1] * next;
         let pz = origin[2] + direction[2] * next;
-        if let Some(ground) = surface.height_at(px, pz)
+        let ground_here = surface.height_at(px, pz);
+        if ground_here.is_some() {
+            entered_sheet = true;
+        }
+        if let Some(ground) = ground_here
             && py <= ground
         {
             // Binary refinement inside the bracket.
@@ -297,11 +313,10 @@ fn trace_ray(
         }
         previous_distance = next;
         distance = next;
-        if surface.height_at(px, pz).is_none() && py < origin[1] && direction[1] < -0.05 {
-            // Past/behind the sheet and still descending: no hit is coming.
-            if distance > 600.0 {
-                break;
-            }
+        if entered_sheet && ground_here.is_none() && py < origin[1] && direction[1] < -0.05 {
+            // Past the sheet and still descending: no hit is coming. (A ray
+            // that has not reached the sheet yet never breaks here.)
+            break;
         }
     }
 
@@ -370,6 +385,12 @@ pub fn render_landscape(
     cancel: &AtomicBool,
     on_row: &dyn Fn(u32),
 ) -> Result<Vec<u8>, OfflineRenderError> {
+    if job.width > 16_384
+        || job.height > 16_384
+        || (job.width as u64) * (job.height as u64) > 64_000_000
+    {
+        return Err(OfflineRenderError::TooLarge);
+    }
     let width = job.width.max(1) as usize;
     let height = job.height.max(1) as usize;
     let params = job.terrain.params.validated();

@@ -32,11 +32,14 @@ pub enum ScriptEvent {
     /// A line a script wrote to the log of the engine.
     Log(String),
     /// A script asked for a clip to be played once at an entity.
+    /// `position` is the entity's world position captured when the command
+    /// was applied, so a same-batch move/destroy cannot retarget the sound.
     PlaySound {
         entity: EntityId,
         clip: String,
         volume: f32,
         spatial: bool,
+        position: [f32; 3],
     },
     /// A problem in a script.
     Diagnostic {
@@ -256,6 +259,10 @@ fn apply_commands(
                 clip: clip.clone(),
                 volume: *volume,
                 spatial: *spatial,
+                position: scene
+                    .world_transform(*entity)
+                    .map(|model| model.w_axis.truncate().to_array())
+                    .unwrap_or_default(),
             }),
             ScriptCommand::SetVisible { entity, visible } => {
                 if let Err(error) = set_visible(scene, *entity, *visible) {
@@ -720,6 +727,7 @@ mod tests {
                 clip: "assets/ding.wav".to_owned(),
                 volume: 0.7,
                 spatial: true,
+                position: [1.0, 2.0, 3.0],
             }]
         );
     }

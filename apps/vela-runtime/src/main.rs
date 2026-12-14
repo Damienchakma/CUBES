@@ -243,6 +243,9 @@ struct RuntimeSession {
     audio_voices: Vec<CachedVoice>,
     /// Entities carrying a particle emitter, resolved once at cache build.
     particle_emitters: Vec<(EntityId, vela_scene::ParticleSpec)>,
+    /// Parent -> children index, rebuilt with the cache, so a moved parent
+    /// refreshes its whole subtree (entity_mut only marks the parent).
+    children_index: HashMap<EntityId, Vec<EntityId>>,
     /// Live particle simulations, one per emitter entity.
     particle_world: vela_scene::ParticleWorld,
     post: PostProcessor,
@@ -302,6 +305,9 @@ struct CachedInstance {
     local_center: Vec3,
     center: Vec3,
     radius: f32,
+    /// Radius in local (unscaled) units, so refreshes can recompute the
+    /// world radius after a scale change instead of culling with a stale one.
+    local_radius: f32,
     is_grass: bool,
     /// Live visibility, refreshed from the scene's change set so a script
     /// (or animation) can hide an entity the cache was built with visible.
@@ -509,6 +515,7 @@ impl RuntimeSession {
             audio_voices: Vec::new(),
             particle_emitters: Vec::new(),
             particle_world: vela_scene::ParticleWorld::new(),
+            children_index: HashMap::new(),
             post,
             post_target: None,
             cursor_grabbed: false,
@@ -1360,22 +1367,23 @@ impl RuntimeSession {
                     clip,
                     volume,
                     spatial,
-                } => self.play_script_sound(entity, &clip, volume, spatial),
+                    position,
+                } => self.play_script_sound(entity, &clip, volume, spatial, position),
                 other => logged.push(other),
             }
         }
         report_script_events(logged);
     }
 
-    fn play_script_sound(&self, entity: EntityId, clip: &str, volume: f32, spatial: bool) {
-        let position = if spatial {
-            self.scene
-                .world_transform(entity)
-                .map(|model| model.w_axis.truncate().to_array())
-                .unwrap_or_default()
-        } else {
-            [0.0; 3]
-        };
+    fn play_script_sound(
+        &self,
+        entity: EntityId,
+        clip: &str,
+        volume: f32,
+        spatial: bool,
+        captured_position: [f32; 3],
+    ) {
+        let position = if spatial { captured_position } else { [0.0; 3] };
         let camera = self.camera();
         let listener = vela_audio::Listener {
             position: camera.position.to_array(),
@@ -1452,6 +1460,7 @@ impl RuntimeSession {
             };
             cached.model = world;
             cached.center = world.transform_point3(cached.local_center);
+            cached.radius = cached.local_radius * world.x_axis.length();
         }
         self.report_physics_events();
     }
@@ -1465,46 +1474,133 @@ impl RuntimeSession {
     fn refresh_changed_instances(&mut self) {
         let changed = self.scene.take_changed_entities();
         if changed.all {
-            for slot in 0..self.instance_cache.len() {
-                if self.instance_cache[slot].is_none() {
-                    continue;
-                }
-                match self.scene.entity(EntityId(slot as u64)) {
-                    Ok(entity) => {
-                        let visible = entity.visible;
-                        let world = self.scene.world_transform(EntityId(slot as u64)).ok();
-                        if let Some(cached) = self.instance_cache[slot].as_mut() {
-                            cached.visible = visible;
-                            if let Some(world) = world {
-                                cached.model = world;
-                                cached.center = world.transform_point3(cached.local_center);
-                            }
-                        }
-                    }
-                    Err(_) => self.instance_cache[slot] = None,
-                }
+            let slots: Vec<usize> = (0..self.instance_cache.len())
+                .filter(|slot| self.instance_cache[*slot].is_some())
+                .collect();
+            for slot in slots {
+                self.refresh_one_instance(EntityId(slot as u64));
             }
             return;
         }
-        for id in changed.ids {
-            let slot = id.raw() as usize;
-            match self.scene.entity(id) {
-                Ok(entity) => {
-                    let visible = entity.visible;
-                    let world = self.scene.world_transform(id).ok();
-                    if let Some(cached) = self.instance_cache.get_mut(slot).and_then(|c| c.as_mut())
-                    {
-                        cached.visible = visible;
-                        if let Some(world) = world {
-                            cached.model = world;
-                            cached.center = world.transform_point3(cached.local_center);
-                        }
+        // Expand to descendants: entity_mut marks only the written entity,
+        // but a moved parent carries its whole subtree with it.
+        let mut ids: Vec<EntityId> = changed.ids.iter().copied().collect();
+        let mut seen: std::collections::HashSet<EntityId> = ids.iter().copied().collect();
+        let mut cursor = 0;
+        while cursor < ids.len() {
+            let parent = ids[cursor];
+            cursor += 1;
+            if let Some(children) = self.children_index.get(&parent) {
+                for child in children {
+                    if seen.insert(*child) {
+                        ids.push(*child);
                     }
                 }
-                Err(_) => {
-                    if let Some(slot_entry) = self.instance_cache.get_mut(slot) {
-                        *slot_entry = None;
-                    }
+            }
+        }
+        let mut needs_rebuild = false;
+        for id in ids {
+            needs_rebuild |= self.refresh_one_instance(id);
+        }
+        // An entity hidden at load never entered the cache; showing it from
+        // a script cannot be honoured by patching a missing slot, so the
+        // honest fix is one full rebuild (rare: only on such a show).
+        if needs_rebuild {
+            self.build_instance_cache();
+        }
+    }
+
+    /// Refreshes one cache slot from the scene. Returns true when the
+    /// entity is visible and mesh-bearing but has no cache slot (hidden at
+    /// load), signalling the caller to rebuild the cache.
+    fn refresh_one_instance(&mut self, id: EntityId) -> bool {
+        let slot = id.raw() as usize;
+        let Ok(entity) = self.scene.entity(id) else {
+            if let Some(slot_entry) = self.instance_cache.get_mut(slot)
+                && let Some(old) = slot_entry.take()
+            {
+                self.remove_from_grid(slot, old.center, old.radius);
+            }
+            return false;
+        };
+        let visible = entity.visible;
+        let has_mesh = entity.components.contains_key(&ComponentKind::Mesh);
+        let world = self.scene.world_transform(id).ok();
+        let Some(cached) = self
+            .instance_cache
+            .get_mut(slot)
+            .and_then(|entry| entry.as_mut())
+        else {
+            return visible && has_mesh;
+        };
+        let old_center = cached.center;
+        let old_radius = cached.radius;
+        cached.visible = visible;
+        if let Some(world) = world {
+            cached.model = world;
+            cached.center = world.transform_point3(cached.local_center);
+            cached.radius = cached.local_radius * world.x_axis.length();
+        }
+        let (new_center, new_radius) = (cached.center, cached.radius);
+        if new_center != old_center || new_radius != old_radius {
+            self.move_in_grid(slot, old_center, old_radius, new_center, new_radius);
+        }
+        false
+    }
+
+    fn grid_cell_range(center: Vec3, radius: f32) -> (i32, i32, i32, i32) {
+        (
+            ((center.x - radius) / GRID_CELL_SIZE).floor() as i32,
+            ((center.x + radius) / GRID_CELL_SIZE).floor() as i32,
+            ((center.z - radius) / GRID_CELL_SIZE).floor() as i32,
+            ((center.z + radius) / GRID_CELL_SIZE).floor() as i32,
+        )
+    }
+
+    fn dense_cell_index(&self, cell_x: i32, cell_z: i32) -> Option<usize> {
+        if self.mesh_grid_stride == 0 {
+            return None;
+        }
+        let rows = self
+            .mesh_grid_dense
+            .len()
+            .checked_div(self.mesh_grid_stride)
+            .unwrap_or(0) as i32;
+        let dx = cell_x - self.mesh_grid_origin.0;
+        let dz = cell_z - self.mesh_grid_origin.1;
+        if dx < 0 || dz < 0 || dx >= self.mesh_grid_stride as i32 || dz >= rows {
+            return None;
+        }
+        Some(dz as usize * self.mesh_grid_stride + dx as usize)
+    }
+
+    fn remove_from_grid(&mut self, slot: usize, center: Vec3, radius: f32) {
+        let (min_x, max_x, min_z, max_z) = Self::grid_cell_range(center, radius);
+        for cell_z in min_z..=max_z {
+            for cell_x in min_x..=max_x {
+                if let Some(index) = self.dense_cell_index(cell_x, cell_z) {
+                    self.mesh_grid_dense[index].retain(|entry| *entry != slot);
+                }
+            }
+        }
+    }
+
+    fn move_in_grid(
+        &mut self,
+        slot: usize,
+        old_center: Vec3,
+        old_radius: f32,
+        new_center: Vec3,
+        new_radius: f32,
+    ) {
+        self.remove_from_grid(slot, old_center, old_radius);
+        let (min_x, max_x, min_z, max_z) = Self::grid_cell_range(new_center, new_radius);
+        for cell_z in min_z..=max_z {
+            for cell_x in min_x..=max_x {
+                if let Some(index) = self.dense_cell_index(cell_x, cell_z)
+                    && !self.mesh_grid_dense[index].contains(&slot)
+                {
+                    self.mesh_grid_dense[index].push(slot);
                 }
             }
         }
@@ -1558,7 +1654,7 @@ impl RuntimeSession {
             };
             cached.model = world;
             cached.center = world.transform_point3(cached.local_center);
-            cached.radius = cached.radius.max(0.0);
+            cached.radius = cached.local_radius * world.x_axis.length();
         }
     }
 
@@ -1577,6 +1673,7 @@ impl RuntimeSession {
         self.audio_voices.clear();
         self.particle_emitters.clear();
         self.particle_world.clear();
+        self.children_index.clear();
         let entities: Vec<EntityId> = self.scene.entities.keys().copied().collect();
         for id in entities {
             let Some(entity) = self.scene.entity(id).ok() else {
@@ -1586,6 +1683,12 @@ impl RuntimeSession {
                 entity.components.get(&ComponentKind::WaterVolume)
             {
                 self.water_volumes.push(*volume);
+            }
+            if let Some(parent) = entity.parent {
+                self.children_index
+                    .entry(parent)
+                    .or_default()
+                    .push(entity.id);
             }
             if entity.components.contains_key(&ComponentKind::Animation) {
                 self.animated_entities.push(entity.id);
@@ -1724,6 +1827,7 @@ impl RuntimeSession {
                 local_center,
                 center,
                 radius,
+                local_radius: radius / world.x_axis.length().max(0.001),
                 is_grass,
                 visible: entity.visible,
                 primitive: mesh.primitive,
@@ -2001,6 +2105,13 @@ impl RuntimeSession {
         if self.particle_emitters.is_empty() {
             return;
         }
+        // A destroyed or hidden emitter stops emitting (and is pruned) —
+        // it must never keep spawning at the world origin.
+        self.particle_emitters.retain(|(entity, _)| {
+            self.scene
+                .entity(*entity)
+                .is_ok_and(|record| record.visible)
+        });
         let emitters = self.particle_emitters.clone();
         for (entity, spec) in &emitters {
             let origin = self
@@ -2021,6 +2132,7 @@ impl RuntimeSession {
     /// spatial ones, the camera as listener. A scene with no audio sources
     /// costs one emptiness check.
     fn sync_audio(&self, camera: &Camera) {
+        self.audio.tick();
         if self.audio_voices.is_empty() {
             return;
         }
@@ -2132,6 +2244,13 @@ impl RuntimeSession {
         // Particles ride along as tiny emissive cubes through the normal
         // instanced path — no dedicated pipeline until they earn one.
         for (entity, spec) in &self.particle_emitters {
+            let emitter_gone_or_hidden = match self.scene.entity(*entity) {
+                Ok(record) => !record.visible,
+                Err(_) => true,
+            };
+            if emitter_gone_or_hidden {
+                continue;
+            }
             let Some(system) = self.particle_world.get(entity.raw()) else {
                 continue;
             };
@@ -2146,11 +2265,15 @@ impl RuntimeSession {
                         glam::Vec3::from_array(particle.position),
                     ),
                     base_color: [0.02, 0.02, 0.02, 1.0],
-                    emissive_color: [
+                    // The faded colour rides emissive_factor: the shader's
+                    // emissive term is factor*map + base*emissive_color, and
+                    // a near-black base would dim emissive_color 50x.
+                    emissive_factor: [
                         spec.color[0] * fade,
                         spec.color[1] * fade,
                         spec.color[2] * fade,
                     ],
+                    emissive_color: [0.0; 3],
                     cast_shadow: false,
                     ..RenderInstance::default()
                 });

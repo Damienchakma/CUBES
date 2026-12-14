@@ -334,7 +334,7 @@ fn current_workspace(state: &EditorState) -> Option<Workspace> {
             Some(Workspace::Studio)
         }
         (InspectorDockTab::World, BottomDockTab::Assets) => Some(Workspace::WorldLab),
-        (InspectorDockTab::World, BottomDockTab::Profiler) => Some(Workspace::RenderLab),
+        (InspectorDockTab::World, BottomDockTab::Renders) => Some(Workspace::RenderLab),
         (InspectorDockTab::Object, BottomDockTab::Script) => Some(Workspace::GameStudio),
         (InspectorDockTab::Object, BottomDockTab::Console) => Some(Workspace::AiStudio),
         _ => None,
@@ -365,7 +365,7 @@ fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
             state.set_inspector_visible(true);
             state.set_bottom_panel_visible(true);
             state.set_inspector_tab(Inspector::World);
-            state.set_bottom_tab(Bottom::Profiler);
+            state.set_bottom_tab(Bottom::Renders);
         }
         Workspace::GameStudio => {
             state.set_hierarchy_visible(true);
@@ -2205,6 +2205,17 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                if design::tab_button(
+                    ui,
+                    "Renders",
+                    state.preferences.layout.bottom_tab == BottomDockTab::Renders,
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectRendersTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
             });
             design::separator(ui);
             match state.preferences.layout.bottom_tab {
@@ -2214,12 +2225,87 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                 BottomDockTab::Animation => animation_timeline(ui, state),
                 BottomDockTab::Script => script_editor(ui, state),
                 BottomDockTab::Debugger => debugger_panel(ui, state),
+                BottomDockTab::Renders => render_gallery(ui, state),
             }
         });
     let height = response.response.rect.height();
     if height >= FixedDockLayout::MIN_BOTTOM_HEIGHT {
         state.record_bottom_height(height);
     }
+}
+
+/// One rendered image found in the project's renders folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderFile {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+}
+
+/// Lists the image files in a renders directory, sorted by name, with
+/// dimensions read from each file's header (0 when unreadable).
+pub fn list_render_files(dir: &std::path::Path) -> Vec<RenderFile> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<RenderFile> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let extension = path.extension()?.to_string_lossy().to_lowercase();
+            if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+                return None;
+            }
+            let (width, height) = image::ImageReader::open(&path)
+                .ok()
+                .and_then(|reader| reader.into_dimensions().ok())
+                .unwrap_or((0, 0));
+            Some(RenderFile {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                width,
+                height,
+                bytes: entry.metadata().map(|meta| meta.len()).unwrap_or(0),
+            })
+        })
+        .collect();
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    files
+}
+
+fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
+    let Some(project) = &state.project else {
+        design::empty_state(
+            ui,
+            "No project open",
+            "Open a project to browse its rendered landscapes.",
+        );
+        return;
+    };
+    let dir = project.paths().root().join("assets").join("renders");
+    let files = list_render_files(&dir);
+    if files.is_empty() {
+        design::empty_state(
+            ui,
+            "No renders yet",
+            "Use “Render landscape proof (CPU)” in the World inspector, or cubes render-land, to create one.",
+        );
+        return;
+    }
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for file in &files {
+            ui.horizontal(|ui| {
+                design::draw_icon(ui, design::Icon::Folder, ACCENT);
+                ui.label(RichText::new(&file.name).strong());
+                if file.width > 0 {
+                    ui.label(RichText::new(format!("{}×{}", file.width, file.height)).weak());
+                }
+                ui.label(RichText::new(format!("{:.1} KiB", file.bytes as f64 / 1024.0)).weak());
+            })
+            .response
+            .on_hover_text(format!("assets/renders/{}", file.name));
+        }
+    });
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
