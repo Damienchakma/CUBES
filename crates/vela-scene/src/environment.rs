@@ -127,6 +127,7 @@ impl Default for WorldEnvironment {
 /// One named artistic environment preset: a complete, real configuration of
 /// sky, fog, ambient light and exposure, in the spirit of the classic
 /// landscape renderers without copying any of them.
+#[allow(clippy::too_many_arguments)]
 fn preset_sky(
     mode: SkyMode,
     top: [f32; 3],
@@ -154,6 +155,7 @@ fn preset_sky(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn preset_env(
     sky: SkySettings,
     ambient: [f32; 3],
