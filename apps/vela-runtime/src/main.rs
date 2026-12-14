@@ -237,6 +237,10 @@ struct RuntimeSession {
     /// carry a physics component. The same bridge drives the play mode of the
     /// editor, so the two move the bodies the same way.
     physics: ScenePhysics,
+    /// Audio playback; silent with no output device, never a failure path.
+    audio: vela_audio::AudioEngine,
+    /// Entities carrying an `AudioSource`, resolved once at cache build.
+    audio_voices: Vec<CachedVoice>,
     post: PostProcessor,
     post_target: Option<PostTarget>,
     cursor_grabbed: bool,
@@ -275,6 +279,15 @@ struct RuntimeSession {
     /// Whether the benchmark warm-up has finished.
     benchmark_warm: bool,
     loaded_assets: HashSet<String>,
+}
+
+/// One `AudioSource` entity with its clip already decoded and registered.
+struct CachedVoice {
+    entity: EntityId,
+    clip: String,
+    volume: f32,
+    spatial: bool,
+    looping: bool,
 }
 
 /// Render data for one static mesh entity, resolved once when the scene is loaded.
@@ -478,6 +491,8 @@ impl RuntimeSession {
             active_light: None,
             mesh_assets_loaded: false,
             physics,
+            audio: vela_audio::AudioEngine::new(),
+            audio_voices: Vec::new(),
             post,
             post_target: None,
             cursor_grabbed: false,
@@ -773,6 +788,7 @@ impl RuntimeSession {
 
         self.step(delta);
         let camera = self.camera();
+        self.sync_audio(&camera);
 
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
@@ -1444,6 +1460,7 @@ impl RuntimeSession {
         self.terrain_entities.clear();
         self.water_volumes.clear();
         self.animated_entities.clear();
+        self.audio_voices.clear();
         let entities: Vec<EntityId> = self.scene.entities.keys().copied().collect();
         for id in entities {
             let Some(entity) = self.scene.entity(id).ok() else {
@@ -1456,6 +1473,45 @@ impl RuntimeSession {
             }
             if entity.components.contains_key(&ComponentKind::Animation) {
                 self.animated_entities.push(entity.id);
+            }
+            // Audio sources resolve once here: decode the WAV and register it
+            // with the engine so the per-frame sync only passes numbers.
+            if entity.visible
+                && let Some(Component::AudioSource(source)) =
+                    entity.components.get(&ComponentKind::AudioSource)
+                && let Some(asset) = &source.asset
+            {
+                let key = asset.clone();
+                if !self.audio.has_clip(&key) {
+                    let path = self.project.paths().root().join(asset);
+                    match std::fs::read(&path) {
+                        Ok(bytes) => match vela_audio::decode_wav(&bytes) {
+                            Ok(decoded) => {
+                                log::info!(
+                                    "audio clip '{asset}': {:.2}s at {} Hz",
+                                    decoded.duration_seconds(),
+                                    decoded.sample_rate
+                                );
+                                self.audio.register_clip(&key, decoded);
+                            }
+                            Err(error) => {
+                                log::warn!("audio clip '{asset}' could not be decoded: {error}");
+                            }
+                        },
+                        Err(error) => {
+                            log::warn!("audio clip '{asset}' could not be read: {error}");
+                        }
+                    }
+                }
+                if self.audio.has_clip(&key) {
+                    self.audio_voices.push(CachedVoice {
+                        entity: entity.id,
+                        clip: key,
+                        volume: source.volume,
+                        spatial: source.spatial,
+                        looping: source.looping,
+                    });
+                }
             }
             if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
                 continue;
@@ -1795,6 +1851,39 @@ impl RuntimeSession {
             }
         }
         self.authored_textures_loaded = true;
+    }
+
+    /// Pushes this frame's audio voices to the engine: positions for the
+    /// spatial ones, the camera as listener. A scene with no audio sources
+    /// costs one emptiness check.
+    fn sync_audio(&self, camera: &Camera) {
+        if self.audio_voices.is_empty() {
+            return;
+        }
+        let listener = vela_audio::Listener {
+            position: camera.position.to_array(),
+            forward: (camera.target - camera.position).to_array(),
+        };
+        let descriptions: Vec<vela_audio::VoiceDesc> = self
+            .audio_voices
+            .iter()
+            .map(|voice| vela_audio::VoiceDesc {
+                entity: voice.entity,
+                clip: voice.clip.clone(),
+                volume: voice.volume,
+                spatial: voice.spatial,
+                looping: voice.looping,
+                position: if voice.spatial {
+                    self.scene
+                        .world_transform(voice.entity)
+                        .map(|model| model.w_axis.truncate().to_array())
+                        .unwrap_or_default()
+                } else {
+                    [0.0; 3]
+                },
+            })
+            .collect();
+        self.audio.sync(&descriptions, &listener);
     }
 
     fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {

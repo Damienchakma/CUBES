@@ -1,0 +1,11 @@
+[package]
+name = "vela-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+cpal.workspace = true
+log.workspace = true
+vela-core.workspace = true

@@ -9,6 +9,7 @@ members = [
     "crates/vela-platform",
     "crates/vela-renderer",
     "crates/vela-assets",
+    "crates/vela-audio",
     "crates/vela-scripting",
     "crates/vela-mcp",
     "apps/vela-cli",
@@ -32,10 +33,12 @@ vela-platform = { path = "crates/vela-platform" }
 vela-renderer = { path = "crates/vela-renderer" }
 vela-assets = { path = "crates/vela-assets" }
 vela-mcp = { path = "crates/vela-mcp" }
+vela-audio = { path = "crates/vela-audio" }
 vela-scripting = { path = "crates/vela-scripting" }
 
 anyhow = "1.0.105"
 bytemuck = { version = "1.25.2", features = ["derive"] }
+cpal = "0.15"
 clap = { version = "4.6.9", features = ["derive"] }
 egui = { version = "0.37.0", features = ["default_fonts"] }
 egui-wgpu = "0.37.0"
