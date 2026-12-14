@@ -14,34 +14,35 @@ pub const SPACING_SM: f32 = 8.0;
 pub const SPACING_MD: f32 = 12.0;
 pub const SPACING_LG: f32 = 18.0;
 
-/// The accent colour of the editor, the blue of the Godot editor.
-pub const ACCENT: Color32 = Color32::from_rgb(71, 140, 191);
+/// The accent colour of the editor: the aqua of the Frutiger Aero era —
+/// optimistic, glossy cyan rather than a developer tool's steel blue.
+pub const ACCENT: Color32 = Color32::from_rgb(18, 158, 190);
 /// The accent colour used for selected rows and active tabs.
-pub const ACCENT_MUTED: Color32 = Color32::from_rgb(45, 96, 137);
-pub const WARNING: Color32 = Color32::from_rgb(230, 180, 80);
-pub const ERROR: Color32 = Color32::from_rgb(224, 108, 117);
-pub const SUCCESS: Color32 = Color32::from_rgb(140, 200, 120);
+pub const ACCENT_MUTED: Color32 = Color32::from_rgb(10, 110, 140);
+pub const WARNING: Color32 = Color32::from_rgb(232, 168, 64);
+pub const ERROR: Color32 = Color32::from_rgb(226, 96, 110);
+pub const SUCCESS: Color32 = Color32::from_rgb(72, 182, 118);
 
-/// The background of the panels and docks.
-const DARK_PANEL: Color32 = Color32::from_rgb(56, 56, 56);
+/// The background of the panels and docks: deep ocean glass in the dark theme.
+const DARK_PANEL: Color32 = Color32::from_rgb(18, 44, 54);
 /// The background of the buttons and the raised surfaces.
-const DARK_RAISED: Color32 = Color32::from_rgb(75, 75, 75);
+const DARK_RAISED: Color32 = Color32::from_rgb(28, 66, 80);
 /// The background of a hovered button.
-const DARK_HOVER: Color32 = Color32::from_rgb(92, 92, 92);
+const DARK_HOVER: Color32 = Color32::from_rgb(38, 88, 104);
 /// The border between the panels.
-const DARK_BORDER: Color32 = Color32::from_rgb(38, 38, 38);
+const DARK_BORDER: Color32 = Color32::from_rgb(58, 122, 140);
 /// The background of the text fields and the tree.
-const DARK_INPUT: Color32 = Color32::from_rgb(48, 48, 48);
-const DARK_TEXT: Color32 = Color32::from_rgb(224, 224, 224);
-const DARK_MUTED: Color32 = Color32::from_rgb(160, 160, 160);
+const DARK_INPUT: Color32 = Color32::from_rgb(14, 38, 48);
+const DARK_TEXT: Color32 = Color32::from_rgb(232, 248, 250);
+const DARK_MUTED: Color32 = Color32::from_rgb(148, 192, 202);
 
-const LIGHT_PANEL: Color32 = Color32::from_rgb(232, 232, 232);
-const LIGHT_RAISED: Color32 = Color32::from_rgb(245, 245, 245);
-const LIGHT_HOVER: Color32 = Color32::from_rgb(205, 220, 232);
-const LIGHT_BORDER: Color32 = Color32::from_rgb(166, 166, 166);
-const LIGHT_INPUT: Color32 = Color32::from_rgb(250, 250, 250);
-const LIGHT_TEXT: Color32 = Color32::from_rgb(32, 32, 32);
-const LIGHT_MUTED: Color32 = Color32::from_rgb(105, 105, 105);
+const LIGHT_PANEL: Color32 = Color32::from_rgb(230, 245, 248);
+const LIGHT_RAISED: Color32 = Color32::from_rgb(252, 254, 255);
+const LIGHT_HOVER: Color32 = Color32::from_rgb(200, 236, 242);
+const LIGHT_BORDER: Color32 = Color32::from_rgb(156, 208, 218);
+const LIGHT_INPUT: Color32 = Color32::from_rgb(255, 255, 255);
+const LIGHT_TEXT: Color32 = Color32::from_rgb(16, 50, 60);
+const LIGHT_MUTED: Color32 = Color32::from_rgb(82, 122, 132);
 
 pub fn apply(context: &Context, dark: bool) {
     let theme = if dark { Theme::Dark } else { Theme::Light };
@@ -93,48 +94,61 @@ pub fn apply(context: &Context, dark: bool) {
     style.visuals.widgets.active.bg_fill = accent_fill;
     style.visuals.widgets.active.fg_stroke.color = text;
     style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(71, 140, 191, 110);
+    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(18, 158, 190, 120);
     style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
 
+    // Frutiger Aero controls are glossy and round-cornered, not sharp
+    // developer-tool rectangles.
     for widgets in [
         &mut style.visuals.widgets.noninteractive,
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        widgets.corner_radius = CornerRadius::same(3);
+        widgets.corner_radius = CornerRadius::same(8);
     }
 
-    style.spacing.item_spacing = vec2(6.0, 6.0);
-    style.spacing.button_padding = vec2(8.0, 4.0);
-    style.spacing.menu_margin = egui::Margin::same(6);
-    style.spacing.window_margin = egui::Margin::same(8);
-    style.spacing.interact_size.y = 20.0;
+    style.spacing.item_spacing = vec2(7.0, 7.0);
+    style.spacing.button_padding = vec2(10.0, 6.0);
+    style.spacing.menu_margin = egui::Margin::same(8);
+    style.spacing.window_margin = egui::Margin::same(10);
+    style.spacing.interact_size.y = 24.0;
 
     style
         .text_styles
-        .insert(TextStyle::Small, FontId::proportional(11.0));
+        .insert(TextStyle::Small, FontId::proportional(12.0));
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(13.0));
+        .insert(TextStyle::Body, FontId::proportional(14.0));
     style
         .text_styles
-        .insert(TextStyle::Button, FontId::proportional(13.0));
+        .insert(TextStyle::Button, FontId::proportional(14.0));
     style
         .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(18.0));
+        .insert(TextStyle::Heading, FontId::proportional(19.0));
 
     context.set_style_of(theme, style);
     context.set_theme(theme);
 }
 
 pub fn panel_frame() -> Frame {
-    Frame::new().inner_margin(SPACING_SM)
+    Frame::new()
+        .inner_margin(egui::Margin::same(SPACING_MD as i8))
+        .corner_radius(6.0)
 }
 
-/// Slim frame for the menu strip, so menu buttons fit without spilling into the toolbar.
-pub fn menu_frame() -> Frame {
-    Frame::new().inner_margin(egui::Margin::symmetric(8, 2))
+/// The glossy application bar across the top: a deep aqua strip in the dark
+/// theme and a pale glass strip in the light theme, so the identity colour
+/// survives the reduced-effects look as well.
+pub fn menu_frame(dark: bool) -> Frame {
+    Frame::new()
+        .inner_margin(egui::Margin::symmetric(10, 4))
+        .fill(if dark {
+            Color32::from_rgb(13, 92, 116)
+        } else {
+            Color32::from_rgb(176, 224, 234)
+        })
+        .stroke(Stroke::new(1.0, ACCENT))
 }
 
 pub fn surface_frame(dark: bool) -> Frame {
@@ -316,9 +330,10 @@ pub enum Icon {
     Folder,
 }
 
-/// An 18×18 clickable icon with a tooltip. Returns true when enabled and clicked.
+/// A 26×26 clickable icon with a glossy aqua ground and a tooltip.
+/// Returns true when enabled and clicked.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabled: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
     let strong = if selected {
         ACCENT
     } else if enabled {
@@ -327,6 +342,19 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabl
         ui.visuals().weak_text_color()
     };
     let painter = ui.painter_at(rect);
+    if selected {
+        painter.rect_filled(
+            rect.shrink(1.0),
+            CornerRadius::same(7),
+            Color32::from_rgba_unmultiplied(18, 158, 190, 90),
+        );
+    } else if response.hovered() && enabled {
+        painter.rect_filled(
+            rect.shrink(1.0),
+            CornerRadius::same(7),
+            ui.visuals().widgets.hovered.bg_fill,
+        );
+    }
     paint_icon_shape(&painter, rect, icon, strong);
 
     let response = response.on_hover_text(tooltip);

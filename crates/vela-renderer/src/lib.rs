@@ -21,7 +21,10 @@ mod shader_validation;
 pub use ao::{AoSettings, AoTargets, octahedral_decode, octahedral_encode};
 pub use backend::{AdapterReport, BackendPolicy, GpuContext, GraphicsCapabilities, RendererError};
 pub use camera::{Camera, CameraProjection};
-pub use culling::{is_outside_view_cone, is_visible};
+pub use culling::{
+    GRASS_DISTANCE, VEGETATION_FULL_DISTANCE, VEGETATION_MIN_DENSITY, is_outside_view_cone,
+    is_visible, keep_vegetation, vegetation_density,
+};
 pub use foliage::{ATLAS_INSET, atlas_cell_uv, billboard_corners, card_uvs};
 pub use gltf::{
     ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture,

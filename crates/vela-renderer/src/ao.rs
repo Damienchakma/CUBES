@@ -300,6 +300,39 @@ impl AoPass {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // The depth of the same prepass the occlusion came from.
+                // The water marches its reflection ray against this
+                // texture, so the reflection and the occlusion agree about
+                // the geometry.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                // The previous frame's finished colour. A fragment cannot
+                // read the colour target it is writing, so screen-space
+                // reflections sample last frame's image at the hit point.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -446,7 +479,16 @@ impl AoPass {
     }
 
     /// The group that the scene shader reads the occlusion from.
-    pub fn read_bind_group(&self, device: &wgpu::Device, targets: &AoTargets) -> wgpu::BindGroup {
+    ///
+    /// The same group also carries the prepass depth and the previous frame's
+    /// colour, which the screen-space reflections of the water need. The
+    /// history view belongs to the renderer, which owns and copies it.
+    pub fn read_bind_group(
+        &self,
+        device: &wgpu::Device,
+        targets: &AoTargets,
+        history_view: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-ao-read-bind-group"),
             layout: &self.read_layout,
@@ -457,6 +499,18 @@ impl AoPass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&targets.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(history_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
             ],

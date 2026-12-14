@@ -878,6 +878,14 @@ impl RuntimeSession {
             });
             self.renderer.draw_scene(&mut pass, &context)
         };
+        // The finished HDR frame becomes next frame's reflection colour. The
+        // copy joins this encoder, so the water still costs no extra submit.
+        self.renderer.copy_ssr_history(
+            &mut encoder,
+            target.hdr_view.texture(),
+            (0, 0),
+            (width, height),
+        );
         self.scene_submit_ms = scene_start.elapsed().as_secs_f32() * 1_000.0;
         let post_start = Instant::now();
         {
@@ -1750,7 +1758,6 @@ impl RuntimeSession {
 
     fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
-        let mut grass_cards = 0_usize;
         let center = (
             (camera.position.x / GRID_CELL_SIZE).floor() as i32,
             (camera.position.z / GRID_CELL_SIZE).floor() as i32,
@@ -1776,22 +1783,29 @@ impl RuntimeSession {
                     // entity translation culled the 1 km terrain as soon as the player walked away
                     // from the world origin.
                     let to_instance = cached.center - camera.position;
-                    // Grass is only drawn close to the player; the terrain texture carries the
-                    // colour at distance, avoiding heavy alpha-cutout overdraw.
+                    // Grass uses the same shared distance and stable density
+                    // thinning as the editor. The 32 m grid above has already
+                    // limited this loop to cells around the camera; the density
+                    // test then removes a distance-dependent share of the cards
+                    // instead of imposing either the old 96-card cap or a hard
+                    // 12 m ring. The slot is the entity id, so the surviving
+                    // subset is identical in the editor viewport.
                     let max_distance = if cached.is_grass {
-                        GRASS_DISTANCE
+                        vela_renderer::GRASS_DISTANCE
                     } else {
                         DRAW_DISTANCE
                     };
-                    if cached.is_grass && grass_cards >= 96 {
-                        continue;
-                    }
                     if !vela_renderer::is_visible(to_instance, forward, cached.radius, max_distance)
                     {
                         continue;
                     }
-                    if cached.is_grass {
-                        grass_cards += 1;
+                    if cached.is_grass
+                        && !vela_renderer::keep_vegetation(
+                            *slot as u64,
+                            (to_instance.length() - cached.radius).max(0.0),
+                        )
+                    {
+                        continue;
                     }
                     instances.push(cached.to_render_instance());
                 }
@@ -1954,9 +1968,6 @@ const GRID_CELL_SIZE: f32 = 32.0;
 /// least this far, or the meshes appear out of nothing in the middle of the
 /// picture.
 const DRAW_DISTANCE: f32 = 420.0;
-
-/// How far the grass is drawn, in metres.
-const GRASS_DISTANCE: f32 = 12.0;
 
 /// The number of cells around the camera that have to be visited.
 ///

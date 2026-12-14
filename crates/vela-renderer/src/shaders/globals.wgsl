@@ -67,7 +67,7 @@ struct Globals {
     ///
     /// x = how far the search reaches, in metres, y = how much the occlusion
     /// darkens the ambient light, z = the number of points the search takes in
-    /// the hemisphere above every pixel, w = reserved.
+    /// the hemisphere above every pixel, w = screen-space reflections usable.
     ao_params: vec4<f32>,
     /// The size of the picture.
     ///

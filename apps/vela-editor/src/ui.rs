@@ -35,6 +35,7 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     if state.play_mode == PlayMode::Editing {
         menu_bar(root, state);
         editor_toolbar(root, state);
+        tool_rail_panel(root, state);
         if state.preferences.show_hierarchy {
             hierarchy_panel(root, state);
         }
@@ -66,10 +67,16 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
 
 fn menu_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("menu_bar")
-        .exact_size(28.0)
-        .frame(design::menu_frame())
+        .exact_size(36.0)
+        .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
             ui.horizontal(|ui| {
+                // The application identity leads the bar, so the product name
+                // is never mistaken for another tool.
+                design::draw_icon(ui, design::Icon::Cube, ACCENT);
+                ui.label(RichText::new("CUBES").strong().size(16.0).color(ACCENT));
+                ui.label(RichText::new("Creative Studio").weak().small());
+                design::separator(ui);
                 ui.menu_button("File", |ui| {
                     menu_command(ui, state, CommandId::NewProject);
                     menu_command(ui, state, CommandId::OpenProject);
@@ -145,6 +152,29 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                     menu_command(ui, state, CommandId::QuickStart);
                     menu_command(ui, state, CommandId::About);
                 });
+                // The project and the play state sit at the far end of the
+                // application bar, where the eye expects session state.
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    design::status_pill(
+                        ui,
+                        match state.play_mode {
+                            PlayMode::Editing => "Editing",
+                            PlayMode::Playing => "Playing",
+                            PlayMode::Paused => "Paused",
+                        },
+                        ACCENT,
+                    );
+                    let project_name = state
+                        .project
+                        .as_ref()
+                        .map(|project| project.manifest().name.as_str())
+                        .unwrap_or("Untitled Scene");
+                    ui.label(RichText::new(project_name).strong().small());
+                    if state.dirty {
+                        ui.label(RichText::new("●").color(WARNING).small())
+                            .on_hover_text("Unsaved changes");
+                    }
+                });
             });
         });
 }
@@ -153,7 +183,7 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
     let undo_hint = shortcut_hint(root.ctx(), CommandId::Undo, "Undo");
     let redo_hint = shortcut_hint(root.ctx(), CommandId::Redo, "Redo");
     egui::Panel::top("editor_toolbar")
-        .exact_size(40.0)
+        .exact_size(48.0)
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
@@ -167,6 +197,8 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                     ui.label(RichText::new("*").color(WARNING));
                 }
 
+                design::separator(ui);
+                workspace_tabs(ui, state);
                 design::separator(ui);
                 for (icon, tool, command, tooltip) in [
                     (
@@ -274,6 +306,100 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
         });
 }
 
+/// The creative workspaces of the single CUBES application.
+///
+/// A workspace is a saved arrangement of the existing docks, not a separate
+/// product: switching one shows or hides panels and selects the dock tabs
+/// its work lives in. The active workspace is read back from the dock state,
+/// so manually rearranging panels simply leaves no workspace highlighted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Workspace {
+    Studio,
+    WorldLab,
+    RenderLab,
+    GameStudio,
+    AiStudio,
+}
+
+fn current_workspace(state: &EditorState) -> Option<Workspace> {
+    let layout = &state.preferences.layout;
+    match (layout.inspector_tab, layout.bottom_tab) {
+        (InspectorDockTab::Object, BottomDockTab::Assets) if state.preferences.show_hierarchy => {
+            Some(Workspace::Studio)
+        }
+        (InspectorDockTab::World, BottomDockTab::Assets) => Some(Workspace::WorldLab),
+        (InspectorDockTab::World, BottomDockTab::Profiler) => Some(Workspace::RenderLab),
+        (InspectorDockTab::Object, BottomDockTab::Script) => Some(Workspace::GameStudio),
+        (InspectorDockTab::Object, BottomDockTab::Console) => Some(Workspace::AiStudio),
+        _ => None,
+    }
+}
+
+fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
+    use BottomDockTab as Bottom;
+    use InspectorDockTab as Inspector;
+    match workspace {
+        Workspace::Studio => {
+            state.set_hierarchy_visible(true);
+            state.set_inspector_visible(true);
+            state.set_bottom_panel_visible(true);
+            state.set_inspector_tab(Inspector::Object);
+            state.set_bottom_tab(Bottom::Assets);
+        }
+        Workspace::WorldLab => {
+            state.set_hierarchy_visible(true);
+            state.set_inspector_visible(true);
+            state.set_bottom_panel_visible(true);
+            state.set_inspector_tab(Inspector::World);
+            state.set_bottom_tab(Bottom::Assets);
+        }
+        Workspace::RenderLab => {
+            // The viewport gets the room; environment and performance stay.
+            state.set_hierarchy_visible(false);
+            state.set_inspector_visible(true);
+            state.set_bottom_panel_visible(true);
+            state.set_inspector_tab(Inspector::World);
+            state.set_bottom_tab(Bottom::Profiler);
+        }
+        Workspace::GameStudio => {
+            state.set_hierarchy_visible(true);
+            state.set_inspector_visible(true);
+            state.set_bottom_panel_visible(true);
+            state.set_inspector_tab(Inspector::Object);
+            state.set_bottom_tab(Bottom::Script);
+        }
+        Workspace::AiStudio => {
+            state.set_hierarchy_visible(true);
+            state.set_inspector_visible(true);
+            state.set_bottom_panel_visible(true);
+            state.set_inspector_tab(Inspector::Object);
+            state.set_bottom_tab(Bottom::Console);
+        }
+    }
+}
+
+fn workspace_tabs(ui: &mut Ui, state: &mut EditorState) {
+    let active = current_workspace(state);
+    for (workspace, label) in [
+        (Workspace::Studio, "Studio"),
+        (Workspace::WorldLab, "World Lab"),
+        (Workspace::RenderLab, "Render Lab"),
+        (Workspace::GameStudio, "Game Studio"),
+        (Workspace::AiStudio, "AI Studio"),
+    ] {
+        if design::tab_button(ui, label, active == Some(workspace)) {
+            apply_workspace(state, workspace);
+            if workspace == Workspace::AiStudio {
+                commands::execute(
+                    CommandRequest::new(CommandId::OpenMcpSettings),
+                    state,
+                    ui.ctx(),
+                );
+            }
+        }
+    }
+}
+
 fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &str) -> bool {
     let clicked = ui
         .add_enabled(commands::is_enabled(id, state), egui::Button::new(label))
@@ -323,6 +449,69 @@ fn shortcut_hint(context: &Context, id: CommandId, label: &str) -> String {
         .unwrap_or_else(|| label.to_owned())
 }
 
+/// The vertical tool rail at the left edge of the workspace.
+///
+/// It carries the transform tools at the point of the work — next to the
+/// hierarchy they act on — instead of only in the top toolbar. Every button
+/// runs the same command as its toolbar twin, so the two never disagree.
+fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
+    egui::Panel::left("tool_rail")
+        .exact_size(52.0)
+        .frame(design::panel_frame())
+        .show(root, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(4.0);
+                for (icon, tool, command, tooltip) in [
+                    (
+                        design::Icon::Move,
+                        TransformTool::Translate,
+                        CommandId::TransformMove,
+                        "Move tool (W)",
+                    ),
+                    (
+                        design::Icon::Rotate,
+                        TransformTool::Rotate,
+                        CommandId::TransformRotate,
+                        "Rotate tool (E)",
+                    ),
+                    (
+                        design::Icon::Scale,
+                        TransformTool::Scale,
+                        CommandId::TransformScale,
+                        "Scale tool (R)",
+                    ),
+                ] {
+                    if design::icon_button(
+                        ui,
+                        icon,
+                        tooltip,
+                        state.transform_tool == tool,
+                        commands::is_enabled(command, state),
+                    ) {
+                        commands::execute(CommandRequest::new(command), state, ui.ctx());
+                    }
+                    ui.add_space(4.0);
+                }
+                design::separator(ui);
+                // Focusing the selection belongs with the tools that move it:
+                // frame first, then adjust.
+                if design::icon_button(
+                    ui,
+                    design::Icon::Camera,
+                    "Frame selected in viewport",
+                    false,
+                    commands::is_enabled(CommandId::FocusSelected, state),
+                ) {
+                    commands::execute(
+                        CommandRequest::new(CommandId::FocusSelected),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+            });
+        });
+}
+
 fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
     let response = egui::Panel::left("hierarchy")
         .resizable(true)
@@ -333,6 +522,15 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
         .show(root, |ui| {
             design::panel_heading(ui, "Scene", Some("scene tree"));
             design::search_field(ui, &mut state.hierarchy_search, "Filter nodes...");
+            ui.label(
+                RichText::new(format!(
+                    "{} nodes · {} selected",
+                    state.scene.entities.len(),
+                    state.selected_count()
+                ))
+                .weak()
+                .small(),
+            );
             design::separator(ui);
 
             ui.horizontal(|ui| {
@@ -2843,25 +3041,67 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
             }
         }
 
-        ui.horizontal(|ui| {
-            ui.label("Perspective");
-            ui.separator();
-            ui.label(match state.play_mode {
-                PlayMode::Editing => "Editing",
-                PlayMode::Playing => "Playing",
-                PlayMode::Paused => "Paused",
+        // The viewport toolbar: a framed glass chip carrying the camera mode,
+        // the play state, the selection and the frame action, instead of a
+        // bare row of labels the 3D view could swallow.
+        egui::Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(14, 64, 80, 205))
+            .stroke(Stroke::new(1.0, ACCENT))
+            .corner_radius(8.0)
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Perspective")
+                            .strong()
+                            .color(Color32::from_rgb(240, 252, 254)),
+                    );
+                    ui.separator();
+                    ui.label(
+                        RichText::new(match state.play_mode {
+                            PlayMode::Editing => "Editing",
+                            PlayMode::Playing => "Playing",
+                            PlayMode::Paused => "Paused",
+                        })
+                        .color(ACCENT),
+                    );
+                    ui.separator();
+                    if let Some(id) = state.selected {
+                        let name = state
+                            .scene
+                            .entities
+                            .get(&id)
+                            .map(|entity| entity.name.as_str())
+                            .unwrap_or("Missing entity");
+                        ui.label(
+                            RichText::new(name)
+                                .strong()
+                                .color(Color32::from_rgb(140, 224, 238)),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new("Nothing selected")
+                                .weak()
+                                .color(Color32::from_rgb(160, 200, 210)),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if design::toolbar_button(
+                            ui,
+                            "Focus",
+                            false,
+                            commands::is_enabled(CommandId::FocusSelected, state),
+                            "Frame the selection in the viewport",
+                        ) {
+                            commands::execute(
+                                CommandRequest::new(CommandId::FocusSelected),
+                                state,
+                                ui.ctx(),
+                            );
+                        }
+                    });
+                });
             });
-            ui.separator();
-            if let Some(id) = state.selected {
-                let name = state
-                    .scene
-                    .entities
-                    .get(&id)
-                    .map(|entity| entity.name.as_str())
-                    .unwrap_or("Missing entity");
-                ui.label(RichText::new(name).color(ACCENT));
-            }
-        });
     });
 }
 

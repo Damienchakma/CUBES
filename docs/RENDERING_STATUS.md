@@ -53,3 +53,14 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | The editor draws at the frame rate of the project instead of as fast as it can | Implemented | `EditorApp::frame_interval`; the event loop waits for the next frame |
 
 Architecture details and measured adapter capabilities: `RENDERING_ARCHITECTURE_AUDIT.md`.
+
+
+## 2026-12-15 forest + editor fix cycle (supersedes the rows above where they conflict)
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Vegetation distance thinning shared by editor and runtime | Implemented, unit-tested, **not GPU-verified** | `keep_vegetation`/`vegetation_density` in `crates/vela-renderer/src/culling.rs`; full density to 24 m, `(24/d)^0.85` with 5% floor (30% at 100 m, 9% at 420 m), stable SplitMix64 hash of the entity id; the 96-card cap and 12 m cutoff are deleted in both apps; `reports/forest-and-editor-fix-cycle-2026-12-15.txt` |
+| Foliage flicker: coverage-true alpha mips, derivative-softened cutout, alpha-to-coverage on the foliage pipeline, alpha-tested shadow pass | Implemented, unit-tested, **not GPU-verified** | `mip_levels` no longer boosts alpha per level (new coverage test); `scene.wgsl`/`shadow.wgsl` soften the cutout by `fwidth`; the shadow pipeline gained the material group and a discard fragment; the forest manifest is MSAA 4 (the editor still renders at 1 sample straight to the swapchain) |
+| Fog: horizon-direction haze colour, analytic height integral, clear-day forest values | Implemented, scene values updated, **not GPU-verified** | the old code sampled the sky towards the camera (zenith washout when looking down); `apply_fog` now integrates density along the ray and samples the clamped horizon; forest density 0.00085, sky blend 0.35, falloff 0.055 |
+| Water screen-space reflections against the prepass depth with previous-frame colour | Implemented, **not GPU-verified**; not ray tracing | `ssr_march`/`screen_space_reflection` in `scene.wgsl`; history texture owned by the renderer (`copy_ssr_history`); the procedural canopy reflection is deleted; off-screen reflections fall back to the sky by design |
+| Editor Frutiger Aero redesign: aqua identity bar, workspace tabs, tool rail, viewport toolbar | Implemented, compiles, **not visually verified** | `apps/vela-editor/src/design.rs`, `ui.rs`; no editor launch this cycle |

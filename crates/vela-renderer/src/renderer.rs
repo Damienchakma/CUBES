@@ -326,9 +326,26 @@ impl Viewport {
     }
 }
 
+/// The previous frame's finished colour, kept so the water can march its
+/// reflection ray against the current depth and read the colour it hits.
+///
+/// The colour comes from last frame because a fragment cannot sample the
+/// target it is writing. One frame of lag is the standard price of
+/// screen-space reflections; the confidence fade at the screen edges is what
+/// keeps that lag from becoming visible swimming.
+struct SsrHistory {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    width: u32,
+    height: u32,
+}
+
 pub struct SceneRenderer {
     /// When rendering into an HDR target, skip the scene shader's tonemap/gamma.
     target_is_hdr: bool,
+    /// The format the scene pass renders into; the SSR history matches it so
+    /// a texture-to-texture copy can refresh the history each frame.
+    color_format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
     cutout_pipeline: wgpu::RenderPipeline,
     water_pipeline: wgpu::RenderPipeline,
@@ -352,6 +369,11 @@ pub struct SceneRenderer {
     ao_read_bind_group: Option<wgpu::BindGroup>,
     /// The group that stands in for the occlusion when it is not computed.
     ao_white_bind_group: wgpu::BindGroup,
+    /// The previous frame's colour for screen-space reflections.
+    ssr_history: Option<SsrHistory>,
+    /// Whether the history holds at least one finished frame. Until then the
+    /// water falls back to the sky reflection instead of sampling garbage.
+    ssr_history_ready: bool,
     /// The batches of the frame, ready to be drawn.
     frame_batches: Vec<(BatchKey, u32, u32)>,
     /// The number of draw calls the shadow maps of the last frame needed.
@@ -446,6 +468,15 @@ impl SceneRenderer {
             count: sample_count,
             mask: !0,
             alpha_to_coverage_enabled: false,
+        };
+        // Alpha-to-coverage is only meaningful on the foliage pipeline and
+        // only when the target really is multisampled. With one sample it is
+        // ignored by the API, so enabling it there would promise soft edges
+        // the derivative-softened discard still has to provide on its own.
+        let cutout_multisample = wgpu::MultisampleState {
+            count: sample_count,
+            mask: !0,
+            alpha_to_coverage_enabled: sample_count > 1,
         };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vela-scene-shader"),
@@ -694,7 +725,13 @@ impl SceneRenderer {
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("vela-shadow-pipeline-layout"),
-                bind_group_layouts: &[Some(&bind_group_layout), Some(&shadow_cascade_layout)],
+                // Group 2 is the material textures, so the depth pass can
+                // alpha-test foliage cards instead of casting whole quads.
+                bind_group_layouts: &[
+                    Some(&bind_group_layout),
+                    Some(&shadow_cascade_layout),
+                    Some(&texture_bind_group_layout),
+                ],
                 immediate_size: 0,
             });
 
@@ -816,6 +853,24 @@ impl SceneRenderer {
         });
 
         // The occlusion stands in for a white texture when it is not computed.
+        // The depth and history bindings get inert stand-ins: the shader only
+        // marches reflections when the renderer reports real targets, so these
+        // are never sampled.
+        let dummy_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vela-ssr-dummy-depth"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let dummy_depth_view = dummy_depth.create_view(&wgpu::TextureViewDescriptor::default());
         let ao_white_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-ao-white-bind-group"),
             layout: &ao_pass.read_layout,
@@ -826,6 +881,18 @@ impl SceneRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&ao_pass.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&dummy_depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&default_texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
                     resource: wgpu::BindingResource::Sampler(&ao_pass.sampler),
                 },
             ],
@@ -1007,7 +1074,14 @@ impl SceneRenderer {
                 },
             }),
             multisample: wgpu::MultisampleState::default(),
-            fragment: None,
+            // Depth-only pass, but the fragment stage still runs so foliage
+            // can discard its transparent texels. It writes no colour.
+            fragment: Some(wgpu::FragmentState {
+                module: &shadow_shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[],
+            }),
             multiview_mask: None,
             cache: None,
         });
@@ -1078,7 +1152,7 @@ impl SceneRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample,
+            multisample: cutout_multisample,
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fragment_main"),
@@ -1363,6 +1437,7 @@ impl SceneRenderer {
 
         Self {
             target_is_hdr: color_format == HDR_FORMAT,
+            color_format,
             pipeline,
             cutout_pipeline,
             water_pipeline,
@@ -1378,6 +1453,8 @@ impl SceneRenderer {
             ao_blur_bind_group: None,
             ao_read_bind_group: None,
             ao_white_bind_group,
+            ssr_history: None,
+            ssr_history_ready: false,
             frame_batches: Vec::new(),
             shadow_draw_calls: 0,
             bind_group: bind_group.clone(),
@@ -2101,7 +2178,15 @@ impl SceneRenderer {
                     0.0
                 },
                 crate::ao::SAMPLES as f32,
-                0.0,
+                // w: screen-space reflections are usable this frame. The
+                // depth comes from the occlusion prepass, so reflections
+                // follow the occlusion setting rather than drawing a second
+                // depth pass of their own.
+                if context.ambient_occlusion.enabled && self.ssr_available(size) {
+                    1.0
+                } else {
+                    0.0
+                },
             ],
             // The size of the picture, so that the shaders can turn a place on
             // the screen into a place in the texture.
@@ -2283,9 +2368,49 @@ impl SceneRenderer {
             return;
         }
         let targets = crate::ao::AoTargets::new(device, width, height);
+        // The reflection history is sized with the occlusion targets. A size
+        // change throws the old frame away (ready goes back to false), so the
+        // water falls back to the sky until one new frame has been copied.
+        let history_ready = self
+            .ssr_history
+            .as_ref()
+            .is_some_and(|history| history.width == width && history.height == height);
+        if !history_ready {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vela-ssr-history"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.color_format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.ssr_history = Some(SsrHistory {
+                texture,
+                view,
+                width,
+                height,
+            });
+            self.ssr_history_ready = false;
+        }
+        let history_view = self
+            .ssr_history
+            .as_ref()
+            .map(|history| history.view.clone())
+            .unwrap_or_else(|| self.default_view.clone());
         self.ao_search_bind_group = Some(self.ao_pass.search_bind_group(device, &targets));
         self.ao_blur_bind_group = Some(self.ao_pass.blur_bind_group(device, &targets));
-        self.ao_read_bind_group = Some(self.ao_pass.read_bind_group(device, &targets));
+        self.ao_read_bind_group = Some(self.ao_pass.read_bind_group(
+            device,
+            &targets,
+            &history_view,
+        ));
         self.ao_targets = Some(targets);
     }
 
@@ -2367,6 +2492,76 @@ impl SceneRenderer {
         drop(data);
         buffer.unmap();
         Some((width, height, pixels))
+    }
+
+    /// Whether the water may march reflections this frame.
+    ///
+    /// Needs all three inputs at the size of the picture: the prepass depth
+    /// (which only exists while the occlusion targets do) and one finished
+    /// previous frame of colour. Anything less and the shader falls back to
+    /// the sky reflection rather than sampling a stand-in.
+    fn ssr_available(&self, size: (u32, u32)) -> bool {
+        self.ssr_history_ready
+            && self.ao_targets.as_ref().is_some_and(|targets| {
+                targets.width == size.0.max(1) && targets.height == size.1.max(1)
+            })
+            && self.ssr_history.as_ref().is_some_and(|history| {
+                history.width == size.0.max(1) && history.height == size.1.max(1)
+            })
+    }
+
+    /// Copies the finished scene colour into the reflection history.
+    ///
+    /// Call after the scene pass and before the encoder is submitted: the
+    /// runtime copies its HDR target, the editor copies the viewport rectangle
+    /// of the surface it just drew (the UI is drawn afterwards, so it never
+    /// enters the reflection). A copy that does not fit the history is
+    /// ignored and the water simply keeps falling back.
+    pub fn copy_ssr_history(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        origin: (u32, u32),
+        size: (u32, u32),
+    ) {
+        let Some(history) = self.ssr_history.as_ref() else {
+            return;
+        };
+        if size.0 == 0
+            || size.1 == 0
+            || origin.0 + size.0 > history.width
+            || origin.1 + size.1 > history.height
+        {
+            return;
+        }
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: source,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: origin.0,
+                    y: origin.1,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &history.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: origin.0,
+                    y: origin.1,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.ssr_history_ready = true;
     }
 
     /// Draws the picture.
@@ -2600,6 +2795,13 @@ impl SceneRenderer {
                 let Some(mesh) = self.meshes.get(&key.mesh) else {
                     continue;
                 };
+                // The batch's own material textures, for the foliage alpha
+                // test in the shadow fragment shader.
+                let material_bind_group = self
+                    .material_bind_groups
+                    .get(&key.maps)
+                    .unwrap_or(&self.default_texture_bind_group);
+                pass.set_bind_group(2, material_bind_group, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_vertex_buffer(1, self.shadow_instance_buffers[index].slice(..));
@@ -2720,12 +2922,16 @@ fn mip_levels(
                         .unwrap_or_else(|| sum[channel] / samples)
                         as u8;
                 }
-                let average_alpha = sum[3] / samples;
-                next[target + 3] = if preserve_alpha {
-                    ((average_alpha * 4) / 3).min(255) as u8
-                } else {
-                    average_alpha as u8
-                };
+                // Store the true coverage. The old chain multiplied alpha by
+                // 4/3 at every level, so coverage compounded as the mip got
+                // smaller and foliage changed density (and flickered) as the
+                // sampled level changed. The scene shader now interprets mip
+                // alpha as coverage: derivative-softened cutout in the main
+                // pass and alpha-to-coverage on the foliage pipeline when
+                // MSAA is present. Rounding avoids a systematic dark bias from
+                // truncating every 2x2 average.
+                let average_alpha = (sum[3] + samples / 2) / samples;
+                next[target + 3] = average_alpha.min(255) as u8;
             }
         }
         levels.push((next.clone(), next_w, next_h));
@@ -2852,6 +3058,43 @@ mod tests {
         assert_ne!(hash_bytes(b"same"), hash_bytes(b"saml"));
         // The empty block has a hash of its own.
         assert_ne!(hash_bytes(b""), hash_bytes(b" "));
+    }
+
+    #[test]
+    fn cutout_mips_store_true_coverage_without_compounding() {
+        // One opaque texel in a 2x2 block is 25% coverage. The mip must say
+        // so at every level: boosting alpha per level made the same leaf
+        // denser merely because the camera moved away.
+        let mut rgba = vec![0_u8; 4 * 4 * 4];
+        // Left half opaque: level 1 is 2x2, every texel 100% covered on the
+        // left column and 0% on the right; level 2 averages to 50%.
+        for y in 0..4 {
+            for x in 0..2 {
+                let index = ((y * 4 + x) * 4) as usize;
+                rgba[index] = 40;
+                rgba[index + 1] = 180;
+                rgba[index + 2] = 60;
+                rgba[index + 3] = 255;
+            }
+        }
+        let levels = mip_levels(&rgba, 4, 4, true);
+        assert_eq!(levels.len(), 3, "4x4 needs levels 4, 2 and 1");
+        let level1 = &levels[1].0;
+        assert_eq!(level1[3], 255, "fully covered texel must stay opaque");
+        assert_eq!(level1[7], 0, "empty texel must stay empty");
+        let level2 = &levels[2].0;
+        assert_eq!(
+            level2[3], 128,
+            "half coverage must remain half coverage, got {}",
+            level2[3]
+        );
+
+        // A single opaque texel in 2x2 is 25% coverage (64/255), not boosted.
+        let mut sparse = vec![0_u8; 2 * 2 * 4];
+        sparse[3] = 255;
+        let sparse_levels = mip_levels(&sparse, 2, 2, true);
+        assert_eq!(sparse_levels.len(), 2);
+        assert_eq!(sparse_levels[1].0[3], 64);
     }
 
     /// The fields of the shared uniform block of the shader, in the order the shader

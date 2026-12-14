@@ -57,6 +57,12 @@ struct VertexOutput {
 // The ambient occlusion of the screen.
 @group(4) @binding(0) var occlusion_map: texture_2d<f32>;
 @group(4) @binding(1) var occlusion_sampler: sampler;
+// The prepass depth and the previous frame's colour, for the screen-space
+// reflections of the water. The depth is current; the colour is one frame
+// old, because a fragment cannot read the target it is writing.
+@group(4) @binding(2) var ssr_scene_depth: texture_depth_2d;
+@group(4) @binding(3) var ssr_history_color: texture_2d<f32>;
+@group(4) @binding(4) var ssr_sampler: sampler;
 
 /// How much of the sun passes through a leaf, from nothing to one.
 ///
@@ -381,20 +387,167 @@ fn sky_reflection(direction: vec3<f32>) -> vec3<f32> {
     return sky_color(direction);
 }
 
-/// The tree line around the pond.
+/// The world position that a depth sample belongs to.
 ///
-/// The reflection of the canopy is not a flat colour: the trees have gaps and the
-/// crowns are at different heights. The pattern is built from the angle around the
-/// horizon, so the ripples distort it — which is what makes the water look alive.
-fn canopy_reflection(direction: vec3<f32>, water_color: vec3<f32>) -> vec3<f32> {
-    let angle = atan2(direction.z, direction.x);
-    let height = max(direction.y, 0.0);
-    let noise = sky_noise(vec2<f32>(angle * 2.6, height * 7.0) + vec2<f32>(11.3, 4.7));
-    let base = mix(water_color, vec3<f32>(0.05, 0.13, 0.07), 0.55) * 1.8;
-    // Higher up the reflection sees darker crowns, and the gaps between the trees let
-    // a little of the sky through.
-    let shade = mix(1.6, 0.45, clamp(height * 1.8, 0.0, 1.0));
-    return base * mix(0.45, 1.0, noise) * shade;
+/// The same unprojection the ambient occlusion uses, written here because the
+/// scene shader does not include the occlusion passes' common file.
+fn ssr_world_from_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+    let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth);
+    let world = globals.inverse_view_projection * vec4<f32>(ndc, 1.0);
+    return world.xyz / world.w;
+}
+
+/// Projects a world point to normalised device coordinates.
+///
+/// Points behind the camera come back with a negative w so the march can
+/// stop instead of wrapping them onto the screen.
+fn ssr_project(world_position: vec3<f32>) -> vec3<f32> {
+    let clip = globals.view_projection * vec4<f32>(world_position, 1.0);
+    if (clip.w <= 0.0) {
+        return vec3<f32>(-2.0, -2.0, -2.0);
+    }
+    return clip.xyz / clip.w;
+}
+
+/// How far a point is in front of the camera, along the view direction.
+///
+/// Hit validation compares this for the ray point and the surface the depth
+/// buffer holds, which is the comparison screen-space reflection is built on.
+fn ssr_view_distance(world_position: vec3<f32>) -> f32 {
+    return dot(
+        world_position - globals.camera_position.xyz,
+        globals.camera_forward.xyz,
+    );
+}
+
+/// Marches a reflection ray across the depth buffer.
+///
+/// Returns the screen position of the hit, or a negative x when the ray
+/// leaves the screen or finds nothing. Off-screen geometry cannot be
+/// reflected by this method; the caller falls back to the sky for those
+/// rays, which is the honest limit of screen-space reflection.
+fn ssr_march(origin: vec3<f32>, direction: vec3<f32>, roughness: f32) -> vec2<f32> {
+    let screen_size = vec2<i32>(globals.screen_params.xy);
+    let rough = clamp(roughness, 0.0, 1.0);
+    // A rough surface reflects a blurred neighbourhood, so it needs fewer,
+    // longer steps and never reaches as far. A smooth one marches fine.
+    let max_distance = mix(70.0, 28.0, rough);
+    let stride_scale = mix(0.10, 0.32, rough);
+    var distance = 0.10;
+    var previous = distance;
+    for (var step_index = 0u; step_index < 44u; step_index = step_index + 1u) {
+        let step = max(0.05, distance * stride_scale);
+        distance += step;
+        if (distance > max_distance) {
+            break;
+        }
+        let point = origin + direction * distance;
+        let ndc = ssr_project(point);
+        if (ndc.x < -1.5) {
+            break;
+        }
+        let uv = ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            break;
+        }
+        let pixel = clamp(
+            vec2<i32>(uv * globals.screen_params.xy),
+            vec2<i32>(0, 0),
+            screen_size - vec2<i32>(1, 1),
+        );
+        let depth = textureLoad(ssr_scene_depth, pixel, 0);
+        if (depth >= 0.9999) {
+            previous = distance;
+            continue;
+        }
+        let exact_uv = (vec2<f32>(pixel) + vec2<f32>(0.5)) * globals.screen_params.zw;
+        let surface = ssr_world_from_depth(exact_uv, depth);
+        let thickness = max(0.06, step * 0.8);
+        let delta = ssr_view_distance(point) - ssr_view_distance(surface);
+        if (delta >= -0.03 && delta <= thickness) {
+            // Binary refinement inside the bracketing step, so the hit sits
+            // on the surface rather than somewhere along the last stride.
+            var low = previous;
+            var high = distance;
+            var hit_uv = uv;
+            for (var refine = 0u; refine < 4u; refine = refine + 1u) {
+                let middle = (low + high) * 0.5;
+                let middle_point = origin + direction * middle;
+                let middle_ndc = ssr_project(middle_point);
+                if (middle_ndc.x < -1.5) {
+                    break;
+                }
+                let middle_uv = middle_ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+                let middle_pixel = clamp(
+                    vec2<i32>(middle_uv * globals.screen_params.xy),
+                    vec2<i32>(0, 0),
+                    screen_size - vec2<i32>(1, 1),
+                );
+                let middle_depth = textureLoad(ssr_scene_depth, middle_pixel, 0);
+                if (middle_depth >= 0.9999) {
+                    low = middle;
+                    continue;
+                }
+                let middle_exact = (vec2<f32>(middle_pixel) + vec2<f32>(0.5))
+                    * globals.screen_params.zw;
+                let middle_surface = ssr_world_from_depth(middle_exact, middle_depth);
+                let middle_delta = ssr_view_distance(middle_point)
+                    - ssr_view_distance(middle_surface);
+                if (middle_delta >= -0.03) {
+                    high = middle;
+                    hit_uv = middle_uv;
+                } else {
+                    low = middle;
+                }
+            }
+            return hit_uv;
+        }
+        previous = distance;
+    }
+    return vec2<f32>(-1.0, -1.0);
+}
+
+/// The colour of the reflection at a water surface, with its confidence.
+///
+/// The confidence is the product of an edge fade (reflections near the screen
+/// border are the least trustworthy), a roughness fade, and a grazing fade.
+/// Zero means the sky fallback should be used unchanged.
+fn screen_space_reflection(
+    origin: vec3<f32>,
+    direction: vec3<f32>,
+    roughness: f32,
+) -> vec4<f32> {
+    if (globals.ao_params.w < 0.5 || direction.y <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let hit_uv = ssr_march(origin, direction, roughness);
+    if (hit_uv.x < 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let edge_distance = min(
+        min(hit_uv.x, 1.0 - hit_uv.x),
+        min(hit_uv.y, 1.0 - hit_uv.y),
+    );
+    let edge_fade = smoothstep(0.0, 0.10, edge_distance);
+    let rough = clamp(roughness, 0.0, 1.0);
+    let confidence = edge_fade * mix(0.92, 0.38, rough)
+        * smoothstep(0.0, 0.12, direction.y);
+    if (confidence <= 0.001) {
+        return vec4<f32>(0.0);
+    }
+    let colour = textureSampleLevel(
+        ssr_history_color,
+        ssr_sampler,
+        hit_uv,
+        0.0,
+    ).rgb;
+    // The history holds the previous frame. Where the colour is black the
+    // previous frame had nothing there either, so there is no reflection to
+    // trust.
+    if (max(max(colour.r, colour.g), colour.b) <= 0.0001) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(colour, confidence);
 }
 
 /// Shades the water surface.
@@ -433,20 +586,22 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     let normal_dot_view = max(dot(surface_normal, view_direction), 0.0);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - normal_dot_view, 5.0);
 
-    // The environment reflection. A pond in a forest mirrors the canopy as well as the
-    // sky: directions that only just clear the surface see trees, not sky. Without that
-    // dark band a bright sunset horizon turns the whole pond into a flat white sheet.
+    // The reflection. Where the reflected ray meets geometry that is on the
+    // screen, the colour comes from the scene itself (screen-space
+    // reflection against this frame's depth, coloured by last frame's
+    // picture). Where it leaves the screen there is nothing to reflect, and
+    // the sky environment is the fallback — the honest limit of SSR, which
+    // cannot know about off-screen trees.
     let reflection_direction = reflect(-view_direction, surface_normal);
-    // A pond in a forest is surrounded by trees: every reflection that does not point
-    // almost straight up sees the canopy, not the sky. This dark band is what keeps a
-    // bright sunset horizon from turning the pond into a flat white sheet.
-    let canopy = 1.0 - smoothstep(0.12, 0.55, max(reflection_direction.y, 0.0));
-    let canopy_color = canopy_reflection(reflection_direction, input.base_color.rgb);
-    var reflected = mix(sky_reflection(reflection_direction), canopy_color, canopy * 0.92);
-    // Water absorbs the red end of the spectrum, so even the sky reflection is teal.
-    reflected *= mix(vec3<f32>(1.0), vec3<f32>(0.52, 0.82, 0.86), 0.75);
-    // The reflection of a rough surface is dimmer than the source.
-    reflected *= 0.5;
+    var reflected = sky_reflection(reflection_direction) * 0.85;
+    let ssr = screen_space_reflection(
+        input.world_position + surface_normal * 0.05,
+        reflection_direction,
+        roughness,
+    );
+    if (ssr.a > 0.001) {
+        reflected = mix(reflected, ssr.rgb, ssr.a);
+    }
     // The crests of the waves catch more light than the troughs. This is what makes the
     // ripples readable on an otherwise smooth surface.
     reflected *= 1.0 + clamp(wave_height, -0.25, 0.25) * 0.7;
@@ -536,17 +691,49 @@ fn apply_fog(color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
     if (density <= 0.0) {
         return color;
     }
-    let to_camera = globals.camera_position.xyz - world_position;
-    let distance = length(to_camera);
-    let direction = to_camera / max(distance, 0.0001);
+    let view_vector = world_position - globals.camera_position.xyz;
+    let distance = length(view_vector);
     let falloff = max(globals.fog_params.x, 0.0);
     let base_height = globals.fog_params.y;
-    let average_height = (world_position.y + globals.camera_position.y) * 0.5;
-    let height_factor = exp(-max(average_height - base_height, 0.0) * falloff);
+
+    // Integrate the exponential height density along the view ray instead of
+    // sampling it at the average height. For a linear ray the mean density is
+    // (exp(-k*h0) - exp(-k*h1)) / (k*(h1-h0)); the small-denominator case is
+    // the trapezoidal mean. This keeps a high camera from acquiring the same
+    // ground fog as a camera standing in it merely because the destination is
+    // at ground level.
+    let camera_height = max(clamp(globals.camera_position.y - base_height, -50.0, 1000.0), 0.0);
+    let fragment_height = max(clamp(world_position.y - base_height, -50.0, 1000.0), 0.0);
+    let camera_density = exp(-camera_height * falloff);
+    let fragment_density = exp(-fragment_height * falloff);
+    var height_factor = (camera_density + fragment_density) * 0.5;
+    let height_delta = falloff * (fragment_height - camera_height);
+    if (abs(height_delta) > 0.0001) {
+        height_factor = clamp(
+            (camera_density - fragment_density) / height_delta,
+            0.0,
+            1.0,
+        );
+    }
     let amount = clamp(1.0 - exp(-density * distance * height_factor), 0.0, 1.0);
+
+    // The haze colour belongs to the horizon in the direction being viewed.
+    // The previous code sampled the sky towards the camera, so looking down
+    // at distant ground blended it towards bright zenith sky and washed the
+    // forest out. Clamp the sample to the horizon band for steep views.
+    var fog_direction = view_vector / max(distance, 0.0001);
+    fog_direction.y = clamp(fog_direction.y, -0.02, 0.18);
+    if (length(fog_direction.xz) < 0.01) {
+        fog_direction = vec3<f32>(
+            globals.camera_forward.x,
+            clamp(globals.camera_forward.y, -0.02, 0.18),
+            globals.camera_forward.z,
+        );
+    }
+    fog_direction = normalize(fog_direction);
     let haze_color = mix(
         globals.fog_color.rgb,
-        sky_dome(direction),
+        sky_dome(fog_direction),
         clamp(globals.fog_params.z, 0.0, 1.0),
     );
     return mix(color, haze_color, amount);
@@ -577,8 +764,23 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     let metallic = clamp(input.material.x * orm.b, 0.0, 1.0);
     let roughness = clamp(input.material.y * orm.g, 0.04, 1.0);
     let texel = textureSample(base_color_texture, base_color_sampler, uv);
-    if (input.material.w > 0.0 && texel.a < input.material.w) {
-        discard;
+    if (input.material.w > 0.0) {
+        // Derivative-softened cutout. Mip alpha is true coverage, so a hard
+        // threshold makes whole texels appear and vanish as the sampled mip
+        // changes — the classic foliage shimmer. Widening the threshold by
+        // the texel footprint lets alpha-to-coverage (where present) turn
+        // that coverage into screen coverage, and keeps at least the edge
+        // transition stable when MSAA is unavailable.
+        let threshold = clamp(input.material.w, 0.01, 0.99);
+        let footprint = max(fwidth(texel.a), 0.02);
+        let coverage = smoothstep(
+            threshold - footprint,
+            threshold + footprint,
+            texel.a,
+        );
+        if (coverage <= 0.001) {
+            discard;
+        }
     }
     var albedo = texel.rgb;
     if (input.splat_mode > 0.5) {
@@ -717,8 +919,20 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
 @fragment
 fn prepass_fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let texel = textureSample(base_color_texture, base_color_sampler, input.uv);
-    if (input.material.w > 0.0 && texel.a < input.material.w) {
-        discard;
+    if (input.material.w > 0.0) {
+        // The same derivative-softened cutout as the picture, so the depth
+        // and normals behind the ambient occlusion belong to the foliage the
+        // player sees instead of a harder-edged copy of it.
+        let threshold = clamp(input.material.w, 0.01, 0.99);
+        let footprint = max(fwidth(texel.a), 0.02);
+        let coverage = smoothstep(
+            threshold - footprint,
+            threshold + footprint,
+            texel.a,
+        );
+        if (coverage <= 0.001) {
+            discard;
+        }
     }
     return vec4<f32>(octahedral_encode(normalize(input.normal)), 0.0, 1.0);
 }

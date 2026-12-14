@@ -201,8 +201,6 @@ struct DrawContext {
     forward: Vec3,
     /// How far the editor looks, in metres.
     reach: f32,
-    /// The grass cards that are already drawn.
-    grass_cards: usize,
 }
 
 impl EditorApp {
@@ -265,7 +263,10 @@ impl EditorApp {
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
             .ok_or_else(|| anyhow!("selected adapter is not compatible with the window surface"))?;
         surface_config.format = format;
-        surface_config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        // COPY_SRC lets the viewport rectangle be kept as the water's
+        // reflection history for the next frame.
+        surface_config.usage =
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
         surface_config.present_mode = presentation_mode(project_render.vsync);
         surface_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
         surface_config.view_formats = vec![format];
@@ -714,6 +715,16 @@ impl EditorApp {
             scene_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
             self.metrics = self.scene_renderer.draw_scene(&mut scene_pass, &context);
         }
+
+        // The viewport rectangle just drawn becomes next frame's reflection
+        // colour. This happens before the interface pass below, so panels
+        // never appear in the water.
+        self.scene_renderer.copy_ssr_history(
+            &mut encoder,
+            &frame.texture,
+            (x as u32, top as u32),
+            (width as u32, height as u32),
+        );
 
         let clipped_primitives = self
             .egui_context
@@ -1222,7 +1233,6 @@ impl EditorApp {
             camera_position: camera.position,
             forward,
             reach,
-            grass_cards: 0,
         };
         // The meshes of the cells around the camera. The cells are visited from
         // the middle outwards, so the meshes that are closest to the camera come
@@ -1273,9 +1283,10 @@ impl EditorApp {
 
     /// Builds the instance of a mesh that is drawn.
     ///
-    /// The mesh is dropped when it is behind the camera, when it is too far
-    /// away, or when there are already enough grass cards. A wide mesh, such
-    /// as the ground, is always drawn.
+    /// The mesh is dropped when it is behind the camera or too far away.
+    /// Grass additionally uses the runtime's stable distance thinning, so the
+    /// editor viewport and the game show the same population. A wide mesh,
+    /// such as the ground, is always drawn.
     fn build_render_instance(
         &self,
         candidate: &CullCandidate,
@@ -1284,22 +1295,31 @@ impl EditorApp {
         context: &mut DrawContext,
     ) -> Option<RenderInstance> {
         let to_instance = candidate.center - context.camera_position;
+        // Grass shares the runtime's maximum distance and stable thinning.
+        // The editor reach still applies when zoomed in, so the spatial grid
+        // never has to visit cells the user cannot see.
         let max_distance = if candidate.is_grass {
-            12.0
+            vela_renderer::GRASS_DISTANCE.min(context.reach)
         } else {
             context.reach
         };
-        // Grass is only drawn close to the player: the terrain texture carries the colour
-        // at distance, so the cards never need to cover the whole forest.
         if !wide
             && !selected
-            && (candidate.is_grass && context.grass_cards >= 96
-                || !vela_renderer::is_visible(
-                    to_instance,
-                    context.forward,
-                    candidate.radius,
-                    max_distance,
-                ))
+            && !vela_renderer::is_visible(
+                to_instance,
+                context.forward,
+                candidate.radius,
+                max_distance,
+            )
+        {
+            return None;
+        }
+        if candidate.is_grass
+            && !selected
+            && !vela_renderer::keep_vegetation(
+                candidate.id.raw(),
+                (to_instance.length() - candidate.radius).max(0.0),
+            )
         {
             return None;
         }
@@ -1313,9 +1333,6 @@ impl EditorApp {
         let Ok(model) = self.state.scene.world_transform(entity.id) else {
             return None;
         };
-        if candidate.is_grass {
-            context.grass_cards += 1;
-        }
         let material = match entity.components.get(&ComponentKind::Material) {
             Some(Component::Material(material)) => material.clone(),
             _ => MaterialComponent::default(),
