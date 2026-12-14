@@ -79,6 +79,28 @@ reboot/sleep ever, no driver/clock/power changes) now governs all sessions.
 Every slice above: `cargo clippy -- -D warnings` clean and the full
 workspace suite green at each commit (420+ tests).
 
+- `c2519d1` was followed by `d075065` (wide-entity grid bypass fixing a
+  16M-triangle overdraw on Emerald Horizons), `debee35` (stamp-array dedup
+  + benchmark present-mode fix; forest re-measures 6.42 ms, cull 2.57 ms),
+  `f9090eb`+`821f228` (CPU landscape renderer + CLI `render-land` + the
+  original Emerald Horizons showcase project + forest provenance audit),
+  `6fbcdca` (editor CPU proof render), `8b10110`/`5dffa26` (thermal
+  erosion in editor and MCP), `39eeb35` predates this list but sits below,
+  `17291e0` (MCP tree scatter), `ad5c458` (prefabs: collect/append in
+  `vela-scene`, editor Make Prefab, MCP `vela_instantiate_prefab`), and
+  the Renders gallery tab in the editor. A read-only reviewer pass over
+  the renderer/audio/runtime changes produced eight majors, all fixed in
+  `a731390` (audio >2ch stride, terrain seed-0/key normalization,
+  canonical fallback on mesh-cap refusal, offline non-square sampling,
+  runtime grid/descendant refresh, scene→physics transform sync, particle
+  emitter pruning, hidden-at-load visibility via rebuild).
+- The provenance audit found Nature Forest is converted Unity asset-store
+  content with no licence evidence anywhere; local `main` was 86 commits
+  ahead of origin. It stays local-only for benchmarking. Emerald Horizons
+  (100% CUBES-generated primitives) is the distributable showcase and
+  loads in Rust, CPU-renders, and measured 0.77 ms/frame on the GPU after
+  the grid fix.
+
 ## GPU verification while the user slept (2026-12-15 night, short controlled runs)
 
 - Editor launched on Emerald Horizons (MSAA 4× project) and on Nature
