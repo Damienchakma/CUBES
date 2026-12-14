@@ -49,13 +49,45 @@ reboot/sleep ever, no driver/clock/power changes) now governs all sessions.
 - MCP: `vela_generate_terrain` tool with range validation, dry-run mode and
   peak height derived from the canonical generator; unit-tested.
 
+## Later commits, continuous session (CPU-side while the user games)
+
+- `b626e92` Editor Play mode now loads and runs the project's Lua scripts
+  (same binding rules as the runtime; inputs from the play keys).
+- `05e2a35` CLI `export`: validated project copy + sibling runtime +
+  `export-report.json`, refusing output inside the project.
+- `42dc97a` + `68e5124` + `007d294` Terrain sculpting: per-vertex height
+  deltas in the scene format, brush + smooth modes in the editor
+  (Shift lowers, Alt smooths, one undo per stroke), shared generator math.
+- `39eeb35` Particles: deterministic emitter simulation in `vela-scene`,
+  component + inspector fields, runtime instances and editor Play preview.
+- `c2519d1` Editor viewport renders at the project's MSAA sample count
+  (MSAA colour+depth resolved into the swapchain). Compiles and tests pass;
+  first editor launch still owes the visual check.
+- `6b7d174` Six artistic environment presets (Emerald Horizons, Misty
+  Mountains, Oceanic World, Classic CGI, Dreamscape, Alien Planet) in
+  `vela-scene`, applied from the World inspector.
+- `66932aa` MCP `vela_apply_preset` with dry-run, alongside the earlier
+  `vela_generate_terrain` and `vela_scatter_rocks` tools.
+- `ac89beb` Per-entity terrain seed/resolution/island parameters end to end
+  (scene fields, renderer mesh variants, inspector, MCP).
+- `dc1e5d2` Lua `vela.set_visible`, `vela.destroy`, `vela.play_sound`;
+  the runtime refreshes its render cache from the scene change set, so
+  script moves/hides/destroys are visible in the game.
+- `35378c3`/`5fd9f08` Audio: `vela-audio` crate (WAV, mixer, spatial
+  voices, cpal) in the runtime and in editor Play mode.
+
+Every slice above: `cargo clippy -- -D warnings` clean and the full
+workspace suite green at each commit (400+ tests). None of it was launched
+on the GPU — the user was gaming (Roblox open throughout), so editor
+inspection, flicker-in-motion and the new editor MSAA path remain
+unverified until a free GPU moment.
+
 ## Remaining / next
 
-1. Look at the redesigned editor on screen (deferred while the user games);
-   fix clipping at small sizes; verify every workspace tab.
-2. Editor MSAA resolve target (editor still renders at 1 sample).
-3. Flicker over time still needs a running editor/runtime judgement.
-4. Editor Play-mode audio (runtime plays `AudioSource` today).
-5. The standing `0xc0000409` editor crash investigation stays open.
-6. Per-entity terrain seed/shape parameters (today's primitive is the one
-   canonical island; seed is not yet per-entity).
+1. Launch the editor when the GPU is free; walk every workspace tab, the
+   tool rail, sculpting and scatter; verify the MSAA viewport path and the
+   Frutiger Aero redesign on screen; fix clipping.
+2. Judge foliage flicker in motion (editor Play or runtime free camera).
+3. The standing `0xc0000409` editor crash investigation stays open.
+4. Terrain per-entity `size_m`/height are still scale-driven (seed,
+   resolution and island shape are per-entity since `ac89beb`).
