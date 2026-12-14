@@ -1,3 +1,4 @@
+use glam::Vec3;
 use rmcp::{
     ErrorData, ServerHandler,
     model::{
@@ -13,7 +14,10 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vela_core::{EntityId, Project};
-use vela_scene::Scene;
+use vela_scene::{
+    Component, MaterialComponent, MeshComponent, PrimitiveKind, Scene, TerrainParams, Transform,
+    generate_heightfield,
+};
 
 const MAX_ASSET_FILES: usize = 500;
 const MAX_ASSET_BYTES: usize = 65_536;
@@ -136,6 +140,21 @@ impl ServerHandler for VelaMcpServer {
                         "name": { "type": "string", "minLength": 1 }
                     },
                     "required": ["project", "name"]
+                })),
+            ),
+            Tool::new(
+                "vela_generate_terrain",
+                "Add a generated terrain island entity (mesh, scale and material in one validated operation). Set dryRun to validate without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "name": { "type": "string", "minLength": 1 },
+                        "sizeMeters": { "type": "number", "minimum": 10, "maximum": 5000 },
+                        "mountainHeightMeters": { "type": "number", "minimum": 0, "maximum": 1000 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project"]
                 })),
             ),
         ];
@@ -279,6 +298,46 @@ impl ServerHandler for VelaMcpServer {
                     .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
                 json!({ "id": id.0, "name": name })
             }
+            "vela_generate_terrain" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let name = arguments
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Terrain Island");
+                let size_m = optional_number(arguments, "sizeMeters", 200.0)?;
+                let mountain_m = optional_number(arguments, "mountainHeightMeters", 30.0)?;
+                let dry_run = arguments
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let scene_path = project
+                    .paths()
+                    .resolve_existing(&project.manifest().main_scene)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let mut scene = Scene::load(scene_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                let id = add_terrain(&mut scene, name, size_m, mountain_m)?;
+                if !dry_run {
+                    scene
+                        .save(
+                            project
+                                .paths()
+                                .resolve_for_write(&project.manifest().main_scene)
+                                .map_err(|error| {
+                                    ErrorData::invalid_params(error.to_string(), None)
+                                })?,
+                        )
+                        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                }
+                json!({
+                    "entityId": id.0,
+                    "name": name,
+                    "sizeMeters": size_m,
+                    "mountainHeightMeters": mountain_m,
+                    "saved": !dry_run,
+                })
+            }
             other => {
                 return Err(ErrorData::invalid_params(
                     format!("unknown tool: {other}"),
@@ -379,7 +438,7 @@ impl ServerHandler for VelaMcpServer {
             ),
             PromptMessage::new_text(
                 Role::Assistant,
-                "Call vela_project_info to verify the project, vela_list_entities to inspect the scene, vela_create_entity for each new object, and vela_list_assets before referencing assets. Never request shell access and never write outside the project root.",
+                "Call vela_project_info to verify the project, vela_list_entities to inspect the scene, vela_create_entity for each new object, vela_generate_terrain (with dryRun first) for land, and vela_list_assets before referencing assets. Never request shell access and never write outside the project root.",
             ),
         ])
         .into())
@@ -417,6 +476,103 @@ fn json_error(error: serde_json::Error) -> ErrorData {
     ErrorData::internal_error(format!("serialization failed: {error}"), None)
 }
 
+fn optional_number(
+    arguments: &Map<String, Value>,
+    name: &str,
+    default: f64,
+) -> Result<f32, ErrorData> {
+    match arguments.get(name) {
+        None => Ok(default as f32),
+        Some(Value::Number(number)) => number
+            .as_f64()
+            .map(|value| value as f32)
+            .ok_or_else(|| ErrorData::invalid_params(format!("'{name}' is out of range"), None)),
+        Some(_) => Err(ErrorData::invalid_params(
+            format!("'{name}' must be a number"),
+            None,
+        )),
+    }
+}
+
+/// The peak of the canonical terrain primitive, in its unit metres.
+///
+/// The renderer builds the terrain primitive from one deterministic
+/// heightfield; reading its actual peak here is what lets the tool promise
+/// a mountain height and then keep the promise through the entity scale.
+fn canonical_terrain_peak_unit() -> f32 {
+    let params = TerrainParams {
+        seed: 1337,
+        resolution: 48,
+        size_m: 2.0,
+        mountain_height_m: 0.42,
+        island: true,
+    };
+    generate_heightfield(&params)
+        .iter()
+        .copied()
+        .fold(0.0_f32, f32::max)
+}
+
+/// Adds a scaled terrain island entity to `scene`, or explains why not.
+///
+/// Ranges are the tool's contract: a size or height outside them is an
+/// error before anything is created, so a bad call never half-writes a
+/// scene. The Y scale is derived from the canonical peak, so the tallest
+/// point of the placed terrain is `mountain_height_m` by construction.
+fn add_terrain(
+    scene: &mut Scene,
+    name: &str,
+    size_m: f32,
+    mountain_height_m: f32,
+) -> Result<EntityId, ErrorData> {
+    let invalid = |message: &str| ErrorData::invalid_params(message.to_owned(), None);
+    if name.trim().is_empty() || name.chars().count() > 128 {
+        return Err(invalid("terrain name must be 1..=128 characters"));
+    }
+    if !size_m.is_finite() || !(10.0..=5000.0).contains(&size_m) {
+        return Err(invalid("sizeMeters must be within 10..=5000"));
+    }
+    if !mountain_height_m.is_finite() || !(0.0..=1000.0).contains(&mountain_height_m) {
+        return Err(invalid("mountainHeightMeters must be within 0..=1000"));
+    }
+    let peak = canonical_terrain_peak_unit();
+    let scale_y = if peak > 1e-6 {
+        mountain_height_m / peak
+    } else {
+        1.0
+    };
+    let id = scene.create_entity(name);
+    scene
+        .add_component(
+            id,
+            Component::Mesh(MeshComponent {
+                primitive: PrimitiveKind::Terrain,
+                ..MeshComponent::default()
+            }),
+        )
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+    scene
+        .add_component(
+            id,
+            Component::Transform(Transform {
+                scale: Vec3::new(size_m * 0.5, scale_y, size_m * 0.5),
+                ..Default::default()
+            }),
+        )
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+    scene
+        .add_component(
+            id,
+            Component::Material(MaterialComponent {
+                base_color: [0.34, 0.54, 0.28, 1.0],
+                roughness: 1.0,
+                ..MaterialComponent::default()
+            }),
+        )
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+    Ok(id)
+}
+
 fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth: usize) {
     if depth > 8 || output.len() >= MAX_ASSET_FILES {
         return;
@@ -438,5 +594,58 @@ fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth
         {
             output.push(relative.to_string_lossy().replace('\\', "/"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vela_scene::ComponentKind;
+
+    #[test]
+    fn generated_terrain_has_mesh_material_and_the_promised_peak() {
+        let mut scene = Scene::default();
+        let id = add_terrain(&mut scene, "My Island", 300.0, 45.0).expect("valid terrain");
+        let entity = scene.entity(id).expect("terrain entity");
+        match entity.components.get(&ComponentKind::Mesh) {
+            Some(Component::Mesh(mesh)) => assert_eq!(mesh.primitive, PrimitiveKind::Terrain),
+            other => panic!("expected terrain mesh, got {other:?}"),
+        }
+        match entity.components.get(&ComponentKind::Transform) {
+            Some(Component::Transform(transform)) => {
+                assert_eq!(transform.scale.x, 150.0);
+                assert_eq!(transform.scale.z, 150.0);
+                let peak = canonical_terrain_peak_unit() * transform.scale.y;
+                assert!(
+                    (peak - 45.0).abs() < 0.01,
+                    "promised peak 45 m, scale gives {peak}"
+                );
+            }
+            other => panic!("expected transform, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn generated_terrain_rejects_out_of_range_requests() {
+        let mut scene = Scene::default();
+        let before = scene.entities.len();
+        for (name, size, height) in [
+            ("", 200.0, 30.0),
+            ("Ok", 5.0, 30.0),
+            ("Ok", 6000.0, 30.0),
+            ("Ok", 200.0, -1.0),
+            ("Ok", 200.0, 2000.0),
+            ("Ok", f32::NAN, 30.0),
+        ] {
+            assert!(
+                add_terrain(&mut scene, name, size, height).is_err(),
+                "accepted name={name:?} size={size} height={height}"
+            );
+        }
+        assert_eq!(
+            scene.entities.len(),
+            before,
+            "a rejected request must not create anything"
+        );
     }
 }

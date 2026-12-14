@@ -1,0 +1,39 @@
+# Next session
+
+State at `35378c3` + MCP terrain tool (see git log). Working tree: only the
+pre-existing `projects/Nature Forest/.vela/filesystem_cache.json`
+modification, deliberately uncommitted — do not discard it.
+
+## Hard rules (unchanged)
+
+- Never shut down, reboot, sleep, log out or power-cycle the computer.
+- No driver/clock/voltage/power-limit/fan/BIOS changes. No stress tests.
+- One GPU workload at a time; if the user is gaming, GPU work defers to
+  CPU-side work. Read-only `nvidia-smi` before/after GPU runs.
+- Commit locally, never push. Scene JSON edits via targeted Python only.
+
+## Verified so far
+
+- Forest fix cycle implemented and GPU-validated for the runtime
+  (`docs/reports/forest-fix-validation-2026-12-15.txt`): grass thinning,
+  fog, SSR pond, MSAA 4x at 9.20 ms/108.7 FPS 720p, 6,550 instances.
+- Workspace: 388+ tests green, clippy `-D warnings` clean (re-run to get
+  the exact current count).
+
+## Concrete next tasks, in order
+
+1. Launch the editor when the user is not gaming; walk every workspace tab
+   (Studio/World Lab/Render Lab/Game Studio/AI Studio), the tool rail and
+   the viewport toolbar; fix clipping at small window sizes. This is the
+   top unverified surface.
+2. Editor MSAA resolve target so the editor viewport matches the runtime's
+   4-sample alpha-to-coverage (today the editor hardcodes 1 sample in
+   `apps/vela-editor/src/app.rs`).
+3. Judge foliage flicker in motion (editor Play or runtime free camera),
+   not from stills.
+4. Editor Play-mode audio via the shared `vela-audio` engine (runtime
+   already syncs `AudioSource` voices each frame).
+5. Per-entity terrain parameters (seed/resolution) so MCP/editor terrain
+   can vary shape, not just scale — needs a scene-format decision first.
+6. The `0xc0000409` editor crash from 2026-12-02 remains undiagnosed;
+   capture stdout/stderr on any spontaneous editor exit.
