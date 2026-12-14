@@ -128,6 +128,17 @@ pub struct MeshComponent {
     pub visible: bool,
     #[serde(default = "default_true")]
     pub cast_shadow: bool,
+    /// Terrain generation seed; `None` is the canonical island. Only read
+    /// when `primitive` is `Terrain`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain_seed: Option<u64>,
+    /// Terrain grid resolution (cells per edge); `None` is the canonical 48.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain_resolution: Option<u32>,
+    /// Whether the generated terrain falls to its rim like an island;
+    /// `None` is the canonical island shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain_island: Option<bool>,
 }
 
 impl Default for MeshComponent {
@@ -137,7 +148,27 @@ impl Default for MeshComponent {
             primitive: PrimitiveKind::default(),
             visible: true,
             cast_shadow: true,
+            terrain_seed: None,
+            terrain_resolution: None,
+            terrain_island: None,
         }
+    }
+}
+
+impl MeshComponent {
+    /// The generation parameters for a `Terrain` primitive, with the
+    /// canonical island filling in whatever the scene did not specify.
+    /// The sheet is two metres across in local space; the entity transform
+    /// scales it to landscape size, so height travels through the scale.
+    pub fn terrain_params(&self) -> crate::terrain::TerrainParams {
+        crate::terrain::TerrainParams {
+            seed: self.terrain_seed.unwrap_or(1337),
+            resolution: self.terrain_resolution.unwrap_or(48),
+            size_m: 2.0,
+            mountain_height_m: 0.42,
+            island: self.terrain_island.unwrap_or(true),
+        }
+        .validated()
     }
 }
 

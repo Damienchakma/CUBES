@@ -152,6 +152,9 @@ impl ServerHandler for VelaMcpServer {
                         "name": { "type": "string", "minLength": 1 },
                         "sizeMeters": { "type": "number", "minimum": 10, "maximum": 5000 },
                         "mountainHeightMeters": { "type": "number", "minimum": 0, "maximum": 1000 },
+                        "seed": { "type": "integer", "minimum": 0 },
+                        "resolution": { "type": "integer", "minimum": 2, "maximum": 256 },
+                        "island": { "type": "boolean" },
                         "dryRun": { "type": "boolean" }
                     },
                     "required": ["project"]
@@ -307,6 +310,20 @@ impl ServerHandler for VelaMcpServer {
                     .unwrap_or("Terrain Island");
                 let size_m = optional_number(arguments, "sizeMeters", 200.0)?;
                 let mountain_m = optional_number(arguments, "mountainHeightMeters", 30.0)?;
+                let seed = arguments
+                    .get("seed")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1337);
+                let resolution = arguments
+                    .get("resolution")
+                    .and_then(Value::as_u64)
+                    .filter(|value| *value <= u32::MAX as u64)
+                    .map(|value| value as u32)
+                    .unwrap_or(48);
+                let island = arguments
+                    .get("island")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
                 let dry_run = arguments
                     .get("dryRun")
                     .and_then(Value::as_bool)
@@ -317,7 +334,9 @@ impl ServerHandler for VelaMcpServer {
                     .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
                 let mut scene = Scene::load(scene_path)
                     .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
-                let id = add_terrain(&mut scene, name, size_m, mountain_m)?;
+                let id = add_terrain(
+                    &mut scene, name, size_m, mountain_m, seed, resolution, island,
+                )?;
                 if !dry_run {
                     scene
                         .save(
@@ -333,6 +352,9 @@ impl ServerHandler for VelaMcpServer {
                 json!({
                     "entityId": id.0,
                     "name": name,
+                    "seed": seed,
+                    "resolution": resolution,
+                    "island": island,
                     "sizeMeters": size_m,
                     "mountainHeightMeters": mountain_m,
                     "saved": !dry_run,
@@ -494,18 +516,19 @@ fn optional_number(
     }
 }
 
-/// The peak of the canonical terrain primitive, in its unit metres.
+/// The peak of a terrain with these generation parameters, in the unit
+/// metres of the primitive sheet.
 ///
-/// The renderer builds the terrain primitive from one deterministic
-/// heightfield; reading its actual peak here is what lets the tool promise
+/// The renderer builds terrain meshes from the same deterministic
+/// generator; reading its actual peak here is what lets the tool promise
 /// a mountain height and then keep the promise through the entity scale.
-fn canonical_terrain_peak_unit() -> f32 {
+fn terrain_peak_unit(seed: u64, resolution: u32, island: bool) -> f32 {
     let params = TerrainParams {
-        seed: 1337,
-        resolution: 48,
+        seed,
+        resolution,
         size_m: 2.0,
         mountain_height_m: 0.42,
-        island: true,
+        island,
     };
     generate_heightfield(&params)
         .iter()
@@ -524,6 +547,9 @@ fn add_terrain(
     name: &str,
     size_m: f32,
     mountain_height_m: f32,
+    seed: u64,
+    resolution: u32,
+    island: bool,
 ) -> Result<EntityId, ErrorData> {
     let invalid = |message: &str| ErrorData::invalid_params(message.to_owned(), None);
     if name.trim().is_empty() || name.chars().count() > 128 {
@@ -535,7 +561,10 @@ fn add_terrain(
     if !mountain_height_m.is_finite() || !(0.0..=1000.0).contains(&mountain_height_m) {
         return Err(invalid("mountainHeightMeters must be within 0..=1000"));
     }
-    let peak = canonical_terrain_peak_unit();
+    if !(2..=256).contains(&resolution) {
+        return Err(invalid("resolution must be within 2..=256"));
+    }
+    let peak = terrain_peak_unit(seed, resolution, island);
     let scale_y = if peak > 1e-6 {
         mountain_height_m / peak
     } else {
@@ -547,6 +576,9 @@ fn add_terrain(
             id,
             Component::Mesh(MeshComponent {
                 primitive: PrimitiveKind::Terrain,
+                terrain_seed: Some(seed),
+                terrain_resolution: Some(resolution),
+                terrain_island: Some(island),
                 ..MeshComponent::default()
             }),
         )
@@ -605,17 +637,23 @@ mod tests {
     #[test]
     fn generated_terrain_has_mesh_material_and_the_promised_peak() {
         let mut scene = Scene::default();
-        let id = add_terrain(&mut scene, "My Island", 300.0, 45.0).expect("valid terrain");
+        let id = add_terrain(&mut scene, "My Island", 300.0, 45.0, 99, 32, false)
+            .expect("valid terrain");
         let entity = scene.entity(id).expect("terrain entity");
         match entity.components.get(&ComponentKind::Mesh) {
-            Some(Component::Mesh(mesh)) => assert_eq!(mesh.primitive, PrimitiveKind::Terrain),
+            Some(Component::Mesh(mesh)) => {
+                assert_eq!(mesh.primitive, PrimitiveKind::Terrain);
+                assert_eq!(mesh.terrain_seed, Some(99));
+                assert_eq!(mesh.terrain_resolution, Some(32));
+                assert_eq!(mesh.terrain_island, Some(false));
+            }
             other => panic!("expected terrain mesh, got {other:?}"),
         }
         match entity.components.get(&ComponentKind::Transform) {
             Some(Component::Transform(transform)) => {
                 assert_eq!(transform.scale.x, 150.0);
                 assert_eq!(transform.scale.z, 150.0);
-                let peak = canonical_terrain_peak_unit() * transform.scale.y;
+                let peak = terrain_peak_unit(99, 32, false) * transform.scale.y;
                 assert!(
                     (peak - 45.0).abs() < 0.01,
                     "promised peak 45 m, scale gives {peak}"
@@ -638,10 +676,11 @@ mod tests {
             ("Ok", f32::NAN, 30.0),
         ] {
             assert!(
-                add_terrain(&mut scene, name, size, height).is_err(),
+                add_terrain(&mut scene, name, size, height, 1337, 48, true).is_err(),
                 "accepted name={name:?} size={size} height={height}"
             );
         }
+        assert!(add_terrain(&mut scene, "Ok", 200.0, 30.0, 1, 999, true).is_err());
         assert_eq!(
             scene.entities.len(),
             before,

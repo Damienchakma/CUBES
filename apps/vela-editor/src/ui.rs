@@ -1057,6 +1057,76 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             if mesh.asset.as_deref() == Some("") {
                 mesh.asset = None;
             }
+            if mesh.primitive == PrimitiveKind::Terrain {
+                let key = properties::PropertyKey::TerrainSeed;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Terrain seed",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        let mut seed = mesh.terrain_seed.unwrap_or(1337) as f32;
+                        let changed = ui
+                            .add(
+                                egui::DragValue::new(&mut seed)
+                                    .speed(1.0)
+                                    .range(0.0..=1_000_000.0),
+                            )
+                            .changed();
+                        if changed {
+                            mesh.terrain_seed = Some(seed.round().max(0.0) as u64);
+                        }
+                        changed
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                mesh_changed |= changed;
+
+                let key = properties::PropertyKey::TerrainResolution;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Terrain resolution",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        let mut resolution = mesh.terrain_resolution.unwrap_or(48) as f32;
+                        let changed = ui
+                            .add(
+                                egui::DragValue::new(&mut resolution)
+                                    .speed(1.0)
+                                    .range(2.0..=256.0),
+                            )
+                            .changed();
+                        if changed {
+                            mesh.terrain_resolution =
+                                Some(resolution.round().clamp(2.0, 256.0) as u32);
+                        }
+                        changed
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                mesh_changed |= changed;
+
+                let key = properties::PropertyKey::TerrainIsland;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Terrain island",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        let island = mesh.terrain_island.get_or_insert(true);
+                        ui.checkbox(island, "").changed()
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                mesh_changed |= changed;
+            }
             if mesh_changed {
                 state.set_mesh(mesh);
             }

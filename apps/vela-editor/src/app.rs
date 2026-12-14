@@ -1359,6 +1359,8 @@ impl EditorApp {
             .unwrap_or_default();
         Some(RenderInstance {
             primitive: mesh.primitive,
+            terrain: (mesh.primitive == vela_scene::PrimitiveKind::Terrain)
+                .then(|| vela_renderer::TerrainMeshParams::from_mesh_component(mesh)),
             asset: mesh.asset.clone(),
             texture: material.base_color_texture.clone(),
             model,

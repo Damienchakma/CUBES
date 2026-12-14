@@ -34,7 +34,8 @@ modification, deliberately uncommitted — do not discard it.
 4. ~~Editor Play-mode audio~~ done: Play builds the shared `vela-audio`
    engine, registers `AudioSource` clips and syncs voices per step with
    the play camera as listener; tests use a silent WAV.
-5. Per-entity terrain parameters (seed/resolution) so MCP/editor terrain
-   can vary shape, not just scale — needs a scene-format decision first.
+5. ~~Per-entity terrain parameters~~ done: `terrainSeed/Resolution/Island`
+   on `MeshComponent` (serde-defaulted), renderer meshes keyed by
+   parameter set, inspector fields, MCP `seed/resolution/island` args.
 6. The `0xc0000409` editor crash from 2026-12-02 remains undiagnosed;
    capture stdout/stderr on any spontaneous editor exit.

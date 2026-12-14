@@ -40,7 +40,7 @@ pub use post::{
 };
 pub use renderer::{
     MAX_TEXTURE_VRAM_BYTES, MAX_UNIQUE_MESHES, MAX_UNIQUE_TEXTURES, MaterialTextures, OverlayLine,
-    RenderInstance, RenderMetrics, SceneRenderer, Viewport, write_rgba_png,
+    RenderInstance, RenderMetrics, SceneRenderer, TerrainMeshParams, Viewport, write_rgba_png,
 };
 pub use scene_adapter::{
     DirectionalLight, SceneRenderContext, camera_from_entity, directional_light_from_entity,

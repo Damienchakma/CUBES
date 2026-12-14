@@ -7,8 +7,8 @@
 
 use vela_scene::{
     BodyType, CameraComponent, CameraControllerMode, ColliderShape, Component, ComponentKind,
-    EntityRecord, LightComponent, LightType, MaterialComponent, PhysicsComponent, PrimitiveKind,
-    SkyMode, ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
+    EntityRecord, LightComponent, LightType, MaterialComponent, MeshComponent, PhysicsComponent,
+    PrimitiveKind, SkyMode, ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -23,6 +23,9 @@ pub enum PropertyKey {
     MeshAsset,
     MeshVisible,
     CastShadow,
+    TerrainSeed,
+    TerrainResolution,
+    TerrainIsland,
     MaterialColor,
     Metallic,
     Roughness,
@@ -204,6 +207,27 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
     PropertyDescriptor {
         key: PropertyKey::CastShadow,
         label: "Cast shadows",
+        section: "Mesh",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::TerrainSeed,
+        label: "Terrain seed",
+        section: "Mesh",
+        kind: PropertyKind::Float,
+        default: "1337",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::TerrainResolution,
+        label: "Terrain resolution",
+        section: "Mesh",
+        kind: PropertyKind::Float,
+        default: "48",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::TerrainIsland,
+        label: "Terrain island",
         section: "Mesh",
         kind: PropertyKind::Bool,
         default: "true",
@@ -538,6 +562,15 @@ impl PropertyKey {
             K::MeshAsset => PropertyValue::Text(String::new()),
             K::MeshVisible => PropertyValue::Bool(true),
             K::CastShadow => PropertyValue::Bool(true),
+            K::TerrainSeed => {
+                PropertyValue::Float(MeshComponent::default().terrain_seed.unwrap_or(1337) as f32)
+            }
+            K::TerrainResolution => PropertyValue::Float(
+                MeshComponent::default().terrain_resolution.unwrap_or(48) as f32,
+            ),
+            K::TerrainIsland => {
+                PropertyValue::Bool(MeshComponent::default().terrain_island.unwrap_or(true))
+            }
             K::MaterialColor => PropertyValue::Color(MaterialComponent::default().base_color),
             K::Metallic => PropertyValue::Float(MaterialComponent::default().metallic),
             K::Roughness => PropertyValue::Float(MaterialComponent::default().roughness),
@@ -623,7 +656,13 @@ impl PropertyKey {
                     _ => Some(PropertyValue::Vector3(transform.scale.to_array())),
                 }
             }
-            K::MeshPrimitive | K::MeshAsset | K::MeshVisible | K::CastShadow => {
+            K::MeshPrimitive
+            | K::MeshAsset
+            | K::MeshVisible
+            | K::CastShadow
+            | K::TerrainSeed
+            | K::TerrainResolution
+            | K::TerrainIsland => {
                 let Some(Component::Mesh(mesh)) = component(ComponentKind::Mesh) else {
                     return None;
                 };
@@ -635,6 +674,15 @@ impl PropertyKey {
                         Some(PropertyValue::Text(mesh.asset.clone().unwrap_or_default()))
                     }
                     K::MeshVisible => Some(PropertyValue::Bool(mesh.visible)),
+                    K::TerrainSeed => Some(PropertyValue::Float(
+                        mesh.terrain_seed.unwrap_or(1337) as f32
+                    )),
+                    K::TerrainResolution => Some(PropertyValue::Float(
+                        mesh.terrain_resolution.unwrap_or(48) as f32,
+                    )),
+                    K::TerrainIsland => {
+                        Some(PropertyValue::Bool(mesh.terrain_island.unwrap_or(true)))
+                    }
                     _ => Some(PropertyValue::Bool(mesh.cast_shadow)),
                 }
             }
@@ -808,7 +856,13 @@ impl PropertyKey {
                     },
                 }
             }
-            K::MeshPrimitive | K::MeshAsset | K::MeshVisible | K::CastShadow => {
+            K::MeshPrimitive
+            | K::MeshAsset
+            | K::MeshVisible
+            | K::CastShadow
+            | K::TerrainSeed
+            | K::TerrainResolution
+            | K::TerrainIsland => {
                 let Some(Component::Mesh(mesh)) = entity.components.get_mut(&ComponentKind::Mesh)
                 else {
                     return false;
@@ -833,6 +887,28 @@ impl PropertyKey {
                     K::MeshVisible => match value.as_bool() {
                         Some(visible) => {
                             mesh.visible = visible;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::TerrainSeed => match value.as_float() {
+                        Some(seed) if seed.is_finite() => {
+                            mesh.terrain_seed = Some(seed.round().max(0.0) as u64);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::TerrainResolution => match value.as_float() {
+                        Some(resolution) if resolution.is_finite() => {
+                            mesh.terrain_resolution =
+                                Some(resolution.round().clamp(2.0, 256.0) as u32);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::TerrainIsland => match value.as_bool() {
+                        Some(island) => {
+                            mesh.terrain_island = Some(island);
                             true
                         }
                         None => false,
@@ -1381,11 +1457,22 @@ mod tests {
                 PropertyValue::Color([1.0, 0.0, 0.0, 1.0]),
             ),
             (PropertyKey::LightIntensity, PropertyValue::Float(7.5)),
+            (PropertyKey::TerrainSeed, PropertyValue::Float(42.0)),
+            (PropertyKey::TerrainIsland, PropertyValue::Bool(false)),
         ];
         for (key, value) in cases {
             assert!(key.set_entity(&mut entity, value.clone()));
             assert_eq!(key.get_entity(&entity, &environment), Some(value));
         }
+
+        // Resolution clamps into the range the mesh generator accepts.
+        assert!(
+            PropertyKey::TerrainResolution.set_entity(&mut entity, PropertyValue::Float(999.0))
+        );
+        assert_eq!(
+            PropertyKey::TerrainResolution.get_entity(&entity, &environment),
+            Some(PropertyValue::Float(256.0))
+        );
 
         let sky = PropertyValue::Choice("Gradient".to_owned());
         assert!(PropertyKey::SkyMode.set_world(&mut environment, sky.clone()));

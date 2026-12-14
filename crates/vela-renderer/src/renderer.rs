@@ -141,10 +141,56 @@ pub struct MaterialTextures {
     pub layer3: Option<String>,
 }
 
+/// The generation parameters of one terrain mesh variant.
+///
+/// Two entities whose terrain parameters differ draw different generated
+/// meshes; identical parameters share one uploaded mesh.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TerrainMeshParams {
+    pub seed: u64,
+    pub resolution: u32,
+    pub island: bool,
+}
+
+impl TerrainMeshParams {
+    pub fn canonical() -> Self {
+        Self {
+            seed: 1337,
+            resolution: 48,
+            island: true,
+        }
+    }
+
+    fn scene_params(&self) -> vela_scene::TerrainParams {
+        vela_scene::TerrainParams {
+            seed: if self.seed == 0 { 1337 } else { self.seed },
+            resolution: if self.resolution == 0 {
+                48
+            } else {
+                self.resolution
+            },
+            size_m: 2.0,
+            mountain_height_m: 0.42,
+            island: self.island,
+        }
+        .validated()
+    }
+
+    pub fn from_mesh_component(mesh: &vela_scene::MeshComponent) -> Self {
+        let params = mesh.terrain_params();
+        Self {
+            seed: params.seed,
+            resolution: params.resolution,
+            island: params.island,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum MeshKey {
     Primitive(PrimitiveKind),
     Asset(String),
+    Terrain(TerrainMeshParams),
 }
 
 impl MeshKey {
@@ -152,6 +198,12 @@ impl MeshKey {
         match self {
             Self::Primitive(kind) => format!("{kind:?}"),
             Self::Asset(path) => path.clone(),
+            Self::Terrain(params) => {
+                format!(
+                    "terrain:{}:{}:{}",
+                    params.seed, params.resolution, params.island
+                )
+            }
         }
     }
 }
@@ -159,6 +211,9 @@ impl MeshKey {
 #[derive(Clone, Debug)]
 pub struct RenderInstance {
     pub primitive: PrimitiveKind,
+    /// Generation parameters for a `Terrain` primitive; `None` draws the
+    /// canonical primitive mesh.
+    pub terrain: Option<TerrainMeshParams>,
     pub asset: Option<String>,
     pub texture: Option<String>,
     pub model: Mat4,
@@ -188,6 +243,7 @@ impl Default for RenderInstance {
     fn default() -> Self {
         Self {
             primitive: PrimitiveKind::default(),
+            terrain: None,
             asset: None,
             texture: None,
             model: Mat4::IDENTITY,
@@ -1667,6 +1723,36 @@ impl SceneRenderer {
         self.meshes.contains_key(&MeshKey::Asset(key.to_owned()))
     }
 
+    /// Uploads the generated mesh for one terrain parameter set on first
+    /// use. Refused uploads fall back to the canonical primitive mesh.
+    fn ensure_terrain_mesh(&mut self, device: &wgpu::Device, params: TerrainMeshParams) {
+        let key = MeshKey::Terrain(params);
+        if self.meshes.contains_key(&key) {
+            return;
+        }
+        if self.meshes.len() >= MAX_UNIQUE_MESHES {
+            log::error!(
+                "terrain mesh refused: the unique-mesh limit of {MAX_UNIQUE_MESHES} was reached"
+            );
+            return;
+        }
+        let data = crate::mesh::terrain_mesh(&params.scene_params());
+        self.meshes
+            .insert(key, upload_mesh(device, &data, "terrain-mesh"));
+    }
+
+    /// The mesh key of one instance, uploading its terrain variant first.
+    fn instance_mesh_key(&mut self, device: &wgpu::Device, instance: &RenderInstance) -> MeshKey {
+        if let Some(path) = &instance.asset {
+            return MeshKey::Asset(path.clone());
+        }
+        if let Some(params) = instance.terrain {
+            self.ensure_terrain_mesh(device, params);
+            return MeshKey::Terrain(params);
+        }
+        MeshKey::Primitive(instance.primitive)
+    }
+
     /// Local-space bounding sphere used for correct camera-relative culling.
     pub fn mesh_bounds_sphere(&self, key: &str) -> Option<(Vec3, f32)> {
         let mesh = self.meshes.get(&MeshKey::Asset(key.to_owned()))?;
@@ -1942,11 +2028,7 @@ impl SceneRenderer {
                 if !instance.cast_shadow {
                     continue;
                 }
-                let mesh = instance
-                    .asset
-                    .as_ref()
-                    .map(|path| MeshKey::Asset(path.clone()))
-                    .unwrap_or(MeshKey::Primitive(instance.primitive));
+                let mesh = self.instance_mesh_key(device, instance);
                 self.expand_instance_bounds(&mesh, instance.model, &mut bounds);
             }
         }
@@ -1975,11 +2057,7 @@ impl SceneRenderer {
         let mut shadow_grouped: [HashMap<BatchKey, Vec<InstanceVertex>>; CASCADE_COUNT] =
             std::array::from_fn(|_| HashMap::new());
         for instance in instances {
-            let mesh = instance
-                .asset
-                .as_ref()
-                .map(|path| MeshKey::Asset(path.clone()))
-                .unwrap_or(MeshKey::Primitive(instance.primitive));
+            let mesh = self.instance_mesh_key(device, instance);
             let mut maps = instance.maps.clone();
             if maps.base_color.is_none() {
                 maps.base_color = instance.texture.clone();

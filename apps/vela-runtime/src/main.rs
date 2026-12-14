@@ -305,6 +305,7 @@ struct CachedInstance {
     /// at runtime is not supported.
     visible: bool,
     primitive: PrimitiveKind,
+    terrain: Option<vela_renderer::TerrainMeshParams>,
     asset: Option<String>,
     texture: Option<String>,
     base_color: [f32; 4],
@@ -329,6 +330,7 @@ impl CachedInstance {
     fn to_render_instance(&self) -> RenderInstance {
         RenderInstance {
             primitive: self.primitive,
+            terrain: self.terrain,
             asset: self.asset.clone(),
             texture: self.texture.clone(),
             model: self.model,
@@ -1645,7 +1647,24 @@ impl RuntimeSession {
                         radius * world.x_axis.length(),
                     )
                 })
-                .unwrap_or((Vec3::ZERO, world.w_axis.truncate(), 1.5));
+                .unwrap_or_else(|| {
+                    // Primitives have no uploaded bounds to ask: approximate
+                    // from the unit shapes and scale through the transform,
+                    // or a scaled primitive (a 40 m terrain) would be culled
+                    // as soon as the camera left its origin.
+                    let (local_center, local_radius) = match mesh.primitive {
+                        PrimitiveKind::Cube => (Vec3::ZERO, 1.75),
+                        PrimitiveKind::Sphere => (Vec3::ZERO, 1.0),
+                        PrimitiveKind::Plane => (Vec3::ZERO, 1.42),
+                        PrimitiveKind::Cylinder => (Vec3::ZERO, 1.42),
+                        PrimitiveKind::Terrain => (Vec3::new(0.0, 0.21, 0.0), 1.45),
+                    };
+                    (
+                        local_center,
+                        world.transform_point3(local_center),
+                        local_radius * world.x_axis.length(),
+                    )
+                });
             // The vegetation moves with the wind. The sway of the top of the mesh is a
             // world distance, so it is not changed by the scale of the instance.
             let wind = asset_key
@@ -1690,6 +1709,8 @@ impl RuntimeSession {
                 is_grass,
                 visible: entity.visible,
                 primitive: mesh.primitive,
+                terrain: (mesh.primitive == PrimitiveKind::Terrain)
+                    .then(|| vela_renderer::TerrainMeshParams::from_mesh_component(mesh)),
                 asset: asset_key,
                 texture: material.base_color_texture.clone(),
                 base_color: material.base_color,

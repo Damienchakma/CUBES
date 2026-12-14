@@ -26,7 +26,9 @@ impl Mesh {
             PrimitiveKind::Sphere => sphere(16, 10),
             PrimitiveKind::Plane => plane(),
             PrimitiveKind::Cylinder => cylinder(16),
-            PrimitiveKind::Terrain => terrain(),
+            PrimitiveKind::Terrain => {
+                terrain_mesh(&vela_scene::MeshComponent::default().terrain_params())
+            }
         };
         Self { data }
     }
@@ -132,18 +134,13 @@ fn plane() -> MeshData {
     data
 }
 
-/// The canonical generated terrain: a 2×2 island sheet, the same shape the
+/// A generated terrain sheet for the given parameters, `size_m` across in
+/// local space — 2 m for the canonical primitive, the same footprint the
 /// plane primitive occupies, so an entity's scale means the same thing for
 /// both. Heights and shape come from `vela_scene::generate_heightfield`,
 /// the one deterministic generator the editor's World Lab also reports.
-fn terrain() -> MeshData {
-    let params = vela_scene::TerrainParams {
-        seed: 1337,
-        resolution: 48,
-        size_m: 2.0,
-        mountain_height_m: 0.42,
-        island: true,
-    };
+pub fn terrain_mesh(params_in: &vela_scene::TerrainParams) -> MeshData {
+    let params = params_in.validated();
     let heights = vela_scene::generate_heightfield(&params);
     let resolution = params.resolution as usize;
     let side = resolution + 1;
@@ -153,13 +150,13 @@ fn terrain() -> MeshData {
     data.vertices.reserve(side * side);
     for row in 0..side {
         let v = row as f32 / resolution as f32;
-        let z = v * 2.0 - 1.0;
+        let z = (v - 0.5) * params.size_m;
         for column in 0..side {
             let u = column as f32 / resolution as f32;
-            let x = u * 2.0 - 1.0;
+            let x = (u - 0.5) * params.size_m;
             let height = at(column, row);
-            // Central differences over the unit sheet (cell = 2/resolution).
-            let cell = 2.0 / resolution as f32;
+            // Central differences over the sheet (cell = size/resolution).
+            let cell = params.size_m / resolution as f32;
             let slope_x = (at(column + 1, row) - at(column.saturating_sub(1), row))
                 / (cell
                     * if column == 0 || column == resolution {
@@ -324,6 +321,37 @@ mod tests {
             assert!((length - 1.0).abs() < 1e-4, "normal length {length}");
             assert!(vertex.normal[1] > 0.0, "terrain normal pointed down");
         }
+    }
+
+    #[test]
+    fn terrain_parameters_change_the_generated_sheet() {
+        let base = vela_scene::TerrainParams {
+            seed: 7,
+            resolution: 16,
+            size_m: 2.0,
+            mountain_height_m: 0.42,
+            island: true,
+        };
+        let first = terrain_mesh(&base);
+        let other_seed = terrain_mesh(&vela_scene::TerrainParams { seed: 8, ..base });
+        assert_eq!(first.vertices.len(), other_seed.vertices.len());
+        let moved = first
+            .vertices
+            .iter()
+            .zip(&other_seed.vertices)
+            .filter(|(a, b)| (a.position[1] - b.position[1]).abs() > 0.001)
+            .count();
+        assert!(
+            moved > first.vertices.len() / 4,
+            "seed barely moved {moved}"
+        );
+
+        let coarse = terrain_mesh(&vela_scene::TerrainParams {
+            resolution: 4,
+            ..base
+        });
+        assert_eq!(coarse.vertices.len(), 25);
+        assert_eq!(coarse.indices.len(), 96);
     }
 
     #[test]
