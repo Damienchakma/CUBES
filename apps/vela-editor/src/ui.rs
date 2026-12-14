@@ -5103,6 +5103,39 @@ mod tests {
     }
 
     #[test]
+    fn render_gallery_lists_images_sorted_with_dimensions() {
+        let dir = std::env::temp_dir().join(format!("cubes-gallery-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        image::save_buffer(
+            dir.join("b-second.png"),
+            &[255, 0, 0, 255],
+            1,
+            1,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+        image::save_buffer(
+            dir.join("a-first.png"),
+            &vec![0_u8; 4 * 3 * 4],
+            4,
+            3,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+        std::fs::write(dir.join("notes.txt"), b"not an image").unwrap();
+
+        let files = list_render_files(&dir);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].name, "a-first.png");
+        assert_eq!((files[0].width, files[0].height), (4, 3));
+        assert_eq!(files[1].name, "b-second.png");
+        assert!(files[0].bytes > 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn viewport_drag_and_gizmo_clicks_do_not_change_selection() {
         let origin = Pos2::new(24.0, 36.0);
         assert_eq!(viewport_selection_target(Some((origin, true)), false), None);
