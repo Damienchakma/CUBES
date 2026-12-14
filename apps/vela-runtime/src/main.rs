@@ -306,6 +306,7 @@ struct CachedInstance {
     visible: bool,
     primitive: PrimitiveKind,
     terrain: Option<vela_renderer::TerrainMeshParams>,
+    terrain_deltas: Vec<f32>,
     asset: Option<String>,
     texture: Option<String>,
     base_color: [f32; 4],
@@ -331,6 +332,8 @@ impl CachedInstance {
         RenderInstance {
             primitive: self.primitive,
             terrain: self.terrain,
+            terrain_overrides: (!self.terrain_deltas.is_empty())
+                .then(|| std::sync::Arc::from(self.terrain_deltas.as_slice())),
             asset: self.asset.clone(),
             texture: self.texture.clone(),
             model: self.model,
@@ -1711,6 +1714,7 @@ impl RuntimeSession {
                 primitive: mesh.primitive,
                 terrain: (mesh.primitive == PrimitiveKind::Terrain)
                     .then(|| vela_renderer::TerrainMeshParams::from_mesh_component(mesh)),
+                terrain_deltas: mesh.terrain_deltas.clone(),
                 asset: asset_key,
                 texture: material.base_color_texture.clone(),
                 base_color: material.base_color,

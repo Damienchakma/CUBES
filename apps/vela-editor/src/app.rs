@@ -1361,6 +1361,8 @@ impl EditorApp {
             primitive: mesh.primitive,
             terrain: (mesh.primitive == vela_scene::PrimitiveKind::Terrain)
                 .then(|| vela_renderer::TerrainMeshParams::from_mesh_component(mesh)),
+            terrain_overrides: (!mesh.terrain_deltas.is_empty())
+                .then(|| std::sync::Arc::from(mesh.terrain_deltas.as_slice())),
             asset: mesh.asset.clone(),
             texture: material.base_color_texture.clone(),
             model,

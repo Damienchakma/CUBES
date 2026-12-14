@@ -140,8 +140,14 @@ fn plane() -> MeshData {
 /// both. Heights and shape come from `vela_scene::generate_heightfield`,
 /// the one deterministic generator the editor's World Lab also reports.
 pub fn terrain_mesh(params_in: &vela_scene::TerrainParams) -> MeshData {
+    terrain_mesh_with_deltas(params_in, &[])
+}
+
+/// As [`terrain_mesh`], with sculpted height deltas added to the generated
+/// surface (ignored when the grid size does not match the resolution).
+pub fn terrain_mesh_with_deltas(params_in: &vela_scene::TerrainParams, deltas: &[f32]) -> MeshData {
     let params = params_in.validated();
-    let heights = vela_scene::generate_heightfield(&params);
+    let heights = vela_scene::effective_heightfield(&params, deltas);
     let resolution = params.resolution as usize;
     let side = resolution + 1;
     let at =

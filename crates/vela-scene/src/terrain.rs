@@ -242,6 +242,63 @@ pub fn scatter_placements(
     placements
 }
 
+/// The heights a terrain actually renders with: generated heights plus the
+/// sculpted deltas, clamped at zero. A delta grid of the wrong size is
+/// ignored rather than misaligned, so a resolution change cannot shear the
+/// sculpting across the mesh.
+pub fn effective_heightfield(params: &TerrainParams, deltas: &[f32]) -> Vec<f32> {
+    let params = params.validated();
+    let mut heights = generate_heightfield(&params);
+    if deltas.len() == heights.len() {
+        for (height, delta) in heights.iter_mut().zip(deltas) {
+            let delta = if delta.is_finite() { *delta } else { 0.0 };
+            *height = (*height + delta).max(0.0);
+        }
+    }
+    heights
+}
+
+/// Applies one sculpt brush to a delta grid and returns how many vertices
+/// moved. `center_u`/`center_v` are sheet coordinates in `[0, 1]`,
+/// `radius` is in the same units, and the falloff is a raised cosine so
+/// the brush edge blends into the untouched surface.
+pub fn apply_brush(
+    deltas: &mut Vec<f32>,
+    resolution: u32,
+    center_u: f32,
+    center_v: f32,
+    radius: f32,
+    amount: f32,
+) -> usize {
+    let resolution = resolution.clamp(2, 512) as usize;
+    let side = resolution + 1;
+    if deltas.len() != side * side
+        || !center_u.is_finite()
+        || !center_v.is_finite()
+        || !amount.is_finite()
+    {
+        return 0;
+    }
+    let radius = radius.max(0.001);
+    let mut changed = 0_usize;
+    for row in 0..side {
+        let v = row as f32 / resolution as f32;
+        for column in 0..side {
+            let u = column as f32 / resolution as f32;
+            let distance =
+                ((u - center_u) * (u - center_u) + (v - center_v) * (v - center_v)).sqrt();
+            if distance >= radius {
+                continue;
+            }
+            let falloff = 0.5 + 0.5 * (std::f32::consts::PI * distance / radius).cos();
+            let index = row * side + column;
+            deltas[index] += amount * falloff;
+            changed += 1;
+        }
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,6 +414,40 @@ mod tests {
         }
         let different = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 43);
         assert_ne!(first, different);
+    }
+
+    #[test]
+    fn brush_raises_the_centre_and_leaves_the_outside_alone() {
+        let resolution = 16;
+        let mut deltas = vec![0.0; 17 * 17];
+        let changed = apply_brush(&mut deltas, resolution, 0.5, 0.5, 0.2, 3.0);
+        assert!(changed > 0 && changed < deltas.len());
+        let centre = deltas[8 * 17 + 8];
+        assert!((centre - 3.0).abs() < 1e-4, "centre delta was {centre}");
+        assert_eq!(deltas[0], 0.0, "corner must stay untouched");
+        // Falloff decreases monotonically away from the centre.
+        assert!(deltas[8 * 17 + 9] < centre && deltas[8 * 17 + 9] > 0.0);
+        // A mismatched grid is refused outright.
+        let mut wrong = vec![0.0; 10];
+        assert_eq!(apply_brush(&mut wrong, resolution, 0.5, 0.5, 0.2, 1.0), 0);
+    }
+
+    #[test]
+    fn effective_heights_apply_deltas_and_clamp_at_zero() {
+        let params = TerrainParams {
+            resolution: 8,
+            mountain_height_m: 10.0,
+            ..TerrainParams::default()
+        };
+        let generated = generate_heightfield(&params);
+        // Wrong-size deltas are ignored.
+        assert_eq!(effective_heightfield(&params, &[99.0; 3]), generated);
+        let mut deltas = vec![0.0; generated.len()];
+        deltas[40] = 2.5;
+        deltas[41] = -1000.0;
+        let effective = effective_heightfield(&params, &deltas);
+        assert!((effective[40] - (generated[40] + 2.5)).abs() < 1e-4);
+        assert_eq!(effective[41], 0.0, "heights never go below the base plane");
     }
 
     #[test]

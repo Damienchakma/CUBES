@@ -150,6 +150,9 @@ pub struct TerrainMeshParams {
     pub seed: u64,
     pub resolution: u32,
     pub island: bool,
+    /// Hash of the sculpted delta grid (0 = untouched), so every sculpted
+    /// state uploads as its own mesh variant instead of overwriting others.
+    pub overrides_hash: u64,
 }
 
 impl TerrainMeshParams {
@@ -158,7 +161,27 @@ impl TerrainMeshParams {
             seed: 1337,
             resolution: 48,
             island: true,
+            overrides_hash: 0,
         }
+    }
+
+    /// FNV-1a hash of a delta grid's bit patterns; 0 for an empty grid.
+    pub fn hash_deltas(deltas: &[f32]) -> u64 {
+        if deltas.is_empty() {
+            return 0;
+        }
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for delta in deltas {
+            let bits = if delta.is_finite() {
+                delta.to_bits() as u64
+            } else {
+                0
+            };
+            hash ^= bits;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        // Never 0 for a real grid: 0 is reserved for "untouched".
+        if hash == 0 { 1 } else { hash }
     }
 
     fn scene_params(&self) -> vela_scene::TerrainParams {
@@ -182,6 +205,7 @@ impl TerrainMeshParams {
             seed: params.seed,
             resolution: params.resolution,
             island: params.island,
+            overrides_hash: Self::hash_deltas(&mesh.terrain_deltas),
         }
     }
 }
@@ -214,6 +238,9 @@ pub struct RenderInstance {
     /// Generation parameters for a `Terrain` primitive; `None` draws the
     /// canonical primitive mesh.
     pub terrain: Option<TerrainMeshParams>,
+    /// Sculpted height deltas for a terrain instance, matching its
+    /// parameter resolution. `None` (or empty) is the untouched surface.
+    pub terrain_overrides: Option<std::sync::Arc<[f32]>>,
     pub asset: Option<String>,
     pub texture: Option<String>,
     pub model: Mat4,
@@ -244,6 +271,7 @@ impl Default for RenderInstance {
         Self {
             primitive: PrimitiveKind::default(),
             terrain: None,
+            terrain_overrides: None,
             asset: None,
             texture: None,
             model: Mat4::IDENTITY,
@@ -1725,7 +1753,12 @@ impl SceneRenderer {
 
     /// Uploads the generated mesh for one terrain parameter set on first
     /// use. Refused uploads fall back to the canonical primitive mesh.
-    fn ensure_terrain_mesh(&mut self, device: &wgpu::Device, params: TerrainMeshParams) {
+    fn ensure_terrain_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        params: TerrainMeshParams,
+        overrides: &[f32],
+    ) {
         let key = MeshKey::Terrain(params);
         if self.meshes.contains_key(&key) {
             return;
@@ -1736,7 +1769,7 @@ impl SceneRenderer {
             );
             return;
         }
-        let data = crate::mesh::terrain_mesh(&params.scene_params());
+        let data = crate::mesh::terrain_mesh_with_deltas(&params.scene_params(), overrides);
         self.meshes
             .insert(key, upload_mesh(device, &data, "terrain-mesh"));
     }
@@ -1747,7 +1780,8 @@ impl SceneRenderer {
             return MeshKey::Asset(path.clone());
         }
         if let Some(params) = instance.terrain {
-            self.ensure_terrain_mesh(device, params);
+            let overrides: &[f32] = instance.terrain_overrides.as_deref().unwrap_or(&[]);
+            self.ensure_terrain_mesh(device, params, overrides);
             return MeshKey::Terrain(params);
         }
         MeshKey::Primitive(instance.primitive)

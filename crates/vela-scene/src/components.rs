@@ -139,6 +139,12 @@ pub struct MeshComponent {
     /// `None` is the canonical island shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain_island: Option<bool>,
+    /// Sculpted height deltas in metres, one per generated vertex
+    /// (`(resolution + 1)^2`, row-major) added to the generated heights.
+    /// Empty means untouched. Stored so sculpting survives saving without
+    /// baking the whole mesh into the scene file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terrain_deltas: Vec<f32>,
 }
 
 impl Default for MeshComponent {
@@ -151,6 +157,7 @@ impl Default for MeshComponent {
             terrain_seed: None,
             terrain_resolution: None,
             terrain_island: None,
+            terrain_deltas: Vec::new(),
         }
     }
 }
