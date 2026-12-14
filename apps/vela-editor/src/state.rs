@@ -18,8 +18,8 @@ use vela_scene::{
     AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
     CharacterState, CharacterTuning, Component, ComponentKind, Interpolation, LightComponent,
     MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
-    Transform, WaterVolumeComponent, WorldEnvironment, eye_position, sample_animation,
-    step_character,
+    TerrainParams, Transform, WaterVolumeComponent, WorldEnvironment, eye_position,
+    generate_heightfield, sample_animation, sample_heightfield, step_character,
 };
 use vela_scripting::ScriptDiagnostic;
 
@@ -45,6 +45,16 @@ fn mark_if_mixed<T: PartialEq>(
     {
         result.insert(key);
     }
+}
+
+/// One deterministic pseudo-random value in `[0, 1)` (splitmix64 finalizer).
+fn splitmix_unit(state: &mut u64) -> f32 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut value = *state;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^= value >> 31;
+    ((value >> 11) as f32) * (1.0 / (1_u64 << 53) as f32)
 }
 
 type DuplicateSource = (
@@ -2042,6 +2052,97 @@ impl EditorState {
         self.dirty = true;
         self.log(LogLevel::Info, format!("Created entity {id}"));
         id
+    }
+
+    /// Scatters deterministic rocks over the selected terrain.
+    ///
+    /// Placement is a seeded splitmix stream, so the same seed on the same
+    /// terrain puts every rock in the same place; heights come from the
+    /// same generator the mesh was built from, so rocks sit on the visible
+    /// surface instead of guessing. One checkpoint covers the whole batch,
+    /// so a single undo removes every rock. Returns the rocks created, or
+    /// zero when the selection is not a terrain.
+    pub fn scatter_rocks_on_selected_terrain(&mut self, count: u32, seed: u64) -> usize {
+        let Some(id) = self.selected else {
+            return 0;
+        };
+        let Ok(entity) = self.scene.entity(id) else {
+            return 0;
+        };
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            return 0;
+        };
+        if mesh.primitive != PrimitiveKind::Terrain {
+            return 0;
+        }
+        let params = mesh.terrain_params();
+        let heights = generate_heightfield(&params);
+        let Ok(world) = self.scene.world_transform(id) else {
+            return 0;
+        };
+        let center = world.w_axis.truncate();
+        let scale_x = world.x_axis.length().max(0.001);
+        let scale_y = world.y_axis.length();
+        let count = count.clamp(1, 2000);
+        self.checkpoint();
+        let mut rng_state = seed ^ 0x5ca7_7e11_u64;
+        let mut created = 0_usize;
+        for _ in 0..count {
+            let angle = splitmix_unit(&mut rng_state) * std::f32::consts::TAU;
+            let radius = splitmix_unit(&mut rng_state).sqrt() * 0.42;
+            let local_x = angle.cos() * radius * 2.0;
+            let local_z = angle.sin() * radius * 2.0;
+            let world_x = center.x + local_x * scale_x;
+            let world_z = center.z + local_z * scale_x;
+            let sample_params = TerrainParams {
+                size_m: 2.0 * scale_x,
+                ..params
+            };
+            let height = sample_heightfield(
+                &sample_params,
+                &heights,
+                world_x - center.x,
+                world_z - center.z,
+            );
+            let rock_scale = 0.25 + splitmix_unit(&mut rng_state) * 1.0;
+            let yaw = splitmix_unit(&mut rng_state) * std::f32::consts::TAU;
+            let shade = 0.42 + splitmix_unit(&mut rng_state) * 0.25;
+            let rock = self.scene.create_entity("Rock");
+            let _ = self.scene.add_component(
+                rock,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Sphere,
+                    ..MeshComponent::default()
+                }),
+            );
+            let _ = self.scene.add_component(
+                rock,
+                Component::Transform(Transform {
+                    translation: Vec3::new(
+                        world_x,
+                        center.y + height * scale_y + rock_scale * 0.35,
+                        world_z,
+                    ),
+                    rotation: Quat::from_rotation_y(yaw),
+                    scale: Vec3::new(rock_scale, rock_scale * 0.7, rock_scale),
+                }),
+            );
+            let _ = self.scene.add_component(
+                rock,
+                Component::Material(MaterialComponent {
+                    base_color: [shade, shade * 1.02, shade * 0.96, 1.0],
+                    roughness: 1.0,
+                    ..MaterialComponent::default()
+                }),
+            );
+            created += 1;
+        }
+        self.dirty = true;
+        self.log(
+            LogLevel::Info,
+            format!("Scattered {created} rocks on terrain {id} (seed {seed})"),
+        );
+        created
     }
 
     pub fn delete_selected(&mut self) {
@@ -4664,6 +4765,63 @@ mod tests {
             other => panic!("expected a material, got {other:?}"),
         }
         assert_eq!(state.selected, Some(id));
+    }
+
+    #[test]
+    fn scattering_rocks_is_deterministic_and_one_undo_step() {
+        fn rock_positions(state: &EditorState) -> Vec<Vec3> {
+            let mut positions: Vec<Vec3> = state
+                .scene
+                .entities
+                .values()
+                .filter(|entity| entity.name == "Rock")
+                .filter_map(
+                    |entity| match entity.components.get(&ComponentKind::Transform) {
+                        Some(Component::Transform(transform)) => Some(transform.translation),
+                        _ => None,
+                    },
+                )
+                .collect();
+            positions.sort_by(|a, b| {
+                a.x.partial_cmp(&b.x)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.z.partial_cmp(&b.z).unwrap_or(std::cmp::Ordering::Equal))
+            });
+            positions
+        }
+
+        let mut first = EditorState::default();
+        first.add_entity(NewEntityKind::Terrain);
+        let before = first.scene.entities.len();
+        assert_eq!(first.scatter_rocks_on_selected_terrain(8, 42), 8);
+        assert_eq!(first.scene.entities.len(), before + 8);
+        let positions_first = rock_positions(&first);
+        assert_eq!(positions_first.len(), 8);
+        for position in &positions_first {
+            assert!(
+                position.x.abs() <= 34.0 && position.z.abs() <= 34.0,
+                "{position} off terrain"
+            );
+            assert!(
+                position.y.is_finite() && position.y > 0.0,
+                "{position} under terrain"
+            );
+        }
+        // One undo removes the whole batch.
+        assert!(first.undo());
+        assert_eq!(first.scene.entities.len(), before);
+        assert!(first.redo());
+        assert_eq!(first.scene.entities.len(), before + 8);
+
+        // Same seed on a fresh scene: same rocks.
+        let mut second = EditorState::default();
+        second.add_entity(NewEntityKind::Terrain);
+        assert_eq!(second.scatter_rocks_on_selected_terrain(8, 42), 8);
+        assert_eq!(rock_positions(&second), positions_first);
+
+        // Nothing selected / not terrain: no-op.
+        let mut empty = EditorState::default();
+        assert_eq!(empty.scatter_rocks_on_selected_terrain(4, 1), 0);
     }
 
     #[test]

@@ -1126,6 +1126,22 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     state.revert_property(key);
                 }
                 mesh_changed |= changed;
+
+                ui.horizontal(|ui| {
+                    if design::toolbar_button(
+                        ui,
+                        "Scatter rocks",
+                        false,
+                        commands::is_enabled(CommandId::ScatterTerrainRocks, state),
+                        "Scatter 24 seeded rocks over this terrain (one undo step)",
+                    ) {
+                        commands::execute(
+                            CommandRequest::new(CommandId::ScatterTerrainRocks),
+                            state,
+                            ui.ctx(),
+                        );
+                    }
+                });
             }
             if mesh_changed {
                 state.set_mesh(mesh);

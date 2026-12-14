@@ -32,6 +32,7 @@ pub enum CommandId {
     AddCamera,
     AddLight,
     AddTerrain,
+    ScatterTerrainRocks,
     TransformMove,
     TransformRotate,
     TransformScale,
@@ -85,6 +86,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::AddCamera,
     CommandId::AddLight,
     CommandId::AddTerrain,
+    CommandId::ScatterTerrainRocks,
     CommandId::TransformMove,
     CommandId::TransformRotate,
     CommandId::TransformScale,
@@ -138,6 +140,7 @@ impl CommandId {
             Self::AddCamera => "entity.add_camera",
             Self::AddLight => "entity.add_light",
             Self::AddTerrain => "entity.add_terrain",
+            Self::ScatterTerrainRocks => "entity.scatter_terrain_rocks",
             Self::TransformMove => "transform.move",
             Self::TransformRotate => "transform.rotate",
             Self::TransformScale => "transform.scale",
@@ -471,6 +474,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         shortcuts: &[],
         show_in_palette: true,
         is_enabled: editing_enabled,
+    },
+    CommandSpec {
+        id: CommandId::ScatterTerrainRocks,
+        title: "Scatter Rocks on Terrain",
+        category: CommandCategory::Entity,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: terrain_selection_enabled,
     },
     CommandSpec {
         id: CommandId::TransformMove,
@@ -855,6 +866,13 @@ pub fn execute(
             state.add_entity(NewEntityKind::Terrain);
             CommandOutcome::Executed
         }
+        CommandId::ScatterTerrainRocks => {
+            if state.scatter_rocks_on_selected_terrain(24, 1337) > 0 {
+                CommandOutcome::Executed
+            } else {
+                CommandOutcome::Unavailable
+            }
+        }
         CommandId::TransformMove => {
             state.transform_tool = TransformTool::Translate;
             CommandOutcome::Executed
@@ -1087,6 +1105,24 @@ fn selection_enabled(state: &EditorState) -> bool {
     editing_enabled(state) && !state.selected_ids.is_empty()
 }
 
+fn terrain_selection_enabled(state: &EditorState) -> bool {
+    if !editing_enabled(state) {
+        return false;
+    }
+    let Some(id) = state.selected else {
+        return false;
+    };
+    matches!(
+        state
+            .scene
+            .entity(id)
+            .ok()
+            .and_then(|entity| entity.components.get(&vela_scene::ComponentKind::Mesh)),
+        Some(vela_scene::Component::Mesh(mesh))
+            if mesh.primitive == vela_scene::PrimitiveKind::Terrain
+    )
+}
+
 fn play_start_enabled(state: &EditorState) -> bool {
     state.play_mode == PlayMode::Editing
 }
@@ -1154,6 +1190,7 @@ mod tests {
             "entity.add_camera",
             "entity.add_light",
             "entity.add_terrain",
+            "entity.scatter_terrain_rocks",
             "transform.move",
             "transform.rotate",
             "transform.scale",
