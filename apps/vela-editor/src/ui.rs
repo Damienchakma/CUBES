@@ -2032,6 +2032,21 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         gesture_stopped |= response.drag_stopped();
     });
     ui.separator();
+    ui.label(RichText::new("Artistic presets").strong().small());
+    ui.horizontal_wrapped(|ui| {
+        for (name, preset) in vela_scene::artistic_presets() {
+            if ui
+                .button(name)
+                .on_hover_text(format!(
+                    "Apply the {name} environment (sky, fog, ambient, exposure)"
+                ))
+                .clicked()
+            {
+                environment = preset;
+                discrete_changed = true;
+            }
+        }
+    });
     if ui.button("Reset to daylight").clicked() {
         commands::execute(CommandRequest::new(CommandId::ResetWorld), state, ui.ctx());
         environment = state.scene.effective_environment();

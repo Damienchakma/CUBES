@@ -23,7 +23,9 @@ pub use components::{
     ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, Projection, ScriptComponent,
     Transform, WaterVolumeComponent,
 };
-pub use environment::{SkyMode, SkySettings, ToneMappingMode, WorldEnvironment};
+pub use environment::{
+    SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,
+};
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use terrain::{

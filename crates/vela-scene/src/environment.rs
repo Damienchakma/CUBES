@@ -124,6 +124,220 @@ impl Default for WorldEnvironment {
     }
 }
 
+/// One named artistic environment preset: a complete, real configuration of
+/// sky, fog, ambient light and exposure, in the spirit of the classic
+/// landscape renderers without copying any of them.
+fn preset_sky(
+    mode: SkyMode,
+    top: [f32; 3],
+    horizon: [f32; 3],
+    bottom: [f32; 3],
+    sun: f32,
+    clouds: f32,
+    strength: f32,
+    mie: f32,
+    cloud_brightness: f32,
+    ibl: f32,
+) -> SkySettings {
+    SkySettings {
+        mode,
+        solid_color: top,
+        top_color: top,
+        horizon_color: horizon,
+        bottom_color: bottom,
+        sun_disc_intensity: sun,
+        cloud_coverage: clouds,
+        atmosphere_strength: strength,
+        mie_asymmetry: mie,
+        cloud_brightness,
+        ibl_intensity: ibl,
+    }
+}
+
+fn preset_env(
+    sky: SkySettings,
+    ambient: [f32; 3],
+    ambient_intensity: f32,
+    exposure: f32,
+    fog_color: [f32; 3],
+    fog_density: f32,
+    fog_sky_blend: f32,
+    fog_height_falloff: f32,
+) -> WorldEnvironment {
+    WorldEnvironment {
+        sky,
+        ambient_color: ambient,
+        ambient_intensity,
+        exposure,
+        tone_mapping: ToneMappingMode::Aces,
+        fog_color,
+        fog_density,
+        fog_sky_blend,
+        fog_height_falloff,
+        fog_base_height: 0.0,
+    }
+}
+
+/// The artistic presets offered by the World inspector, in display order.
+pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
+    vec![
+        (
+            "Emerald Horizons",
+            preset_env(
+                preset_sky(
+                    SkyMode::Atmosphere,
+                    [0.25, 0.55, 0.65],
+                    [0.75, 0.88, 0.72],
+                    [0.16, 0.26, 0.18],
+                    8.0,
+                    0.3,
+                    24.0,
+                    0.7,
+                    1.05,
+                    1.0,
+                ),
+                [0.55, 0.68, 0.55],
+                0.42,
+                1.1,
+                [0.62, 0.74, 0.70],
+                0.0006,
+                0.35,
+                0.05,
+            ),
+        ),
+        (
+            "Misty Mountains",
+            preset_env(
+                preset_sky(
+                    SkyMode::Atmosphere,
+                    [0.45, 0.55, 0.68],
+                    [0.72, 0.78, 0.84],
+                    [0.30, 0.36, 0.40],
+                    6.0,
+                    0.75,
+                    16.0,
+                    0.85,
+                    0.8,
+                    0.85,
+                ),
+                [0.60, 0.66, 0.72],
+                0.5,
+                1.0,
+                [0.66, 0.72, 0.78],
+                0.0022,
+                0.6,
+                0.03,
+            ),
+        ),
+        (
+            "Oceanic World",
+            preset_env(
+                preset_sky(
+                    SkyMode::Atmosphere,
+                    [0.12, 0.42, 0.68],
+                    [0.70, 0.90, 0.95],
+                    [0.05, 0.20, 0.30],
+                    9.0,
+                    0.25,
+                    22.0,
+                    0.65,
+                    1.1,
+                    1.0,
+                ),
+                [0.50, 0.68, 0.80],
+                0.45,
+                1.15,
+                [0.60, 0.78, 0.85],
+                0.0009,
+                0.5,
+                0.04,
+            ),
+        ),
+        (
+            "Classic CGI",
+            preset_env(
+                preset_sky(
+                    SkyMode::Gradient,
+                    [0.18, 0.38, 0.72],
+                    [0.98, 0.82, 0.60],
+                    [0.35, 0.28, 0.20],
+                    10.0,
+                    0.0,
+                    20.0,
+                    0.76,
+                    1.0,
+                    0.7,
+                ),
+                [0.70, 0.62, 0.50],
+                0.4,
+                1.25,
+                [0.85, 0.78, 0.66],
+                0.0012,
+                0.4,
+                0.02,
+            ),
+        ),
+        (
+            "Dreamscape",
+            preset_env(
+                preset_sky(
+                    SkyMode::Procedural,
+                    [0.35, 0.22, 0.55],
+                    [0.95, 0.62, 0.55],
+                    [0.18, 0.14, 0.30],
+                    12.0,
+                    0.5,
+                    18.0,
+                    0.8,
+                    1.15,
+                    0.9,
+                ),
+                [0.62, 0.55, 0.72],
+                0.45,
+                1.2,
+                [0.80, 0.66, 0.72],
+                0.0016,
+                0.45,
+                0.04,
+            ),
+        ),
+        (
+            "Alien Planet",
+            preset_env(
+                preset_sky(
+                    SkyMode::Atmosphere,
+                    [0.30, 0.18, 0.45],
+                    [0.85, 0.55, 0.35],
+                    [0.20, 0.12, 0.20],
+                    14.0,
+                    0.2,
+                    30.0,
+                    0.9,
+                    0.9,
+                    0.8,
+                ),
+                [0.65, 0.50, 0.55],
+                0.4,
+                1.1,
+                [0.75, 0.60, 0.52],
+                0.0018,
+                0.5,
+                0.06,
+            ),
+        ),
+    ]
+}
+
+/// Looks up one artistic preset by name, ignoring case and surrounding
+/// whitespace. Unknown names return `None` rather than a silent default.
+pub fn artistic_preset(name: &str) -> Option<WorldEnvironment> {
+    let wanted = name.trim().to_lowercase();
+    artistic_presets()
+        .into_iter()
+        .find(|(preset_name, _)| preset_name.to_lowercase() == wanted)
+        .map(|(_, environment)| environment)
+}
+
 impl WorldEnvironment {
     /// Environment used by legacy scenes that predate explicit world environments.
     pub fn legacy(background_color: [f32; 4]) -> Self {
@@ -248,6 +462,47 @@ mod tests {
             settings.cloud_brightness,
             SkySettings::default().cloud_brightness
         );
+    }
+
+    #[test]
+    fn artistic_presets_are_real_distinct_configurations() {
+        let presets = artistic_presets();
+        assert!(presets.len() >= 6);
+        for (name, environment) in &presets {
+            assert!(
+                environment.fog_density.is_finite() && environment.fog_density >= 0.0,
+                "{name}"
+            );
+            assert!(
+                environment.exposure.is_finite() && environment.exposure > 0.0,
+                "{name}"
+            );
+            assert!(environment.sky.atmosphere_strength.is_finite(), "{name}");
+            assert!(environment.fog_sky_blend.is_finite(), "{name}");
+            for component in environment
+                .sky
+                .horizon_color
+                .iter()
+                .chain(environment.fog_color.iter())
+            {
+                assert!(component.is_finite() && *component >= 0.0, "{name}");
+            }
+        }
+        for (index, (name, environment)) in presets.iter().enumerate() {
+            for (other_name, other) in presets.iter().skip(index + 1) {
+                assert_ne!(environment, other, "{name} duplicates {other_name}");
+            }
+            // Round-trip through the scene format: a preset that cannot be
+            // saved and reloaded is not a preset.
+            let json = serde_json::to_string(environment).unwrap();
+            let loaded: WorldEnvironment = serde_json::from_str(&json).unwrap();
+            assert_eq!(&loaded, environment, "preset {name} did not round-trip");
+        }
+        assert_eq!(
+            artistic_preset(" misty mountains ").unwrap().fog_density,
+            artistic_preset("Misty Mountains").unwrap().fog_density
+        );
+        assert!(artistic_preset("No Such Place").is_none());
     }
 
     #[test]
