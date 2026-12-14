@@ -4041,6 +4041,7 @@ name = "vela-mcp"
 version = "0.1.0-dev"
 dependencies = [
  "anyhow",
+ "glam",
  "rmcp",
  "serde",
  "serde_json",
