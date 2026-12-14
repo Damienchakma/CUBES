@@ -1155,6 +1155,19 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     }
                     if design::toolbar_button(
                         ui,
+                        "Scatter trees",
+                        false,
+                        commands::is_enabled(CommandId::ScatterTerrainTrees, state),
+                        "Scatter 24 two-part trees over this terrain (one undo step)",
+                    ) {
+                        commands::execute(
+                            CommandRequest::new(CommandId::ScatterTerrainTrees),
+                            state,
+                            ui.ctx(),
+                        );
+                    }
+                    if design::toolbar_button(
+                        ui,
                         "Erode",
                         false,
                         commands::is_enabled(CommandId::ErodeTerrain, state),

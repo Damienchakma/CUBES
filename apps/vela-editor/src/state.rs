@@ -2393,6 +2393,115 @@ impl EditorState {
 
     /// Erodes the selected terrain in place (one undo step). Returns false
     /// when the selection is not a terrain.
+    /// Scatters simple two-part trees (trunk + canopy) over the selected
+    /// terrain, placed by the same seeded placements as the rocks so the
+    /// editor, MCP and runtime agree on where vegetation stands. Each tree
+    /// is two primitive entities; the whole batch is one undo step.
+    /// Returns the number of trees planted.
+    pub fn scatter_trees_on_selected_terrain(&mut self, count: u32, seed: u64) -> usize {
+        let Some(id) = self.selected else {
+            return 0;
+        };
+        let Ok(entity) = self.scene.entity(id) else {
+            return 0;
+        };
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            return 0;
+        };
+        if mesh.primitive != PrimitiveKind::Terrain {
+            return 0;
+        }
+        let params = mesh.terrain_params();
+        let Ok(world) = self.scene.world_transform(id) else {
+            return 0;
+        };
+        let center = world.w_axis.truncate();
+        let scale_x = world.x_axis.length().max(0.001);
+        let scale_y = world.y_axis.length();
+        let count = count.clamp(1, 1000);
+        self.checkpoint();
+        let placements = vela_scene::scatter_placements(
+            &params,
+            center.to_array(),
+            scale_x,
+            scale_y,
+            count,
+            seed,
+        );
+        let mut planted = 0_usize;
+        for placement in placements {
+            // Placement y includes the rock sink offset (+scale*0.35);
+            // undo it to recover ground level.
+            let ground_y = placement.position[1] - placement.scale * 0.35;
+            let ground = Vec3::new(placement.position[0], ground_y, placement.position[2]);
+            let trunk_h = placement.scale * 6.0;
+            let trunk = self.scene.create_entity("Tree Trunk");
+            let _ = self.scene.add_component(
+                trunk,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Cylinder,
+                    ..MeshComponent::default()
+                }),
+            );
+            let _ = self.scene.add_component(
+                trunk,
+                Component::Transform(Transform {
+                    translation: ground + Vec3::new(0.0, trunk_h * 0.5 - 0.3, 0.0),
+                    rotation: Quat::from_rotation_y(placement.yaw),
+                    scale: Vec3::new(
+                        placement.scale * 0.35,
+                        trunk_h * 0.5,
+                        placement.scale * 0.35,
+                    ),
+                }),
+            );
+            let _ = self.scene.add_component(
+                trunk,
+                Component::Material(MaterialComponent {
+                    base_color: [0.32, 0.22, 0.14, 1.0],
+                    roughness: 1.0,
+                    ..MaterialComponent::default()
+                }),
+            );
+            let canopy = self.scene.create_entity("Tree Canopy");
+            let _ = self.scene.add_component(
+                canopy,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Sphere,
+                    ..MeshComponent::default()
+                }),
+            );
+            let shade = placement.shade;
+            let _ = self.scene.add_component(
+                canopy,
+                Component::Transform(Transform {
+                    translation: ground + Vec3::new(0.0, trunk_h * 0.95, 0.0),
+                    rotation: Quat::from_rotation_y(placement.yaw),
+                    scale: Vec3::new(
+                        placement.scale * 2.2,
+                        placement.scale * 3.0,
+                        placement.scale * 2.2,
+                    ),
+                }),
+            );
+            let _ = self.scene.add_component(
+                canopy,
+                Component::Material(MaterialComponent {
+                    base_color: [shade * 0.55, shade * 1.15, shade * 0.5, 1.0],
+                    roughness: 1.0,
+                    ..MaterialComponent::default()
+                }),
+            );
+            planted += 1;
+        }
+        self.dirty = true;
+        self.log(
+            LogLevel::Info,
+            format!("Scattered {planted} trees on terrain {id} (seed {seed})"),
+        );
+        planted
+    }
+
     pub fn erode_selected_terrain(&mut self) -> bool {
         let Some(id) = self.selected else {
             return false;
@@ -5495,6 +5604,71 @@ mod tests {
         let cube = state.add_entity(NewEntityKind::Cube);
         assert!(!state.erode_selected_terrain());
         let _ = cube;
+    }
+
+    #[test]
+    fn scattering_trees_plants_trunk_canopy_pairs_deterministically() {
+        fn trunk_positions(state: &EditorState) -> Vec<Vec3> {
+            let mut positions: Vec<Vec3> = state
+                .scene
+                .entities
+                .values()
+                .filter(|entity| entity.name == "Tree Trunk")
+                .filter_map(
+                    |entity| match entity.components.get(&ComponentKind::Transform) {
+                        Some(Component::Transform(transform)) => Some(transform.translation),
+                        _ => None,
+                    },
+                )
+                .collect();
+            positions.sort_by(|a, b| {
+                a.x.partial_cmp(&b.x)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.z.partial_cmp(&b.z).unwrap_or(std::cmp::Ordering::Equal))
+            });
+            positions
+        }
+
+        let mut state = EditorState::default();
+        state.add_entity(NewEntityKind::Terrain);
+        let before = state.scene.entities.len();
+        assert_eq!(state.scatter_trees_on_selected_terrain(6, 99), 6);
+        assert_eq!(state.scene.entities.len(), before + 12);
+        let trunks = trunk_positions(&state);
+        assert_eq!(trunks.len(), 6);
+        // Every canopy sits above its trunk's base area.
+        let canopies: Vec<Vec3> = state
+            .scene
+            .entities
+            .values()
+            .filter(|entity| entity.name == "Tree Canopy")
+            .filter_map(
+                |entity| match entity.components.get(&ComponentKind::Transform) {
+                    Some(Component::Transform(transform)) => Some(transform.translation),
+                    _ => None,
+                },
+            )
+            .collect();
+        assert_eq!(canopies.len(), 6);
+        for canopy in &canopies {
+            assert!(
+                trunks.iter().any(|trunk| {
+                    (trunk.x - canopy.x).abs() < 1e-3
+                        && (trunk.z - canopy.z).abs() < 1e-3
+                        && canopy.y > trunk.y
+                }),
+                "canopy without a matching trunk: {canopy}"
+            );
+        }
+        // One undo removes the whole planting.
+        assert!(state.undo());
+        assert_eq!(state.scene.entities.len(), before);
+
+        // Same seed, same grove.
+        let mut again = EditorState::default();
+        again.add_entity(NewEntityKind::Terrain);
+        assert_eq!(again.scatter_trees_on_selected_terrain(6, 99), 6);
+        assert_eq!(trunk_positions(&again), trunks);
     }
 
     #[test]

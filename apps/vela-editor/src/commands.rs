@@ -33,6 +33,7 @@ pub enum CommandId {
     AddLight,
     AddTerrain,
     ScatterTerrainRocks,
+    ScatterTerrainTrees,
     ErodeTerrain,
     TransformMove,
     TransformRotate,
@@ -90,6 +91,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::AddLight,
     CommandId::AddTerrain,
     CommandId::ScatterTerrainRocks,
+    CommandId::ScatterTerrainTrees,
     CommandId::ErodeTerrain,
     CommandId::TransformMove,
     CommandId::TransformRotate,
@@ -147,6 +149,7 @@ impl CommandId {
             Self::AddLight => "entity.add_light",
             Self::AddTerrain => "entity.add_terrain",
             Self::ScatterTerrainRocks => "entity.scatter_terrain_rocks",
+            Self::ScatterTerrainTrees => "entity.scatter_terrain_trees",
             Self::ErodeTerrain => "terrain.erode",
             Self::TransformMove => "transform.move",
             Self::TransformRotate => "transform.rotate",
@@ -487,6 +490,14 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: CommandId::ScatterTerrainRocks,
         title: "Scatter Rocks on Terrain",
+        category: CommandCategory::Entity,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: terrain_selection_enabled,
+    },
+    CommandSpec {
+        id: CommandId::ScatterTerrainTrees,
+        title: "Scatter Trees on Terrain",
         category: CommandCategory::Entity,
         shortcuts: &[],
         show_in_palette: true,
@@ -906,6 +917,13 @@ pub fn execute(
                 CommandOutcome::Unavailable
             }
         }
+        CommandId::ScatterTerrainTrees => {
+            if state.scatter_trees_on_selected_terrain(24, 1337) > 0 {
+                CommandOutcome::Executed
+            } else {
+                CommandOutcome::Unavailable
+            }
+        }
         CommandId::ErodeTerrain => {
             if state.erode_selected_terrain() {
                 CommandOutcome::Executed
@@ -1239,6 +1257,7 @@ mod tests {
             "entity.add_light",
             "entity.add_terrain",
             "entity.scatter_terrain_rocks",
+            "entity.scatter_terrain_trees",
             "terrain.erode",
             "transform.move",
             "transform.rotate",
