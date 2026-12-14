@@ -143,6 +143,21 @@ impl ServerHandler for VelaMcpServer {
                 })),
             ),
             Tool::new(
+                "vela_scatter_trees",
+                "Scatter deterministic two-part trees (trunk + canopy) over a terrain entity. Set dryRun to preview without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "terrainEntityId": { "type": "integer", "minimum": 1 },
+                        "count": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                        "seed": { "type": "integer", "minimum": 0 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project", "terrainEntityId"]
+                })),
+            ),
+            Tool::new(
                 "vela_erode_terrain",
                 "Run thermal erosion passes over a terrain entity, stored as sculpt deltas. Set dryRun to preview the peak change without saving.",
                 schema(json!({
@@ -342,6 +357,51 @@ impl ServerHandler for VelaMcpServer {
                     )
                     .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
                 json!({ "id": id.0, "name": name })
+            }
+            "vela_scatter_trees" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let terrain_id = EntityId(u64_argument(arguments, "terrainEntityId")?);
+                let count = arguments.get("count").and_then(Value::as_u64).unwrap_or(24);
+                let seed = arguments
+                    .get("seed")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1337);
+                let dry_run = arguments
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if !(1..=1000).contains(&count) {
+                    return Err(ErrorData::invalid_params(
+                        "count must be within 1..=1000",
+                        None,
+                    ));
+                }
+                let scene_path = project
+                    .paths()
+                    .resolve_existing(&project.manifest().main_scene)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let mut scene = Scene::load(scene_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                let created = scatter_trees(&mut scene, terrain_id, count as u32, seed)?;
+                if !dry_run {
+                    scene
+                        .save(
+                            project
+                                .paths()
+                                .resolve_for_write(&project.manifest().main_scene)
+                                .map_err(|error| {
+                                    ErrorData::invalid_params(error.to_string(), None)
+                                })?,
+                        )
+                        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                }
+                json!({
+                    "terrainEntityId": terrain_id.0,
+                    "created": created,
+                    "seed": seed,
+                    "saved": !dry_run,
+                })
             }
             "vela_erode_terrain" => {
                 let arguments = require_arguments(arguments)?;
@@ -898,6 +958,105 @@ fn erode_terrain(
     Ok((peak_before, peak_after))
 }
 
+/// Scatters two-part trees over one terrain entity, using the same
+/// placement definition as the editor so both plant the same grove.
+fn scatter_trees(
+    scene: &mut Scene,
+    terrain_id: EntityId,
+    count: u32,
+    seed: u64,
+) -> Result<usize, ErrorData> {
+    let invalid = |message: String| ErrorData::invalid_params(message, None);
+    let entity = scene
+        .entity(terrain_id)
+        .map_err(|_| invalid(format!("terrain entity {terrain_id} does not exist")))?;
+    let Some(Component::Mesh(mesh)) = entity.components.get(&vela_scene::ComponentKind::Mesh)
+    else {
+        return Err(invalid(format!(
+            "entity {terrain_id} has no mesh component"
+        )));
+    };
+    if mesh.primitive != PrimitiveKind::Terrain {
+        return Err(invalid(format!("entity {terrain_id} is not a terrain")));
+    }
+    let params = mesh.terrain_params();
+    let world = scene
+        .world_transform(terrain_id)
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+    let placements = vela_scene::scatter_placements(
+        &params,
+        world.w_axis.truncate().to_array(),
+        world.x_axis.length().max(0.001),
+        world.y_axis.length(),
+        count,
+        seed,
+    );
+    let created = placements.len();
+    for placement in placements {
+        let ground_y = placement.position[1] - placement.scale * 0.35;
+        let ground = Vec3::new(placement.position[0], ground_y, placement.position[2]);
+        let trunk_h = placement.scale * 6.0;
+        let trunk = scene.create_entity("Tree Trunk");
+        let _ = scene.add_component(
+            trunk,
+            Component::Mesh(MeshComponent {
+                primitive: PrimitiveKind::Cylinder,
+                ..MeshComponent::default()
+            }),
+        );
+        let _ = scene.add_component(
+            trunk,
+            Component::Transform(Transform {
+                translation: ground + Vec3::new(0.0, trunk_h * 0.5 - 0.3, 0.0),
+                rotation: glam::Quat::from_rotation_y(placement.yaw),
+                scale: Vec3::new(
+                    placement.scale * 0.35,
+                    trunk_h * 0.5,
+                    placement.scale * 0.35,
+                ),
+            }),
+        );
+        let _ = scene.add_component(
+            trunk,
+            Component::Material(MaterialComponent {
+                base_color: [0.32, 0.22, 0.14, 1.0],
+                roughness: 1.0,
+                ..MaterialComponent::default()
+            }),
+        );
+        let canopy = scene.create_entity("Tree Canopy");
+        let _ = scene.add_component(
+            canopy,
+            Component::Mesh(MeshComponent {
+                primitive: PrimitiveKind::Sphere,
+                ..MeshComponent::default()
+            }),
+        );
+        let _ = scene.add_component(
+            canopy,
+            Component::Transform(Transform {
+                translation: ground + Vec3::new(0.0, trunk_h * 0.95, 0.0),
+                rotation: glam::Quat::from_rotation_y(placement.yaw),
+                scale: Vec3::new(
+                    placement.scale * 2.2,
+                    placement.scale * 3.0,
+                    placement.scale * 2.2,
+                ),
+            }),
+        );
+        let shade = placement.shade;
+        let _ = scene.add_component(
+            canopy,
+            Component::Material(MaterialComponent {
+                base_color: [shade * 0.55, shade * 1.15, shade * 0.5, 1.0],
+                roughness: 1.0,
+                ..MaterialComponent::default()
+            }),
+        );
+    }
+    Ok(created)
+}
+
 fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth: usize) {
     if depth > 8 || output.len() >= MAX_ASSET_FILES {
         return;
@@ -995,6 +1154,17 @@ mod tests {
         assert!(after <= before, "erosion lowered {before} to {after}");
         let plain = scene.create_entity("Plain");
         assert!(erode_terrain(&mut scene, plain, 6).is_err());
+    }
+
+    #[test]
+    fn scattering_trees_plants_trunk_canopy_pairs() {
+        let mut scene = Scene::default();
+        let terrain = add_terrain(&mut scene, "Island", 200.0, 20.0, 5, 32, true).unwrap();
+        let before = scene.entities.len();
+        assert_eq!(scatter_trees(&mut scene, terrain, 4, 7).unwrap(), 4);
+        assert_eq!(scene.entities.len(), before + 8);
+        let plain = scene.create_entity("Plain");
+        assert!(scatter_trees(&mut scene, plain, 4, 7).is_err());
     }
 
     #[test]
