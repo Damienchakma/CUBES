@@ -31,6 +31,13 @@ struct Binding {
 pub enum ScriptEvent {
     /// A line a script wrote to the log of the engine.
     Log(String),
+    /// A script asked for a clip to be played once at an entity.
+    PlaySound {
+        entity: EntityId,
+        clip: String,
+        volume: f32,
+        spatial: bool,
+    },
     /// A problem in a script.
     Diagnostic {
         /// The entity the script belongs to; zero when the script has none.
@@ -168,6 +175,11 @@ impl SceneScripts {
     ) -> Vec<ScriptEvent> {
         let mut events = Vec::new();
         for binding in &self.bindings {
+            // A script may have destroyed its own entity last frame; a dead
+            // binding must not keep running against an empty context.
+            if scene.entity(binding.entity).is_err() {
+                continue;
+            }
             let Some(script) = self.host.get(&binding.script) else {
                 continue;
             };
@@ -234,6 +246,30 @@ fn apply_commands(
     for command in commands {
         match command {
             ScriptCommand::Log(message) => events.push(ScriptEvent::Log(message.clone())),
+            ScriptCommand::PlaySound {
+                entity,
+                clip,
+                volume,
+                spatial,
+            } => events.push(ScriptEvent::PlaySound {
+                entity: *entity,
+                clip: clip.clone(),
+                volume: *volume,
+                spatial: *spatial,
+            }),
+            ScriptCommand::SetVisible { entity, visible } => {
+                if let Err(error) = set_visible(scene, *entity, *visible) {
+                    events.push(diagnostic_event(script, *entity, error));
+                }
+            }
+            ScriptCommand::Destroy { entity } => {
+                if let Err(error) = scene
+                    .delete_entity(*entity)
+                    .map_err(|_| format!("the entity {entity} does not exist"))
+                {
+                    events.push(diagnostic_event(script, *entity, error));
+                }
+            }
             ScriptCommand::SetComponent {
                 entity,
                 component,
@@ -253,6 +289,26 @@ fn apply_commands(
             }
         }
     }
+}
+
+fn diagnostic_event(script: &str, entity: EntityId, message: String) -> ScriptEvent {
+    ScriptEvent::Diagnostic {
+        entity,
+        script: script.to_owned(),
+        diagnostic: ScriptDiagnostic {
+            line: 0,
+            message,
+            severity: crate::DiagnosticSeverity::Error,
+        },
+    }
+}
+
+fn set_visible(scene: &mut Scene, entity: EntityId, visible: bool) -> Result<(), String> {
+    let record = scene
+        .entity_mut(entity)
+        .map_err(|_| format!("the entity {entity} does not exist"))?;
+    record.visible = visible;
+    Ok(())
 }
 
 /// Replaces the fields of one component of an entity.
@@ -605,6 +661,66 @@ mod tests {
             panic!("the event is not a diagnostic: {events:?}");
         };
         assert!(diagnostic.message.contains("light"));
+    }
+
+    #[test]
+    fn a_script_can_hide_and_show_its_entity() {
+        let (mut scene, id) = scene_with_script("player.lua", true);
+        let mut scripts = SceneScripts::new();
+        scripts
+            .add_script(
+                "player.lua",
+                "function on_update() vela.set_visible(false) end",
+            )
+            .unwrap();
+        scripts.bind(&scene);
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        assert!(!scene.entity(id).unwrap().visible);
+        assert!(scene.changed_entities.contains(&id));
+    }
+
+    #[test]
+    fn a_script_can_destroy_itself_and_stops_running() {
+        let (mut scene, id) = scene_with_script("player.lua", true);
+        let mut scripts = SceneScripts::new();
+        scripts
+            .add_script(
+                "player.lua",
+                "function on_update() vela.log('once'); vela.destroy() end",
+            )
+            .unwrap();
+        scripts.bind(&scene);
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        assert_eq!(events, vec![ScriptEvent::Log("once".to_owned())]);
+        assert!(scene.entity(id).is_err(), "the entity must be gone");
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        assert!(
+            events.is_empty(),
+            "a destroyed entity's script must not rerun"
+        );
+    }
+
+    #[test]
+    fn a_script_can_ask_for_a_sound() {
+        let (mut scene, id) = scene_with_script("player.lua", true);
+        let mut scripts = SceneScripts::new();
+        scripts
+            .add_script(
+                "player.lua",
+                "function on_update() vela.play_sound('assets/ding.wav', 0.7, true) end",
+            )
+            .unwrap();
+        scripts.bind(&scene);
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        assert_eq!(
+            events,
+            vec![ScriptEvent::PlaySound {
+                entity: id,
+                clip: "assets/ding.wav".to_owned(),
+                volume: 0.7,
+                spatial: true,
+            }]
+        );
     }
 
     #[test]

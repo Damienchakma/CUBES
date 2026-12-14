@@ -36,6 +36,9 @@
 //! | `vela.move(dx, dy, dz)` | moves the entity by a step |
 //! | `vela.input(action)` | the value of an input action, from −1 to 1 |
 //! | `vela.log(message)` | writes a line to the log of the engine |
+//! | `vela.set_visible(bool)` | shows or hides the entity |
+//! | `vela.destroy()` | removes the entity from the scene |
+//! | `vela.play_sound(clip, volume, spatial)` | plays a registered WAV clip once |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -93,6 +96,17 @@ pub enum ScriptCommand {
     },
     /// Write a line to the log of the engine.
     Log(String),
+    /// Show or hide an entity.
+    SetVisible { entity: EntityId, visible: bool },
+    /// Remove an entity (and its children) from the scene.
+    Destroy { entity: EntityId },
+    /// Play a registered audio clip once, at the entity's position.
+    PlaySound {
+        entity: EntityId,
+        clip: String,
+        volume: f32,
+        spatial: bool,
+    },
 }
 
 /// What a script can see during one call.
@@ -476,6 +490,61 @@ impl ScriptInstance {
                 }
             })
             .expect("the logger of the script"),
+        );
+
+        let _ = table.set(
+            "set_visible",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (visible,): (bool,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = context.entity;
+                    context
+                        .commands
+                        .push(ScriptCommand::SetVisible { entity, visible });
+                    Ok(())
+                }
+            })
+            .expect("the visibility setter of the script"),
+        );
+
+        let _ = table.set(
+            "destroy",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (): ()| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = context.entity;
+                    context.commands.push(ScriptCommand::Destroy { entity });
+                    Ok(())
+                }
+            })
+            .expect("the destroyer of the script"),
+        );
+
+        let _ = table.set(
+            "play_sound",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (clip, volume, spatial): (String, Option<f64>, Option<bool>)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = context.entity;
+                    context.commands.push(ScriptCommand::PlaySound {
+                        entity,
+                        clip,
+                        volume: volume.unwrap_or(1.0) as f32,
+                        spatial: spatial.unwrap_or(false),
+                    });
+                    Ok(())
+                }
+            })
+            .expect("the sound player of the script"),
         );
 
         let _ = lua.globals().set("vela", table);

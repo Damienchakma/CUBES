@@ -252,6 +252,9 @@ struct Voice {
     gain_l: f32,
     gain_r: f32,
     looping: bool,
+    /// One-shot voices started outside the per-frame sync (script sounds):
+    /// they survive sync calls until they have played out.
+    transient: bool,
 }
 
 /// The CPU mixer: registered clips, live voices, one stereo render call.
@@ -261,6 +264,9 @@ pub struct Mixer {
     clips: BTreeMap<String, Arc<DecodedClip>>,
     voices: BTreeMap<u64, Voice>,
     master_gain: f32,
+    /// Id source for transient voices, kept in the top half of the key
+    /// space so it can never collide with a real entity id.
+    next_transient_id: u64,
 }
 
 impl Mixer {
@@ -274,6 +280,7 @@ impl Mixer {
             clips: BTreeMap::new(),
             voices: BTreeMap::new(),
             master_gain: 1.0,
+            next_transient_id: 1 << 63,
         }
     }
 
@@ -339,12 +346,41 @@ impl Mixer {
                             gain_l,
                             gain_r,
                             looping: description.looping,
+                            transient: false,
                         },
                     );
                 }
             }
         }
-        self.voices.retain(|entity, _| wanted.contains(entity));
+        self.voices
+            .retain(|entity, voice| voice.transient || wanted.contains(entity));
+    }
+
+    /// Starts a one-shot voice that is not tied to a synced entity, so a
+    /// later `sync` cannot drop it mid-sound. Returns false when the clip
+    /// was never registered.
+    pub fn play_once(&mut self, clip_key: &str, gain_l: f32, gain_r: f32) -> bool {
+        let Some(clip) = self.clips.get(clip_key).cloned() else {
+            return false;
+        };
+        let id = if self.next_transient_id >= (1 << 63) {
+            self.next_transient_id
+        } else {
+            1 << 63
+        };
+        self.next_transient_id = id.wrapping_add(1);
+        self.voices.insert(
+            id,
+            Voice {
+                clip,
+                position: 0,
+                gain_l,
+                gain_r,
+                looping: false,
+                transient: true,
+            },
+        );
+        true
     }
 
     /// Mixes `output.len() / 2` stereo frames, advancing every voice.
@@ -494,6 +530,23 @@ impl AudioEngine {
         if let Ok(mut mixer) = self.mixer.lock() {
             mixer.sync(descriptions, listener);
         }
+    }
+
+    /// Plays a one-shot clip once (script sounds, UI cues). Returns false
+    /// when the clip was never registered.
+    pub fn play_sound(
+        &self,
+        clip_key: &str,
+        volume: f32,
+        spatial: bool,
+        position: [f32; 3],
+        listener: &Listener,
+    ) -> bool {
+        let Ok(mut mixer) = self.mixer.lock() else {
+            return false;
+        };
+        let (gain_l, gain_r) = spatial_gains(volume, spatial, position, listener);
+        mixer.play_once(clip_key, gain_l, gain_r)
     }
 
     pub fn voice_count(&self) -> usize {
@@ -705,6 +758,21 @@ mod tests {
 
         let (flat_l, flat_r) = spatial_gains(0.5, false, [100.0, 0.0, 0.0], &listener);
         assert_eq!((flat_l, flat_r), (0.5, 0.5), "non-spatial ignores distance");
+    }
+
+    #[test]
+    fn transient_voices_survive_sync_until_they_play_out() {
+        let mut mixer = Mixer::new(48_000);
+        mixer.register_clip("ding", clip(vec![0.5, 0.5, 0.5, 0.5], 48_000));
+        assert!(mixer.play_once("ding", 1.0, 1.0));
+        assert!(!mixer.play_once("missing", 1.0, 1.0));
+        // A frame sync with no synced voices must not kill the one-shot.
+        mixer.sync(&[], &Listener::default());
+        assert_eq!(mixer.voice_count(), 1);
+        let mut out = vec![0.0; 8];
+        mixer.render(&mut out);
+        assert_eq!(mixer.voice_count(), 0, "the one-shot played out");
+        assert!((out[0] - 0.5).abs() < 1e-6);
     }
 
     #[test]

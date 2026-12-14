@@ -299,6 +299,11 @@ struct CachedInstance {
     center: Vec3,
     radius: f32,
     is_grass: bool,
+    /// Live visibility, refreshed from the scene's change set so a script
+    /// (or animation) can hide an entity the cache was built with visible.
+    /// Entities hidden at load never enter the cache, so showing one again
+    /// at runtime is not supported.
+    visible: bool,
     primitive: PrimitiveKind,
     asset: Option<String>,
     texture: Option<String>,
@@ -520,8 +525,10 @@ impl RuntimeSession {
             loaded_assets: HashSet::new(),
         };
         // The scripts start once the scene is in the session, so a script that
-        // changes its entity changes the entity the game runs with.
-        report_script_events(session.scripts.start(&mut session.scene));
+        // changes its entity changes the entity the game runs with. Their
+        // events are handled after the cache and camera exist below, so an
+        // `on_start` sound finds its clip registered and its listener set.
+        let start_events = session.scripts.start(&mut session.scene);
         let height_path = root.join("assets/terrain_height.png");
         if let Ok(decoded) = image::open(&height_path) {
             let image = decoded.to_luma16();
@@ -570,6 +577,7 @@ impl RuntimeSession {
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
         }
+        session.handle_script_events(start_events);
         Ok(session)
     }
 
@@ -1327,7 +1335,46 @@ impl RuntimeSession {
         let events = self
             .scripts
             .update(&mut self.scene, delta, self.elapsed, &inputs);
-        report_script_events(events);
+        self.handle_script_events(events);
+    }
+
+    /// Plays the sounds scripts asked for and logs everything else.
+    fn handle_script_events(&self, events: Vec<ScriptEvent>) {
+        let mut logged = Vec::new();
+        for event in events {
+            match event {
+                ScriptEvent::PlaySound {
+                    entity,
+                    clip,
+                    volume,
+                    spatial,
+                } => self.play_script_sound(entity, &clip, volume, spatial),
+                other => logged.push(other),
+            }
+        }
+        report_script_events(logged);
+    }
+
+    fn play_script_sound(&self, entity: EntityId, clip: &str, volume: f32, spatial: bool) {
+        let position = if spatial {
+            self.scene
+                .world_transform(entity)
+                .map(|model| model.w_axis.truncate().to_array())
+                .unwrap_or_default()
+        } else {
+            [0.0; 3]
+        };
+        let camera = self.camera();
+        let listener = vela_audio::Listener {
+            position: camera.position.to_array(),
+            forward: (camera.target - camera.position).to_array(),
+        };
+        if !self
+            .audio
+            .play_sound(clip, volume, spatial, position, &listener)
+        {
+            log::warn!("the script of {entity} asked for unknown audio clip '{clip}'");
+        }
     }
 
     /// The value of every input action, for the scripts.
@@ -1365,6 +1412,7 @@ impl RuntimeSession {
         self.update_animations(delta);
         self.update_scripts(delta);
         self.update_physics(delta);
+        self.refresh_changed_instances();
         self.input.advance_frame();
     }
 
@@ -1394,6 +1442,60 @@ impl RuntimeSession {
             cached.center = world.transform_point3(cached.local_center);
         }
         self.report_physics_events();
+    }
+
+    /// Follows the scene's change set into the render cache.
+    ///
+    /// Scripts write through `entity_mut`, which marks the entity changed;
+    /// without this walk a script could move or hide an entity while the
+    /// cached copy kept drawing the old body in the old place. Destroyed
+    /// entities leave the cache (their grid slots are skipped from then on).
+    fn refresh_changed_instances(&mut self) {
+        let changed = self.scene.take_changed_entities();
+        if changed.all {
+            for slot in 0..self.instance_cache.len() {
+                if self.instance_cache[slot].is_none() {
+                    continue;
+                }
+                match self.scene.entity(EntityId(slot as u64)) {
+                    Ok(entity) => {
+                        let visible = entity.visible;
+                        let world = self.scene.world_transform(EntityId(slot as u64)).ok();
+                        if let Some(cached) = self.instance_cache[slot].as_mut() {
+                            cached.visible = visible;
+                            if let Some(world) = world {
+                                cached.model = world;
+                                cached.center = world.transform_point3(cached.local_center);
+                            }
+                        }
+                    }
+                    Err(_) => self.instance_cache[slot] = None,
+                }
+            }
+            return;
+        }
+        for id in changed.ids {
+            let slot = id.raw() as usize;
+            match self.scene.entity(id) {
+                Ok(entity) => {
+                    let visible = entity.visible;
+                    let world = self.scene.world_transform(id).ok();
+                    if let Some(cached) = self.instance_cache.get_mut(slot).and_then(|c| c.as_mut())
+                    {
+                        cached.visible = visible;
+                        if let Some(world) = world {
+                            cached.model = world;
+                            cached.center = world.transform_point3(cached.local_center);
+                        }
+                    }
+                }
+                Err(_) => {
+                    if let Some(slot_entry) = self.instance_cache.get_mut(slot) {
+                        *slot_entry = None;
+                    }
+                }
+            }
+        }
     }
 
     /// Writes what happened in the physics world to the log of the engine.
@@ -1586,6 +1688,7 @@ impl RuntimeSession {
                 center,
                 radius,
                 is_grass,
+                visible: entity.visible,
                 primitive: mesh.primitive,
                 asset: asset_key,
                 texture: material.base_color_texture.clone(),
@@ -1930,6 +2033,9 @@ impl RuntimeSession {
                     else {
                         continue;
                     };
+                    if !cached.visible {
+                        continue;
+                    }
                     // Camera-relative culling using the mesh's real bounding sphere. Using only the
                     // entity translation culled the 1 km terrain as soon as the player walked away
                     // from the world origin.
@@ -1969,6 +2075,7 @@ impl RuntimeSession {
                 .instance_cache
                 .get(id.raw() as usize)
                 .and_then(|cached| cached.as_ref())
+                && cached.visible
             {
                 instances.push(cached.to_render_instance());
             }
@@ -2132,6 +2239,9 @@ fn grid_cell_radius(reach: f32) -> i32 {
 fn report_script_events(events: Vec<ScriptEvent>) {
     for event in events {
         match event {
+            // Sounds are played by the session handler before this runs;
+            // reaching this match means the clip was already handled.
+            ScriptEvent::PlaySound { .. } => {}
             ScriptEvent::Log(message) => log::info!("script: {message}"),
             ScriptEvent::Diagnostic {
                 entity,
