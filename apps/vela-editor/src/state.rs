@@ -71,6 +71,10 @@ impl LocalBounds {
                 min: Vec3::new(-1.0, 0.0, -1.0),
                 max: Vec3::new(1.0, 0.0, 1.0),
             },
+            PrimitiveKind::Terrain => Self {
+                min: Vec3::new(-1.0, 0.0, -1.0),
+                max: Vec3::new(1.0, 0.42, 1.0),
+            },
             PrimitiveKind::Cube | PrimitiveKind::Sphere | PrimitiveKind::Cylinder => Self {
                 min: Vec3::splat(-1.0),
                 max: Vec3::splat(1.0),
@@ -1857,6 +1861,7 @@ impl EditorState {
             NewEntityKind::Plane => self.scene.create_entity("Plane"),
             NewEntityKind::Camera => self.scene.create_entity("Camera"),
             NewEntityKind::Light => self.scene.create_entity("Light"),
+            NewEntityKind::Terrain => self.scene.create_entity("Terrain Island"),
         };
         match kind {
             NewEntityKind::Cube => {
@@ -1892,6 +1897,33 @@ impl EditorState {
                 let _ = self
                     .scene
                     .add_component(id, Component::Light(LightComponent::default()));
+            }
+            NewEntityKind::Terrain => {
+                let _ = self.scene.add_component(
+                    id,
+                    Component::Mesh(MeshComponent {
+                        primitive: PrimitiveKind::Terrain,
+                        ..MeshComponent::default()
+                    }),
+                );
+                // A fresh island reads at landscape scale, not as a 2 m
+                // decal: the primitive is a unit sheet, so spawn it 40 m
+                // across and let the inspector restyle it from there.
+                let _ = self.scene.add_component(
+                    id,
+                    Component::Transform(Transform {
+                        scale: Vec3::splat(40.0),
+                        ..Default::default()
+                    }),
+                );
+                let _ = self.scene.add_component(
+                    id,
+                    Component::Material(MaterialComponent {
+                        base_color: [0.34, 0.54, 0.28, 1.0],
+                        roughness: 1.0,
+                        ..MaterialComponent::default()
+                    }),
+                );
             }
             NewEntityKind::Empty => {}
         }
@@ -3203,6 +3235,7 @@ pub enum NewEntityKind {
     Plane,
     Camera,
     Light,
+    Terrain,
 }
 
 fn pointer_ray(camera: &Camera, pointer: egui::Pos2, viewport: egui::Rect) -> Option<(Vec3, Vec3)> {
@@ -4420,6 +4453,33 @@ mod tests {
                 .abs()
                 < 0.01
         );
+    }
+
+    #[test]
+    fn adding_terrain_spawns_a_scaled_island_with_its_own_material() {
+        let mut state = EditorState::default();
+        let id = state.add_entity(NewEntityKind::Terrain);
+        let entity = state.scene.entity(id).expect("terrain entity exists");
+        match entity.components.get(&ComponentKind::Mesh) {
+            Some(Component::Mesh(mesh)) => {
+                assert_eq!(mesh.primitive, PrimitiveKind::Terrain);
+            }
+            other => panic!("expected a terrain mesh, got {other:?}"),
+        }
+        match entity.components.get(&ComponentKind::Transform) {
+            Some(Component::Transform(transform)) => {
+                assert_eq!(transform.scale, Vec3::splat(40.0));
+            }
+            other => panic!("expected a transform, got {other:?}"),
+        }
+        match entity.components.get(&ComponentKind::Material) {
+            Some(Component::Material(material)) => {
+                assert!(material.base_color[1] > material.base_color[0]);
+                assert_eq!(material.roughness, 1.0);
+            }
+            other => panic!("expected a material, got {other:?}"),
+        }
+        assert_eq!(state.selected, Some(id));
     }
 
     #[test]

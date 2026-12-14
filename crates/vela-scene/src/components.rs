@@ -149,6 +149,9 @@ pub enum PrimitiveKind {
     Sphere,
     Plane,
     Cylinder,
+    /// A generated island/peaked terrain sheet (see `terrain.rs`). The
+    /// canonical shape is deterministic; an entity's transform scales it.
+    Terrain,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

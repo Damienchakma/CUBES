@@ -26,6 +26,7 @@ impl Mesh {
             PrimitiveKind::Sphere => sphere(16, 10),
             PrimitiveKind::Plane => plane(),
             PrimitiveKind::Cylinder => cylinder(16),
+            PrimitiveKind::Terrain => terrain(),
         };
         Self { data }
     }
@@ -131,6 +132,69 @@ fn plane() -> MeshData {
     data
 }
 
+/// The canonical generated terrain: a 2×2 island sheet, the same shape the
+/// plane primitive occupies, so an entity's scale means the same thing for
+/// both. Heights and shape come from `vela_scene::generate_heightfield`,
+/// the one deterministic generator the editor's World Lab also reports.
+fn terrain() -> MeshData {
+    let params = vela_scene::TerrainParams {
+        seed: 1337,
+        resolution: 48,
+        size_m: 2.0,
+        mountain_height_m: 0.42,
+        island: true,
+    };
+    let heights = vela_scene::generate_heightfield(&params);
+    let resolution = params.resolution as usize;
+    let side = resolution + 1;
+    let at =
+        |column: usize, row: usize| heights[row.min(resolution) * side + column.min(resolution)];
+    let mut data = MeshData::default();
+    data.vertices.reserve(side * side);
+    for row in 0..side {
+        let v = row as f32 / resolution as f32;
+        let z = v * 2.0 - 1.0;
+        for column in 0..side {
+            let u = column as f32 / resolution as f32;
+            let x = u * 2.0 - 1.0;
+            let height = at(column, row);
+            // Central differences over the unit sheet (cell = 2/resolution).
+            let cell = 2.0 / resolution as f32;
+            let slope_x = (at(column + 1, row) - at(column.saturating_sub(1), row))
+                / (cell
+                    * if column == 0 || column == resolution {
+                        1.0
+                    } else {
+                        2.0
+                    });
+            let slope_z = (at(column, row + 1) - at(column, row.saturating_sub(1)))
+                / (cell
+                    * if row == 0 || row == resolution {
+                        1.0
+                    } else {
+                        2.0
+                    });
+            let normal = {
+                let n = [-slope_x, 1.0, -slope_z];
+                let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
+                [n[0] / length, n[1] / length, n[2] / length]
+            };
+            push_vertex(&mut data, [x, height, z], normal, [u, v]);
+        }
+    }
+    for row in 0..resolution {
+        for column in 0..resolution {
+            let a = (row * side + column) as u32;
+            let b = a + side as u32;
+            let c = b + 1;
+            let d = a + 1;
+            // Same winding as the plane primitive (counter-clockwise from above).
+            data.indices.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+    data
+}
+
 fn sphere(segments: usize, rings: usize) -> MeshData {
     let mut data = MeshData::default();
     for ring in 0..=rings {
@@ -232,12 +296,44 @@ mod tests {
     }
 
     #[test]
+    fn terrain_is_an_island_sheet_with_upward_normals() {
+        let mesh = Mesh::primitive(PrimitiveKind::Terrain);
+        assert_eq!(mesh.data.vertices.len(), 49 * 49);
+        assert_eq!(mesh.data.indices.len(), 48 * 48 * 6);
+        let peak = mesh
+            .data
+            .vertices
+            .iter()
+            .map(|vertex| vertex.position[1])
+            .fold(f32::MIN, f32::max);
+        assert!(peak > 0.15, "terrain peak was {peak}");
+        // Island rim: every border vertex sits at the base height.
+        for vertex in &mesh.data.vertices {
+            let on_border = vertex.position[0].abs() > 0.999 || vertex.position[2].abs() > 0.999;
+            if on_border {
+                assert!(
+                    vertex.position[1].abs() < 0.01,
+                    "border vertex rose to {}",
+                    vertex.position[1]
+                );
+            }
+            let length = (vertex.normal[0] * vertex.normal[0]
+                + vertex.normal[1] * vertex.normal[1]
+                + vertex.normal[2] * vertex.normal[2])
+                .sqrt();
+            assert!((length - 1.0).abs() < 1e-4, "normal length {length}");
+            assert!(vertex.normal[1] > 0.0, "terrain normal pointed down");
+        }
+    }
+
+    #[test]
     fn primitives_have_valid_indices() {
         for kind in [
             PrimitiveKind::Cube,
             PrimitiveKind::Sphere,
             PrimitiveKind::Plane,
             PrimitiveKind::Cylinder,
+            PrimitiveKind::Terrain,
         ] {
             let mesh = Mesh::primitive(kind);
             assert!(!mesh.data.vertices.is_empty());

@@ -5,6 +5,7 @@ mod character;
 mod components;
 mod environment;
 mod scene;
+mod terrain;
 
 pub use animation::{
     AnimatedTransform, AnimationClip, AnimationComponent, AnimationProperty, AnimationTrack,
@@ -22,3 +23,4 @@ pub use components::{
 };
 pub use environment::{SkyMode, SkySettings, ToneMappingMode, WorldEnvironment};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
+pub use terrain::{TerrainParams, generate_heightfield, sample_heightfield};

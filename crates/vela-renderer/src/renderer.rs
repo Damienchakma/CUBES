@@ -1392,6 +1392,7 @@ impl SceneRenderer {
             PrimitiveKind::Sphere,
             PrimitiveKind::Plane,
             PrimitiveKind::Cylinder,
+            PrimitiveKind::Terrain,
         ]
         .into_iter()
         .map(|kind| {

@@ -31,6 +31,7 @@ pub enum CommandId {
     AddPlane,
     AddCamera,
     AddLight,
+    AddTerrain,
     TransformMove,
     TransformRotate,
     TransformScale,
@@ -83,6 +84,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::AddPlane,
     CommandId::AddCamera,
     CommandId::AddLight,
+    CommandId::AddTerrain,
     CommandId::TransformMove,
     CommandId::TransformRotate,
     CommandId::TransformScale,
@@ -135,6 +137,7 @@ impl CommandId {
             Self::AddPlane => "entity.add_plane",
             Self::AddCamera => "entity.add_camera",
             Self::AddLight => "entity.add_light",
+            Self::AddTerrain => "entity.add_terrain",
             Self::TransformMove => "transform.move",
             Self::TransformRotate => "transform.rotate",
             Self::TransformScale => "transform.scale",
@@ -456,6 +459,14 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: CommandId::AddLight,
         title: "Add Light",
+        category: CommandCategory::Entity,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: editing_enabled,
+    },
+    CommandSpec {
+        id: CommandId::AddTerrain,
+        title: "Add Terrain Island",
         category: CommandCategory::Entity,
         shortcuts: &[],
         show_in_palette: true,
@@ -840,6 +851,10 @@ pub fn execute(
             state.add_entity(NewEntityKind::Light);
             CommandOutcome::Executed
         }
+        CommandId::AddTerrain => {
+            state.add_entity(NewEntityKind::Terrain);
+            CommandOutcome::Executed
+        }
         CommandId::TransformMove => {
             state.transform_tool = TransformTool::Translate;
             CommandOutcome::Executed
@@ -1138,6 +1153,7 @@ mod tests {
             "entity.add_plane",
             "entity.add_camera",
             "entity.add_light",
+            "entity.add_terrain",
             "transform.move",
             "transform.rotate",
             "transform.scale",

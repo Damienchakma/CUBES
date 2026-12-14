@@ -1199,6 +1199,7 @@ fn parse_primitive(text: &str) -> Option<PrimitiveKind> {
         "Sphere" => Some(PrimitiveKind::Sphere),
         "Plane" => Some(PrimitiveKind::Plane),
         "Cylinder" => Some(PrimitiveKind::Cylinder),
+        "Terrain" => Some(PrimitiveKind::Terrain),
         _ => None,
     }
 }

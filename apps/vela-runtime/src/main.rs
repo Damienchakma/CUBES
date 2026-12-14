@@ -212,8 +212,15 @@ struct RuntimeSession {
     /// Entities that carry an animation component; they are updated every frame.
     animated_entities: Vec<EntityId>,
     /// Spatial index of renderable entities; avoids scanning 100k+ entities each frame.
-    /// The values are indices into `instance_cache`.
+    /// The values are indices into `instance_cache`. Built as a hash map,
+    /// then flattened into `mesh_grid_dense` below.
     mesh_grid: HashMap<(i32, i32), Vec<usize>>,
+    /// The flattened grid: row-major cells of `mesh_grid_stride` columns
+    /// starting at `mesh_grid_origin`. The per-frame walk indexes this array
+    /// directly instead of hashing a cell key 729 times a frame.
+    mesh_grid_dense: Vec<Vec<usize>>,
+    mesh_grid_origin: (i32, i32),
+    mesh_grid_stride: usize,
     /// Per-entity render data cached at startup, indexed by entity id. The scene is static
     /// during a runtime session, so materials, bounds and asset keys are resolved once instead of
     /// every frame.
@@ -462,6 +469,9 @@ impl RuntimeSession {
             water_volumes: Vec::new(),
             animated_entities: Vec::new(),
             mesh_grid: HashMap::new(),
+            mesh_grid_dense: Vec::new(),
+            mesh_grid_origin: (0, 0),
+            mesh_grid_stride: 0,
             instance_cache: Vec::new(),
             terrain_entities: Vec::new(),
             active_camera: None,
@@ -1548,13 +1558,44 @@ impl RuntimeSession {
                 wind_height,
             });
         }
+        // Flatten the build-time hash map into a dense row-major array. The
+        // 420 m walk visits up to 729 cells a frame; array indexing there
+        // replaced 729 hash lookups and was the largest slice of the cull.
+        self.mesh_grid_dense.clear();
+        self.mesh_grid_stride = 0;
+        self.mesh_grid_origin = (0, 0);
+        let cell_count = self.mesh_grid.len();
+        if cell_count > 0 {
+            let mut min_x = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut min_z = i32::MAX;
+            let mut max_z = i32::MIN;
+            for &(cell_x, cell_z) in self.mesh_grid.keys() {
+                min_x = min_x.min(cell_x);
+                max_x = max_x.max(cell_x);
+                min_z = min_z.min(cell_z);
+                max_z = max_z.max(cell_z);
+            }
+            let stride = (max_x - min_x + 1).max(0) as usize;
+            let rows = (max_z - min_z + 1).max(0) as usize;
+            let mut dense = vec![Vec::new(); stride * rows];
+            for ((cell_x, cell_z), ids) in std::mem::take(&mut self.mesh_grid) {
+                let index = (cell_z - min_z) as usize * stride + (cell_x - min_x) as usize;
+                if let Some(slot) = dense.get_mut(index) {
+                    *slot = ids;
+                }
+            }
+            self.mesh_grid_dense = dense;
+            self.mesh_grid_origin = (min_x, min_z);
+            self.mesh_grid_stride = stride;
+        }
         log::info!(
             "instance cache built: {} entities, {} cells",
             self.instance_cache
                 .iter()
                 .filter(|entry| entry.is_some())
                 .count(),
-            self.mesh_grid.len()
+            cell_count
         );
     }
 
@@ -1769,9 +1810,30 @@ impl RuntimeSession {
         // The direction the camera looks at. It has to be a unit vector: the cone test
         // below compares it with a distance.
         let forward = (camera.target - camera.position).normalize_or_zero();
-        for dx in -cell_radius..=cell_radius {
-            for dz in -cell_radius..=cell_radius {
-                let Some(ids) = self.mesh_grid.get(&(center.0 + dx, center.1 + dz)) else {
+        // Visit only the part of the square walk that intersects the built
+        // grid, and index the dense array directly.
+        let (dx_min, dx_max, dz_min, dz_max) = if self.mesh_grid_stride > 0 {
+            let rows = self
+                .mesh_grid_dense
+                .len()
+                .checked_div(self.mesh_grid_stride)
+                .unwrap_or(0) as i32;
+            (
+                (-cell_radius).max(self.mesh_grid_origin.0 - center.0),
+                cell_radius
+                    .min(self.mesh_grid_origin.0 + self.mesh_grid_stride as i32 - 1 - center.0),
+                (-cell_radius).max(self.mesh_grid_origin.1 - center.1),
+                cell_radius.min(self.mesh_grid_origin.1 + rows - 1 - center.1),
+            )
+        } else {
+            (1, -1, 1, -1)
+        };
+        for dx in dx_min..=dx_max {
+            for dz in dz_min..=dz_max {
+                let index = (center.1 + dz - self.mesh_grid_origin.1) as usize
+                    * self.mesh_grid_stride
+                    + (center.0 + dx - self.mesh_grid_origin.0) as usize;
+                let Some(ids) = self.mesh_grid_dense.get(index) else {
                     continue;
                 };
                 for slot in ids {

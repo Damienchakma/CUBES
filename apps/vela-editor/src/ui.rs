@@ -544,6 +544,7 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                             ("Mesh plane", CommandId::AddPlane),
                             ("Camera", CommandId::AddCamera),
                             ("Light", CommandId::AddLight),
+                            ("Terrain island", CommandId::AddTerrain),
                         ] {
                             if ui.selectable_label(false, label).clicked() {
                                 commands::execute(CommandRequest::new(command), state, ui.ctx());
@@ -1012,6 +1013,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                                 PrimitiveKind::Sphere,
                                 PrimitiveKind::Plane,
                                 PrimitiveKind::Cylinder,
+                                PrimitiveKind::Terrain,
                             ] {
                                 if ui
                                     .selectable_label(
