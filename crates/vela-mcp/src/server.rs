@@ -143,6 +143,21 @@ impl ServerHandler for VelaMcpServer {
                 })),
             ),
             Tool::new(
+                "vela_scatter_rocks",
+                "Scatter deterministic rocks over a terrain entity's generated surface. Set dryRun to validate without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "terrainEntityId": { "type": "integer", "minimum": 1 },
+                        "count": { "type": "integer", "minimum": 1, "maximum": 2000 },
+                        "seed": { "type": "integer", "minimum": 0 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project", "terrainEntityId"]
+                })),
+            ),
+            Tool::new(
                 "vela_generate_terrain",
                 "Add a generated terrain island entity (mesh, scale and material in one validated operation). Set dryRun to validate without saving.",
                 schema(json!({
@@ -300,6 +315,51 @@ impl ServerHandler for VelaMcpServer {
                     )
                     .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
                 json!({ "id": id.0, "name": name })
+            }
+            "vela_scatter_rocks" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let terrain_id = EntityId(u64_argument(arguments, "terrainEntityId")?);
+                let count = arguments.get("count").and_then(Value::as_u64).unwrap_or(24);
+                let seed = arguments
+                    .get("seed")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1337);
+                let dry_run = arguments
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if !(1..=2000).contains(&count) {
+                    return Err(ErrorData::invalid_params(
+                        "count must be within 1..=2000",
+                        None,
+                    ));
+                }
+                let scene_path = project
+                    .paths()
+                    .resolve_existing(&project.manifest().main_scene)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let mut scene = Scene::load(scene_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                let created = scatter_rocks(&mut scene, terrain_id, count as u32, seed)?;
+                if !dry_run {
+                    scene
+                        .save(
+                            project
+                                .paths()
+                                .resolve_for_write(&project.manifest().main_scene)
+                                .map_err(|error| {
+                                    ErrorData::invalid_params(error.to_string(), None)
+                                })?,
+                        )
+                        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                }
+                json!({
+                    "terrainEntityId": terrain_id.0,
+                    "created": created,
+                    "seed": seed,
+                    "saved": !dry_run,
+                })
             }
             "vela_generate_terrain" => {
                 let arguments = require_arguments(arguments)?;
@@ -605,6 +665,74 @@ fn add_terrain(
     Ok(id)
 }
 
+/// Scatters rocks over one terrain entity, using the same placement
+/// function as the editor so both put rocks in the same places.
+fn scatter_rocks(
+    scene: &mut Scene,
+    terrain_id: EntityId,
+    count: u32,
+    seed: u64,
+) -> Result<usize, ErrorData> {
+    let invalid = |message: String| ErrorData::invalid_params(message, None);
+    let entity = scene
+        .entity(terrain_id)
+        .map_err(|_| invalid(format!("terrain entity {terrain_id} does not exist")))?;
+    let Some(Component::Mesh(mesh)) = entity.components.get(&vela_scene::ComponentKind::Mesh)
+    else {
+        return Err(invalid(format!(
+            "entity {terrain_id} has no mesh component"
+        )));
+    };
+    if mesh.primitive != PrimitiveKind::Terrain {
+        return Err(invalid(format!("entity {terrain_id} is not a terrain")));
+    }
+    let params = mesh.terrain_params();
+    let world = scene
+        .world_transform(terrain_id)
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+    let placements = vela_scene::scatter_placements(
+        &params,
+        world.w_axis.truncate().to_array(),
+        world.x_axis.length().max(0.001),
+        world.y_axis.length(),
+        count,
+        seed,
+    );
+    let created = placements.len();
+    for placement in placements {
+        let rock = scene.create_entity("Rock");
+        let _ = scene.add_component(
+            rock,
+            Component::Mesh(MeshComponent {
+                primitive: PrimitiveKind::Sphere,
+                ..MeshComponent::default()
+            }),
+        );
+        let _ = scene.add_component(
+            rock,
+            Component::Transform(Transform {
+                translation: Vec3::from_array(placement.position),
+                rotation: glam::Quat::from_rotation_y(placement.yaw),
+                scale: Vec3::new(placement.scale, placement.scale * 0.7, placement.scale),
+            }),
+        );
+        let _ = scene.add_component(
+            rock,
+            Component::Material(MaterialComponent {
+                base_color: [
+                    placement.shade,
+                    placement.shade * 1.02,
+                    placement.shade * 0.96,
+                    1.0,
+                ],
+                roughness: 1.0,
+                ..MaterialComponent::default()
+            }),
+        );
+    }
+    Ok(created)
+}
+
 fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth: usize) {
     if depth > 8 || output.len() >= MAX_ASSET_FILES {
         return;
@@ -661,6 +789,25 @@ mod tests {
             }
             other => panic!("expected transform, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn scattering_rocks_on_a_generated_terrain() {
+        let mut scene = Scene::default();
+        let terrain = add_terrain(&mut scene, "Island", 200.0, 20.0, 5, 32, true).unwrap();
+        let before = scene.entities.len();
+        assert_eq!(scatter_rocks(&mut scene, terrain, 6, 42).unwrap(), 6);
+        assert_eq!(scene.entities.len(), before + 6);
+        let rocks = scene
+            .entities
+            .values()
+            .filter(|entity| entity.name == "Rock")
+            .count();
+        assert_eq!(rocks, 6);
+
+        let plain = scene.create_entity("Plain");
+        assert!(scatter_rocks(&mut scene, plain, 4, 42).is_err());
+        assert!(scatter_rocks(&mut scene, EntityId(9999), 4, 42).is_err());
     }
 
     #[test]

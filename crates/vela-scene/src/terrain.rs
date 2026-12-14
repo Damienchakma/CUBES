@@ -163,6 +163,85 @@ pub fn sample_heightfield(params: &TerrainParams, heights: &[f32], x_m: f32, z_m
     x0 + (x1 - x0) * fx + (z0 - x0) * fz + (x0 - x1 - z0 + z1) * fx * fz
 }
 
+/// One deterministic scatter placement on a terrain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScatterPlacement {
+    /// World position of the placed object (centre + heightfield height).
+    pub position: [f32; 3],
+    /// Overall scale of the placed object in metres.
+    pub scale: f32,
+    /// Yaw in radians.
+    pub yaw: f32,
+    /// Greyscale shade variation in `[0.42, 0.67]`.
+    pub shade: f32,
+}
+
+fn splitmix_unit(state: &mut u64) -> f32 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut value = *state;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^= value >> 31;
+    ((value >> 11) as f32) * (1.0 / (1_u64 << 53) as f32)
+}
+
+/// Deterministic placements scattered over a terrain.
+///
+/// The same seed on the same terrain puts every object in the same place,
+/// on the generated surface (heights sampled from the same generator the
+/// mesh uses). `center`/`scale_x`/`scale_y` describe the terrain entity's
+/// world transform; uniformly scaled x/z is assumed, as the mesh sheet is
+/// square. At most 2,000 placements are returned.
+pub fn scatter_placements(
+    params: &TerrainParams,
+    center: [f32; 3],
+    scale_x: f32,
+    scale_y: f32,
+    count: u32,
+    seed: u64,
+) -> Vec<ScatterPlacement> {
+    let params = params.validated();
+    let heights = generate_heightfield(&params);
+    let scale_x = if scale_x.is_finite() && scale_x > 0.0 {
+        scale_x
+    } else {
+        1.0
+    };
+    let scale_y = if scale_y.is_finite() { scale_y } else { 1.0 };
+    let sample_params = TerrainParams {
+        size_m: 2.0 * scale_x,
+        ..params
+    };
+    let mut rng_state = seed ^ 0x5ca7_7e11_u64;
+    let mut placements = Vec::with_capacity(count.min(2000) as usize);
+    for _ in 0..count.min(2000) {
+        let angle = splitmix_unit(&mut rng_state) * std::f32::consts::TAU;
+        let radius = splitmix_unit(&mut rng_state).sqrt() * 0.42;
+        let world_x = center[0] + angle.cos() * radius * 2.0 * scale_x;
+        let world_z = center[2] + angle.sin() * radius * 2.0 * scale_x;
+        let height = sample_heightfield(
+            &sample_params,
+            &heights,
+            world_x - center[0],
+            world_z - center[2],
+        );
+        let scale = 0.25 + splitmix_unit(&mut rng_state) * 1.0;
+        let yaw = splitmix_unit(&mut rng_state) * std::f32::consts::TAU;
+        let shade = 0.42 + splitmix_unit(&mut rng_state) * 0.25;
+        placements.push(ScatterPlacement {
+            position: [
+                world_x,
+                center[1] + height * scale_y + scale * 0.35,
+                world_z,
+            ],
+            scale,
+            yaw,
+            shade,
+        });
+    }
+    placements
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +324,39 @@ mod tests {
                 serde_json::from_str(&format!("\"{name}\"")).unwrap();
             assert_eq!(decoded, kind);
         }
+    }
+
+    #[test]
+    fn scatter_placements_are_deterministic_bounded_and_on_the_surface() {
+        let params = TerrainParams::default();
+        let first = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 42);
+        let second = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 42);
+        assert_eq!(first, second);
+        assert_eq!(first.len(), 16);
+        let heights = generate_heightfield(&params);
+        let sample_params = TerrainParams {
+            size_m: 80.0,
+            ..params
+        };
+        for placement in &first {
+            assert!((placement.position[0] - 10.0).abs() <= 33.6 + 1e-3);
+            assert!((placement.position[2] + 5.0).abs() <= 33.6 + 1e-3);
+            let surface = sample_heightfield(
+                &sample_params,
+                &heights,
+                placement.position[0] - 10.0,
+                placement.position[2] + 5.0,
+            );
+            let expected_y = 2.0 + surface * 90.0 + placement.scale * 0.35;
+            assert!(
+                (placement.position[1] - expected_y).abs() < 1e-3,
+                "placement y {} != surface {expected_y}",
+                placement.position[1]
+            );
+            assert!((0.42..=0.67).contains(&placement.shade));
+        }
+        let different = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 43);
+        assert_ne!(first, different);
     }
 
     #[test]

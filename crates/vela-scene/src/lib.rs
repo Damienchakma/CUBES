@@ -23,4 +23,6 @@ pub use components::{
 };
 pub use environment::{SkyMode, SkySettings, ToneMappingMode, WorldEnvironment};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
-pub use terrain::{TerrainParams, generate_heightfield, sample_heightfield};
+pub use terrain::{
+    ScatterPlacement, TerrainParams, generate_heightfield, sample_heightfield, scatter_placements,
+};

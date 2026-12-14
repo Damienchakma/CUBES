@@ -18,8 +18,8 @@ use vela_scene::{
     AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
     CharacterState, CharacterTuning, Component, ComponentKind, Interpolation, LightComponent,
     MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
-    TerrainParams, Transform, WaterVolumeComponent, WorldEnvironment, eye_position,
-    generate_heightfield, sample_animation, sample_heightfield, step_character,
+    Transform, WaterVolumeComponent, WorldEnvironment, eye_position, sample_animation,
+    step_character,
 };
 use vela_scripting::ScriptDiagnostic;
 
@@ -45,16 +45,6 @@ fn mark_if_mixed<T: PartialEq>(
     {
         result.insert(key);
     }
-}
-
-/// One deterministic pseudo-random value in `[0, 1)` (splitmix64 finalizer).
-fn splitmix_unit(state: &mut u64) -> f32 {
-    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut value = *state;
-    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    value ^= value >> 31;
-    ((value >> 11) as f32) * (1.0 / (1_u64 << 53) as f32)
 }
 
 type DuplicateSource = (
@@ -2076,7 +2066,6 @@ impl EditorState {
             return 0;
         }
         let params = mesh.terrain_params();
-        let heights = generate_heightfield(&params);
         let Ok(world) = self.scene.world_transform(id) else {
             return 0;
         };
@@ -2085,28 +2074,18 @@ impl EditorState {
         let scale_y = world.y_axis.length();
         let count = count.clamp(1, 2000);
         self.checkpoint();
-        let mut rng_state = seed ^ 0x5ca7_7e11_u64;
+        // Placement itself lives in vela-scene, shared with the MCP tool:
+        // one deterministic definition of where scattered things land.
+        let placements = vela_scene::scatter_placements(
+            &params,
+            center.to_array(),
+            scale_x,
+            scale_y,
+            count,
+            seed,
+        );
         let mut created = 0_usize;
-        for _ in 0..count {
-            let angle = splitmix_unit(&mut rng_state) * std::f32::consts::TAU;
-            let radius = splitmix_unit(&mut rng_state).sqrt() * 0.42;
-            let local_x = angle.cos() * radius * 2.0;
-            let local_z = angle.sin() * radius * 2.0;
-            let world_x = center.x + local_x * scale_x;
-            let world_z = center.z + local_z * scale_x;
-            let sample_params = TerrainParams {
-                size_m: 2.0 * scale_x,
-                ..params
-            };
-            let height = sample_heightfield(
-                &sample_params,
-                &heights,
-                world_x - center.x,
-                world_z - center.z,
-            );
-            let rock_scale = 0.25 + splitmix_unit(&mut rng_state) * 1.0;
-            let yaw = splitmix_unit(&mut rng_state) * std::f32::consts::TAU;
-            let shade = 0.42 + splitmix_unit(&mut rng_state) * 0.25;
+        for placement in placements {
             let rock = self.scene.create_entity("Rock");
             let _ = self.scene.add_component(
                 rock,
@@ -2118,19 +2097,20 @@ impl EditorState {
             let _ = self.scene.add_component(
                 rock,
                 Component::Transform(Transform {
-                    translation: Vec3::new(
-                        world_x,
-                        center.y + height * scale_y + rock_scale * 0.35,
-                        world_z,
-                    ),
-                    rotation: Quat::from_rotation_y(yaw),
-                    scale: Vec3::new(rock_scale, rock_scale * 0.7, rock_scale),
+                    translation: Vec3::from_array(placement.position),
+                    rotation: Quat::from_rotation_y(placement.yaw),
+                    scale: Vec3::new(placement.scale, placement.scale * 0.7, placement.scale),
                 }),
             );
             let _ = self.scene.add_component(
                 rock,
                 Component::Material(MaterialComponent {
-                    base_color: [shade, shade * 1.02, shade * 0.96, 1.0],
+                    base_color: [
+                        placement.shade,
+                        placement.shade * 1.02,
+                        placement.shade * 0.96,
+                        1.0,
+                    ],
                     roughness: 1.0,
                     ..MaterialComponent::default()
                 }),
