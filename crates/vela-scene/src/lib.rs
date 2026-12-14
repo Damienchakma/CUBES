@@ -4,6 +4,7 @@ mod animation;
 mod character;
 mod components;
 mod environment;
+mod offline;
 mod particles;
 mod scene;
 mod terrain;
@@ -26,6 +27,7 @@ pub use components::{
 pub use environment::{
     SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,
 };
+pub use offline::{OfflineRenderError, OfflineRenderJob, OfflineTerrain, render_landscape};
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use terrain::{
