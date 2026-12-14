@@ -25,7 +25,8 @@ pub struct OfflineTerrain {
     pub deltas: Vec<f32>,
     /// World centre of the sheet.
     pub center: [f32; 3],
-    /// World scale of the sheet (x/z are the footprint, y the relief).
+    /// World size of the sheet: full footprint width/depth in metres on
+    /// x/z, and the relief scale (entity Y scale) on y.
     pub scale: [f32; 3],
 }
 

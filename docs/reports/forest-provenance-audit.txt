@@ -1,0 +1,390 @@
+CUBES — "Nature Forest" provenance and licensing audit
+Audit date: 2026-12-15. Scope: projects/Nature Forest, tools/forest, and repo docs
+that mention the forest. Read-only inspection only (dir listings, file sizes,
+read-only python -c JSON/GLB/PNG-header printing). No cargo, no engine run, no
+other file modified. This is an evidence audit, not legal advice.
+
+================================================================================
+EXECUTIVE SUMMARY
+================================================================================
+Origin: "Nature Forest" is a conversion of a downloaded Unity project
+("Forest Scene", source still present at C:\Users\damie\Downloads\Forest Scene,
+Unity 2019.2.9f1) assembled from at least five third-party packs (Astra113
+terrain/scene, Conifers [BOTD] billboards, Unity Standard Assets grass/terrain
+layers, Rocks and Boulders 2 FBX, YughuesFreeBushes2018 FBX), plus two genuinely
+CUBES-authored additions (the carved pond/water and the Blender cross-card mesh
+geometry that samples the third-party atlases).
+Redistribution risk: HIGH and unresolved. No licence file, copyright line, store
+receipt, or attribution record for any forest asset exists anywhere searched
+(project, tools/forest, docs, GLB/PNG metadata, or the source download's Assets
+folder), while four textures are byte-identical copies of source files and four
+more are pixel-identical format conversions — yet all 63 project files are
+already tracked in local git history on a branch whose remote is GitHub.
+Recommendation: keep Nature Forest strictly as a local/internal benchmarking and
+integration-test scene; do NOT push it (or screenshots of it) to any remote until
+either (a) per-pack licences permitting this redistribution are obtained and
+recorded, or (b) it is removed from the pushed history, and build the public
+showcase from a fully CUBES-generated replacement (new heightfield, terrain
+layers, tree/grass atlases, rocks/bushes, and regenerated placements).
+
+================================================================================
+1. INVENTORY
+================================================================================
+Project totals (projects/Nature Forest): 64 files, 155,088,978 bytes (147.9 MiB).
+  .vela/            1 file     28,687 bytes   (filesystem_cache.json, generated)
+  assets/          56 files   27,152,165 bytes
+    assets/models/ 44 files   15,346,148 bytes  (.glb)
+    assets/textures/ 9 files  8,755,213 bytes   (.png)
+    assets/ root   3 files    3,050,804 bytes   (terrain_height.json/.original.json/.png)
+  scenes/           1 file   127,901,265 bytes  (main.velascene; git history see §2/§4)
+  root              5 files      6,359 bytes   (project.vela.json, import_report.json, 3x .bat)
+  docs/reports/     1 file         502 bytes   (benchmark-latest.txt; git-ignored, untracked)
+Files by extension: .velascene 1 (121.98 MiB), .glb 44 (14.64 MiB), .png 10
+(8.55 MiB incl. terrain_height.png), .json 5 (2.75 MiB incl. 2 heightmaps),
+.bat 3, .txt 1.
+
+Scene: scenes/main.velascene contains 113,703 entities (verified by JSON load:
+113,700 mesh/material entities + 1 camera + 1 light + 1 Pond Volume).
+Components: transform 113,703; mesh 113,700; material 113,700.
+
+Asset table ("scene refs" = entities whose mesh.asset / material texture path
+names the file; verified by loading the scene JSON):
+
+Asset (path under projects/Nature Forest/)   Files  Scene refs        Size bytes  Format / origin pack            In scene?
+scenes/main.velascene                             1    113,703 ents  127,901,265  JSON scene (CUBES assembly)     the scene itself
+assets/models/terrain.glb                         1          1       14,713,852  GLB, gen "CUBES carve_pond";    YES
+                                                                                 geometry from Unity heightmap
+                                                                                 (512-pt mesh, pond-carved)
+assets/models/pond_water.glb                      1          1          241,720  GLB, gen "CUBES carve_pond"    YES (CUBES-authored)
+assets/models/grass.glb                           1      103,701          1,544  GLB cross-card mesh (Blender)   YES
+assets/models/tree_tall_0.glb                     1        2,485          1,468  GLB cross-card, atlas cell      YES
+assets/models/tree_tall_4.glb                     1        2,519          1,468  GLB cross-card, atlas cell      YES
+assets/models/tree_medium_1.glb                   1        2,440          1,484  GLB cross-card, atlas cell      YES
+assets/models/tree_medium_5.glb                   1        2,516          1,484  GLB cross-card, atlas cell      YES
+  (all other tree_*.glb: tree_tall/tree_medium,            30 files        0           ~1,468-1,488 ea  GLB cross-cards (cells 0-7,  NO (on disk only)
+   _0.._7, _00.._03, _10.._13 variants)                                                    full-UV variant too)
+assets/textures/tree_tall.png                     1        5,004        442,294  PNG 1024x1024 RGBA atlas (4x2)  YES (5004 = 2485+2519)
+assets/textures/tree_medium.png                   1        4,956        540,679  PNG 1024x1024 RGBA atlas (4x2)  YES (4956 = 2440+2516)
+assets/textures/grass.png                         1      103,701        132,914  PNG 256x256 RGBA                YES
+assets/models/rock1.glb                           1           24         14,964  GLB from Rock1A.fbx             YES
+assets/models/rock1a.glb                          1            0         14,964  GLB; SHA256 identical to      NO — exact duplicate
+                                                                                 rock1.glb (only dup in project)
+assets/models/rock3.glb                           1           13         14,436  GLB from Rock3.fbx              YES (incl. 7 entities
+                                                                                 named "Broadleaf_Desktop"
+                                                                                 mapped to rock3 by importer)
+assets/models/rock5.glb                           1            0         24,260  GLB from Rock5A.fbx             NO
+assets/models/bush2.glb                           1            0        153,276  GLB from Bush02.FBX, embeds     NO
+                                                                                 a PNG texture internally
+assets/models/bush4.glb                           1            0        115,800  GLB from Bush04.FBX, embeds     NO
+                                                                                 a PNG texture internally
+assets/models/ground.glb                          1            0          1,032  GLB "Forest Ground" plane       NO (early-iteration mesh;
+                                                                                 no current tool produces it)
+assets/textures/ground.png                        1            1      2,768,949  PNG 1024x1024; byte-identical   YES (terrain layer1)
+                                                                                 copy of Forest_Ground_
+                                                                                 diffuseOriginal.png
+assets/textures/ground_normal.png                 1            0      1,985,986  PNG 1024x1024; byte-identical   NO (copied by importer;
+                                                                                 copy of Forest_Ground_normal   current terrain material
+                                                                                 .png                            has no normalTexture)
+assets/textures/layer_bark.png                    1            1      1,926,464  PNG 1024x1024 from Bark.tif     YES (terrain baseColor)
+assets/textures/layer_grass.png                   1            1        583,953  PNG 512x512 from                YES (terrain layer2)
+                                                                                 GrassHillAlbedo.psd
+assets/textures/layer_mud.png                     1            1        370,173  PNG 512x512 from Mud.tif        YES (terrain layer3)
+assets/textures/splatmap.png                      1            1          3,801  PNG 512x512 RGBA extracted      YES (terrain splat)
+                                                                                 from TerrainData alphas
+assets/terrain_height.png                         1      n/a (code)      204,602  PNG 513x513 I;16 collision      read by runtime/editor
+                                                                                 heightmap (carved)              via hardcoded path (see §2)
+assets/terrain_height.json                        1      n/a (tool)   1,422,963  JSON {width:513, scale,         pond-carve source of truth
+                                                                                 levels:5, heights[263169]}    (carved version)
+assets/terrain_height.original.json               1            -      1,423,239  JSON, pristine Unity heights    carve_pond starting point
+project.vela.json / import_report.json          2            -        5,351/689  CUBES project + import counts   import_report is stale
+                                                                                                 (pre-pond; see §2)
+
+Scene-reference totals: 9 of 44 GLBs and 8 of 9 textures are referenced by the
+scene JSON; terrain_height.png is referenced by hardcoded code paths
+(apps/vela-runtime/src/main.rs:543, apps/vela-editor/src/state.rs:1966).
+The other 35 GLBs (30 tree variants, bush2, bush4, rock1a, rock5, ground) and
+ground_normal.png are present on disk and tracked in git but unused by the
+current scene. "Unused" does not make them safe to publish: they are still
+redistributed copies (bush GLBs even embed third-party PNGs internally).
+
+Placement counts (scene): grass 103,701; trees 9,960 total (tall 5,004 +
+medium 4,956); rocks 37 (rock1 24 + rock3 13); terrain 1; pond_water 1.
+import_report.json records the pre-pond import: 9,986 trees (prototypes
+0:2492, 1:2444, 2:2526, 3:2524), 209,686 original detail objects sampled 1:2 to
+104,553 grass cards, 37 prefab instances, 114,579 total entities. Current scene
+(113,703) is 876 smaller — consistent with carve_pond removing/re-seating
+entities near the pond (26 fewer trees, 852 fewer grass cards than the report).
+
+================================================================================
+2. PROVENANCE EVIDENCE
+================================================================================
+All conversion code lives in tools/forest/ (14 files). Key evidence, quoted
+shortly (paths relative to repo root unless absolute):
+
+tools/forest/README.md:3-4 — "Development utilities used to turn the downloaded
+Unity "Forest Scene" project into a CUBES project."
+tools/forest/README.md:10-20 — workflow: UnityPy reads Forest.asset TerrainData
+heights; Blender converts rock/bush FBX to GLB; make_forest_meshes.py generates
+terrain mesh + eight conifer billboard variants per size from the atlas;
+build_forest_real.py "builds the full forest project with the real heightmap,
+ground textures, billboards, grass and converted rocks/bushes."
+(README:25-26) "All paths in the scripts point at the local downloaded project
+and temp directories" — 8 scripts hardcode
+C:\Users\damie\Downloads\Forest Scene\Forest Scene\Assets (grep-verified).
+
+Source = one downloaded Unity project (still present locally; a 960,447,105-byte
+"Forest Scene.zip" also sits in Downloads). ProjectSettings/ProjectVersion.txt
+in the source: Unity 2019.2.9f1. Its Assets/ contains three top-level groups:
+#Astra113/ (Forest.unity scene + Forest.asset TerrainData), Astra113 Assets/
+(terrain textures/layers, YughuesFreeBushes2018), and Assets/ (Conifers [BOTD]/,
+Rocks and Boulders 2/, Standard Assets/, Flare/). The source .sln is named
+"[Sketch] Level Design Tutorial - Forest.sln" and Assets/READ ME.txt (2 lines,
+no licence) says the "#Follow Along Tutorial" folder is "a scene with
+everything set up ... for the follow along video" — i.e. the composite may be a
+tutorial follow-along download, not a single purchased bundle.
+
+Per-pack mapping (source path -> CUBES asset), from the importer code:
+- Astra113 terrain/scene: import_unity_environment.py:14 SOURCE=...Downloads\Forest
+  Scene...\Assets; :71 ground.png <- Astra113 Assets/Textures/Forest_Ground_
+  diffuseOriginal.png; :72 ground_normal.png <- Forest_Ground_normal.png;
+  :93 layer_bark.png <- Astra113 Assets/Textures/Bark.tif; :95 layer_mud.png <-
+  Mud.tif; :131 reads "#Astra113/Forest.unity" for camera spawn (:132-134
+  "Original Unity camera position (934.12, 25.35, 185.61)..."); :162-167 tree
+  prototypes 0..3 mapped to tree_tall_0/tree_medium_1/tree_tall_4/tree_medium_5;
+  :183-212 grass/detail patches sampled GRASS_SAMPLE=2 (line 17); :215-247
+  prefab instances (rocks/bushes) re-placed from the Unity scene.
+- Conifers [BOTD]: :73-74 tree_tall.png/tree_medium.png <- Assets/Conifers
+  [BOTD]/Sources/Billboards/Billboard {Tall,Medium}/Conifer {Tall,Medium}
+  [Albedo].png; audit_atlas.py:4 same source; tools/forest/README.md:8-9 atlas
+  is 1024x1024, 4x2 cells of 256x512, eight trees.
+- Unity Standard Assets: import_unity_environment.py:76-77 grass.png <-
+  Assets/Standard Assets/.../BillboardTextures/GrassFrond01AlbedoAlpha.psd;
+  :94 layer_grass.png <- .../SurfaceTextures/GrassHillAlbedo.psd.
+- Rocks and Boulders 2 + YughuesFreeBushes2018: convert_forest_models.py:11-15 —
+  Rock1A.fbx->rock1.glb, Rock3.fbx->rock3.glb, Rock5A.fbx->rock5.glb,
+  Bush02.FBX->bush2.glb, Bush04.FBX->bush4.glb, via Blender (fbx_to_glb.py:
+  import_scene.fbx + export_scene.gltf GLB).
+- Heightmap/splatmap extraction: extract_heightmap.py:5 UnityPy loads
+  #Astra113/Forest.asset TerrainData (m_Heightmap.m_Heights); 
+  extract_terrain_layers.py:16,26-27,42 extracts *.terrainlayer refs + splatmap
+  alpha textures from the same TerrainData.
+- Card/terrain mesh generation: make_forest_meshes.py:33 cross_cards(); :65-67
+  eight Tall + eight Medium conifers + Grass Cards sampling atlas cells;
+  :69-92 terrain mesh built from heightmap.json samples (resolution 128 in that
+  script; the shipped terrain.glb was later rebuilt at 512 samples by
+  carve_pond, see below). The card *geometry* is two crossed quads generated by
+  CUBES-side Blender code; everything the player sees on the cards is the
+  third-party atlas texture.
+- CUBES-authored pond: carve_pond.py:2-17 docstring — "Carves a pond into the
+  Nature Forest terrain and authors its water surface... starts from the
+  untouched Unity heightmap kept in assets/terrain_height.original.json";
+  :293 terrain/pond GLBs carry generator "CUBES carve_pond"; :561-566 rebuilds
+  terrain.glb + pond_water.glb; :638-642 rewrites terrain_height.json/.png and
+  patches the scene (Pond Water/Pond Volume entities, re-seated scenery).
+  Measured: carved vs original heightmaps differ in only 1,330 of 263,169
+  samples (513x513, scale [1.953125, 600, 1.953125], levels 5) — the pond is a
+  CUBES modification carved into a third-party heightfield, not an original
+  terrain. import_report.json:26 still says "water (none present in source
+  scene)" and its unsupported list (:22-28) predates both the pond and splatmap
+  blending; treat the report as a pre-pond snapshot.
+
+Copy fidelity (verified by hashing/pixel-compare against the local source):
+- Byte-identical (SHA256 equal): ground.png, ground_normal.png, tree_tall.png,
+  tree_medium.png are exact copies of their source PNGs.
+- Pixel-identical after format conversion (same size/mode, equal pixel hash):
+  layer_bark.png <- Bark.tif, layer_mud.png <- Mud.tif, layer_grass.png <-
+  GrassHillAlbedo.psd, grass.png <- GrassFrond01AlbedoAlpha.psd.
+So every texture except splatmap.png (extracted from TerrainData) and
+terrain_height.png (CUBES-encoded from the height data) is a verbatim copy of
+third-party artwork in a new container. Format conversion does not change that.
+
+GLB metadata (JSON chunk of all 44 .glb files): asset.generator is
+"Khronos glTF Blender I/O v5.2.41" for 42 files and "CUBES carve_pond" for
+terrain.glb/pond_water.glb; asset.copyright is ABSENT in all 44; no doc.extras.
+Node/mesh names preserve source identifiers: "Bush02_LOD0..3", "Rock1_LP:
+polySurface1", "Rock3_LP_smooth:polySurface1", "Forest Ground", materials
+"Material #26/#28" (bushes), "lambert1" (rocks). Bush GLBs embed one PNG image
+each (from the FBX materials, i.e. YughuesFreeBushes2018 T_Bush0*_d.tga textures).
+PNG metadata: PIL info is empty except icc_profile on grass.png/layer_grass.png;
+a byte scan of all PNG+GLB files for copyright/license/author/http/astra/
+yughues/unity/store strings found 0 hits.
+
+Repo docs corroborate origin (and nothing about licences):
+- docs/RECONSTRUCTION_PROGRESS.md:146 "The downloaded "Forest Scene.zip" was a
+  Unity project, not a glTF file. Blender converted five FBX rock/bush models
+  to GLB..."; :173-177 full source audit (491 files: 3 scenes, 49 prefabs,
+  96 materials, 23 FBX, 47 PNG, 69 TGA, 53 TIF, 17 PSD; 2 TerrainData; 4 terrain
+  layers; 1 splatmap; 9,986 tree instances; 209,686 grass/detail objects);
+  :213-214 moved to permanent projects/Nature Forest "(~142 MB)".
+- docs/CHANGELOG.md:71 "The Nature Forest is now a permanent project...".
+- docs/ENGINE_ROADMAP.md:196-197 "The engine must not become dependent on the
+  Nature Forest project. The forest is the integration test." (team already
+  treats it as a test fixture, not shipped content).
+- docs/THIRD_PARTY_NOTICES.md and docs/UPSTREAM_CODE_TRACKING.md contain NO
+  forest entry at all (searched: no "Nature Forest"/"Astra113"/"Conifers"
+  hits) — despite THIRD_PARTY_NOTICES.md:208-210 requiring imported art to be
+  recorded with "source, checksum, license, modifications, and attribution",
+  and UPSTREAM_CODE_TRACKING.md:102 requiring the same for third-party
+  art/audio/fonts. That required record was never made for the forest.
+
+Git posture (read-only git queries): 63 of the 64 project files are tracked
+(147.9 MiB; only docs/reports/benchmark-latest.txt is untracked/git-ignored via
+root .gitignore:13). Forest entered local history in 4bac4a3 (2026-11-30)
+"Make Nature Forest a permanent playable project", then c66de53 (pond),
+e066f6d, c11bf21, 23afa26 (2026-12-15). Local main is "ahead 86" of
+origin/main, and the local origin/main ref contains ZERO projects/Nature
+Forest files (git ls-tree) — i.e. as far as local refs show, the forest has
+NOT been pushed yet. Remote is https://github.com/Damienchakma/CUBES.git.
+Confirm against GitHub directly before assuming; do not push main as-is.
+
+Also tracked and depicting the forest: docs/screenshots/nature-forest-*.png
+(7 files), forest-previous-approximation.png, and docs/reports/*forest*.png
+(5 files: ao2/csm/csm2/leaf/forest-fix). These are renders of the third-party
+artwork and carry the same redistribution question as the assets.
+
+================================================================================
+3. LICENCE FINDINGS
+================================================================================
+KNOWN (evidence-based):
+- No licence text exists in the CUBES repo for the forest: no LICENSE*,
+  LICENCE*, COPYING*, NOTICE*, CREDIT* or .md file anywhere under
+  projects/Nature Forest (glob: no files); grep for licence/copyright/http(s)
+  over the project: no matches; grep over tools/forest: only hit is the word
+  "authors" as a verb in carve_pond.py:2 (false positive).
+- No licence/copyright/author metadata inside any GLB (no asset.copyright in
+  44/44 files) or PNG (no text chunks; string scan 0 hits).
+- No licence/copyright/credit/terms/eula filename exists in the source
+  download's Assets tree either. Its only text docs are Assets/READ ME.txt
+  (tutorial note, quoted above), Conifers [BOTD]/Getting started.txt (setup
+  instructions), Conifers [BOTD] Documentation.pdf ("Conifers [BOTD] 1.0" —
+  read in full; contains shader/setup docs and NO licence or copyright line),
+  Rocks and Boulders 2/Shaders/shader info.txt (names "SixTimesNothing" and
+  "Tomasz Stobierski aka tomaszek" for two shader effects, says blend shaders
+  are for "use only with assets in this package", and gives a u3d.as store URL
+  for a *different* pack (RTP Relief Terrain Pack) — neither shader was copied
+  into CUBES), and two Unity Standard Assets guideline .txt files (unrelated
+  to the copied grass/layer textures).
+- Folder/product names are the only attribution clues available: "Astra113"
+  (scene/terrain author folder), "Conifers [BOTD]" (BOTD unexpanded anywhere),
+  "Rocks and Boulders 2", "YughuesFreeBushes2018", "Standard Assets". A u3d.as
+  URL appearing in the Rocks pack is evidence these packs circulated via the
+  Unity store ecosystem, but no store page, receipt, or EULA text is in hand.
+- CUBES-original pieces (safe to keep as CUBES code/data): tools/forest/*.py
+  themselves, pond_water.glb mesh + Pond Water/Volume entities + basin carve
+  delta (1,330 height samples), cross-card quad geometry generation, scene
+  assembly/environment values — but each is inseparable in the shipped scene
+  from third-party data it transforms or displays (heightfield, atlases,
+  placements).
+
+UNKNOWN (not in evidence; must be obtained, not assumed):
+- The licence/EULA for each pack (Astra113 scene+textures, Conifers [BOTD],
+  Rocks and Boulders 2, YughuesFreeBushes2018, the specific Unity Standard
+  Assets version in a Unity 2019.2.9f1 project), the purchaser, purchase
+  channel, and whether the download was a legitimate store purchase or a
+  tutorial freebie ("[Sketch] Level Design Tutorial" / "#Follow Along
+  Tutorial" suggest the latter for the composite scene).
+- Whether any pack licence permits: incorporating converted assets in a
+  redistributed engine showcase, publishing them in a public git repo,
+  sublicensing, or only use inside a finished game/application. No such term
+  is quoted anywhere in the repo, so this audit asserts none.
+- Whether "Free" in "YughuesFreeBushes2018" denotes any grant — no licence
+  text accompanies that folder; name alone is not a licence.
+- Correct legal authors/copyright holders for notices (folder names are not
+  verified author names; BOTD is never expanded).
+
+MUST NOT BE CLAIMED:
+- Not MIT/Apache/BSD/CC0/public-domain/freeware — nothing supports any of these.
+- Not "original CUBES art", "CUBES-generated forest", or attribution-free.
+- Format conversion (FBX->GLB, PSD/TIF->PNG, TerrainData->JSON heightmap,
+  Blender re-export) does not create clean title; byte/pixel-identical copies
+  are documented in §2.
+- "Unused by the scene" (35 GLBs, ground_normal.png) does not make a file safe
+  to publish — it is still distributed by the repo.
+
+================================================================================
+4. RECOMMENDATION
+================================================================================
+Keep for internal benchmarking ONLY (already the team's stated posture,
+docs/ENGINE_ROADMAP.md:196-197):
+- Keep projects/Nature Forest local as the 113k-entity integration/benchmark
+  scene, clearly understood as unlicensed third-party content. Keep
+  tools/forest/ (CUBES code; useful provenance documentation) and
+  import_report.json locally for reference.
+- Do not use it in installers, release archives, store pages, or marketing.
+
+Never commit/push as-is (lead action required — this audit changes nothing):
+- projects/Nature Forest/assets/** (all 56 files: GLBs incl. embed-textured
+  bush2/bush4, all 9 textures, terrain_height*.json/.png), scenes/main.velascene
+  (121.98 MiB; embeds 209k-object-derived placements), import_report.json.
+- docs/screenshots/nature-forest-*.png, forest-previous-approximation.png and
+  docs/reports/*forest*.png (renders of the artwork) if the repo goes public.
+- Git: the assets are already in 5 local commits (4bac4a3..23afa26) and local
+  main is 86 commits ahead of origin/main, whose local ref has no forest files.
+  Before any push of main: verify the remote's actual state, then either
+  (a) keep this history local-only (branch + .gitignore + git rm --cached), or
+  (b) rewrite/squash the unpushed commits so the assets never enter pushed
+  history. Simply untracking files later is NOT enough if those commits push.
+  (Also fix: .gitignore currently excludes only benchmark-latest.txt.)
+
+Original CUBES replacement (what a distributable showcase needs — every item
+below generated/authored by CUBES with no Unity-pack input):
+1. Terrain: new seeded/procedural heightfield (own generator + seed recorded),
+   rebuilt terrain mesh, and a regenerated terrain_height.png collision map
+   (the hardcoded assets/terrain_height.png contract in vela-runtime/vela-
+   editor can stay). Do not reuse Forest.asset heights, even pond-carved.
+2. Ground materials: CUBES-procedural (or newly painted) albedo/normal for the
+   layer set + a newly authored splatmap, replacing ground.png, ground_normal
+   .png, layer_bark/grass/mud.png, splatmap.png. Any external texture used
+   instead needs its licence+notice recorded per THIRD_PARTY_NOTICES.md:208-210
+   BEFORE commit.
+3. Trees/grass: original conifer atlas(es) (authored/procedural billboard art)
+   for the existing cross-card geometry — the make_forest_meshes.py card code
+   can be reused; the atlases and GrassFrond texture cannot. Tree/grass entity
+   counts (~10k / ~104k cards) may be kept as performance targets, but
+   placements should be regenerated from a new CUBES seed rather than copied
+   from TerrainData instances/detail patches.
+4. Rocks/bushes: original/procedural meshes and textures replacing the FBX
+   conversions (rock1/rock1a/rock3/rock5, bush2/bush4 incl. their embedded PNGs).
+5. Scene + screenshots: rebuild the scene with a CUBES-native generator (adapt
+   import_unity_environment.py's assembly, minus Unity reads), keep the pond
+   (pond_water.glb + carve_pond approach are CUBES work — retarget onto the new
+   heightfield), then retake all showcase screenshots from the replacement.
+6. Provenance record: add the replacement's source/generator/seed and any
+   legitimately-licensed inputs to THIRD_PARTY_NOTICES.md /
+   UPSTREAM_CODE_TRACKING.md per the existing checklists (item 6 / line 102),
+   so the gap found in §2 does not recur.
+
+If per-pack licences are later obtained and DO permit this redistribution:
+record pack name, store URL/version, licence text, purchaser/date, checksums,
+and modifications for every asset in THIRD_PARTY_NOTICES.md, keep the licence
+files in the repo, and only then reconsider publishing. Until then: unknown =
+do not redistribute.
+
+================================================================================
+5. OPEN QUESTIONS FOR THE USER
+================================================================================
+1. How/where was "Forest Scene.zip" obtained (store page? tutorial download?
+  lost receipt?) — can you supply purchase receipts / licence emails for
+   Conifers [BOTD], Rocks and Boulders 2, YughuesFreeBushes2018, the Astra113/
+   "[Sketch] Level Design Tutorial" scene, and the Unity Standard Assets
+   version in this 2019.2.9f1 project?
+2. Is the GitHub remote (Damienchakma/CUBES) public, and has anything already
+   been pushed from a machine whose refs differ from this checkout? (Local refs
+   show origin/main with zero forest files and main ahead by 86 — verify live.)
+3. Intended end state: (a) forest stays local-only forever as a benchmark,
+   (b) purge from git history before the first public push, or (c) license
+   clearance pursued per pack? Who owns the history-rewrite decision?
+4. Should the 35 unused GLBs + ground_normal.png be deleted locally now (they
+   add publish risk with zero scene value), and rock1a.glb (exact duplicate)?
+5. Replacement scope/timing: is a CUBES-generated forest (terrain + atlases +
+   rocks/bushes + seeded placement) scheduled for the overnight mission, and
+   should CI/public builds use a small synthetic scene until it lands?
+6. Screenshots: confirm removal/replacement of docs/screenshots/nature-forest-*
+   and docs/reports/*forest*.png from any public tree.
+7. Benchmark hygiene: benchmark-latest.txt is git-ignored but other forest
+   benchmark reports/screenshots are tracked — align those paths in .gitignore
+   with whatever decision is taken in (3)?
+
+— End of audit. Method note: GLB JSON chunks and PNG headers were read with
+read-only python -c (prints only); scene/texture/heightmap counts likewise.
+No files were written except this report.
