@@ -26,9 +26,9 @@ modification, deliberately uncommitted — do not discard it.
    (Studio/World Lab/Render Lab/Game Studio/AI Studio), the tool rail and
    the viewport toolbar; fix clipping at small window sizes. This is the
    top unverified surface.
-2. Editor MSAA resolve target so the editor viewport matches the runtime's
-   4-sample alpha-to-coverage (today the editor hardcodes 1 sample in
-   `apps/vela-editor/src/app.rs`).
+2. ~~Editor MSAA resolve target~~ implemented (project sample count,
+   MSAA colour+depth resolved into the swapchain); still needs its first
+   editor launch to verify no validation errors, ideally alongside item 1.
 3. Judge foliage flicker in motion (editor Play or runtime free camera),
    not from stills.
 4. ~~Editor Play-mode audio~~ done: Play builds the shared `vela-audio`
@@ -39,3 +39,10 @@ modification, deliberately uncommitted — do not discard it.
    parameter set, inspector fields, MCP `seed/resolution/island` args.
 6. The `0xc0000409` editor crash from 2026-12-02 remains undiagnosed;
    capture stdout/stderr on any spontaneous editor exit.
+7. Also done since the list above was written: World Lab terrain
+   (generator, per-entity seed/resolution/island, sculpt brush, seeded
+   rock scatter), `vela-audio` (runtime + editor Play), Lua
+   `set_visible`/`destroy`/`play_sound`, editor Play-mode scripts,
+   particle emitters, MCP `vela_generate_terrain`/`vela_scatter_rocks`,
+   and the CLI `export` command. All CPU-tested; none GPU-verified except
+   through the earlier runtime validation.
