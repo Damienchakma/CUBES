@@ -77,8 +77,7 @@ impl ApplicationHandler for RuntimeApplication {
                     // flipping the flag alone left Fifo in place and every
                     // benchmark silently measured the refresh rate instead
                     // of the renderer. Reconfigure it for real.
-                    session.surface_config.present_mode =
-                        presentation_mode(session.render.vsync);
+                    session.surface_config.present_mode = presentation_mode(session.render.vsync);
                     session
                         .surface
                         .configure(&session.gpu.device, &session.surface_config);
@@ -2229,7 +2228,10 @@ impl RuntimeSession {
         let seen_epoch = {
             let next = self.seen_epoch.get().wrapping_add(1);
             let next = if next == 0 {
-                self.seen_stamps.borrow_mut().iter_mut().for_each(|stamp| *stamp = 0);
+                self.seen_stamps
+                    .borrow_mut()
+                    .iter_mut()
+                    .for_each(|stamp| *stamp = 0);
                 1
             } else {
                 next
