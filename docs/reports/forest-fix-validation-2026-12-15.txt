@@ -1,0 +1,74 @@
+Authorised GPU validation — 2026-12-15 (two runs, nothing else)
+================================================================
+
+Authorisation: the user's message of 2026-12-15, exactly the two runs below.
+No stress test, no ray tracing, no setting of any kind was changed. Each run
+is one visible-window process; runs were sequential, never concurrent.
+
+Read-only nvidia-smi (C:\Windows\System32\nvidia-smi.exe):
+- before run 1: RTX 3060 Ti, 41.7 C, 37.9 W, 1137/8192 MiB, GPU clock 1035 MHz
+- after run 1:  41.4 C, 25.4 W, 975 MiB (sampled after exit)
+- after run 2:  41.3 C, 38.5 W, 993 MiB (sampled after exit)
+No during-run sample was taken; the card had cooled to idle by each
+after-run reading. No device-lost, driver-reset or validation error appears
+in either runtime log (searched for ERROR / device lost / panic /
+validation: no matches). No vela-runtime process remained afterwards.
+
+RUN 1 — Nature Forest, 1280x720, --benchmark --benchmark-frames 120
+--animation-time 3 --screenshot docs/reports/forest-fix-2026-12-15.png
+(120 warm-up + 120 measured frames, visible window, process exit 0)
+
+  config: 1280x720, preset=Custom, vsync=false, shadows=true (1024 px),
+          msaa=4x, bloom=true, exposure=1.40
+  average: 9.20 ms (108.7 FPS); 1% low: 10.16 ms; worst: 10.82 ms
+  cpu/frame: 8.39 ms (cull 3.72, scene submit 4.32, post 0.01)
+  gpu scene pass: 4.06 ms; gpu shadow pass: 0.12 ms
+  draw calls: 8; shadow draw calls: 12; triangles: 677,984
+  instances: 6,550; unique meshes: 13; unique textures: 8; texture VRAM 25.7 MiB
+
+Against the last pre-fix forest measurement (run 15: 5.56 ms average,
+787 instances, 631,880 triangles, GPU scene 0.95 ms, MSAA 1x), the instance
+count rose 8.3x because grass is no longer capped at 96 cards / 12 m, and
+the frame time rose with it plus MSAA 4x. That is a real, measured cost of
+the fix as configured: 108.7 FPS at 720p instead of 179.8. The cull cost
+(3.72 ms) is the 420 m grid walk; it is not free.
+
+RUN 2 — AO Test, same flags, screenshot docs/reports/ao-fix-2026-12-15.png
+
+  average: 0.90 ms (1109.6 FPS); 1% low: 1.43 ms; worst: 1.79 ms
+  gpu scene pass: 0.29 ms; shadow pass: 0.02 ms; instances: 8
+  The PNG is byte-identical to the validated captures of 2026-12-04
+  (SHA-256 6f391d0a...8bf512 for both) — the vegetation/fog/water changes
+  do not regress the non-vegetation scene at all.
+
+PIXEL COMPARISON (forest-fix vs leaf-forest-2026-12-04, same 1280x720
+camera; numeric only, via tools/compare_png.py and a Pillow pass)
+
+- Sky cells are exactly unchanged where nothing else moved (mean change
+  0.0 in 13 of the 64 grid cells, including most of the upper sky).
+- Mid-ground and ground bands changed everywhere: e.g. near-ground band
+  (y450-540) blue mean 106.8 -> 90.8 with green-dominant pixels 58.1% ->
+  60.5%; foreground (y630-720) green-dominant share 20.7% -> 32.2%. That is
+  the grass population arriving, corroborated by the instance count.
+- Distant bands moved away from the old pink-grey fog blend; the fog
+  formula change is additionally proven in code (density 0.00085 is ~7% at
+  100 m and ~27% at 420 m, against 26%/72% before). Fog, grass, MSAA and
+  shadow-shape changes are confounded in one capture, so no single band is
+  attributed to fog alone.
+- The pond (scene geometry puts it at rows ~382-469 in this view) changed
+  substantially: water-classified pixels there went from mean
+  (126.0,161.3,158.8) to (168.2,191.9,198.2), brighter and blue-dominant,
+  replacing the deleted dark procedural canopy. Pixel statistics show the
+  reflection source changed; they cannot by themselves prove that
+  individual reflected trees are recognisable — that needs human eyes on
+  docs/reports/forest-fix-2026-12-15.png.
+- Shadows: 12 shadow draw calls and 0.12 ms, unchanged structure. The
+  alpha-tested shadow pass produces the same counts; its visual effect
+  (leaf-shaped instead of rectangular caster shadows) is confounded with
+  the grass change in this capture.
+
+What this does not say: flicker travelled over time cannot be judged from
+still captures at all — it needs the running editor/runtime and a human (or
+a frame-sequence diff, which was not authorised). The editor UI redesign
+was not launched in this authorisation (runtime only), so it remains
+unverified visually. The editor still renders at MSAA 1x.

@@ -64,3 +64,16 @@ Architecture details and measured adapter capabilities: `RENDERING_ARCHITECTURE_
 | Fog: horizon-direction haze colour, analytic height integral, clear-day forest values | Implemented, scene values updated, **not GPU-verified** | the old code sampled the sky towards the camera (zenith washout when looking down); `apply_fog` now integrates density along the ray and samples the clamped horizon; forest density 0.00085, sky blend 0.35, falloff 0.055 |
 | Water screen-space reflections against the prepass depth with previous-frame colour | Implemented, **not GPU-verified**; not ray tracing | `ssr_march`/`screen_space_reflection` in `scene.wgsl`; history texture owned by the renderer (`copy_ssr_history`); the procedural canopy reflection is deleted; off-screen reflections fall back to the sky by design |
 | Editor Frutiger Aero redesign: aqua identity bar, workspace tabs, tool rail, viewport toolbar | Implemented, compiles, **not visually verified** | `apps/vela-editor/src/design.rs`, `ui.rs`; no editor launch this cycle |
+
+### Authorised GPU validation, 2026-12-15 (runtime only, two runs)
+
+`reports/forest-fix-validation-2026-12-15.txt`. Nature Forest at 1280x720,
+120 warm-up + 120 measured frames: 9.20 ms average (108.7 FPS), 1% low
+10.16 ms, worst 10.82 ms, CPU 8.39 ms (cull 3.72), GPU scene 4.06 ms, shadow
+0.12 ms, 6,550 instances (was 787), 677,984 triangles, MSAA 4x. AO Test is
+byte-identical to its 2026-12-04 validated capture. No device-lost or
+driver error in either log; read-only `nvidia-smi` before/after stayed at
+41-42 C idle on the after readings. Pixel bands confirm the grass
+population and the pond reflection source changed and the sky did not;
+still captures cannot judge temporal flicker, and the editor redesign was
+not part of this authorisation, so those two remain visually unverified.
