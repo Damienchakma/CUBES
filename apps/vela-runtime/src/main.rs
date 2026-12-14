@@ -73,6 +73,15 @@ impl ApplicationHandler for RuntimeApplication {
                     // the real one instead of the requested one.
                     session.frame_interval = Duration::ZERO;
                     session.render.vsync = false;
+                    // The surface captured the present mode at creation, so
+                    // flipping the flag alone left Fifo in place and every
+                    // benchmark silently measured the refresh rate instead
+                    // of the renderer. Reconfigure it for real.
+                    session.surface_config.present_mode =
+                        presentation_mode(session.render.vsync);
+                    session
+                        .surface
+                        .configure(&session.gpu.device, &session.surface_config);
                     // A fixed animation time makes a capture reproducible: the waves and
                     // the wind are in the same place in every run.
                     session.renderer.set_animation_time(options.animation_time);
@@ -246,6 +255,12 @@ struct RuntimeSession {
     /// Parent -> children index, rebuilt with the cache, so a moved parent
     /// refreshes its whole subtree (entity_mut only marks the parent).
     children_index: HashMap<EntityId, Vec<EntityId>>,
+    /// Per-slot last-visited epoch for the render walk's dedup: an entity
+    /// spanning several cells must be drawn once, not once per cell.
+    /// Stamps beat a HashSet here — tens of thousands of inserts per frame
+    /// measured slower than the cell lookups they replaced.
+    seen_stamps: std::cell::RefCell<Vec<u32>>,
+    seen_epoch: std::cell::Cell<u32>,
     /// Live particle simulations, one per emitter entity.
     particle_world: vela_scene::ParticleWorld,
     post: PostProcessor,
@@ -516,6 +531,8 @@ impl RuntimeSession {
             particle_emitters: Vec::new(),
             particle_world: vela_scene::ParticleWorld::new(),
             children_index: HashMap::new(),
+            seen_stamps: std::cell::RefCell::new(Vec::new()),
+            seen_epoch: std::cell::Cell::new(0),
             post,
             post_target: None,
             cursor_grabbed: false,
@@ -1673,6 +1690,7 @@ impl RuntimeSession {
     /// are only known after the import.
     fn build_instance_cache(&mut self) {
         self.instance_cache = vec![None; self.scene.next_entity_id as usize];
+        *self.seen_stamps.borrow_mut() = vec![0; self.instance_cache.len()];
         self.mesh_grid.clear();
         self.terrain_entities.clear();
         self.water_volumes.clear();
@@ -2207,7 +2225,18 @@ impl RuntimeSession {
         };
         // An entity whose bounds span several cells sits in each of them;
         // without this guard it would be drawn once per overlapping cell.
-        let mut seen_slots: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        // Epoch stamps: one array write per candidate, no hashing.
+        let seen_epoch = {
+            let next = self.seen_epoch.get().wrapping_add(1);
+            let next = if next == 0 {
+                self.seen_stamps.borrow_mut().iter_mut().for_each(|stamp| *stamp = 0);
+                1
+            } else {
+                next
+            };
+            self.seen_epoch.set(next);
+            next
+        };
         for dx in dx_min..=dx_max {
             for dz in dz_min..=dz_max {
                 let index = (center.1 + dz - self.mesh_grid_origin.1) as usize
@@ -2217,9 +2246,15 @@ impl RuntimeSession {
                     continue;
                 };
                 for slot in ids {
-                    if !seen_slots.insert(*slot) {
+                    let mut stamps = self.seen_stamps.borrow_mut();
+                    if *slot >= stamps.len() {
+                        stamps.resize(*slot + 1, 0);
+                    }
+                    if stamps[*slot] == seen_epoch {
                         continue;
                     }
+                    stamps[*slot] = seen_epoch;
+                    drop(stamps);
                     let Some(cached) = self.instance_cache.get(*slot).and_then(|c| c.as_ref())
                     else {
                         continue;
