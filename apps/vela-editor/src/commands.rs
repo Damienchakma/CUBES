@@ -33,6 +33,7 @@ pub enum CommandId {
     AddLight,
     AddTerrain,
     ScatterTerrainRocks,
+    ErodeTerrain,
     TransformMove,
     TransformRotate,
     TransformScale,
@@ -88,6 +89,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::AddLight,
     CommandId::AddTerrain,
     CommandId::ScatterTerrainRocks,
+    CommandId::ErodeTerrain,
     CommandId::TransformMove,
     CommandId::TransformRotate,
     CommandId::TransformScale,
@@ -143,6 +145,7 @@ impl CommandId {
             Self::AddLight => "entity.add_light",
             Self::AddTerrain => "entity.add_terrain",
             Self::ScatterTerrainRocks => "entity.scatter_terrain_rocks",
+            Self::ErodeTerrain => "terrain.erode",
             Self::TransformMove => "transform.move",
             Self::TransformRotate => "transform.rotate",
             Self::TransformScale => "transform.scale",
@@ -481,6 +484,14 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: CommandId::ScatterTerrainRocks,
         title: "Scatter Rocks on Terrain",
+        category: CommandCategory::Entity,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: terrain_selection_enabled,
+    },
+    CommandSpec {
+        id: CommandId::ErodeTerrain,
+        title: "Erode Terrain",
         category: CommandCategory::Entity,
         shortcuts: &[],
         show_in_palette: true,
@@ -884,6 +895,13 @@ pub fn execute(
                 CommandOutcome::Unavailable
             }
         }
+        CommandId::ErodeTerrain => {
+            if state.erode_selected_terrain() {
+                CommandOutcome::Executed
+            } else {
+                CommandOutcome::Unavailable
+            }
+        }
         CommandId::TransformMove => {
             state.transform_tool = TransformTool::Translate;
             CommandOutcome::Executed
@@ -1206,6 +1224,7 @@ mod tests {
             "entity.add_light",
             "entity.add_terrain",
             "entity.scatter_terrain_rocks",
+            "terrain.erode",
             "transform.move",
             "transform.rotate",
             "transform.scale",

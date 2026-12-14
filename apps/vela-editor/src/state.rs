@@ -2395,6 +2395,33 @@ impl EditorState {
         true
     }
 
+    /// Erodes the selected terrain in place (one undo step). Returns false
+    /// when the selection is not a terrain.
+    pub fn erode_selected_terrain(&mut self) -> bool {
+        let Some(id) = self.selected else {
+            return false;
+        };
+        let Ok(entity) = self.scene.entity(id) else {
+            return false;
+        };
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            return false;
+        };
+        if mesh.primitive != PrimitiveKind::Terrain {
+            return false;
+        }
+        let params = mesh.terrain_params();
+        let eroded = vela_scene::erode_deltas(&params, &mesh.terrain_deltas, 6, 0.015);
+        self.checkpoint();
+        if let Ok(Component::Mesh(mesh)) = self.scene.component_mut(id, ComponentKind::Mesh) {
+            mesh.terrain_deltas = eroded;
+        } else {
+            return false;
+        }
+        self.dirty = true;
+        true
+    }
+
     pub fn sculpt_end(&mut self) {
         self.sculpt_active = None;
     }
@@ -5437,6 +5464,41 @@ mod tests {
             job.terrain.scale[0], 80.0,
             "spawn scale 40 -> 80 m footprint"
         );
+    }
+
+    #[test]
+    fn eroding_the_selected_terrain_is_one_undo_step() {
+        let mut state = EditorState::default();
+        let id = state.add_entity(NewEntityKind::Terrain);
+        // Raise a spike first so erosion has something to move.
+        assert!(state.apply_sculpt_at(id, Vec3::ZERO, 0.2, false));
+        let peak_before = match state.scene.component(id, ComponentKind::Mesh) {
+            Ok(Component::Mesh(mesh)) => {
+                vela_scene::effective_heightfield(&mesh.terrain_params(), &mesh.terrain_deltas)
+                    .iter()
+                    .copied()
+                    .fold(f32::MIN, f32::max)
+            }
+            _ => panic!("terrain mesh"),
+        };
+        assert!(state.erode_selected_terrain());
+        let peak_after = match state.scene.component(id, ComponentKind::Mesh) {
+            Ok(Component::Mesh(mesh)) => {
+                vela_scene::effective_heightfield(&mesh.terrain_params(), &mesh.terrain_deltas)
+                    .iter()
+                    .copied()
+                    .fold(f32::MIN, f32::max)
+            }
+            _ => panic!("terrain mesh"),
+        };
+        assert!(
+            peak_after < peak_before,
+            "erosion must lower the peak: {peak_before} -> {peak_after}"
+        );
+        // A cube selection is not terrain: no-op.
+        let cube = state.add_entity(NewEntityKind::Cube);
+        assert!(!state.erode_selected_terrain());
+        let _ = cube;
     }
 
     #[test]

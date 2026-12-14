@@ -1153,6 +1153,19 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
+                    if design::toolbar_button(
+                        ui,
+                        "Erode",
+                        false,
+                        commands::is_enabled(CommandId::ErodeTerrain, state),
+                        "Run thermal erosion passes over this terrain (one undo step)",
+                    ) {
+                        commands::execute(
+                            CommandRequest::new(CommandId::ErodeTerrain),
+                            state,
+                            ui.ctx(),
+                        );
+                    }
                 });
             }
             if mesh_changed {

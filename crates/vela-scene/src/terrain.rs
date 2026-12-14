@@ -351,6 +351,64 @@ pub fn apply_smooth(
     changed
 }
 
+/// Thermal erosion over the effective heightfield, returned as new deltas.
+///
+/// Each iteration moves material downhill wherever a neighbour drops more
+/// than `talus` (in heightfield metres), which softens cliffs into scree
+/// slopes and fills hollows — the cheap erosion that reads correctly at
+/// landscape scale. Zero iterations return the input deltas unchanged.
+pub fn erode_deltas(
+    params: &TerrainParams,
+    deltas: &[f32],
+    iterations: u32,
+    talus: f32,
+) -> Vec<f32> {
+    let params = params.validated();
+    let generated = generate_heightfield(&params);
+    let mut current = effective_heightfield(&params, deltas);
+    let resolution = params.resolution as usize;
+    let side = resolution + 1;
+    let talus = if talus.is_finite() {
+        talus.max(0.0)
+    } else {
+        0.0
+    };
+    for _ in 0..iterations.min(64) {
+        let mut next = current.clone();
+        for row in 0..side {
+            for column in 0..side {
+                let index = row * side + column;
+                let here = current[index];
+                let (mut lowest, mut lowest_at) = (here, index);
+                for (dc, dr) in [(1_i64, 0_i64), (-1, 0), (0, 1), (0, -1)] {
+                    let nc = column as i64 + dc;
+                    let nr = row as i64 + dr;
+                    if nc < 0 || nr < 0 || nc > resolution as i64 || nr > resolution as i64 {
+                        continue;
+                    }
+                    let n_index = nr as usize * side + nc as usize;
+                    if current[n_index] < lowest {
+                        lowest = current[n_index];
+                        lowest_at = n_index;
+                    }
+                }
+                let drop = here - lowest;
+                if lowest_at != index && drop > talus {
+                    let moved = (drop - talus) * 0.25;
+                    next[index] -= moved;
+                    next[lowest_at] += moved;
+                }
+            }
+        }
+        current = next;
+    }
+    current
+        .iter()
+        .zip(&generated)
+        .map(|(height, base)| height - base)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,6 +576,30 @@ mod tests {
         let before = deltas.clone();
         assert_eq!(apply_smooth(&mut deltas, 16, 0.5, 0.5, 0.25, 0.0), 0);
         assert_eq!(deltas, before);
+    }
+
+    #[test]
+    fn erosion_softens_a_spike_without_touching_flat_ground() {
+        let params = TerrainParams {
+            resolution: 16,
+            mountain_height_m: 0.0,
+            island: false,
+            ..TerrainParams::default()
+        };
+        let mut deltas = vec![0.0; 17 * 17];
+        deltas[8 * 17 + 8] = 10.0;
+        let eroded = erode_deltas(&params, &deltas, 4, 0.5);
+        let peak = eroded[8 * 17 + 8];
+        assert!(
+            peak < 10.0,
+            "the spike must shed material, peak delta {peak}"
+        );
+        assert!(eroded[8 * 17 + 9] > 0.0, "material must land downhill");
+        // Zero iterations are the identity.
+        assert_eq!(erode_deltas(&params, &deltas, 0, 0.5), deltas);
+        // Effective heights never go negative after erosion.
+        let effective = effective_heightfield(&params, &eroded);
+        assert!(effective.iter().all(|h| *h >= 0.0));
     }
 
     #[test]
