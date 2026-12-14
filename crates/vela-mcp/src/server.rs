@@ -1273,6 +1273,17 @@ mod tests {
         let mut source = Scene::default();
         let terrain = add_terrain(&mut source, "Island", 120.0, 15.0, 3, 16, true).unwrap();
         scatter_rocks(&mut source, terrain, 2, 9).unwrap();
+        // Scatter leaves rocks top-level; parent them so the prefab subtree
+        // is terrain + rocks, as a user composing a prefab would arrange.
+        let rocks: Vec<EntityId> = source
+            .entities
+            .values()
+            .filter(|entity| entity.name == "Rock")
+            .map(|entity| entity.id)
+            .collect();
+        for rock in rocks {
+            source.set_parent(rock, Some(terrain)).unwrap();
+        }
         let prefab = vela_scene::collect_subtree(&source, terrain).unwrap();
 
         let mut scene = Scene::default();
