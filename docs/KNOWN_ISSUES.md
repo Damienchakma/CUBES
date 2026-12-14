@@ -1,23 +1,44 @@
 # Known issues
 
-Updated 2026-12-02.
+## Editor crash `0xc0000409` (open, since 2026-12-02)
 
-| Issue | Severity | Evidence | Status |
-|---|---|---|---|
-| Windows reports RTX 3060 Ti "GPU is lost — reboot required" | critical | `nvidia-smi` after the 2026-12-01 TDRs; adapter enumeration falls back to Microsoft Basic Render Driver | Requires reboot. Root cause is documented in `GPU_SAFETY.md`: the first TDR came from the old per-entity import path, the second from an operating-system screen grab while the swapchain was presenting. The experimental wgpu ray-tracing features stay disabled on this device. |
-| egui-wgpu panic "Failed to create staging buffer for index data" during forest play mode | high | `editor-play` log, index count 2004, required 8016 bytes, actual 12288 | Symptom of GPU loss and staging allocation failure, not reproduced after the RT features were disabled. Not yet verified on a recovered GPU. |
-| Editor play mode froze with the 114k-entity forest | resolved | `Responding=False` before culling; responsive after bounds-based culling | Implemented |
-| No water in forest | resolved | The source Unity scene contains no water | Implemented: the basin is carved into the heightmap, the water surface carries the baked depth, and the shader gives it fresnel, waves, a sun highlight, foam, transparency and shadows. Verified on the GPU in `docs/screenshots/nature-forest-pond-first-person.png`. |
-| The pond rendered as a flat white sheet | resolved | `pond-check8.png` before the fix, `nature-forest-pond-first-person.png` after | Three causes, all fixed: the glTF importer overwrote the authored water material with the glTF default, the animation clock was the Unix epoch in an `f32` and froze every wave, and the reflection was a mirror of a near-white sunset horizon. |
-| The glTF importer replaced an authored material with the glTF default | resolved | `ImportedPrimitive::material` is `Option<ImportedMaterial>`; the test `loads_a_minimal_gltf_triangle` asserts that a primitive without a material imports without one | Implemented in the runtime and in the editor |
-| The animation clock was the Unix epoch in an `f32` | resolved | `SceneRenderer::animation_start` | Implemented: a monotonic clock that starts at zero |
-| The forest scenery is re-seated by the pond tool, not by the importer | low | `tools/forest/carve_pond.py` rewrites the scene's entity positions | By design. The tool always starts from the untouched heightmap in `assets/terrain_height.original.json`, so it is idempotent. Re-run it after importing a new Unity scene. |
-| Ray tracing advertised by capability flags but not used | medium | `GraphicsCapabilities` reports adapter features; the device uses stable features only | Honest: not implemented. The raster path continues with the atmosphere sky, the aerial perspective and the shadows; the RT path stays behind an explicit opt-in that is off on this device after the GPU loss. |
-| 3D player is a camera, not a character model | medium | The player is the first-person camera entity | By design for a first-person demo. No body mesh or animation yet. |
-| No animation timeline, script editor, CSM, SSAO, IBL, DOF, TAA | medium | feature matrix | The animation timeline and the script editor are implemented. CSM, SSAO, IBL, DOF and TAA are not. |
-| GPU frame time is not measured for the post pass | low | the timestamp queries cover the scene and the shadow pass | The scene pass (0.74 ms) and the shadow pass (0.05 ms) are measured with hardware timestamp queries; the post pass and the present are not. |
-| The pond bed is not refracted | low | the shader mixes the bed colour into the shallow water instead of sampling the scene below | Known limitation of the baked-depth water |
-| The wind is one global direction with one strength | low | `shaders/wind.wgsl` uses a fixed direction | Implemented as a global wind with a project setting for the strength. Wind zones, a wind tree and a collision of the branches are not implemented. |
-| The sky is washed out in the forest | resolved | `sky.wgsl` `atmosphere_sky`; the forest scene uses `sky.mode = "atmosphere"` | The sky is now a physical single-scattering model driven by the direction of the sun, so the sky, the light and the reflection in the pond share one source of truth. The sun of the forest follows the source Unity scene (27° up, from the left). The old peach and pink colours of the Unity scene are no longer used. |
-| The mouse had to be held down with the right button to look around, and looking up turned the camera down | resolved | `apps/vela-editor/src/app.rs` `capture_play_mouse`, `look_from_mouse` | The play preview grabs the mouse like a game does, the vertical axis is negated so moving the mouse up turns the camera up, and the sensitivity and the inversion are settings in Editor Settings → Interface. |
-| The OpenCode image budget is not persisted across restarts | low | `packages/core/src/session/image-budget.ts` keeps the learned budget in memory | Known limitation of the upstream design. The configured budget is still applied on every request. |
+`vela-editor.exe` crashed with a Rust fast-fail on 2026-12-02, in the same
+minute as a video-engine timeout (`0x141`). Five editor crashes are on
+record that day. Recent launches (Dec 4–5) did not reproduce it, but one
+launch exited by itself after ~25 s with no dump. Undiagnosed. Evidence:
+`GPU_SAFETY_REPORT.md`. Next occurrence must be captured with
+stdout/stderr redirected. The editor is not trusted unattended until this
+is understood.
+
+## Unverified surfaces (implemented, not yet visually confirmed)
+
+- Frutiger Aero editor redesign (needs an editor launch and a human look;
+  small-window clipping unexamined).
+- Editor MSAA viewport path (`c2519d1`) — compiles and tests pass, first
+  GPU launch pending; watch for validation errors on depth sample count.
+- Terrain sculpt brush, rock scatter, particles — unit-tested placement and
+  simulation, not yet seen on screen.
+- Emerald Horizons composition (camera framing, lake shoreline, mountain
+  seams) — scene loads in Rust and CPU-renders, but no human has seen it.
+- Audio actually sounding through a device (mixer is unit-tested silent;
+  editor/runtime device output unlistened since the cpal backend landed).
+- Foliage flicker improvements are code-verified only; stills cannot prove
+  temporal stability.
+
+## Structural gaps
+
+- Editor still does not run Lua scripts outside Play mode (Play mode does
+  since `b626e92`); editor Play has no script debugger session.
+- No skeletal animation import/playback (transform keyframes only).
+- No prefab system; instancing is per-entity.
+- Terrain primitive is one generated sheet per parameter set — no chunked
+  streaming terrain yet; per-entity seed/resolution/island exist, sculpt
+  deltas are stored per entity.
+- Nature Forest is third-party-derived content (see
+  `docs/reports/forest-provenance-audit.txt`): keep local-only, never push,
+  and do not present the forest screenshots as original CUBES work.
+  Local `main` was 86 commits ahead of `origin/main` at audit time —
+  verify the remote state before any future push is even considered.
+- `projects/Nature Forest/.vela/filesystem_cache.json` has a pre-existing
+  uncommitted modification of unknown ownership. Preserved deliberately;
+  do not commit or discard it without establishing what changed it.
