@@ -388,6 +388,7 @@ pub struct InspectorSnapshot {
     pub camera: Option<CameraComponent>,
     pub light: Option<LightComponent>,
     pub physics: Option<PhysicsComponent>,
+    pub particles: Option<vela_scene::ParticleEmitterComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
     pub component_kinds: Vec<ComponentKind>,
 }
@@ -501,6 +502,9 @@ pub struct EditorState {
     play_elapsed: f32,
     /// The terrain being sculpted by the current pointer drag, if any.
     sculpt_active: Option<vela_core::EntityId>,
+    /// Particle emitters of the scene being played, with live systems.
+    play_particle_emitters: Vec<(vela_core::EntityId, vela_scene::ParticleSpec)>,
+    play_particle_world: vela_scene::ParticleWorld,
     /// Original terrain heightmap for play-mode ground collision.
     pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Water bodies declared by `WaterVolume` components, cached for play-mode swimming.
@@ -651,6 +655,8 @@ impl Default for EditorState {
             play_scripts: None,
             play_elapsed: 0.0,
             sculpt_active: None,
+            play_particle_emitters: Vec::new(),
+            play_particle_world: vela_scene::ParticleWorld::new(),
             terrain_heights: None,
             water_volumes: Vec::new(),
             water_volumes_key: (0, 0),
@@ -700,6 +706,8 @@ impl EditorState {
         self.physics = None;
         self.audio = None;
         self.play_audio_voices.clear();
+        self.play_particle_world.clear();
+        self.play_particle_emitters.clear();
         self.play_scripts = None;
         self.play_elapsed = 0.0;
         self.sculpt_active = None;
@@ -1258,6 +1266,8 @@ impl EditorState {
                 self.physics = None;
                 self.audio = None;
                 self.play_audio_voices.clear();
+                self.play_particle_world.clear();
+                self.play_particle_emitters.clear();
                 self.play_scripts = None;
                 self.play_elapsed = 0.0;
                 self.play_mode = PlayMode::Editing;
@@ -1271,6 +1281,7 @@ impl EditorState {
                     self.physics = Some(ScenePhysics::bind(&self.scene));
                     self.bind_play_audio();
                     self.bind_play_scripts();
+                    self.bind_play_particles();
                 }
                 self.play_mode = PlayMode::Playing;
             }
@@ -1740,6 +1751,71 @@ impl EditorState {
         }
     }
 
+    /// Collects the scene's particle emitters for Play mode.
+    fn bind_play_particles(&mut self) {
+        self.play_particle_world.clear();
+        self.play_particle_emitters.clear();
+        for entity in self.scene.entities.values() {
+            if !entity.visible {
+                continue;
+            }
+            if let Some(Component::Particles(particles)) =
+                entity.components.get(&ComponentKind::Particles)
+            {
+                self.play_particle_emitters
+                    .push((entity.id, particles.spec()));
+            }
+        }
+    }
+
+    fn step_play_particles(&mut self, delta: f32) {
+        if self.play_particle_emitters.is_empty() {
+            return;
+        }
+        let emitters = self.play_particle_emitters.clone();
+        for (entity, spec) in &emitters {
+            let origin = self
+                .scene
+                .world_transform(*entity)
+                .map(|model| model.w_axis.truncate().to_array())
+                .unwrap_or_default();
+            self.play_particle_world
+                .system_mut(entity.raw(), entity.raw())
+                .update(spec, origin, delta);
+        }
+    }
+
+    /// The live particles as render instances, for the preview viewport.
+    pub fn particle_render_instances(&self) -> Vec<vela_renderer::RenderInstance> {
+        let mut instances = Vec::new();
+        for (entity, spec) in &self.play_particle_emitters {
+            let Some(system) = self.play_particle_world.get(entity.raw()) else {
+                continue;
+            };
+            for particle in system.particles() {
+                let fade = (1.0 - particle.age / particle.life.max(0.001)).clamp(0.0, 1.0);
+                let scale = (particle.size * (0.4 + 0.6 * fade)).max(0.001);
+                instances.push(vela_renderer::RenderInstance {
+                    primitive: PrimitiveKind::Cube,
+                    model: Mat4::from_scale_rotation_translation(
+                        Vec3::splat(scale),
+                        Quat::IDENTITY,
+                        Vec3::from_array(particle.position),
+                    ),
+                    base_color: [0.02, 0.02, 0.02, 1.0],
+                    emissive_color: [
+                        spec.color[0] * fade,
+                        spec.color[1] * fade,
+                        spec.color[2] * fade,
+                    ],
+                    cast_shadow: false,
+                    ..vela_renderer::RenderInstance::default()
+                });
+            }
+        }
+        instances
+    }
+
     /// Pushes this frame's Play-mode voices to the audio engine, with the
     /// play camera as the listener — the same sync the runtime performs.
     fn sync_play_audio(&self) {
@@ -1790,6 +1866,7 @@ impl EditorState {
             physics.step(delta, &mut self.scene);
         }
         self.sync_play_audio();
+        self.step_play_particles(delta);
     }
 
     /// Advances the playable character: input-driven movement, gravity and terrain collision.
@@ -2537,6 +2614,10 @@ impl EditorState {
             Some(Component::WaterVolume(volume)) => Some(volume),
             _ => None,
         };
+        let particles = match component(ComponentKind::Particles) {
+            Some(Component::Particles(particles)) => Some(particles),
+            _ => None,
+        };
         Some(InspectorSnapshot {
             id,
             name: entity.name.clone(),
@@ -2552,6 +2633,7 @@ impl EditorState {
             camera,
             light,
             physics,
+            particles,
             water_volume,
             component_kinds: entity.components.keys().copied().collect(),
         })
@@ -2959,6 +3041,20 @@ impl EditorState {
                 scene.component_mut(id, ComponentKind::Material)
             {
                 *current = material.clone();
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    pub fn set_particles(&mut self, particles: vela_scene::ParticleEmitterComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Particles(current)) =
+                scene.component_mut(id, ComponentKind::Particles)
+            {
+                *current = particles;
                 true
             } else {
                 false
@@ -3385,6 +3481,9 @@ impl EditorState {
                 }
                 ComponentKind::Animation => {
                     Component::Animation(vela_scene::AnimationComponent::default())
+                }
+                ComponentKind::Particles => {
+                    Component::Particles(vela_scene::ParticleEmitterComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };

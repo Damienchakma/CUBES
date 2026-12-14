@@ -7,8 +7,9 @@
 
 use vela_scene::{
     BodyType, CameraComponent, CameraControllerMode, ColliderShape, Component, ComponentKind,
-    EntityRecord, LightComponent, LightType, MaterialComponent, MeshComponent, PhysicsComponent,
-    PrimitiveKind, SkyMode, ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
+    EntityRecord, LightComponent, LightType, MaterialComponent, MeshComponent,
+    ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, SkyMode, ToneMappingMode, Transform,
+    WaterVolumeComponent, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -53,6 +54,14 @@ pub enum PropertyKey {
     WaterCenterZ,
     WaterRadius,
     WaterLevel,
+    ParticleEnabled,
+    ParticleColor,
+    ParticleRate,
+    ParticleLifetime,
+    ParticleSpeed,
+    ParticleSpread,
+    ParticleGravity,
+    ParticleSize,
     // World
     SkyMode,
     SkyTopColor,
@@ -422,6 +431,62 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "0",
     },
     PropertyDescriptor {
+        key: PropertyKey::ParticleEnabled,
+        label: "Emitting",
+        section: "Particles",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleColor,
+        label: "Particle color",
+        section: "Particles",
+        kind: PropertyKind::Color,
+        default: "warm amber",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleRate,
+        label: "Particles per second",
+        section: "Particles",
+        kind: PropertyKind::Float,
+        default: "30",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleLifetime,
+        label: "Lifetime (s)",
+        section: "Particles",
+        kind: PropertyKind::Float,
+        default: "1.2",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleSpeed,
+        label: "Speed (m/s)",
+        section: "Particles",
+        kind: PropertyKind::Float,
+        default: "2",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleSpread,
+        label: "Spread",
+        section: "Particles",
+        kind: PropertyKind::Float,
+        default: "0.6",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleGravity,
+        label: "Gravity scale",
+        section: "Particles",
+        kind: PropertyKind::Float,
+        default: "0.35",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ParticleSize,
+        label: "Size (m)",
+        section: "Particles",
+        kind: PropertyKind::Float,
+        default: "0.08",
+    },
+    PropertyDescriptor {
         key: PropertyKey::SkyMode,
         label: "Sky mode",
         section: "World",
@@ -602,6 +667,22 @@ impl PropertyKey {
             K::WaterCenterZ => PropertyValue::Float(WaterVolumeComponent::default().center[1]),
             K::WaterRadius => PropertyValue::Float(WaterVolumeComponent::default().radius),
             K::WaterLevel => PropertyValue::Float(WaterVolumeComponent::default().level),
+            K::ParticleEnabled => PropertyValue::Bool(ParticleEmitterComponent::default().enabled),
+            K::ParticleColor => {
+                PropertyValue::Color(rgba(ParticleEmitterComponent::default().color))
+            }
+            K::ParticleRate => {
+                PropertyValue::Float(ParticleEmitterComponent::default().rate_per_second)
+            }
+            K::ParticleLifetime => {
+                PropertyValue::Float(ParticleEmitterComponent::default().lifetime_seconds)
+            }
+            K::ParticleSpeed => PropertyValue::Float(ParticleEmitterComponent::default().speed_mps),
+            K::ParticleSpread => PropertyValue::Float(ParticleEmitterComponent::default().spread),
+            K::ParticleGravity => {
+                PropertyValue::Float(ParticleEmitterComponent::default().gravity_scale)
+            }
+            K::ParticleSize => PropertyValue::Float(ParticleEmitterComponent::default().size_m),
             K::SkyMode => PropertyValue::Choice(format!("{:?}", SkyMode::default())),
             K::SkyTopColor => PropertyValue::Color(rgba(WorldEnvironment::default().sky.top_color)),
             K::SkyHorizonColor => {
@@ -774,6 +855,29 @@ impl PropertyKey {
                     K::WaterCenterZ => Some(PropertyValue::Float(volume.center[1])),
                     K::WaterRadius => Some(PropertyValue::Float(volume.radius)),
                     _ => Some(PropertyValue::Float(volume.level)),
+                }
+            }
+            K::ParticleEnabled
+            | K::ParticleColor
+            | K::ParticleRate
+            | K::ParticleLifetime
+            | K::ParticleSpeed
+            | K::ParticleSpread
+            | K::ParticleGravity
+            | K::ParticleSize => {
+                let Some(Component::Particles(particles)) = component(ComponentKind::Particles)
+                else {
+                    return None;
+                };
+                match self {
+                    K::ParticleEnabled => Some(PropertyValue::Bool(particles.enabled)),
+                    K::ParticleColor => Some(PropertyValue::Color(rgba(particles.color))),
+                    K::ParticleRate => Some(PropertyValue::Float(particles.rate_per_second)),
+                    K::ParticleLifetime => Some(PropertyValue::Float(particles.lifetime_seconds)),
+                    K::ParticleSpeed => Some(PropertyValue::Float(particles.speed_mps)),
+                    K::ParticleSpread => Some(PropertyValue::Float(particles.spread)),
+                    K::ParticleGravity => Some(PropertyValue::Float(particles.gravity_scale)),
+                    _ => Some(PropertyValue::Float(particles.size_m)),
                 }
             }
             _ => None,
@@ -1137,6 +1241,78 @@ impl PropertyKey {
                     _ => volume.level = number,
                 }
                 true
+            }
+            K::ParticleEnabled
+            | K::ParticleColor
+            | K::ParticleRate
+            | K::ParticleLifetime
+            | K::ParticleSpeed
+            | K::ParticleSpread
+            | K::ParticleGravity
+            | K::ParticleSize => {
+                let Some(Component::Particles(particles)) =
+                    entity.components.get_mut(&ComponentKind::Particles)
+                else {
+                    return false;
+                };
+                match self {
+                    K::ParticleEnabled => match value.as_bool() {
+                        Some(enabled) => {
+                            particles.enabled = enabled;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::ParticleColor => match value.as_color4() {
+                        Some(color) => {
+                            particles.color = [color[0], color[1], color[2]];
+                            true
+                        }
+                        None => false,
+                    },
+                    K::ParticleRate => match value.as_float() {
+                        Some(rate) if rate.is_finite() => {
+                            particles.rate_per_second = rate.clamp(0.0, 10_000.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::ParticleLifetime => match value.as_float() {
+                        Some(life) if life.is_finite() => {
+                            particles.lifetime_seconds = life.clamp(0.01, 3600.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::ParticleSpeed => match value.as_float() {
+                        Some(speed) if speed.is_finite() => {
+                            particles.speed_mps = speed.clamp(0.0, 1000.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::ParticleSpread => match value.as_float() {
+                        Some(spread) if spread.is_finite() => {
+                            particles.spread = spread.clamp(0.0, 1.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::ParticleGravity => match value.as_float() {
+                        Some(gravity) if gravity.is_finite() => {
+                            particles.gravity_scale = gravity.clamp(-4.0, 8.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    _ => match value.as_float() {
+                        Some(size) if size.is_finite() => {
+                            particles.size_m = size.clamp(0.001, 100.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                }
             }
             _ => false,
         }

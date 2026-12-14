@@ -241,6 +241,10 @@ struct RuntimeSession {
     audio: vela_audio::AudioEngine,
     /// Entities carrying an `AudioSource`, resolved once at cache build.
     audio_voices: Vec<CachedVoice>,
+    /// Entities carrying a particle emitter, resolved once at cache build.
+    particle_emitters: Vec<(EntityId, vela_scene::ParticleSpec)>,
+    /// Live particle simulations, one per emitter entity.
+    particle_world: vela_scene::ParticleWorld,
     post: PostProcessor,
     post_target: Option<PostTarget>,
     cursor_grabbed: bool,
@@ -503,6 +507,8 @@ impl RuntimeSession {
             physics,
             audio: vela_audio::AudioEngine::new(),
             audio_voices: Vec::new(),
+            particle_emitters: Vec::new(),
+            particle_world: vela_scene::ParticleWorld::new(),
             post,
             post_target: None,
             cursor_grabbed: false,
@@ -802,6 +808,7 @@ impl RuntimeSession {
         self.step(delta);
         let camera = self.camera();
         self.sync_audio(&camera);
+        self.update_particles(delta);
 
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
@@ -1568,6 +1575,8 @@ impl RuntimeSession {
         self.water_volumes.clear();
         self.animated_entities.clear();
         self.audio_voices.clear();
+        self.particle_emitters.clear();
+        self.particle_world.clear();
         let entities: Vec<EntityId> = self.scene.entities.keys().copied().collect();
         for id in entities {
             let Some(entity) = self.scene.entity(id).ok() else {
@@ -1619,6 +1628,12 @@ impl RuntimeSession {
                         looping: source.looping,
                     });
                 }
+            }
+            if entity.visible
+                && let Some(Component::Particles(particles)) =
+                    entity.components.get(&ComponentKind::Particles)
+            {
+                self.particle_emitters.push((entity.id, particles.spec()));
             }
             if !entity.visible || !entity.components.contains_key(&ComponentKind::Mesh) {
                 continue;
@@ -1981,6 +1996,27 @@ impl RuntimeSession {
         self.authored_textures_loaded = true;
     }
 
+    /// Advances every emitter system by this frame's delta.
+    fn update_particles(&mut self, delta: f32) {
+        if self.particle_emitters.is_empty() {
+            return;
+        }
+        let emitters = self.particle_emitters.clone();
+        for (entity, spec) in &emitters {
+            let origin = self
+                .scene
+                .world_transform(*entity)
+                .map(|model| model.w_axis.truncate().to_array())
+                .unwrap_or_default();
+            self.particle_world
+                .system_mut(entity.raw(), entity.raw())
+                .update(spec, origin, delta);
+        }
+        let alive: std::collections::HashSet<u64> =
+            emitters.iter().map(|(entity, _)| entity.raw()).collect();
+        self.particle_world.retain(|entity| alive.contains(&entity));
+    }
+
     /// Pushes this frame's audio voices to the engine: positions for the
     /// spatial ones, the camera as listener. A scene with no audio sources
     /// costs one emptiness check.
@@ -2091,6 +2127,33 @@ impl RuntimeSession {
                     }
                     instances.push(cached.to_render_instance());
                 }
+            }
+        }
+        // Particles ride along as tiny emissive cubes through the normal
+        // instanced path — no dedicated pipeline until they earn one.
+        for (entity, spec) in &self.particle_emitters {
+            let Some(system) = self.particle_world.get(entity.raw()) else {
+                continue;
+            };
+            for particle in system.particles() {
+                let fade = (1.0 - particle.age / particle.life.max(0.001)).clamp(0.0, 1.0);
+                let scale = (particle.size * (0.4 + 0.6 * fade)).max(0.001);
+                instances.push(RenderInstance {
+                    primitive: PrimitiveKind::Cube,
+                    model: glam::Mat4::from_scale_rotation_translation(
+                        glam::Vec3::splat(scale),
+                        glam::Quat::IDENTITY,
+                        glam::Vec3::from_array(particle.position),
+                    ),
+                    base_color: [0.02, 0.02, 0.02, 1.0],
+                    emissive_color: [
+                        spec.color[0] * fade,
+                        spec.color[1] * fade,
+                        spec.color[2] * fade,
+                    ],
+                    cast_shadow: false,
+                    ..RenderInstance::default()
+                });
             }
         }
         // Large terrain meshes are indexed at the origin; always include them regardless of grid

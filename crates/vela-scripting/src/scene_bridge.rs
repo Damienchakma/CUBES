@@ -355,6 +355,7 @@ fn component_kind_name(kind: ComponentKind) -> String {
         ComponentKind::AudioSource => "audioSource",
         ComponentKind::WaterVolume => "waterVolume",
         ComponentKind::Animation => "animation",
+        ComponentKind::Particles => "particles",
     }
     .to_owned()
 }

@@ -1657,6 +1657,133 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    if let Some(mut particles) = snapshot.particles
+        && properties::section_matches("Particles", &query)
+    {
+        design::property_section(ui, "inspector-particles", "Particles", |ui| {
+            let key = properties::PropertyKey::ParticleEnabled;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Emitting",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut particles.enabled, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_particles(particles);
+            }
+
+            let key = properties::PropertyKey::ParticleColor;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Color",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut color = Color32::from_rgba_unmultiplied(
+                        (particles.color[0].clamp(0.0, 1.0) * 255.0) as u8,
+                        (particles.color[1].clamp(0.0, 1.0) * 255.0) as u8,
+                        (particles.color[2].clamp(0.0, 1.0) * 255.0) as u8,
+                        255,
+                    );
+                    let changed = ui.color_edit_button_srgba(&mut color).changed();
+                    if changed {
+                        let rgba = color.to_srgba_unmultiplied();
+                        particles.color = [
+                            rgba[0] as f32 / 255.0,
+                            rgba[1] as f32 / 255.0,
+                            rgba[2] as f32 / 255.0,
+                        ];
+                    }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_particles(particles);
+            }
+
+            macro_rules! particle_float_row {
+                ($key:expr, $label:expr, $field:ident, $speed:expr, $min:expr, $max:expr) => {{
+                    let key = $key;
+                    let (changed, revert) = design::property_row(
+                        ui,
+                        $label,
+                        &revert_tooltip(key),
+                        state.property_is_modified(key),
+                        |ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut particles.$field)
+                                    .speed($speed)
+                                    .range($min..=$max),
+                            )
+                            .changed()
+                        },
+                    );
+                    if revert {
+                        state.revert_property(key);
+                    }
+                    if changed {
+                        state.set_particles(particles);
+                    }
+                }};
+            }
+            particle_float_row!(
+                properties::PropertyKey::ParticleRate,
+                "Per second",
+                rate_per_second,
+                1.0,
+                0.0,
+                10000.0
+            );
+            particle_float_row!(
+                properties::PropertyKey::ParticleLifetime,
+                "Lifetime (s)",
+                lifetime_seconds,
+                0.05,
+                0.01,
+                3600.0
+            );
+            particle_float_row!(
+                properties::PropertyKey::ParticleSpeed,
+                "Speed (m/s)",
+                speed_mps,
+                0.1,
+                0.0,
+                1000.0
+            );
+            particle_float_row!(
+                properties::PropertyKey::ParticleSpread,
+                "Spread",
+                spread,
+                0.01,
+                0.0,
+                1.0
+            );
+            particle_float_row!(
+                properties::PropertyKey::ParticleGravity,
+                "Gravity scale",
+                gravity_scale,
+                0.05,
+                -4.0,
+                8.0
+            );
+            particle_float_row!(
+                properties::PropertyKey::ParticleSize,
+                "Size (m)",
+                size_m,
+                0.005,
+                0.001,
+                100.0
+            );
+        });
+    }
+
     ui.separator();
     ui.label("Components");
     for kind in snapshot.component_kinds.clone() {
@@ -1681,6 +1808,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::Script,
                     ComponentKind::AudioSource,
                     ComponentKind::WaterVolume,
+                    ComponentKind::Particles,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);

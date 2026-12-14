@@ -14,6 +14,7 @@ pub enum ComponentKind {
     AudioSource,
     WaterVolume,
     Animation,
+    Particles,
 }
 
 impl ComponentKind {
@@ -29,6 +30,7 @@ impl ComponentKind {
             Self::AudioSource => "AudioSource",
             Self::WaterVolume => "WaterVolume",
             Self::Animation => "Animation",
+            Self::Particles => "Particles",
         }
     }
 }
@@ -48,6 +50,7 @@ impl FromStr for ComponentKind {
             "AudioSource" => Ok(Self::AudioSource),
             "WaterVolume" => Ok(Self::WaterVolume),
             "Animation" => Ok(Self::Animation),
+            "Particles" => Ok(Self::Particles),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -69,6 +72,7 @@ pub enum Component {
     AudioSource(AudioSourceComponent),
     WaterVolume(WaterVolumeComponent),
     Animation(crate::animation::AnimationComponent),
+    Particles(ParticleEmitterComponent),
 }
 
 impl Component {
@@ -84,6 +88,7 @@ impl Component {
             Self::AudioSource(_) => ComponentKind::AudioSource,
             Self::WaterVolume(_) => ComponentKind::WaterVolume,
             Self::Animation(_) => ComponentKind::Animation,
+            Self::Particles(_) => ComponentKind::Particles,
         }
     }
 }
@@ -464,6 +469,55 @@ impl Default for AudioSourceComponent {
             spatial: false,
             looping: false,
         }
+    }
+}
+
+/// A particle emitter: spawns small glowing motes from the entity's
+/// position. See `particles.rs` for the simulation.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ParticleEmitterComponent {
+    pub enabled: bool,
+    /// Emissive colour of the particles, linear RGB.
+    pub color: [f32; 3],
+    pub rate_per_second: f32,
+    pub lifetime_seconds: f32,
+    pub speed_mps: f32,
+    /// 0 = straight up, 1 = full sphere.
+    pub spread: f32,
+    /// Gravity multiplier; negative rises like sparks.
+    pub gravity_scale: f32,
+    pub size_m: f32,
+}
+
+impl Default for ParticleEmitterComponent {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            color: [1.0, 0.7, 0.3],
+            rate_per_second: 30.0,
+            lifetime_seconds: 1.2,
+            speed_mps: 2.0,
+            spread: 0.6,
+            gravity_scale: 0.35,
+            size_m: 0.08,
+        }
+    }
+}
+
+impl ParticleEmitterComponent {
+    pub fn spec(&self) -> crate::particles::ParticleSpec {
+        crate::particles::ParticleSpec {
+            enabled: self.enabled,
+            color: self.color,
+            rate_per_second: self.rate_per_second,
+            lifetime_seconds: self.lifetime_seconds,
+            speed_mps: self.speed_mps,
+            spread: self.spread,
+            gravity_scale: self.gravity_scale,
+            size_m: self.size_m,
+        }
+        .validated()
     }
 }
 

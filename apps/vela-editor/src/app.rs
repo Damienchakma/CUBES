@@ -1266,6 +1266,8 @@ impl EditorApp {
                 instances.push(instance);
             }
         }
+        // Live Play-mode particles ride along after the culled meshes.
+        instances.extend(self.state.particle_render_instances());
         // The selected meshes, even the ones that are outside the reach: the
         // user has to be able to see what they picked.
         for id in &always {

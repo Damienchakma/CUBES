@@ -4,6 +4,7 @@ mod animation;
 mod character;
 mod components;
 mod environment;
+mod particles;
 mod scene;
 mod terrain;
 
@@ -19,9 +20,11 @@ pub use character::{
 pub use components::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, LightComponent, LightType, MaterialComponent, MeshComponent,
-    PhysicsComponent, PrimitiveKind, Projection, ScriptComponent, Transform, WaterVolumeComponent,
+    ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, Projection, ScriptComponent,
+    Transform, WaterVolumeComponent,
 };
 pub use environment::{SkyMode, SkySettings, ToneMappingMode, WorldEnvironment};
+pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, effective_heightfield, generate_heightfield,
