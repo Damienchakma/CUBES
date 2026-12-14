@@ -1505,13 +1505,9 @@ impl EditorApp {
         if self.state.play_mode != PlayMode::Playing {
             return;
         }
-        // The bodies of the scene move with the same world the runtime uses.
-        // The write-back marks the entities as changed, so the caches below
-        // follow them.
-        self.state.step_play_physics(delta);
         let sensitivity = self.state.preferences.look_sensitivity;
         let invert_y = self.state.preferences.invert_look_y;
-        let (delta, forward, right, sprint, jump, turn) = self.egui_context.input(|input| {
+        let (frame_dt, forward, right, sprint, jump, turn) = self.egui_context.input(|input| {
             use egui::Key;
             let dt = input.predicted_dt;
             let forward = (input.key_down(Key::W) as i32 - input.key_down(Key::S) as i32) as f32;
@@ -1538,7 +1534,22 @@ impl EditorApp {
         // The mouse reports its movement with the vertical axis pointing down, so the
         // vertical movement is negated: moving the mouse up turns the camera up.
         let look = look_from_mouse(mouse, sensitivity, invert_y)
-            + glam::Vec3::new(turn * delta * 1.8, 0.0, 0.0);
+            + glam::Vec3::new(turn * frame_dt * 1.8, 0.0, 0.0);
+        // The bodies of the scene move with the same world the runtime uses,
+        // and its scripts run on the same inputs, before the demo character
+        // steps. Write-back marks entities changed, so the caches follow.
+        self.state.step_play_physics(delta);
+        let script_inputs = std::collections::BTreeMap::from([
+            (
+                "move".to_owned(),
+                (forward * forward + right * right).sqrt(),
+            ),
+            ("move_forward".to_owned(), forward.abs()),
+            ("move_right".to_owned(), right.abs()),
+            ("sprint".to_owned(), if sprint { 1.0 } else { 0.0 }),
+            ("jump".to_owned(), if jump { 1.0 } else { 0.0 }),
+        ]);
+        self.state.step_play_scripts(delta, &script_inputs);
         self.state
             .step_play_demo(delta, forward, right, sprint, jump, look);
     }

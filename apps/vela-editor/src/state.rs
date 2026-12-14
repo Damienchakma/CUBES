@@ -490,6 +490,11 @@ pub struct EditorState {
     pub audio: Option<vela_audio::AudioEngine>,
     /// `AudioSource` entities of the scene being played, clips registered.
     play_audio_voices: Vec<PlayVoice>,
+    /// The Lua scripts of Play mode, bound when Play starts. The editor
+    /// previews the same scripts the runtime runs, with the same bridge.
+    play_scripts: Option<vela_scripting::SceneScripts>,
+    /// Seconds since Play started, handed to scripts as `vela.time`.
+    play_elapsed: f32,
     /// Original terrain heightmap for play-mode ground collision.
     pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Water bodies declared by `WaterVolume` components, cached for play-mode swimming.
@@ -637,6 +642,8 @@ impl Default for EditorState {
             physics: None,
             audio: None,
             play_audio_voices: Vec::new(),
+            play_scripts: None,
+            play_elapsed: 0.0,
             terrain_heights: None,
             water_volumes: Vec::new(),
             water_volumes_key: (0, 0),
@@ -686,6 +693,8 @@ impl EditorState {
         self.physics = None;
         self.audio = None;
         self.play_audio_voices.clear();
+        self.play_scripts = None;
+        self.play_elapsed = 0.0;
         // The new scene is a different one, even when the old one was restored
         // from the undo history. The number tells the caches apart.
         self.scene_epoch += 1;
@@ -1241,6 +1250,8 @@ impl EditorState {
                 self.physics = None;
                 self.audio = None;
                 self.play_audio_voices.clear();
+                self.play_scripts = None;
+                self.play_elapsed = 0.0;
                 self.play_mode = PlayMode::Editing;
             }
             PlayMode::Playing => {
@@ -1251,6 +1262,7 @@ impl EditorState {
                     // its feet, so the bodies start where the scene says.
                     self.physics = Some(ScenePhysics::bind(&self.scene));
                     self.bind_play_audio();
+                    self.bind_play_scripts();
                 }
                 self.play_mode = PlayMode::Playing;
             }
@@ -1587,6 +1599,137 @@ impl EditorState {
         }
         self.audio = Some(engine);
         self.play_audio_voices = voices;
+    }
+
+    /// Loads the project's scripts and binds them for Play mode, following
+    /// the runtime's rules: every `.lua` file in `scripts/` gets its own
+    /// state, a file that does not compile is a warning, and an entity
+    /// whose script is missing is reported once here instead of failing
+    /// every frame. `on_start` runs now, with the audio engine already up
+    /// so a start-up sound can play.
+    fn bind_play_scripts(&mut self) {
+        let mut scripts = vela_scripting::SceneScripts::new();
+        if let Some(project) = &self.project {
+            let scripts_dir = project.paths().root().join("scripts");
+            if let Ok(entries) = std::fs::read_dir(&scripts_dir) {
+                let mut paths: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        path.extension()
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("lua"))
+                    })
+                    .collect();
+                paths.sort();
+                for path in paths {
+                    let Some(name) = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                    else {
+                        continue;
+                    };
+                    match std::fs::read_to_string(&path) {
+                        Ok(source) => {
+                            if let Err(error) = scripts.add_script(name.clone(), &source) {
+                                self.log(
+                                    LogLevel::Warning,
+                                    format!("script {name} could not be loaded: {error}"),
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            self.log(
+                                LogLevel::Warning,
+                                format!("script {name} could not be read: {error}"),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let report = scripts.bind(&self.scene);
+        for (entity, path) in &report.missing {
+            self.log(
+                LogLevel::Warning,
+                format!("the script {path} of entity {entity} does not exist"),
+            );
+        }
+        self.play_elapsed = 0.0;
+        let events = scripts.start(&mut self.scene);
+        self.play_scripts = Some(scripts);
+        self.handle_play_script_events(events);
+    }
+
+    /// Runs one frame of Play-mode scripts with the given input actions.
+    /// Called from the app's play preview with the same key state that
+    /// drives the demo character.
+    pub fn step_play_scripts(
+        &mut self,
+        delta: f32,
+        inputs: &std::collections::BTreeMap<String, f32>,
+    ) {
+        if self.play_mode != PlayMode::Playing {
+            return;
+        }
+        self.play_elapsed += delta.max(0.0);
+        let Some(scripts) = self.play_scripts.as_mut() else {
+            return;
+        };
+        let events = scripts.update(&mut self.scene, delta, self.play_elapsed, inputs);
+        self.handle_play_script_events(events);
+    }
+
+    fn handle_play_script_events(&mut self, events: Vec<vela_scripting::ScriptEvent>) {
+        use vela_scripting::ScriptEvent;
+        for event in events {
+            match event {
+                ScriptEvent::Log(message) => {
+                    self.log(LogLevel::Info, format!("script: {message}"));
+                }
+                ScriptEvent::Diagnostic {
+                    entity,
+                    script,
+                    diagnostic,
+                } => {
+                    self.log(
+                        LogLevel::Warning,
+                        format!(
+                            "the script {script} of entity {entity} failed on line {}: {}",
+                            diagnostic.line, diagnostic.message
+                        ),
+                    );
+                }
+                ScriptEvent::PlaySound {
+                    entity,
+                    clip,
+                    volume,
+                    spatial,
+                } => {
+                    let position = if spatial {
+                        self.scene
+                            .world_transform(entity)
+                            .map(|model| model.w_axis.truncate().to_array())
+                            .unwrap_or_default()
+                    } else {
+                        [0.0; 3]
+                    };
+                    let camera = self.editor_camera();
+                    let listener = vela_audio::Listener {
+                        position: camera.position.to_array(),
+                        forward: (camera.target - camera.position).to_array(),
+                    };
+                    let played = self.audio.as_ref().is_some_and(|engine| {
+                        engine.play_sound(&clip, volume, spatial, position, &listener)
+                    });
+                    if !played {
+                        self.log(
+                            LogLevel::Warning,
+                            format!("the script of {entity} asked for unknown audio clip '{clip}'"),
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Pushes this frame's Play-mode voices to the audio engine, with the
@@ -3702,6 +3845,45 @@ mod tests {
         state.set_play_mode(PlayMode::Editing);
         assert!(state.audio.is_none(), "stopping Play must drop the engine");
         assert!(state.play_audio_voices.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn play_mode_runs_project_scripts_on_its_entities() {
+        let (root, mut state) = open_drop_test_project("scripts-play");
+        let scripts_dir = root.join("scripts");
+        std::fs::create_dir_all(&scripts_dir).unwrap();
+        std::fs::write(
+            scripts_dir.join("mover.lua"),
+            "function on_update() vela.move(0.0, vela.delta, 0.0) end",
+        )
+        .unwrap();
+        let id = state.scene.create_entity("Mover");
+        let _ = state.scene.add_component(
+            id,
+            Component::Script(vela_scene::ScriptComponent {
+                path: "scripts/mover.lua".to_owned(),
+                enabled: true,
+            }),
+        );
+        state.set_play_mode(PlayMode::Playing);
+        assert!(state.play_scripts.is_some(), "Play must bind the scripts");
+        let inputs = std::collections::BTreeMap::new();
+        state.step_play_scripts(0.5, &inputs);
+        let Component::Transform(transform) = state
+            .scene
+            .component(id, ComponentKind::Transform)
+            .expect("transform")
+        else {
+            panic!("not a transform");
+        };
+        assert!(
+            (transform.translation.y - 0.5).abs() < 1e-4,
+            "script moved entity to y={}",
+            transform.translation.y
+        );
+        state.set_play_mode(PlayMode::Editing);
+        assert!(state.play_scripts.is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
