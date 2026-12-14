@@ -77,10 +77,25 @@ reboot/sleep ever, no driver/clock/power changes) now governs all sessions.
   voices, cpal) in the runtime and in editor Play mode.
 
 Every slice above: `cargo clippy -- -D warnings` clean and the full
-workspace suite green at each commit (400+ tests). None of it was launched
-on the GPU — the user was gaming (Roblox open throughout), so editor
-inspection, flicker-in-motion and the new editor MSAA path remain
-unverified until a free GPU moment.
+workspace suite green at each commit (420+ tests).
+
+## GPU verification while the user slept (2026-12-15 night, short controlled runs)
+
+- Editor launched on Emerald Horizons (MSAA 4× project) and on Nature
+  Forest: alive and responding at 25–30 s, clean close, no validation
+  errors in captured logs. Visual layout still needs human eyes.
+- Emerald Horizons runtime (30 frames): after the grid-overdraw fix,
+  0.77 ms average, 78,820 triangles. Before the fix it measured 58.55 ms
+  and 16.24M triangles — large terrain bounds were inserted into thousands
+  of grid cells and drawn once per cell (see PERFORMANCE_REPORT).
+- Nature Forest re-measured after fixing a benchmark present-mode bug
+  (surface stayed Fifo): 6.42 ms average, cull 2.57 ms with stamp dedup.
+- AO Test capture byte-identical to the validated reference after the
+  shadow-alpha change; IBL maps re-dumped and match the CPU replica at
+  the same tolerances as 2026-12-04 (prefiltered worst 0.61%, BRDF 0.84%).
+
+Still unverified: editor visual layout, flicker in motion, sculpt/scatter/
+particles/audio on screen, Emerald Horizons composition judgement.
 
 ## Remaining / next
 
