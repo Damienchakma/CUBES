@@ -86,10 +86,16 @@ baseline this document is measured against.
 
 ### 0.6 Audio
 
-**Nothing exists.** No audio crate in any `Cargo.toml`. `AudioSourceComponent`
-(`vela-scene/src/components.rs:386-404`) is read by the editor's component list and by
-nothing else. The `.import` sidecar for a `.wav` claims an importer and a type
-(`vela-assets/src/lib.rs:137`) that do not exist.
+**Implemented 2026-12-15 (runtime + editor Play); not yet listened to.**
+`crates/vela-audio` decodes WAV (PCM 8/16/32, float32), mixes stereo voices
+in `Mixer`, applies spatial gain/pan from the camera listener, and outputs
+through cpal with a silent fallback when no device exists. The runtime
+resolves every `AudioSource` at cache build and syncs voices per frame;
+editor Play mode binds the same engine in `set_play_mode` and syncs in
+`step_play_physics`. Unit tests cover decode, resampling, mixing, looping,
+clamping, spatial gains and editor bind/drop lifecycle (with a silent WAV).
+Still missing: mp3/ogg decoding, streaming playback, buses/mixer UI, and
+the `.import` sidecar claim noted in the original audit below.
 
 ### 0.7 Scripting
 
