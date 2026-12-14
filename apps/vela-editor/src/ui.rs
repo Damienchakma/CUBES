@@ -5116,9 +5116,10 @@ mod tests {
             image::ColorType::Rgba8,
         )
         .unwrap();
+        let pixels = vec![0_u8; 4 * 3 * 4];
         image::save_buffer(
             dir.join("a-first.png"),
-            &vec![0_u8; 4 * 3 * 4],
+            &pixels,
             4,
             3,
             image::ColorType::Rgba8,
