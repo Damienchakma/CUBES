@@ -28,6 +28,7 @@ vela-platform.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 vela-assets.workspace = true
+vela-audio.workspace = true
 vela-core.workspace = true
 vela-input.workspace = true
 vela-renderer.workspace = true

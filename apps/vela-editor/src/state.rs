@@ -58,6 +58,16 @@ const EDITOR_VERTICAL_FOV_DEGREES: f32 = 60.0;
 const VIEWPORT_PICK_TOLERANCE_PIXELS: f32 = 8.0;
 const VIEWPORT_DRAG_THRESHOLD_PIXELS: f32 = 4.0;
 
+/// One `AudioSource` of the scene being played, resolved at Play start.
+#[derive(Clone, Debug)]
+struct PlayVoice {
+    entity: vela_core::EntityId,
+    clip: String,
+    volume: f32,
+    spatial: bool,
+    looping: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct LocalBounds {
     min: Vec3,
@@ -475,6 +485,11 @@ pub struct EditorState {
     /// that carry a physics component, and it is the same bridge the runtime
     /// uses, so Play mode moves the bodies the way the game does.
     pub physics: Option<ScenePhysics>,
+    /// The audio engine of Play mode, built when Play starts and dropped
+    /// with the world it belongs to, exactly like the physics one.
+    pub audio: Option<vela_audio::AudioEngine>,
+    /// `AudioSource` entities of the scene being played, clips registered.
+    play_audio_voices: Vec<PlayVoice>,
     /// Original terrain heightmap for play-mode ground collision.
     pub terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Water bodies declared by `WaterVolume` components, cached for play-mode swimming.
@@ -620,6 +635,8 @@ impl Default for EditorState {
             play_backup: None,
             play_demo: None,
             physics: None,
+            audio: None,
+            play_audio_voices: Vec::new(),
             terrain_heights: None,
             water_volumes: Vec::new(),
             water_volumes_key: (0, 0),
@@ -667,6 +684,8 @@ impl EditorState {
         // The bodies of the old scene are gone: a world that holds their
         // numbers would move entities of the new one by mistake.
         self.physics = None;
+        self.audio = None;
+        self.play_audio_voices.clear();
         // The new scene is a different one, even when the old one was restored
         // from the undo history. The number tells the caches apart.
         self.scene_epoch += 1;
@@ -1220,6 +1239,8 @@ impl EditorState {
                 }
                 self.play_demo = None;
                 self.physics = None;
+                self.audio = None;
+                self.play_audio_voices.clear();
                 self.play_mode = PlayMode::Editing;
             }
             PlayMode::Playing => {
@@ -1229,6 +1250,7 @@ impl EditorState {
                     // The world is built after the demo moved the camera to
                     // its feet, so the bodies start where the scene says.
                     self.physics = Some(ScenePhysics::bind(&self.scene));
+                    self.bind_play_audio();
                 }
                 self.play_mode = PlayMode::Playing;
             }
@@ -1514,6 +1536,95 @@ impl EditorState {
         self.dirty = false;
     }
 
+    /// Builds the audio engine for Play mode and registers every
+    /// `AudioSource` clip of the scene, mirroring the runtime's cache.
+    /// Missing or unreadable clips are logged and skipped, never fatal.
+    fn bind_play_audio(&mut self) {
+        let engine = vela_audio::AudioEngine::new();
+        let mut specs: Vec<PlayVoice> = Vec::new();
+        for entity in self.scene.entities.values() {
+            if !entity.visible {
+                continue;
+            }
+            let Some(Component::AudioSource(source)) =
+                entity.components.get(&ComponentKind::AudioSource)
+            else {
+                continue;
+            };
+            let Some(asset) = &source.asset else {
+                continue;
+            };
+            specs.push(PlayVoice {
+                entity: entity.id,
+                clip: asset.clone(),
+                volume: source.volume,
+                spatial: source.spatial,
+                looping: source.looping,
+            });
+        }
+        let mut voices = Vec::new();
+        for spec in specs {
+            if !engine.has_clip(&spec.clip) {
+                let path = match &self.project {
+                    Some(project) => project.paths().root().join(&spec.clip),
+                    None => PathBuf::from(&spec.clip),
+                };
+                match std::fs::read(&path) {
+                    Ok(bytes) => match vela_audio::decode_wav(&bytes) {
+                        Ok(decoded) => engine.register_clip(&spec.clip, decoded),
+                        Err(error) => {
+                            log::warn!("audio clip '{}' could not be decoded: {error}", spec.clip);
+                            continue;
+                        }
+                    },
+                    Err(error) => {
+                        log::warn!("audio clip '{}' could not be read: {error}", spec.clip);
+                        continue;
+                    }
+                }
+            }
+            voices.push(spec);
+        }
+        self.audio = Some(engine);
+        self.play_audio_voices = voices;
+    }
+
+    /// Pushes this frame's Play-mode voices to the audio engine, with the
+    /// play camera as the listener — the same sync the runtime performs.
+    fn sync_play_audio(&self) {
+        let Some(engine) = &self.audio else {
+            return;
+        };
+        if self.play_audio_voices.is_empty() {
+            return;
+        }
+        let camera = self.editor_camera();
+        let listener = vela_audio::Listener {
+            position: camera.position.to_array(),
+            forward: (camera.target - camera.position).to_array(),
+        };
+        let descriptions: Vec<vela_audio::VoiceDesc> = self
+            .play_audio_voices
+            .iter()
+            .map(|voice| vela_audio::VoiceDesc {
+                entity: voice.entity,
+                clip: voice.clip.clone(),
+                volume: voice.volume,
+                spatial: voice.spatial,
+                looping: voice.looping,
+                position: if voice.spatial {
+                    self.scene
+                        .world_transform(voice.entity)
+                        .map(|model| model.w_axis.truncate().to_array())
+                        .unwrap_or_default()
+                } else {
+                    [0.0; 3]
+                },
+            })
+            .collect();
+        engine.sync(&descriptions, &listener);
+    }
+
     /// Advances the physics world of Play mode and writes the moving bodies
     /// back into the scene.
     ///
@@ -1524,10 +1635,10 @@ impl EditorState {
         if self.play_mode != PlayMode::Playing {
             return;
         }
-        let Some(physics) = self.physics.as_mut() else {
-            return;
-        };
-        physics.step(delta, &mut self.scene);
+        if let Some(physics) = self.physics.as_mut() {
+            physics.step(delta, &mut self.scene);
+        }
+        self.sync_play_audio();
     }
 
     /// Advances the playable character: input-driven movement, gravity and terrain collision.
@@ -3460,6 +3571,79 @@ fn scale_array(value: Vec3) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_mode_binds_and_syncs_audio_voices_then_drops_them() {
+        // A silent WAV: the test proves registration and voice lifetime
+        // without making a sound on the developer's speakers.
+        let (root, mut state) = open_drop_test_project("audio-play");
+        let assets = root.join("assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&u32::MAX.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16_u32.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1_u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&8000_u32.to_le_bytes());
+        wav.extend_from_slice(&16000_u32.to_le_bytes());
+        wav.extend_from_slice(&2_u16.to_le_bytes());
+        wav.extend_from_slice(&16_u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&32_u32.to_le_bytes());
+        wav.extend_from_slice(&[0_u8; 32]); // sixteen silent samples
+        std::fs::write(assets.join("tone.wav"), &wav).unwrap();
+
+        let id = state.scene.create_entity("Tone");
+        let _ = state.scene.add_component(
+            id,
+            Component::AudioSource(vela_scene::AudioSourceComponent {
+                asset: Some("assets/tone.wav".to_owned()),
+                volume: 0.5,
+                spatial: false,
+                looping: true,
+            }),
+        );
+        state.set_play_mode(PlayMode::Playing);
+        assert!(state.audio.is_some(), "Play must build the audio engine");
+        assert_eq!(state.play_audio_voices.len(), 1);
+        let engine = state.audio.as_ref().unwrap();
+        assert!(engine.has_clip("assets/tone.wav"));
+        engine.set_master_gain(0.0);
+        state.step_play_physics(0.016);
+        assert_eq!(
+            state.audio.as_ref().unwrap().voice_count(),
+            1,
+            "the looping voice must be sounding (silently)"
+        );
+
+        state.set_play_mode(PlayMode::Editing);
+        assert!(state.audio.is_none(), "stopping Play must drop the engine");
+        assert!(state.play_audio_voices.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn play_mode_tolerates_a_missing_audio_clip() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Mute");
+        let _ = state.scene.add_component(
+            id,
+            Component::AudioSource(vela_scene::AudioSourceComponent {
+                asset: Some("assets/does-not-exist.wav".to_owned()),
+                ..Default::default()
+            }),
+        );
+        state.set_play_mode(PlayMode::Playing);
+        assert!(state.audio.is_some());
+        assert!(
+            state.play_audio_voices.is_empty(),
+            "a clip that cannot be read must not become a voice"
+        );
+        state.step_play_physics(0.016);
+        assert_eq!(state.audio.as_ref().unwrap().voice_count(), 0);
+    }
 
     #[test]
     fn play_mode_builds_the_physics_world_and_it_moves_a_falling_body() {

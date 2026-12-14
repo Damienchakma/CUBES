@@ -4013,6 +4013,7 @@ dependencies = [
  "rmcp",
  "tokio",
  "vela-assets",
+ "vela-audio",
  "vela-core",
  "vela-input",
  "vela-mcp",
