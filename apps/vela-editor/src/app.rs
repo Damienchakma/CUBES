@@ -154,6 +154,13 @@ pub struct EditorApp {
     surface_config: wgpu::SurfaceConfiguration,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
+    /// Multisample count of the scene renderer, from the project settings.
+    msaa_samples: u32,
+    /// The multisampled colour target the scene pass resolves from, when
+    /// `msaa_samples > 1`. The depth texture above carries the same sample
+    /// count, as the pipelines require.
+    msaa_color_texture: Option<wgpu::Texture>,
+    msaa_color_view: Option<wgpu::TextureView>,
     scene_renderer: SceneRenderer,
     egui_context: egui::Context,
     egui_state: egui_winit::State,
@@ -273,12 +280,33 @@ impl EditorApp {
         surface.configure(&gpu.device, &surface_config);
 
         let depth_format = wgpu::TextureFormat::Depth24Plus;
+        // The editor renders with the project's sample count, like the
+        // runtime: the scene pass draws into a multisampled colour+depth
+        // pair and resolves into the swapchain view.
+        let msaa_samples = match project_render.msaa_samples {
+            2 => 2,
+            4 => 4,
+            _ => 1,
+        };
         let (depth_texture, depth_view) = create_depth_texture(
             &gpu.device,
             size.width.max(1),
             size.height.max(1),
             depth_format,
+            msaa_samples,
         );
+        let (msaa_color_texture, msaa_color_view) = if msaa_samples > 1 {
+            let (texture, view) = create_msaa_color_texture(
+                &gpu.device,
+                size.width.max(1),
+                size.height.max(1),
+                format,
+                msaa_samples,
+            );
+            (Some(texture), Some(view))
+        } else {
+            (None, None)
+        };
         let shadow_resolution = project_render.shadow_resolution;
         let scene_renderer = SceneRenderer::new(
             &gpu.device,
@@ -286,7 +314,7 @@ impl EditorApp {
             format,
             depth_format,
             shadow_resolution,
-            1,
+            msaa_samples,
         );
 
         let egui_context = egui::Context::default();
@@ -355,6 +383,9 @@ impl EditorApp {
             surface_config,
             depth_texture,
             depth_view,
+            msaa_samples,
+            msaa_color_texture,
+            msaa_color_view,
             scene_renderer,
             egui_context,
             egui_state,
@@ -398,9 +429,21 @@ impl EditorApp {
                         size.width,
                         size.height,
                         wgpu::TextureFormat::Depth24Plus,
+                        self.msaa_samples,
                     );
                     self.depth_texture = texture;
                     self.depth_view = view;
+                    if self.msaa_samples > 1 {
+                        let (texture, view) = create_msaa_color_texture(
+                            &self.gpu.device,
+                            size.width,
+                            size.height,
+                            self.surface_config.format,
+                            self.msaa_samples,
+                        );
+                        self.msaa_color_texture = Some(texture);
+                        self.msaa_color_view = Some(view);
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
@@ -683,11 +726,18 @@ impl EditorApp {
                 );
             }
             render_time_ms = render_start.elapsed().as_secs_f32() * 1_000.0;
+            // With multisampling the pass draws into the MSAA colour target
+            // and resolves into the surface view; the depth texture carries
+            // the same sample count. At one sample both are the surface.
+            let (scene_color_view, resolve_target) = match &self.msaa_color_view {
+                Some(view) => (view, Some(&surface_view)),
+                None => (&surface_view, None),
+            };
             let mut scene_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-editor-viewport"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &surface_view,
-                    resolve_target: None,
+                    view: scene_color_view,
+                    resolve_target,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: 0.018,
@@ -1608,6 +1658,7 @@ fn create_depth_texture(
     width: u32,
     height: u32,
     format: wgpu::TextureFormat,
+    sample_count: u32,
 ) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("vela-editor-depth"),
@@ -1617,7 +1668,32 @@ fn create_depth_texture(
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: 1,
+        sample_count,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
+fn create_msaa_color_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    sample_count: u32,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("vela-editor-msaa-color"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count,
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
