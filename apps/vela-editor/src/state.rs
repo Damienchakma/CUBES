@@ -2763,6 +2763,40 @@ impl EditorState {
         Some(path)
     }
 
+    /// Saves the selected subtree as a reusable prefab scene under
+    /// `assets/prefabs/`. The scene itself is not modified; the file can be
+    /// instantiated again from the MCP tool or the asset browser later.
+    pub fn make_prefab_from_selection(&mut self) -> Option<PathBuf> {
+        let root_id = self.selected?;
+        let prefab = vela_scene::collect_subtree(&self.scene, root_id)?;
+        let project = self.project.as_ref()?;
+        let name = prefab.name.clone();
+        let safe: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let safe = if safe.trim_matches('_').is_empty() {
+            "prefab".to_owned()
+        } else {
+            safe
+        };
+        let dir = project.paths().root().join("assets").join("prefabs");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("{safe}.velascene"));
+        prefab.save(&path).ok()?;
+        self.log(
+            LogLevel::Info,
+            format!("Saved prefab '{}' to {}", prefab.name, path.display()),
+        );
+        Some(path)
+    }
+
     pub fn delete_selected(&mut self) {
         let ids = self.selection_ids();
         if ids.is_empty() {
@@ -5669,6 +5703,27 @@ mod tests {
         again.add_entity(NewEntityKind::Terrain);
         assert_eq!(again.scatter_trees_on_selected_terrain(6, 99), 6);
         assert_eq!(trunk_positions(&again), trunks);
+    }
+
+    #[test]
+    fn making_a_prefab_writes_the_selected_subtree_to_assets() {
+        let (root, mut state) = open_drop_test_project("make-prefab");
+        let parent = state.scene.create_entity("Pine Tree");
+        let _child = state
+            .scene
+            .create_entity_with_parent("Canopy", parent)
+            .unwrap();
+        state.select_only(parent);
+        let path = state
+            .make_prefab_from_selection()
+            .expect("a prefab file should be written");
+        assert!(
+            path.ends_with("assets/prefabs/Pine_Tree.velascene"),
+            "{path:?}"
+        );
+        let loaded = Scene::load(&path).expect("the prefab loads");
+        assert_eq!(loaded.entities.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

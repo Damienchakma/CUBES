@@ -563,6 +563,7 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                             }
                         }
                     });
+                command_button(ui, state, CommandId::MakePrefab, "Make prefab");
                 ui.label(
                     RichText::new("Drag nodes onto a parent to reparent")
                         .weak()

@@ -6,6 +6,7 @@ mod components;
 mod environment;
 mod offline;
 mod particles;
+mod prefab;
 mod scene;
 mod terrain;
 
@@ -29,6 +30,7 @@ pub use environment::{
 };
 pub use offline::{OfflineRenderError, OfflineRenderJob, OfflineTerrain, render_landscape};
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
+pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,

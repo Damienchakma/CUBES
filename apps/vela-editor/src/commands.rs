@@ -34,6 +34,7 @@ pub enum CommandId {
     AddTerrain,
     ScatterTerrainRocks,
     ScatterTerrainTrees,
+    MakePrefab,
     ErodeTerrain,
     TransformMove,
     TransformRotate,
@@ -92,6 +93,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::AddTerrain,
     CommandId::ScatterTerrainRocks,
     CommandId::ScatterTerrainTrees,
+    CommandId::MakePrefab,
     CommandId::ErodeTerrain,
     CommandId::TransformMove,
     CommandId::TransformRotate,
@@ -150,6 +152,7 @@ impl CommandId {
             Self::AddTerrain => "entity.add_terrain",
             Self::ScatterTerrainRocks => "entity.scatter_terrain_rocks",
             Self::ScatterTerrainTrees => "entity.scatter_terrain_trees",
+            Self::MakePrefab => "entity.make_prefab",
             Self::ErodeTerrain => "terrain.erode",
             Self::TransformMove => "transform.move",
             Self::TransformRotate => "transform.rotate",
@@ -502,6 +505,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         shortcuts: &[],
         show_in_palette: true,
         is_enabled: terrain_selection_enabled,
+    },
+    CommandSpec {
+        id: CommandId::MakePrefab,
+        title: "Make Prefab from Selection",
+        category: CommandCategory::Entity,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: selection_enabled,
     },
     CommandSpec {
         id: CommandId::ErodeTerrain,
@@ -924,6 +935,13 @@ pub fn execute(
                 CommandOutcome::Unavailable
             }
         }
+        CommandId::MakePrefab => {
+            if state.make_prefab_from_selection().is_some() {
+                CommandOutcome::Executed
+            } else {
+                CommandOutcome::Unavailable
+            }
+        }
         CommandId::ErodeTerrain => {
             if state.erode_selected_terrain() {
                 CommandOutcome::Executed
@@ -1258,6 +1276,7 @@ mod tests {
             "entity.add_terrain",
             "entity.scatter_terrain_rocks",
             "entity.scatter_terrain_trees",
+            "entity.make_prefab",
             "terrain.erode",
             "transform.move",
             "transform.rotate",

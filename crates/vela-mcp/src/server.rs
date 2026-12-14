@@ -158,6 +158,22 @@ impl ServerHandler for VelaMcpServer {
                 })),
             ),
             Tool::new(
+                "vela_instantiate_prefab",
+                "Instantiate a prefab scene (under assets/) into the main scene with fresh ids. Set dryRun to preview without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "path": { "type": "string", "description": "Project-relative prefab path under assets" },
+                        "parentEntityId": { "type": "integer", "minimum": 1 },
+                        "offsetX": { "type": "number" },
+                        "offsetZ": { "type": "number" },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project", "path"]
+                })),
+            ),
+            Tool::new(
                 "vela_erode_terrain",
                 "Run thermal erosion passes over a terrain entity, stored as sculpt deltas. Set dryRun to preview the peak change without saving.",
                 schema(json!({
@@ -400,6 +416,69 @@ impl ServerHandler for VelaMcpServer {
                     "terrainEntityId": terrain_id.0,
                     "created": created,
                     "seed": seed,
+                    "saved": !dry_run,
+                })
+            }
+            "vela_instantiate_prefab" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let relative = string_argument(arguments, "path")?;
+                let parent = arguments
+                    .get("parentEntityId")
+                    .and_then(Value::as_u64)
+                    .map(EntityId);
+                let offset_x = optional_number(arguments, "offsetX", 0.0)?;
+                let offset_z = optional_number(arguments, "offsetZ", 0.0)?;
+                let dry_run = arguments
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if parent.is_some_and(|id| id.raw() == 0) {
+                    return Err(ErrorData::invalid_params(
+                        "parentEntityId must be at least 1",
+                        None,
+                    ));
+                }
+                let prefab_path = project
+                    .paths()
+                    .resolve_existing(Path::new("assets").join(relative))
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let assets = project
+                    .paths()
+                    .assets_dir()
+                    .canonicalize()
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                if !prefab_path.starts_with(&assets) {
+                    return Err(ErrorData::invalid_params(
+                        "prefab path is outside the project assets directory",
+                        None,
+                    ));
+                }
+                let prefab = Scene::load(&prefab_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                let scene_path = project
+                    .paths()
+                    .resolve_existing(&project.manifest().main_scene)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let mut scene = Scene::load(scene_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                let offset = Vec3::new(offset_x, 0.0, offset_z);
+                let new_root = instantiate_prefab(&mut scene, &prefab, parent, offset)?;
+                if !dry_run {
+                    scene
+                        .save(
+                            project
+                                .paths()
+                                .resolve_for_write(&project.manifest().main_scene)
+                                .map_err(|error| {
+                                    ErrorData::invalid_params(error.to_string(), None)
+                                })?,
+                        )
+                        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                }
+                json!({
+                    "entityId": new_root.0,
+                    "path": relative,
                     "saved": !dry_run,
                 })
             }
@@ -1057,6 +1136,27 @@ fn scatter_trees(
     Ok(created)
 }
 
+/// Instantiates a prefab scene into `scene`, validating the parent link
+/// before anything is created.
+fn instantiate_prefab(
+    scene: &mut Scene,
+    prefab: &Scene,
+    parent: Option<EntityId>,
+    offset: Vec3,
+) -> Result<EntityId, ErrorData> {
+    if let Some(parent_id) = parent
+        && scene.entity(parent_id).is_err()
+    {
+        return Err(ErrorData::invalid_params(
+            format!("parent entity {parent_id} does not exist"),
+            None,
+        ));
+    }
+    vela_scene::append_prefab(scene, prefab, parent, offset).ok_or_else(|| {
+        ErrorData::invalid_params("prefab scene has no root entity".to_owned(), None)
+    })
+}
+
 fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth: usize) {
     if depth > 8 || output.len() >= MAX_ASSET_FILES {
         return;
@@ -1165,6 +1265,26 @@ mod tests {
         assert_eq!(scene.entities.len(), before + 8);
         let plain = scene.create_entity("Plain");
         assert!(scatter_trees(&mut scene, plain, 4, 7).is_err());
+    }
+
+    #[test]
+    fn instantiating_a_prefab_assigns_fresh_ids_under_the_parent() {
+        // Build a prefab by collecting a terrain from a scratch scene.
+        let mut source = Scene::default();
+        let terrain = add_terrain(&mut source, "Island", 120.0, 15.0, 3, 16, true).unwrap();
+        scatter_rocks(&mut source, terrain, 2, 9).unwrap();
+        let prefab = vela_scene::collect_subtree(&source, terrain).unwrap();
+
+        let mut scene = Scene::default();
+        let host = scene.create_entity("Host");
+        let root =
+            instantiate_prefab(&mut scene, &prefab, Some(host), Vec3::new(4.0, 0.0, -1.0)).unwrap();
+        assert_ne!(root, host);
+        assert_eq!(scene.entity(root).unwrap().parent, Some(host));
+        assert_eq!(scene.entities.len(), 1 + 3, "host + terrain + 2 rocks");
+        assert!(instantiate_prefab(&mut scene, &prefab, Some(EntityId(9999)), Vec3::ZERO).is_err());
+        let empty = Scene::default();
+        assert!(instantiate_prefab(&mut scene, &empty, None, Vec3::ZERO).is_err());
     }
 
     #[test]
