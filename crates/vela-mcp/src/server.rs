@@ -143,6 +143,19 @@ impl ServerHandler for VelaMcpServer {
                 })),
             ),
             Tool::new(
+                "vela_apply_preset",
+                "Apply a named artistic environment preset (sky, fog, ambient, exposure) to a project's main scene. Set dryRun to preview without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "preset": { "type": "string", "minLength": 1 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project", "preset"]
+                })),
+            ),
+            Tool::new(
                 "vela_scatter_rocks",
                 "Scatter deterministic rocks over a terrain entity's generated surface. Set dryRun to validate without saving.",
                 schema(json!({
@@ -315,6 +328,48 @@ impl ServerHandler for VelaMcpServer {
                     )
                     .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
                 json!({ "id": id.0, "name": name })
+            }
+            "vela_apply_preset" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let preset_name = string_argument(arguments, "preset")?;
+                let canonical_name = vela_scene::artistic_presets()
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(preset_name.trim()))
+                    .map(|(name, _)| *name)
+                    .ok_or_else(|| {
+                        ErrorData::invalid_params(
+                            format!("unknown artistic preset: {preset_name}"),
+                            None,
+                        )
+                    })?;
+                let dry_run = arguments
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let scene_path = project
+                    .paths()
+                    .resolve_existing(&project.manifest().main_scene)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                let mut scene = Scene::load(scene_path)
+                    .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                apply_preset(&mut scene, canonical_name)?;
+                if !dry_run {
+                    scene
+                        .save(
+                            project
+                                .paths()
+                                .resolve_for_write(&project.manifest().main_scene)
+                                .map_err(|error| {
+                                    ErrorData::invalid_params(error.to_string(), None)
+                                })?,
+                        )
+                        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+                }
+                json!({
+                    "preset": canonical_name,
+                    "saved": !dry_run,
+                })
             }
             "vela_scatter_rocks" => {
                 let arguments = require_arguments(arguments)?;
@@ -733,6 +788,15 @@ fn scatter_rocks(
     Ok(created)
 }
 
+/// Applies one named artistic preset to a scene's environment.
+fn apply_preset(scene: &mut Scene, name: &str) -> Result<(), ErrorData> {
+    let environment = vela_scene::artistic_preset(name).ok_or_else(|| {
+        ErrorData::invalid_params(format!("unknown artistic preset: {name}"), None)
+    })?;
+    scene.environment = Some(environment);
+    Ok(())
+}
+
 fn collect_assets(root: &Path, directory: &Path, output: &mut Vec<String>, depth: usize) {
     if depth > 8 || output.len() >= MAX_ASSET_FILES {
         return;
@@ -808,6 +872,17 @@ mod tests {
         let plain = scene.create_entity("Plain");
         assert!(scatter_rocks(&mut scene, plain, 4, 42).is_err());
         assert!(scatter_rocks(&mut scene, EntityId(9999), 4, 42).is_err());
+    }
+
+    #[test]
+    fn applying_a_preset_sets_the_scene_environment() {
+        let mut scene = Scene::default();
+        apply_preset(&mut scene, "Emerald Horizons").unwrap();
+        let expected = vela_scene::artistic_preset("Emerald Horizons").unwrap();
+        assert_eq!(scene.environment, Some(expected));
+        assert!(apply_preset(&mut scene, "No Such Place").is_err());
+        // A rejected preset leaves the previous environment untouched.
+        assert_eq!(scene.environment, Some(expected));
     }
 
     #[test]
