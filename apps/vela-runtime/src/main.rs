@@ -1543,7 +1543,14 @@ impl RuntimeSession {
         }
         let (new_center, new_radius) = (cached.center, cached.radius);
         if new_center != old_center || new_radius != old_radius {
-            self.move_in_grid(slot, old_center, old_radius, new_center, new_radius);
+            if self.terrain_entities.contains(&id) {
+                // Wide entities bypass the grid entirely; nothing to move.
+            } else if new_radius > 64.0 {
+                self.remove_from_grid(slot, old_center, old_radius);
+                self.terrain_entities.push(id);
+            } else {
+                self.move_in_grid(slot, old_center, old_radius, new_center, new_radius);
+            }
         }
         false
     }
@@ -1802,7 +1809,12 @@ impl RuntimeSession {
             if slot >= self.instance_cache.len() {
                 self.instance_cache.resize(slot + 1, None);
             }
-            if is_terrain {
+            // Wide meshes (large terrains especially) would otherwise be
+            // inserted into thousands of cells and drawn once per cell —
+            // the Emerald Horizons showcase measured 16M triangles of pure
+            // overdraw that way. Like the editor's wide list, they bypass
+            // the grid and are always tested.
+            if is_terrain || radius > 64.0 {
                 self.terrain_entities.push(entity.id);
             } else {
                 // The index is keyed by the mesh's own bounds, not by the entity's
@@ -2193,6 +2205,9 @@ impl RuntimeSession {
         } else {
             (1, -1, 1, -1)
         };
+        // An entity whose bounds span several cells sits in each of them;
+        // without this guard it would be drawn once per overlapping cell.
+        let mut seen_slots: std::collections::HashSet<usize> = std::collections::HashSet::new();
         for dx in dx_min..=dx_max {
             for dz in dz_min..=dz_max {
                 let index = (center.1 + dz - self.mesh_grid_origin.1) as usize
@@ -2202,6 +2217,9 @@ impl RuntimeSession {
                     continue;
                 };
                 for slot in ids {
+                    if !seen_slots.insert(*slot) {
+                        continue;
+                    }
                     let Some(cached) = self.instance_cache.get(*slot).and_then(|c| c.as_ref())
                     else {
                         continue;

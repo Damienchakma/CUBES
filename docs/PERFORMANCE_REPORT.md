@@ -25,15 +25,23 @@ of the grass fix (8.3× instances) plus MSAA 4×. AO Test was unchanged
 (byte-identical capture, 0.90 ms average) — the vegetation/fog/water
 changes do not regress non-vegetation scenes.
 
-## After 2026-12-15 (not yet re-measured on GPU)
+## After 2026-12-15
 
 - Runtime cull walk: hash-map cell lookups replaced by a dense grid array
-  (commit `85e4596`). The 3.72 ms cull above predates it; re-measurement
-  pending a free GPU.
+  (commit `85e4596`).
+- **Grid overdraw bug found and fixed (same day):** entities whose bounds
+  span many 32 m cells were inserted into every overlapped cell and drawn
+  once per cell. Emerald Horizons' five terrains measured 16.24M triangles
+  and 17 FPS from this alone. Wide entities (radius > 64 m) now bypass the
+  grid like the editor's wide list, and the walk dedups slots.
+- **Emerald Horizons measured (RTX 3060 Ti, 1280×720, MSAA 4×, 30 frames):**
+  0.77 ms average (1299 FPS), GPU scene 0.27 ms, shadow 0.07 ms, 78,820
+  triangles, 95 instances — after the grid fix; before it, 58.55 ms and
+  16,243,620 triangles on identical frames. The editor launched on the
+  project at MSAA 4× with no validation errors in its log.
 - Editor draws at the project sample count since `c2519d1`; no editor
-  frame-time number exists yet.
-- Emerald Horizons: scene loads (100 entities); GPU frame time unmeasured.
-  Its CPU proof render (320×180, debug build) completes in seconds and is
+  frame-time number exists yet (the launch above was a liveness check).
+- Emerald Horizons CPU proof render (320×180) completes in seconds and is
   deterministic, but debug-build timing is not a performance claim.
 
 ## Standing costs to watch
