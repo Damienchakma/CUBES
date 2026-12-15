@@ -182,3 +182,22 @@ docs/reports/. Levels: see EVIDENCE.md.
   1 + stdio 1, vela-cli 6; clippy clean. Lead spot-ran scene intent
   (11) + CLI tests green. Visual verification owed when GPU work is
   permitted again.
+
+## 2026-12-15 (late) — Fira fonts wired into the editor (1.6)
+
+- Static Fira Sans/Mono TTFs (verified no fvar/gvar) embedded via
+  `include_bytes!`; `design::font_definitions()` prepends Fira to
+  Proportional/Monospace with egui built-ins retained as fallback;
+  Bold/Italic/BoldItalic/Mono-Bold registered as named families with
+  `fira_*` helpers. egui 0.37 probe: `RichText::strong()` is
+  colour-only, so real faces come from FontId family selection.
+- Type roles completed (`FONT_BUTTON` 14, `FONT_WORDMARK` 16);
+  TextStyle Button/Monospace/Heading mapped; pilot surfaces migrated
+  (wordmark bold, panel/category headings bold, About OFL credit).
+  Remaining `.strong()` sites (~24) tracked for a weight slice.
+- Probe resolved: `egui::Image::tint` EXISTS on 0.37.0
+  (image.rs:228) — icon slice (1.7) can tint rasterised masks
+  directly; colour-keyed fallback only if a shortfall appears.
+  Recorded in ART_DIRECTION Appendix B.
+- 134 editor tests + clippy clean (CPU only, no GUI launch);
+  lead spot-ran design tests (4) green. Visual check owed.

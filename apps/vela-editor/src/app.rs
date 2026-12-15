@@ -320,6 +320,9 @@ impl EditorApp {
         );
 
         let egui_context = egui::Context::default();
+        // Fira Sans/Mono with egui built-ins as fallback (ART_DIRECTION §3).
+        // Installed once at startup; `design::apply` only restyles per frame.
+        egui_context.set_fonts(crate::design::font_definitions());
         let egui_state = egui_winit::State::new(
             egui_context.clone(),
             egui::ViewportId::ROOT,

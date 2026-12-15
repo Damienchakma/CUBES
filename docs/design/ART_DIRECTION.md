@@ -731,3 +731,13 @@ capture set. "≥4 everywhere" is claimed only with filenames cited.
 - [ ] Sky dither (§6.3); gallery grid + render queue (D6); material
       recipes (§6.4) via auto-splat generation.
 - [ ] Score against §7 with UI_SPEC §12 evidence; gate ≥4 everywhere.
+
+## Appendix B — Probe log (dated implementation probes)
+
+- 2026-12-15 — `egui::Image::tint` on egui 0.37.0: **present**. Registry
+  source `egui-0.37.0/src/widgets/image.rs:228`:
+  `pub fn tint(mut self, tint: impl Into<Color32>) -> Self` ("Multiply
+  image color with this. Default is WHITE (no tint)."). Resolves
+  Appendix A item 1 for icon path B (§4.3): draw tinted with
+  `Image::tint(color)`; the colour-keyed mask cache fallback is not
+  required unless a later slice finds a tinting shortfall.

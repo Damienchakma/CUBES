@@ -5,9 +5,10 @@
 //! without introducing a new UI framework.
 
 use egui::{
-    Button, Color32, Context, CornerRadius, FontId, Frame, Painter, Pos2, Rect, RichText, Sense,
-    Shape, Stroke, TextStyle, Theme, Ui, vec2,
+    Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame,
+    Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, TextStyle, Theme, Ui, vec2,
 };
+use std::sync::Arc;
 
 pub const SPACING_XS: f32 = 4.0;
 pub const SPACING_SM: f32 = 8.0;
@@ -42,16 +43,150 @@ const EDGE_LIGHT_ALPHA_DARK: u8 = 90;
 const EDGE_LIGHT_ALPHA_LIGHT: u8 = 170;
 
 /// Type sizes outside the TextStyle roles, named once instead of literals
-/// (tokens.json type scale: caption 11 / small 12 / body 14 / section 13 /
-/// panel title 15 / dialog title 19 / wordmark 16).
+/// (tokens.json type scale: caption 11 / small 12 / body 14 / button 14 /
+/// section 13 / panel title 15 / dialog title 19 / wordmark 16). Sizes are
+/// points: UI scale is applied by `pixels_per_point` (app.rs), never here.
 pub const FONT_CAPTION: f32 = 11.0;
 pub const FONT_SMALL: f32 = 12.0;
 pub const FONT_BODY: f32 = 14.0;
+pub const FONT_BUTTON: f32 = 14.0;
 pub const FONT_PANEL_TITLE: f32 = 15.0;
 pub const FONT_SECTION: f32 = 13.0;
+/// Documented exception to the Button role (tokens.json §1.4): compact
+/// toolbar buttons use Small instead of the 14pt Button role.
 pub const FONT_BUTTON_SMALL: f32 = 12.0;
 pub const FONT_DIALOG_TITLE: f32 = 19.0;
 pub const FONT_APP_TITLE: f32 = 16.0;
+/// The CUBES wordmark role (tokens.json `wordmark`); same size as the
+/// historic app-title constant kept for existing call sites.
+pub const FONT_WORDMARK: f32 = FONT_APP_TITLE;
+
+/// Static Fira faces embedded from `assets/fonts/` (ART_DIRECTION §3).
+/// The SIL Open Font License 1.1 texts ship beside the TTFs in that
+/// directory and the About window credits both families.
+const FIRA_SANS_REGULAR: &[u8] = include_bytes!("../assets/fonts/FiraSans-Regular.ttf");
+const FIRA_SANS_BOLD: &[u8] = include_bytes!("../assets/fonts/FiraSans-Bold.ttf");
+const FIRA_SANS_ITALIC: &[u8] = include_bytes!("../assets/fonts/FiraSans-Italic.ttf");
+const FIRA_SANS_BOLD_ITALIC: &[u8] = include_bytes!("../assets/fonts/FiraSans-BoldItalic.ttf");
+const FIRA_MONO_REGULAR: &[u8] = include_bytes!("../assets/fonts/FiraMono-Regular.ttf");
+const FIRA_MONO_BOLD: &[u8] = include_bytes!("../assets/fonts/FiraMono-Bold.ttf");
+
+/// Named egui families for the non-Regular Fira faces. egui selects a
+/// face only by family: `RichText::strong()` changes text colour only
+/// and `italics()` shears glyphs, so neither picks Bold/Italic faces.
+pub const FIRA_BOLD_FAMILY: &str = "FiraSans-Bold";
+pub const FIRA_ITALIC_FAMILY: &str = "FiraSans-Italic";
+pub const FIRA_BOLD_ITALIC_FAMILY: &str = "FiraSans-BoldItalic";
+pub const FIRA_MONO_BOLD_FAMILY: &str = "FiraMono-Bold";
+
+/// The editor font set (ART_DIRECTION §3): Fira Sans leads the
+/// proportional family and Fira Mono the monospace family, with egui's
+/// built-in fonts kept appended as fallback so glyphs Fira lacks
+/// (emoji, symbols, CJK) still degrade gracefully. Bold/Italic faces
+/// are registered as named families selected via the `fira_*` helpers.
+pub fn font_definitions() -> FontDefinitions {
+    fn insert(fonts: &mut FontDefinitions, name: &str, bytes: &'static [u8]) {
+        fonts
+            .font_data
+            .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+    }
+    fn named_family(primary: &str, regular: &str, fallback: &[String]) -> Vec<String> {
+        let mut chain = vec![primary.to_owned(), regular.to_owned()];
+        chain.extend(fallback.iter().cloned());
+        chain
+    }
+
+    let mut fonts = FontDefinitions::default();
+    let proportional_fallback = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let monospace_fallback = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+
+    insert(&mut fonts, "FiraSans-Regular", FIRA_SANS_REGULAR);
+    insert(&mut fonts, FIRA_BOLD_FAMILY, FIRA_SANS_BOLD);
+    insert(&mut fonts, FIRA_ITALIC_FAMILY, FIRA_SANS_ITALIC);
+    insert(&mut fonts, FIRA_BOLD_ITALIC_FAMILY, FIRA_SANS_BOLD_ITALIC);
+    insert(&mut fonts, "FiraMono-Regular", FIRA_MONO_REGULAR);
+    insert(&mut fonts, FIRA_MONO_BOLD_FAMILY, FIRA_MONO_BOLD);
+
+    let mut proportional = vec!["FiraSans-Regular".to_owned()];
+    proportional.extend(proportional_fallback.iter().cloned());
+    fonts
+        .families
+        .insert(FontFamily::Proportional, proportional);
+
+    let mut monospace = vec!["FiraMono-Regular".to_owned()];
+    monospace.extend(monospace_fallback.iter().cloned());
+    fonts.families.insert(FontFamily::Monospace, monospace);
+
+    fonts.families.insert(
+        FontFamily::Name(FIRA_BOLD_FAMILY.into()),
+        named_family(FIRA_BOLD_FAMILY, "FiraSans-Regular", &proportional_fallback),
+    );
+    fonts.families.insert(
+        FontFamily::Name(FIRA_ITALIC_FAMILY.into()),
+        named_family(
+            FIRA_ITALIC_FAMILY,
+            "FiraSans-Regular",
+            &proportional_fallback,
+        ),
+    );
+    fonts.families.insert(
+        FontFamily::Name(FIRA_BOLD_ITALIC_FAMILY.into()),
+        named_family(
+            FIRA_BOLD_ITALIC_FAMILY,
+            "FiraSans-Regular",
+            &proportional_fallback,
+        ),
+    );
+    fonts.families.insert(
+        FontFamily::Name(FIRA_MONO_BOLD_FAMILY.into()),
+        named_family(
+            FIRA_MONO_BOLD_FAMILY,
+            "FiraMono-Regular",
+            &monospace_fallback,
+        ),
+    );
+    fonts
+}
+
+/// Bold Fira Sans at `size` points (headings, the wordmark).
+pub fn fira_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FIRA_BOLD_FAMILY.into()))
+}
+
+/// Italic Fira Sans at `size` points. Registered for later slices
+/// (e.g. hidden-entity rows); no call site selects it yet.
+#[allow(dead_code)]
+pub fn fira_italic(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FIRA_ITALIC_FAMILY.into()))
+}
+
+/// Bold-italic Fira Sans at `size` points. Registered for later
+/// slices; no call site selects it yet.
+#[allow(dead_code)]
+pub fn fira_bold_italic(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FIRA_BOLD_ITALIC_FAMILY.into()))
+}
+
+/// Fira Mono (Regular) at `size` points, via the Monospace family
+/// whose first entry is FiraMono-Regular.
+pub fn fira_monospace(size: f32) -> FontId {
+    FontId::monospace(size)
+}
+
+/// Bold Fira Mono at `size` points. Registered for later slices
+/// (e.g. emphasized numeric readouts); no call site selects it yet.
+#[allow(dead_code)]
+pub fn fira_monospace_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FIRA_MONO_BOLD_FAMILY.into()))
+}
 
 /// Settings pilot geometry (UI_SPEC §4, tokens.json spacing): the one
 /// window every other floating window copies.
@@ -249,10 +384,15 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
         .insert(TextStyle::Body, FontId::proportional(FONT_BODY));
     style
         .text_styles
-        .insert(TextStyle::Button, FontId::proportional(FONT_BODY));
+        .insert(TextStyle::Button, FontId::proportional(FONT_BUTTON));
     style
         .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(FONT_DIALOG_TITLE));
+        .insert(TextStyle::Monospace, fira_monospace(FONT_BODY));
+    // Dialog titles are SemiBold per the type scale; Bold is the closest
+    // shipped static face (no SemiBold TTF is bundled).
+    style
+        .text_styles
+        .insert(TextStyle::Heading, fira_bold(FONT_DIALOG_TITLE));
 
     context.set_style_of(theme, style);
     context.set_theme(theme);
@@ -280,7 +420,11 @@ pub fn menu_frame(dark: bool) -> Frame {
 
 pub fn panel_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong().size(FONT_PANEL_TITLE));
+        ui.label(
+            RichText::new(title)
+                .strong()
+                .font(fira_bold(FONT_PANEL_TITLE)),
+        );
         if let Some(subtitle) = subtitle {
             ui.label(RichText::new(subtitle).weak().small());
         }
@@ -305,7 +449,7 @@ pub fn section(ui: &mut Ui, id: &str, title: &str, content: impl FnOnce(&mut Ui)
 /// title with a thin line that reaches the edge of the panel.
 pub fn category_header(ui: &mut Ui, title: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong().size(FONT_SECTION));
+        ui.label(RichText::new(title).strong().font(fira_bold(FONT_SECTION)));
         let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().add(Shape::line_segment(
@@ -444,7 +588,7 @@ pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 pub fn empty_state(ui: &mut Ui, title: &str, help: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space(SPACING_LG);
-        ui.label(RichText::new(title).strong().size(14.0));
+        ui.label(RichText::new(title).strong().font(fira_bold(FONT_BODY)));
         ui.label(RichText::new(help).weak().small());
         ui.add_space(SPACING_LG);
     });
@@ -761,6 +905,70 @@ mod tests {
         assert_ne!(ACCENT, WARNING);
         assert_ne!(WARNING, ERROR);
         assert_ne!(ERROR, SUCCESS);
+    }
+
+    #[test]
+    fn type_role_sizes_match_tokens_json() {
+        assert_eq!(FONT_CAPTION, 11.0);
+        assert_eq!(FONT_SMALL, 12.0);
+        assert_eq!(FONT_BODY, 14.0);
+        assert_eq!(FONT_BUTTON, 14.0);
+        assert_eq!(FONT_SECTION, 13.0);
+        assert_eq!(FONT_PANEL_TITLE, 15.0);
+        assert_eq!(FONT_DIALOG_TITLE, 19.0);
+        assert_eq!(FONT_WORDMARK, 16.0);
+        assert_eq!(FONT_APP_TITLE, 16.0);
+    }
+
+    #[test]
+    fn font_definitions_register_fira_faces_with_builtin_fallback() {
+        let definitions = font_definitions();
+        for name in [
+            "FiraSans-Regular",
+            FIRA_BOLD_FAMILY,
+            FIRA_ITALIC_FAMILY,
+            FIRA_BOLD_ITALIC_FAMILY,
+            "FiraMono-Regular",
+            FIRA_MONO_BOLD_FAMILY,
+        ] {
+            let data = definitions
+                .font_data
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} missing from font_data"));
+            assert!(!data.bytes().is_empty(), "{name} has no bytes");
+        }
+
+        let proportional = &definitions.families[&FontFamily::Proportional];
+        assert_eq!(
+            proportional.first().map(String::as_str),
+            Some("FiraSans-Regular")
+        );
+        // egui built-ins stay appended as fallback (default_fonts feature).
+        assert!(proportional.iter().any(|name| name == "Ubuntu-Light"));
+
+        let monospace = &definitions.families[&FontFamily::Monospace];
+        assert_eq!(
+            monospace.first().map(String::as_str),
+            Some("FiraMono-Regular")
+        );
+        assert!(monospace.len() > 1);
+
+        for (family, primary) in [
+            (FIRA_BOLD_FAMILY, FIRA_BOLD_FAMILY),
+            (FIRA_ITALIC_FAMILY, FIRA_ITALIC_FAMILY),
+            (FIRA_BOLD_ITALIC_FAMILY, FIRA_BOLD_ITALIC_FAMILY),
+            (FIRA_MONO_BOLD_FAMILY, FIRA_MONO_BOLD_FAMILY),
+        ] {
+            let chain = &definitions.families[&FontFamily::Name(family.into())];
+            assert_eq!(chain.first().map(String::as_str), Some(primary));
+            assert!(chain.len() > 1, "{family} chain has no fallback");
+        }
+
+        assert_eq!(
+            fira_bold(FONT_PANEL_TITLE),
+            FontId::new(FONT_PANEL_TITLE, FontFamily::Name(FIRA_BOLD_FAMILY.into()))
+        );
+        assert_eq!(fira_monospace(FONT_BODY), FontId::monospace(FONT_BODY));
     }
 
     #[test]

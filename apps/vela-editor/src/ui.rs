@@ -78,7 +78,7 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 ui.label(
                     RichText::new("CUBES")
                         .strong()
-                        .size(design::FONT_APP_TITLE)
+                        .font(design::fira_bold(design::FONT_WORDMARK))
                         .color(ACCENT),
                 );
                 ui.label(RichText::new("Creative Studio").weak().small());
@@ -4810,7 +4810,7 @@ fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
                         design::empty_state(ui, "No actions", "Reset defaults to restore actions.");
                         return;
                     };
-                    ui.label(RichText::new(&action.name).strong().size(14.0));
+                    ui.label(RichText::new(&action.name).strong().size(design::FONT_BODY));
                     ui.label(RichText::new(format!("{:?}", action.kind)).weak().small());
                     design::separator(ui);
                     design::labelled_field(ui, "Deadzone", |ui| {
@@ -5573,6 +5573,7 @@ fn about_window(context: &Context, state: &mut EditorState) {
             ui.label("A lightweight, AI-native 3D creation platform.");
             ui.label("Version 0.1.0-dev");
             ui.label("Existing Vela projects and MCP integrations remain supported.");
+            ui.label("Typefaces: Fira Sans and Fira Mono (SIL Open Font License 1.1).");
             if ui.button("Close").clicked() {
                 state.show_about = false;
             }
