@@ -2330,6 +2330,50 @@
     },
     "36": {
       "id": 36,
+      "name": "House 01 Window Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.807338,
+              1.818197,
+              56.482765
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.58,
+              0.22
+            ],
+            "intensity": 8.0,
+            "range": 10.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "37": {
+      "id": 37,
       "name": "House 02",
       "parent": null,
       "visible": true,
@@ -2397,8 +2441,8 @@
         }
       }
     },
-    "37": {
-      "id": 37,
+    "38": {
+      "id": 38,
       "name": "House 02 Roof Prism",
       "parent": null,
       "visible": true,
@@ -2466,8 +2510,8 @@
         }
       }
     },
-    "38": {
-      "id": 38,
+    "39": {
+      "id": 39,
       "name": "House 02 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -2535,8 +2579,8 @@
         }
       }
     },
-    "39": {
-      "id": 39,
+    "40": {
+      "id": 40,
       "name": "House 02 Window 1",
       "parent": null,
       "visible": true,
@@ -2600,8 +2644,8 @@
         }
       }
     },
-    "40": {
-      "id": 40,
+    "41": {
+      "id": 41,
       "name": "House 02 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -2669,8 +2713,8 @@
         }
       }
     },
-    "41": {
-      "id": 41,
+    "42": {
+      "id": 42,
       "name": "House 02 Window 2",
       "parent": null,
       "visible": true,
@@ -2734,8 +2778,8 @@
         }
       }
     },
-    "42": {
-      "id": 42,
+    "43": {
+      "id": 43,
       "name": "House 02 Window Frame 3",
       "parent": null,
       "visible": true,
@@ -2803,8 +2847,8 @@
         }
       }
     },
-    "43": {
-      "id": 43,
+    "44": {
+      "id": 44,
       "name": "House 02 Window 3",
       "parent": null,
       "visible": true,
@@ -2868,8 +2912,8 @@
         }
       }
     },
-    "44": {
-      "id": 44,
+    "45": {
+      "id": 45,
       "name": "House 03",
       "parent": null,
       "visible": true,
@@ -2937,8 +2981,8 @@
         }
       }
     },
-    "45": {
-      "id": 45,
+    "46": {
+      "id": 46,
       "name": "House 03 Roof Front",
       "parent": null,
       "visible": true,
@@ -3006,8 +3050,8 @@
         }
       }
     },
-    "46": {
-      "id": 46,
+    "47": {
+      "id": 47,
       "name": "House 03 Roof Back",
       "parent": null,
       "visible": true,
@@ -3075,8 +3119,8 @@
         }
       }
     },
-    "47": {
-      "id": 47,
+    "48": {
+      "id": 48,
       "name": "House 03 Roof Ridge",
       "parent": null,
       "visible": true,
@@ -3144,8 +3188,8 @@
         }
       }
     },
-    "48": {
-      "id": 48,
+    "49": {
+      "id": 49,
       "name": "House 03 Chimney",
       "parent": null,
       "visible": true,
@@ -3213,8 +3257,8 @@
         }
       }
     },
-    "49": {
-      "id": 49,
+    "50": {
+      "id": 50,
       "name": "House 03 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -3282,8 +3326,8 @@
         }
       }
     },
-    "50": {
-      "id": 50,
+    "51": {
+      "id": 51,
       "name": "House 03 Window 1",
       "parent": null,
       "visible": true,
@@ -3347,8 +3391,8 @@
         }
       }
     },
-    "51": {
-      "id": 51,
+    "52": {
+      "id": 52,
       "name": "House 04",
       "parent": null,
       "visible": true,
@@ -3416,8 +3460,8 @@
         }
       }
     },
-    "52": {
-      "id": 52,
+    "53": {
+      "id": 53,
       "name": "House 04 Roof Prism",
       "parent": null,
       "visible": true,
@@ -3485,8 +3529,8 @@
         }
       }
     },
-    "53": {
-      "id": 53,
+    "54": {
+      "id": 54,
       "name": "House 04 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -3554,8 +3598,8 @@
         }
       }
     },
-    "54": {
-      "id": 54,
+    "55": {
+      "id": 55,
       "name": "House 04 Window 1",
       "parent": null,
       "visible": true,
@@ -3619,8 +3663,8 @@
         }
       }
     },
-    "55": {
-      "id": 55,
+    "56": {
+      "id": 56,
       "name": "House 04 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -3688,8 +3732,8 @@
         }
       }
     },
-    "56": {
-      "id": 56,
+    "57": {
+      "id": 57,
       "name": "House 04 Window 2",
       "parent": null,
       "visible": true,
@@ -3753,8 +3797,8 @@
         }
       }
     },
-    "57": {
-      "id": 57,
+    "58": {
+      "id": 58,
       "name": "House 05",
       "parent": null,
       "visible": true,
@@ -3822,8 +3866,8 @@
         }
       }
     },
-    "58": {
-      "id": 58,
+    "59": {
+      "id": 59,
       "name": "House 05 Roof Front",
       "parent": null,
       "visible": true,
@@ -3891,8 +3935,8 @@
         }
       }
     },
-    "59": {
-      "id": 59,
+    "60": {
+      "id": 60,
       "name": "House 05 Roof Back",
       "parent": null,
       "visible": true,
@@ -3960,8 +4004,8 @@
         }
       }
     },
-    "60": {
-      "id": 60,
+    "61": {
+      "id": 61,
       "name": "House 05 Roof Ridge",
       "parent": null,
       "visible": true,
@@ -4029,8 +4073,8 @@
         }
       }
     },
-    "61": {
-      "id": 61,
+    "62": {
+      "id": 62,
       "name": "House 05 Chimney",
       "parent": null,
       "visible": true,
@@ -4098,8 +4142,8 @@
         }
       }
     },
-    "62": {
-      "id": 62,
+    "63": {
+      "id": 63,
       "name": "House 05 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -4167,8 +4211,8 @@
         }
       }
     },
-    "63": {
-      "id": 63,
+    "64": {
+      "id": 64,
       "name": "House 05 Window 1",
       "parent": null,
       "visible": true,
@@ -4232,8 +4276,8 @@
         }
       }
     },
-    "64": {
-      "id": 64,
+    "65": {
+      "id": 65,
       "name": "House 05 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -4301,8 +4345,8 @@
         }
       }
     },
-    "65": {
-      "id": 65,
+    "66": {
+      "id": 66,
       "name": "House 05 Window 2",
       "parent": null,
       "visible": true,
@@ -4366,8 +4410,8 @@
         }
       }
     },
-    "66": {
-      "id": 66,
+    "67": {
+      "id": 67,
       "name": "House 05 Window Frame 3",
       "parent": null,
       "visible": true,
@@ -4435,8 +4479,8 @@
         }
       }
     },
-    "67": {
-      "id": 67,
+    "68": {
+      "id": 68,
       "name": "House 05 Window 3",
       "parent": null,
       "visible": true,
@@ -4500,8 +4544,52 @@
         }
       }
     },
-    "68": {
-      "id": 68,
+    "69": {
+      "id": 69,
+      "name": "House 05 Window Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              9.719027,
+              1.324197,
+              4.495362
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.58,
+              0.22
+            ],
+            "intensity": 8.0,
+            "range": 10.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "70": {
+      "id": 70,
       "name": "House 06",
       "parent": null,
       "visible": true,
@@ -4569,8 +4657,8 @@
         }
       }
     },
-    "69": {
-      "id": 69,
+    "71": {
+      "id": 71,
       "name": "House 06 Roof Prism",
       "parent": null,
       "visible": true,
@@ -4638,8 +4726,8 @@
         }
       }
     },
-    "70": {
-      "id": 70,
+    "72": {
+      "id": 72,
       "name": "House 06 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -4707,8 +4795,8 @@
         }
       }
     },
-    "71": {
-      "id": 71,
+    "73": {
+      "id": 73,
       "name": "House 06 Window 1",
       "parent": null,
       "visible": true,
@@ -4772,8 +4860,8 @@
         }
       }
     },
-    "72": {
-      "id": 72,
+    "74": {
+      "id": 74,
       "name": "House 06 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -4841,8 +4929,8 @@
         }
       }
     },
-    "73": {
-      "id": 73,
+    "75": {
+      "id": 75,
       "name": "House 06 Window 2",
       "parent": null,
       "visible": true,
@@ -4906,8 +4994,8 @@
         }
       }
     },
-    "74": {
-      "id": 74,
+    "76": {
+      "id": 76,
       "name": "House 07",
       "parent": null,
       "visible": true,
@@ -4975,8 +5063,8 @@
         }
       }
     },
-    "75": {
-      "id": 75,
+    "77": {
+      "id": 77,
       "name": "House 07 Roof Front",
       "parent": null,
       "visible": true,
@@ -5044,8 +5132,8 @@
         }
       }
     },
-    "76": {
-      "id": 76,
+    "78": {
+      "id": 78,
       "name": "House 07 Roof Back",
       "parent": null,
       "visible": true,
@@ -5113,8 +5201,8 @@
         }
       }
     },
-    "77": {
-      "id": 77,
+    "79": {
+      "id": 79,
       "name": "House 07 Roof Ridge",
       "parent": null,
       "visible": true,
@@ -5182,8 +5270,8 @@
         }
       }
     },
-    "78": {
-      "id": 78,
+    "80": {
+      "id": 80,
       "name": "House 07 Chimney",
       "parent": null,
       "visible": true,
@@ -5251,8 +5339,8 @@
         }
       }
     },
-    "79": {
-      "id": 79,
+    "81": {
+      "id": 81,
       "name": "House 07 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -5320,8 +5408,8 @@
         }
       }
     },
-    "80": {
-      "id": 80,
+    "82": {
+      "id": 82,
       "name": "House 07 Window 1",
       "parent": null,
       "visible": true,
@@ -5385,8 +5473,8 @@
         }
       }
     },
-    "81": {
-      "id": 81,
+    "83": {
+      "id": 83,
       "name": "House 08",
       "parent": null,
       "visible": true,
@@ -5454,8 +5542,8 @@
         }
       }
     },
-    "82": {
-      "id": 82,
+    "84": {
+      "id": 84,
       "name": "House 08 Roof Prism",
       "parent": null,
       "visible": true,
@@ -5523,8 +5611,8 @@
         }
       }
     },
-    "83": {
-      "id": 83,
+    "85": {
+      "id": 85,
       "name": "House 08 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -5592,8 +5680,8 @@
         }
       }
     },
-    "84": {
-      "id": 84,
+    "86": {
+      "id": 86,
       "name": "House 08 Window 1",
       "parent": null,
       "visible": true,
@@ -5657,8 +5745,8 @@
         }
       }
     },
-    "85": {
-      "id": 85,
+    "87": {
+      "id": 87,
       "name": "House 08 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -5726,8 +5814,8 @@
         }
       }
     },
-    "86": {
-      "id": 86,
+    "88": {
+      "id": 88,
       "name": "House 08 Window 2",
       "parent": null,
       "visible": true,
@@ -5791,8 +5879,8 @@
         }
       }
     },
-    "87": {
-      "id": 87,
+    "89": {
+      "id": 89,
       "name": "House 08 Window Frame 3",
       "parent": null,
       "visible": true,
@@ -5860,8 +5948,8 @@
         }
       }
     },
-    "88": {
-      "id": 88,
+    "90": {
+      "id": 90,
       "name": "House 08 Window 3",
       "parent": null,
       "visible": true,
@@ -5925,8 +6013,8 @@
         }
       }
     },
-    "89": {
-      "id": 89,
+    "91": {
+      "id": 91,
       "name": "House 09",
       "parent": null,
       "visible": true,
@@ -5994,8 +6082,8 @@
         }
       }
     },
-    "90": {
-      "id": 90,
+    "92": {
+      "id": 92,
       "name": "House 09 Roof Front",
       "parent": null,
       "visible": true,
@@ -6063,8 +6151,8 @@
         }
       }
     },
-    "91": {
-      "id": 91,
+    "93": {
+      "id": 93,
       "name": "House 09 Roof Back",
       "parent": null,
       "visible": true,
@@ -6132,8 +6220,8 @@
         }
       }
     },
-    "92": {
-      "id": 92,
+    "94": {
+      "id": 94,
       "name": "House 09 Roof Ridge",
       "parent": null,
       "visible": true,
@@ -6201,8 +6289,8 @@
         }
       }
     },
-    "93": {
-      "id": 93,
+    "95": {
+      "id": 95,
       "name": "House 09 Chimney",
       "parent": null,
       "visible": true,
@@ -6270,8 +6358,8 @@
         }
       }
     },
-    "94": {
-      "id": 94,
+    "96": {
+      "id": 96,
       "name": "House 09 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -6339,8 +6427,8 @@
         }
       }
     },
-    "95": {
-      "id": 95,
+    "97": {
+      "id": 97,
       "name": "House 09 Window 1",
       "parent": null,
       "visible": true,
@@ -6404,8 +6492,8 @@
         }
       }
     },
-    "96": {
-      "id": 96,
+    "98": {
+      "id": 98,
       "name": "House 09 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -6473,8 +6561,8 @@
         }
       }
     },
-    "97": {
-      "id": 97,
+    "99": {
+      "id": 99,
       "name": "House 09 Window 2",
       "parent": null,
       "visible": true,
@@ -6538,8 +6626,52 @@
         }
       }
     },
-    "98": {
-      "id": 98,
+    "100": {
+      "id": 100,
+      "name": "House 09 Window Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -6.163627,
+              2.053326,
+              -41.031449
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.58,
+              0.22
+            ],
+            "intensity": 8.0,
+            "range": 10.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "101": {
+      "id": 101,
       "name": "House 10",
       "parent": null,
       "visible": true,
@@ -6607,8 +6739,8 @@
         }
       }
     },
-    "99": {
-      "id": 99,
+    "102": {
+      "id": 102,
       "name": "House 10 Roof Prism",
       "parent": null,
       "visible": true,
@@ -6676,8 +6808,8 @@
         }
       }
     },
-    "100": {
-      "id": 100,
+    "103": {
+      "id": 103,
       "name": "House 10 Window Frame 1",
       "parent": null,
       "visible": true,
@@ -6745,8 +6877,8 @@
         }
       }
     },
-    "101": {
-      "id": 101,
+    "104": {
+      "id": 104,
       "name": "House 10 Window 1",
       "parent": null,
       "visible": true,
@@ -6810,8 +6942,8 @@
         }
       }
     },
-    "102": {
-      "id": 102,
+    "105": {
+      "id": 105,
       "name": "House 10 Window Frame 2",
       "parent": null,
       "visible": true,
@@ -6879,8 +7011,8 @@
         }
       }
     },
-    "103": {
-      "id": 103,
+    "106": {
+      "id": 106,
       "name": "House 10 Window 2",
       "parent": null,
       "visible": true,
@@ -6944,8 +7076,8 @@
         }
       }
     },
-    "104": {
-      "id": 104,
+    "107": {
+      "id": 107,
       "name": "House 10 Window Frame 3",
       "parent": null,
       "visible": true,
@@ -7013,8 +7145,8 @@
         }
       }
     },
-    "105": {
-      "id": 105,
+    "108": {
+      "id": 108,
       "name": "House 10 Window 3",
       "parent": null,
       "visible": true,
@@ -7078,8 +7210,8 @@
         }
       }
     },
-    "106": {
-      "id": 106,
+    "109": {
+      "id": 109,
       "name": "Lantern 1 Post",
       "parent": null,
       "visible": true,
@@ -7147,8 +7279,8 @@
         }
       }
     },
-    "107": {
-      "id": 107,
+    "110": {
+      "id": 110,
       "name": "Lantern 1 Orb",
       "parent": null,
       "visible": true,
@@ -7212,8 +7344,52 @@
         }
       }
     },
-    "108": {
-      "id": 108,
+    "111": {
+      "id": 111,
+      "name": "Lantern 1 Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              5.760522,
+              2.617125,
+              48.378495
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.62,
+              0.24
+            ],
+            "intensity": 14.0,
+            "range": 12.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "112": {
+      "id": 112,
       "name": "Lantern 1 Cap",
       "parent": null,
       "visible": true,
@@ -7281,8 +7457,8 @@
         }
       }
     },
-    "109": {
-      "id": 109,
+    "113": {
+      "id": 113,
       "name": "Lantern 2 Post",
       "parent": null,
       "visible": true,
@@ -7350,8 +7526,8 @@
         }
       }
     },
-    "110": {
-      "id": 110,
+    "114": {
+      "id": 114,
       "name": "Lantern 2 Orb",
       "parent": null,
       "visible": true,
@@ -7415,8 +7591,52 @@
         }
       }
     },
-    "111": {
-      "id": 111,
+    "115": {
+      "id": 115,
+      "name": "Lantern 2 Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -4.860796,
+              2.617439,
+              27.825171
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.62,
+              0.24
+            ],
+            "intensity": 14.0,
+            "range": 12.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "116": {
+      "id": 116,
       "name": "Lantern 2 Cap",
       "parent": null,
       "visible": true,
@@ -7484,8 +7704,8 @@
         }
       }
     },
-    "112": {
-      "id": 112,
+    "117": {
+      "id": 117,
       "name": "Lantern 3 Post",
       "parent": null,
       "visible": true,
@@ -7553,8 +7773,8 @@
         }
       }
     },
-    "113": {
-      "id": 113,
+    "118": {
+      "id": 118,
       "name": "Lantern 3 Orb",
       "parent": null,
       "visible": true,
@@ -7618,8 +7838,52 @@
         }
       }
     },
-    "114": {
-      "id": 114,
+    "119": {
+      "id": 119,
+      "name": "Lantern 3 Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              3.054266,
+              2.617729,
+              6.226819
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.62,
+              0.24
+            ],
+            "intensity": 14.0,
+            "range": 12.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "120": {
+      "id": 120,
       "name": "Lantern 3 Cap",
       "parent": null,
       "visible": true,
@@ -7687,8 +7951,8 @@
         }
       }
     },
-    "115": {
-      "id": 115,
+    "121": {
+      "id": 121,
       "name": "Lantern 4 Post",
       "parent": null,
       "visible": true,
@@ -7756,8 +8020,8 @@
         }
       }
     },
-    "116": {
-      "id": 116,
+    "122": {
+      "id": 122,
       "name": "Lantern 4 Orb",
       "parent": null,
       "visible": true,
@@ -7821,8 +8085,52 @@
         }
       }
     },
-    "117": {
-      "id": 117,
+    "123": {
+      "id": 123,
+      "name": "Lantern 4 Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.659898,
+              2.607926,
+              -16.932437
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.62,
+              0.24
+            ],
+            "intensity": 14.0,
+            "range": 12.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "124": {
+      "id": 124,
       "name": "Lantern 4 Cap",
       "parent": null,
       "visible": true,
@@ -7890,8 +8198,8 @@
         }
       }
     },
-    "118": {
-      "id": 118,
+    "125": {
+      "id": 125,
       "name": "Lantern 5 Post",
       "parent": null,
       "visible": true,
@@ -7959,8 +8267,8 @@
         }
       }
     },
-    "119": {
-      "id": 119,
+    "126": {
+      "id": 126,
       "name": "Lantern 5 Orb",
       "parent": null,
       "visible": true,
@@ -8024,8 +8332,52 @@
         }
       }
     },
-    "120": {
-      "id": 120,
+    "127": {
+      "id": 127,
+      "name": "Lantern 5 Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -4.681938,
+              2.606862,
+              -37.337142
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.62,
+              0.24
+            ],
+            "intensity": 14.0,
+            "range": 12.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "128": {
+      "id": 128,
       "name": "Lantern 5 Cap",
       "parent": null,
       "visible": true,
@@ -8093,8 +8445,8 @@
         }
       }
     },
-    "121": {
-      "id": 121,
+    "129": {
+      "id": 129,
       "name": "Lantern 6 Post",
       "parent": null,
       "visible": true,
@@ -8162,8 +8514,8 @@
         }
       }
     },
-    "122": {
-      "id": 122,
+    "130": {
+      "id": 130,
       "name": "Lantern 6 Orb",
       "parent": null,
       "visible": true,
@@ -8227,8 +8579,52 @@
         }
       }
     },
-    "123": {
-      "id": 123,
+    "131": {
+      "id": 131,
+      "name": "Lantern 6 Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.585707,
+              2.616865,
+              -53.992685
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "point",
+            "color": [
+              1.0,
+              0.62,
+              0.24
+            ],
+            "intensity": 14.0,
+            "range": 12.0,
+            "castShadow": false
+          }
+        }
+      }
+    },
+    "132": {
+      "id": 132,
       "name": "Lantern 6 Cap",
       "parent": null,
       "visible": true,
@@ -8296,8 +8692,8 @@
         }
       }
     },
-    "124": {
-      "id": 124,
+    "133": {
+      "id": 133,
       "name": "Presence Head West",
       "parent": null,
       "visible": true,
@@ -8361,8 +8757,8 @@
         }
       }
     },
-    "125": {
-      "id": 125,
+    "134": {
+      "id": 134,
       "name": "Presence Head West Eye West",
       "parent": null,
       "visible": true,
@@ -8426,8 +8822,8 @@
         }
       }
     },
-    "126": {
-      "id": 126,
+    "135": {
+      "id": 135,
       "name": "Presence Head West Eye East",
       "parent": null,
       "visible": true,
@@ -8491,8 +8887,8 @@
         }
       }
     },
-    "127": {
-      "id": 127,
+    "136": {
+      "id": 136,
       "name": "Presence Head West Halo",
       "parent": null,
       "visible": true,
@@ -8556,8 +8952,8 @@
         }
       }
     },
-    "128": {
-      "id": 128,
+    "137": {
+      "id": 137,
       "name": "Presence Head East",
       "parent": null,
       "visible": true,
@@ -8621,8 +9017,8 @@
         }
       }
     },
-    "129": {
-      "id": 129,
+    "138": {
+      "id": 138,
       "name": "Presence Head East Eye West",
       "parent": null,
       "visible": true,
@@ -8686,8 +9082,8 @@
         }
       }
     },
-    "130": {
-      "id": 130,
+    "139": {
+      "id": 139,
       "name": "Presence Head East Eye East",
       "parent": null,
       "visible": true,
@@ -8751,8 +9147,8 @@
         }
       }
     },
-    "131": {
-      "id": 131,
+    "140": {
+      "id": 140,
       "name": "Presence Head East Halo",
       "parent": null,
       "visible": true,
@@ -8816,8 +9212,8 @@
         }
       }
     },
-    "132": {
-      "id": 132,
+    "141": {
+      "id": 141,
       "name": "Tower Violet Motes",
       "parent": null,
       "visible": true,
@@ -8870,8 +9266,8 @@
         }
       }
     },
-    "133": {
-      "id": 133,
+    "142": {
+      "id": 142,
       "name": "Street Amber Dust",
       "parent": null,
       "visible": true,
@@ -8917,8 +9313,8 @@
         }
       }
     },
-    "134": {
-      "id": 134,
+    "143": {
+      "id": 143,
       "name": "Entrance Stone West",
       "parent": null,
       "visible": true,
@@ -8986,8 +9382,8 @@
         }
       }
     },
-    "135": {
-      "id": 135,
+    "144": {
+      "id": 144,
       "name": "Entrance Stone East",
       "parent": null,
       "visible": true,
@@ -9055,8 +9451,8 @@
         }
       }
     },
-    "136": {
-      "id": 136,
+    "145": {
+      "id": 145,
       "name": "Rock 01",
       "parent": null,
       "visible": true,
@@ -9124,8 +9520,8 @@
         }
       }
     },
-    "137": {
-      "id": 137,
+    "146": {
+      "id": 146,
       "name": "Rock 02",
       "parent": null,
       "visible": true,
@@ -9193,8 +9589,8 @@
         }
       }
     },
-    "138": {
-      "id": 138,
+    "147": {
+      "id": 147,
       "name": "Rock 03",
       "parent": null,
       "visible": true,
@@ -9262,8 +9658,8 @@
         }
       }
     },
-    "139": {
-      "id": 139,
+    "148": {
+      "id": 148,
       "name": "Rock 04",
       "parent": null,
       "visible": true,
@@ -9331,8 +9727,8 @@
         }
       }
     },
-    "140": {
-      "id": 140,
+    "149": {
+      "id": 149,
       "name": "Rock 05",
       "parent": null,
       "visible": true,
@@ -9400,8 +9796,8 @@
         }
       }
     },
-    "141": {
-      "id": 141,
+    "150": {
+      "id": 150,
       "name": "Rock 06",
       "parent": null,
       "visible": true,
@@ -9469,8 +9865,8 @@
         }
       }
     },
-    "142": {
-      "id": 142,
+    "151": {
+      "id": 151,
       "name": "Rock 07",
       "parent": null,
       "visible": true,
@@ -9538,8 +9934,8 @@
         }
       }
     },
-    "143": {
-      "id": 143,
+    "152": {
+      "id": 152,
       "name": "Rock 08",
       "parent": null,
       "visible": true,
@@ -9607,8 +10003,8 @@
         }
       }
     },
-    "144": {
-      "id": 144,
+    "153": {
+      "id": 153,
       "name": "Rock 09",
       "parent": null,
       "visible": true,
@@ -9676,8 +10072,8 @@
         }
       }
     },
-    "145": {
-      "id": 145,
+    "154": {
+      "id": 154,
       "name": "Rock 10",
       "parent": null,
       "visible": true,
@@ -9745,8 +10141,8 @@
         }
       }
     },
-    "146": {
-      "id": 146,
+    "155": {
+      "id": 155,
       "name": "Rock 11",
       "parent": null,
       "visible": true,
@@ -9814,8 +10210,8 @@
         }
       }
     },
-    "147": {
-      "id": 147,
+    "156": {
+      "id": 156,
       "name": "Rock 12",
       "parent": null,
       "visible": true,
@@ -9883,8 +10279,8 @@
         }
       }
     },
-    "148": {
-      "id": 148,
+    "157": {
+      "id": 157,
       "name": "Rock 13",
       "parent": null,
       "visible": true,
@@ -9952,8 +10348,8 @@
         }
       }
     },
-    "149": {
-      "id": 149,
+    "158": {
+      "id": 158,
       "name": "Rock 14",
       "parent": null,
       "visible": true,
@@ -10021,8 +10417,8 @@
         }
       }
     },
-    "150": {
-      "id": 150,
+    "159": {
+      "id": 159,
       "name": "Rock 15",
       "parent": null,
       "visible": true,
@@ -10090,8 +10486,8 @@
         }
       }
     },
-    "151": {
-      "id": 151,
+    "160": {
+      "id": 160,
       "name": "Rock 16",
       "parent": null,
       "visible": true,
@@ -10159,8 +10555,8 @@
         }
       }
     },
-    "152": {
-      "id": 152,
+    "161": {
+      "id": 161,
       "name": "Rock 17",
       "parent": null,
       "visible": true,
@@ -10228,8 +10624,8 @@
         }
       }
     },
-    "153": {
-      "id": 153,
+    "162": {
+      "id": 162,
       "name": "Rock 18",
       "parent": null,
       "visible": true,
@@ -10297,8 +10693,8 @@
         }
       }
     },
-    "154": {
-      "id": 154,
+    "163": {
+      "id": 163,
       "name": "Rock 19",
       "parent": null,
       "visible": true,
@@ -10366,8 +10762,8 @@
         }
       }
     },
-    "155": {
-      "id": 155,
+    "164": {
+      "id": 164,
       "name": "Rock 20",
       "parent": null,
       "visible": true,
@@ -10435,8 +10831,8 @@
         }
       }
     },
-    "156": {
-      "id": 156,
+    "165": {
+      "id": 165,
       "name": "Rock 21",
       "parent": null,
       "visible": true,
@@ -10504,8 +10900,8 @@
         }
       }
     },
-    "157": {
-      "id": 157,
+    "166": {
+      "id": 166,
       "name": "Rock 22",
       "parent": null,
       "visible": true,
@@ -10573,8 +10969,8 @@
         }
       }
     },
-    "158": {
-      "id": 158,
+    "167": {
+      "id": 167,
       "name": "Rock 23",
       "parent": null,
       "visible": true,
@@ -10642,8 +11038,8 @@
         }
       }
     },
-    "159": {
-      "id": 159,
+    "168": {
+      "id": 168,
       "name": "Rock 24",
       "parent": null,
       "visible": true,
@@ -10711,8 +11107,8 @@
         }
       }
     },
-    "160": {
-      "id": 160,
+    "169": {
+      "id": 169,
       "name": "Rock 25",
       "parent": null,
       "visible": true,
@@ -10780,8 +11176,8 @@
         }
       }
     },
-    "161": {
-      "id": 161,
+    "170": {
+      "id": 170,
       "name": "Rock 26",
       "parent": null,
       "visible": true,
@@ -10849,8 +11245,8 @@
         }
       }
     },
-    "162": {
-      "id": 162,
+    "171": {
+      "id": 171,
       "name": "Dead Tree 1 Trunk",
       "parent": null,
       "visible": true,
@@ -10918,8 +11314,8 @@
         }
       }
     },
-    "163": {
-      "id": 163,
+    "172": {
+      "id": 172,
       "name": "Dead Tree 1 Branch 1",
       "parent": null,
       "visible": true,
@@ -10987,8 +11383,8 @@
         }
       }
     },
-    "164": {
-      "id": 164,
+    "173": {
+      "id": 173,
       "name": "Dead Tree 1 Branch 2",
       "parent": null,
       "visible": true,
@@ -11056,8 +11452,8 @@
         }
       }
     },
-    "165": {
-      "id": 165,
+    "174": {
+      "id": 174,
       "name": "Dead Tree 2 Trunk",
       "parent": null,
       "visible": true,
@@ -11125,8 +11521,8 @@
         }
       }
     },
-    "166": {
-      "id": 166,
+    "175": {
+      "id": 175,
       "name": "Dead Tree 2 Branch 1",
       "parent": null,
       "visible": true,
@@ -11194,8 +11590,8 @@
         }
       }
     },
-    "167": {
-      "id": 167,
+    "176": {
+      "id": 176,
       "name": "Dead Tree 2 Branch 2",
       "parent": null,
       "visible": true,
@@ -11263,8 +11659,8 @@
         }
       }
     },
-    "168": {
-      "id": 168,
+    "177": {
+      "id": 177,
       "name": "Dead Tree 3 Trunk",
       "parent": null,
       "visible": true,
@@ -11332,8 +11728,8 @@
         }
       }
     },
-    "169": {
-      "id": 169,
+    "178": {
+      "id": 178,
       "name": "Dead Tree 3 Branch 1",
       "parent": null,
       "visible": true,
@@ -11401,8 +11797,8 @@
         }
       }
     },
-    "170": {
-      "id": 170,
+    "179": {
+      "id": 179,
       "name": "Dead Tree 3 Branch 2",
       "parent": null,
       "visible": true,
@@ -11470,8 +11866,8 @@
         }
       }
     },
-    "171": {
-      "id": 171,
+    "180": {
+      "id": 180,
       "name": "Dead Tree 4 Trunk",
       "parent": null,
       "visible": true,
@@ -11539,8 +11935,8 @@
         }
       }
     },
-    "172": {
-      "id": 172,
+    "181": {
+      "id": 181,
       "name": "Dead Tree 4 Branch 1",
       "parent": null,
       "visible": true,
@@ -11608,8 +12004,8 @@
         }
       }
     },
-    "173": {
-      "id": 173,
+    "182": {
+      "id": 182,
       "name": "Dead Tree 4 Branch 2",
       "parent": null,
       "visible": true,
@@ -11677,8 +12073,8 @@
         }
       }
     },
-    "174": {
-      "id": 174,
+    "183": {
+      "id": 183,
       "name": "Dead Tree 5 Trunk",
       "parent": null,
       "visible": true,
@@ -11746,8 +12142,8 @@
         }
       }
     },
-    "175": {
-      "id": 175,
+    "184": {
+      "id": 184,
       "name": "Dead Tree 5 Branch 1",
       "parent": null,
       "visible": true,
@@ -11815,8 +12211,8 @@
         }
       }
     },
-    "176": {
-      "id": 176,
+    "185": {
+      "id": 185,
       "name": "Dead Tree 5 Branch 2",
       "parent": null,
       "visible": true,
@@ -11885,7 +12281,7 @@
       }
     }
   },
-  "nextEntityId": 177,
+  "nextEntityId": 186,
   "environment": {
     "sky": {
       "mode": "gradient",

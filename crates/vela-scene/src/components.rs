@@ -546,6 +546,36 @@ mod tests {
     }
 
     #[test]
+    fn a_point_light_component_round_trips_through_serde() {
+        // The scene format carries the point-light fields the renderer now
+        // shades; the round-trip pins them so a format change is a decision.
+        let light = LightComponent {
+            light_type: LightType::Point,
+            color: [1.0, 0.62, 0.24],
+            intensity: 14.0,
+            range: 12.0,
+            cast_shadow: false,
+        };
+        let value = serde_json::to_value(light).unwrap();
+        assert_eq!(value["lightType"], "point");
+        assert_eq!(value["intensity"].as_f64(), Some(14.0));
+        assert_eq!(value["range"].as_f64(), Some(12.0));
+
+        let restored: LightComponent = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.light_type, LightType::Point);
+        assert_eq!(restored.color, light.color);
+        assert_eq!(restored.intensity, light.intensity);
+        assert_eq!(restored.range, light.range);
+        assert_eq!(restored.cast_shadow, light.cast_shadow);
+
+        // A legacy point light without castShadow defaults to casting.
+        let mut legacy = serde_json::to_value(light).unwrap();
+        legacy.as_object_mut().unwrap().remove("castShadow");
+        let restored: LightComponent = serde_json::from_value(legacy).unwrap();
+        assert!(restored.cast_shadow);
+    }
+
+    #[test]
     fn legacy_camera_components_default_to_fixed_control() {
         let mut value = serde_json::to_value(CameraComponent::default()).unwrap();
         value.as_object_mut().unwrap().remove("controller");

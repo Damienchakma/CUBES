@@ -316,6 +316,31 @@ fn the_depth_of_the_occlusion_is_the_depth_of_the_picture() {
 }
 
 #[test]
+fn the_scene_shader_lights_the_surfaces_with_the_point_lights() {
+    // The renderer packs up to twelve point lights into the globals; the
+    // shader must read them, attenuate them by range, and add their term.
+    // Losing the loop would silently put the lanterns back to emissive-only.
+    let scene = include_str!("shaders/scene.wgsl");
+    let globals = include_str!("shaders/globals.wgsl");
+    assert!(
+        globals.contains("array<vec4<f32>, 24>"),
+        "the globals no longer pack twelve point lights (two vectors each)"
+    );
+    assert!(
+        scene.contains("fn point_light_attenuation("),
+        "the point-light attenuation is missing"
+    );
+    assert!(
+        scene.contains("globals.point_lights["),
+        "the scene shader does not read the packed point lights"
+    );
+    assert!(
+        scene.contains("point_direct"),
+        "the point-light term is not added to the lit colour"
+    );
+}
+
+#[test]
 fn the_environment_maps_are_built_from_the_same_sky_as_the_background() {
     // The sky cube map is the environment of the scene, so it has to be the same sky
     // that the background pass draws.

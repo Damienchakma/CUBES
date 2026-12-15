@@ -9,9 +9,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine,
+    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine, PointLight,
     RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, camera_from_entity,
-    directional_light_from_entity, load_gltf_primitive, split_asset_key, write_rgba_png,
+    directional_light_from_entity, load_gltf_primitive, point_light_from_entity, split_asset_key,
+    write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -198,6 +199,7 @@ struct SceneLookups {
     epoch: u64,
     play_camera: Option<vela_core::EntityId>,
     directional_light: Option<vela_core::EntityId>,
+    point_lights: Vec<vela_core::EntityId>,
 }
 
 /// What the cull of the editor needs to know about the camera.
@@ -675,6 +677,7 @@ impl EditorApp {
                 directional_light: self
                     .directional_light()
                     .and_then(|id| directional_light_from_entity(&self.state.scene, id)),
+                point_lights: self.point_lights(),
                 show_grid: editing,
                 shadows_enabled: render_settings.shadows_enabled,
                 legacy_background: self.state.scene.environment.is_none(),
@@ -1165,6 +1168,19 @@ impl EditorApp {
                 )
             })
             .map(|entity| entity.id);
+        self.scene_lookups.point_lights = self
+            .state
+            .scene
+            .entities
+            .values()
+            .filter(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Light),
+                    Some(Component::Light(light)) if light.light_type == LightType::Point
+                )
+            })
+            .map(|entity| entity.id)
+            .collect();
         self.scene_lookups.epoch = epoch;
     }
 
@@ -1180,6 +1196,18 @@ impl EditorApp {
     fn directional_light(&mut self) -> Option<vela_core::EntityId> {
         self.refresh_scene_lookups();
         self.scene_lookups.directional_light
+    }
+
+    /// The scene's point lights, resolved from the cached ids. Their world
+    /// positions are rebuilt here, so a moved light (or a moved parent)
+    /// tracks without rescanning the scene.
+    fn point_lights(&mut self) -> Vec<PointLight> {
+        self.refresh_scene_lookups();
+        self.scene_lookups
+            .point_lights
+            .iter()
+            .filter_map(|id| point_light_from_entity(&self.state.scene, *id))
+            .collect()
     }
 
     /// Rebuilds the cached world-space bounds once per scene change. Without this the editor

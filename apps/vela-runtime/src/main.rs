@@ -16,8 +16,8 @@ use vela_physics::{EventKind, ScenePhysics};
 use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
     PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
-    camera_from_entity, directional_light_from_entity, load_gltf_primitive, split_asset_key,
-    vegetation_wind, write_rgba_png,
+    camera_from_entity, directional_light_from_entity, load_gltf_primitive,
+    point_light_from_entity, split_asset_key, vegetation_wind, write_rgba_png,
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
@@ -248,6 +248,10 @@ struct RuntimeSession {
     active_camera: Option<EntityId>,
     /// Cached directional light so lighting does not require a full scene scan every frame.
     active_light: Option<EntityId>,
+    /// Cached point light ids, resolved at load like `active_light`. Their
+    /// world positions are rebuilt per frame from these ids, so a script
+    /// moving a light still tracks; adding one mid-session does not.
+    point_light_ids: Vec<EntityId>,
     /// Mesh assets are loaded once; the scene is static during a runtime session.
     mesh_assets_loaded: bool,
     /// The physics world of the session, with the bodies of the entities that
@@ -535,6 +539,7 @@ impl RuntimeSession {
             terrain_entities: Vec::new(),
             active_camera: None,
             active_light: None,
+            point_light_ids: Vec::new(),
             mesh_assets_loaded: false,
             physics,
             audio: vela_audio::AudioEngine::new(),
@@ -621,6 +626,18 @@ impl RuntimeSession {
                 )
             })
             .map(|entity| entity.id);
+        session.point_light_ids = session
+            .scene
+            .entities
+            .values()
+            .filter(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Light),
+                    Some(Component::Light(light)) if light.light_type == LightType::Point
+                )
+            })
+            .map(|entity| entity.id)
+            .collect();
         if has_first_person_camera(&session.scene) {
             session.grab_cursor();
         }
@@ -906,6 +923,11 @@ impl RuntimeSession {
             directional_light: self
                 .active_light
                 .and_then(|id| directional_light_from_entity(&self.scene, id)),
+            point_lights: self
+                .point_light_ids
+                .iter()
+                .filter_map(|id| point_light_from_entity(&self.scene, *id))
+                .collect(),
             show_grid: false,
             shadows_enabled: self.render.shadows_enabled,
             legacy_background: self.scene.environment.is_none(),

@@ -1,7 +1,7 @@
 use crate::camera::Camera;
 use crate::mesh::{Mesh, MeshData, Vertex};
 use crate::post::HDR_FORMAT;
-use crate::scene_adapter::SceneRenderContext;
+use crate::scene_adapter::{MAX_POINT_LIGHTS, PointLight, SceneRenderContext, select_point_lights};
 use crate::shadow::{
     CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
     frustum_corners,
@@ -108,6 +108,14 @@ struct Globals {
     /// x = the width in pixels, y = the height in pixels, z = one divided by
     /// the width, w = one divided by the height.
     screen_params: [f32; 4],
+    /// How many point lights are packed in `point_lights` (x); the rest is
+    /// padding. The packed lights are the [`MAX_POINT_LIGHTS`] nearest to
+    /// the camera, chosen in `prepare`.
+    point_light_params: [f32; 4],
+    /// The packed point lights, two vectors per light: `position` in metres
+    /// with the light's range in w, then the colour with the intensity in w.
+    /// Unused slots are zero, which the shader reads as no light.
+    point_lights: [[f32; 4]; MAX_POINT_LIGHTS * 2],
 }
 
 #[repr(C)]
@@ -353,6 +361,31 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     hash
+}
+
+/// Packs the selected point lights into the two-vectors-per-light layout the
+/// `Globals` block carries: world position with the range in w, then the
+/// colour with the intensity in w. More lights than the cap are dropped
+/// (the selection already caps, so this is only a guard), and the unused
+/// slots stay zero.
+fn pack_point_lights(lights: &[PointLight]) -> ([f32; 4], [[f32; 4]; MAX_POINT_LIGHTS * 2]) {
+    let mut packed = [[0.0; 4]; MAX_POINT_LIGHTS * 2];
+    let count = lights.len().min(MAX_POINT_LIGHTS);
+    for (index, light) in lights.iter().take(count).enumerate() {
+        packed[index * 2] = [
+            light.position.x,
+            light.position.y,
+            light.position.z,
+            light.range,
+        ];
+        packed[index * 2 + 1] = [
+            light.color[0],
+            light.color[1],
+            light.color[2],
+            light.intensity,
+        ];
+    }
+    ([count as f32, 0.0, 0.0, 0.0], packed)
 }
 
 struct MeshGpu {
@@ -2195,6 +2228,10 @@ impl SceneRenderer {
                 ToneMappingMode::Aces => 2.0,
             }
         };
+        // The point lights nearest to this camera, packed into the globals.
+        // They cast no shadows in v1, so nothing here feeds the shadow pass.
+        let selected_point_lights = select_point_lights(&context.point_lights, camera.position);
+        let (point_light_params, point_lights) = pack_point_lights(&selected_point_lights);
         let globals = Globals {
             view_projection: view_projection.to_cols_array_2d(),
             inverse_view_projection: view_projection.inverse().to_cols_array_2d(),
@@ -2334,6 +2371,8 @@ impl SceneRenderer {
                 1.0 / size.0.max(1) as f32,
                 1.0 / size.1.max(1) as f32,
             ],
+            point_light_params,
+            point_lights,
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
@@ -3264,6 +3303,10 @@ mod tests {
         ("cascade_offsets", "vec4<f32>"),
         ("ao_params", "vec4<f32>"),
         ("screen_params", "vec4<f32>"),
+        ("point_light_params", "vec4<f32>"),
+        // Two packed vectors per point light; the count is MAX_POINT_LIGHTS
+        // (12) doubled, and must move with the constant in scene_adapter.
+        ("point_lights", "array<vec4<f32>, 24>"),
     ];
 
     #[test]
@@ -3314,8 +3357,43 @@ mod tests {
 
     #[test]
     fn the_globals_of_the_renderer_have_the_size_the_shader_expects() {
-        // Five matrices of four columns and twenty-one vectors of four floats.
-        let expected = 5 * 64 + 21 * 16;
+        // Five matrices of four columns, twenty-two vectors of four floats,
+        // and the twenty-four packed point-light vectors (two per light).
+        let expected = 5 * 64 + 22 * 16 + MAX_POINT_LIGHTS * 2 * 16;
         assert_eq!(std::mem::size_of::<Globals>(), expected);
+    }
+
+    #[test]
+    fn point_lights_pack_two_vectors_per_light() {
+        let lamp = |entity: u64, x: f32| PointLight {
+            entity: vela_core::EntityId(entity),
+            position: Vec3::new(x, 2.5, 0.0),
+            color: [1.0, 0.62, 0.24],
+            intensity: 14.0,
+            range: 12.0,
+            cast_shadow: false,
+        };
+
+        // No lights: the header counts zero and every slot is zero, which
+        // the shader reads as "no point lights".
+        let (params, packed) = pack_point_lights(&[]);
+        assert_eq!(params, [0.0; 4]);
+        assert!(packed.iter().all(|slot| *slot == [0.0; 4]));
+
+        let (params, packed) = pack_point_lights(&[lamp(1, 1.0), lamp(2, 4.0)]);
+        assert_eq!(params[0], 2.0);
+        assert_eq!(packed[0], [1.0, 2.5, 0.0, 12.0]);
+        assert_eq!(packed[1], [1.0, 0.62, 0.24, 14.0]);
+        assert_eq!(packed[2], [4.0, 2.5, 0.0, 12.0]);
+        assert_eq!(packed[3], [1.0, 0.62, 0.24, 14.0]);
+        assert!(packed[4..].iter().all(|slot| *slot == [0.0; 4]));
+
+        // More lights than the cap are dropped, never written past the end.
+        let many: Vec<PointLight> = (0..MAX_POINT_LIGHTS + 1)
+            .map(|index| lamp(index as u64 + 1, index as f32))
+            .collect();
+        let (params, packed) = pack_point_lights(&many);
+        assert_eq!(params[0], MAX_POINT_LIGHTS as f32);
+        assert_eq!(packed.len(), MAX_POINT_LIGHTS * 2);
     }
 }

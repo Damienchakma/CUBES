@@ -74,6 +74,14 @@ struct Globals {
     /// x = the width in pixels, y = the height in pixels, z = one divided by
     /// the width, w = one divided by the height.
     screen_params: vec4<f32>,
+    /// How many point lights are packed below (x); the rest is padding. The
+    /// packed lights are the twelve nearest to the camera, chosen by the
+    /// renderer each frame, so a scene may hold more point lights than this.
+    point_light_params: vec4<f32>,
+    /// The packed point lights, two vectors per light: position in metres
+    /// with range in w, then colour with intensity in w. Unused slots are
+    /// zero. The array holds 24 vectors for the renderer's cap of 12 lights.
+    point_lights: array<vec4<f32>, 24>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

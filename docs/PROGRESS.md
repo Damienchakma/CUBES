@@ -279,3 +279,24 @@ docs/reports/. Levels: see EVIDENCE.md.
   cli 6; clippy clean on touched crates. Lead spot-ran procedural
   tests (7) green. VISUAL check owed incl. normal-map V orientation
   (hero + close-up captures when GPU work is permitted).
+
+## 2026-12-15 (late) — point lights live in the realtime renderer (2.3)
+
+- Up to 12 nearest-to-camera Point lights packed into the existing
+  Globals uniform (656→1056 B, zero pipeline-layout change):
+  `(1-(d/range)^4)²/(1+d²)` attenuation, shared Cook-Torrance terms
+  with the directional light, invalid lights skipped, deterministic
+  EntityId tie-break. Both hosts cache light ids (no per-frame scene
+  scans; editor refreshes on light/camera change, runtime at load).
+  No point shadows in v1 — wall light-leak is the known artefact to
+  check visually. Water not point-lit (village has none).
+- Spot lights NOT delivered: LightComponent has no angle fields;
+  schema addition is a lead decision (tracked as TASKS 2.11) rather
+  than an invented format change.
+- Village: 9 point lights via generator (6 lanterns intensity 14/
+  range 12 m + 3 window clusters intensity 8/10 m) — 10 lights
+  total with the moon, inside rig budget. Emissives/grade untouched
+  (mechanically verified); 185 entities, deterministic hash.
+- Suites: renderer 92 (incl. naga validation of extended Globals),
+  editor 156, runtime 18, scene 88; clippy clean. Lead spot-ran
+  point-light tests (7) green. Visual + perf verification owed.

@@ -124,6 +124,53 @@ fn geometry_schlick(normal_dot_view: f32, roughness: f32) -> f32 {
     return normal_dot_view / max(normal_dot_view * (1.0 - k) + k, 0.0001);
 }
 
+/// How much of a point light reaches a fragment `distance` metres away.
+///
+/// A smooth window reaches exactly zero at the light's range, so a light
+/// never ends in a hard ring, and inside the range the falloff is
+/// inverse-square softened below one metre (`1 / (1 + d^2)`), which stays
+/// finite at the light itself instead of blowing up. The CPU mirror is
+/// `point_light_attenuation` in `scene_adapter.rs`; keep the two in step.
+fn point_light_attenuation(distance: f32, range: f32) -> f32 {
+    if (range <= 0.0 || distance >= range) {
+        return 0.0;
+    }
+    let x = clamp(distance / range, 0.0, 1.0);
+    let window = 1.0 - x * x * x * x;
+    return window * window / (1.0 + distance * distance);
+}
+
+/// The diffuse and specular terms of one light, without its colour, its
+/// attenuation or the cosine of the surface, which the caller multiplies.
+///
+/// The directional sun and every point light share this Cook-Torrance
+/// evaluation, so the two agree on how rough and metallic surfaces answer.
+fn cook_torrance_terms(
+    normal: vec3<f32>,
+    view_direction: vec3<f32>,
+    light_direction: vec3<f32>,
+    roughness: f32,
+    metallic: f32,
+    base_color: vec3<f32>,
+    f0: vec3<f32>,
+) -> vec3<f32> {
+    let halfway = normalize(view_direction + light_direction);
+    let normal_dot_light = max(dot(normal, light_direction), 0.0);
+    let normal_dot_view = max(dot(normal, view_direction), 0.0);
+    let distribution = distribution_ggx(normal, halfway, roughness);
+    let geometry = geometry_schlick(normal_dot_view, roughness)
+        * geometry_schlick(normal_dot_light, roughness);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0)
+        * pow(1.0 - max(dot(halfway, view_direction), 0.0), 5.0);
+    let specular = distribution * geometry * fresnel
+        / max(4.0 * normal_dot_view * normal_dot_light, 0.001);
+    let diffuse = (vec3<f32>(1.0) - fresnel)
+        * (1.0 - metallic)
+        * base_color
+        / 3.14159265;
+    return diffuse + specular;
+}
+
 /// The visibility of one cascade at one point of the screen.
 ///
 /// The five taps are the corners and the middle of a square that is one texel
@@ -805,22 +852,18 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     var transmitted = vec3<f32>(0.0);
     if (has_light > 0.5) {
         let light_direction = normalize(-globals.light_direction.xyz);
-        let halfway = normalize(view_direction + light_direction);
         let normal_dot_light = max(dot(normal, light_direction), 0.0);
-        let normal_dot_view = max(dot(normal, view_direction), 0.0);
-        let distribution = distribution_ggx(normal, halfway, roughness);
-        let geometry = geometry_schlick(normal_dot_view, roughness)
-            * geometry_schlick(normal_dot_light, roughness);
-        let fresnel = f0 + (vec3<f32>(1.0) - f0)
-            * pow(1.0 - max(dot(halfway, view_direction), 0.0), 5.0);
-        let specular = distribution * geometry * fresnel
-            / max(4.0 * normal_dot_view * normal_dot_light, 0.001);
-        let diffuse = (vec3<f32>(1.0) - fresnel)
-            * (1.0 - metallic)
-            * base_color
-            / 3.14159265;
+        let terms = cook_torrance_terms(
+            normal,
+            view_direction,
+            light_direction,
+            roughness,
+            metallic,
+            base_color,
+            f0,
+        );
         let visibility = shadow_visibility(input.world_position, normal);
-        direct = (diffuse + specular) * globals.light_color.rgb * normal_dot_light * visibility;
+        direct = terms * globals.light_color.rgb * normal_dot_light * visibility;
         // A leaf that stands between the camera and the sun glows with the
         // light that passes through it. The face of the leaf points away from
         // the sun, so the direct term above is zero there and the transmitted
@@ -837,6 +880,41 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
                 * (LEAF_TRANSLUCENCY * through)
                 * visibility;
         }
+    }
+
+    // The point lights nearest to the camera, packed by the renderer (see
+    // `point_lights` in globals.wgsl). They share the sun's Cook-Torrance
+    // terms but carry no shadow term in v1: point shadows would need a map
+    // per light, and the budget is spent on the pool of light instead. A
+    // light behind the surface or past its range contributes nothing. The
+    // water path above is not lit by points in v1 either.
+    var point_direct = vec3<f32>(0.0);
+    let point_count = u32(clamp(globals.point_light_params.x, 0.0, 12.0));
+    for (var point_index = 0u; point_index < point_count; point_index = point_index + 1u) {
+        let position_range = globals.point_lights[point_index * 2u];
+        let color_intensity = globals.point_lights[point_index * 2u + 1u];
+        let to_light = position_range.xyz - input.world_position;
+        let distance = length(to_light);
+        let attenuation = point_light_attenuation(distance, position_range.w);
+        if (attenuation <= 0.0) {
+            continue;
+        }
+        let point_light_direction = to_light / max(distance, 0.0001);
+        let point_normal_dot_light = max(dot(normal, point_light_direction), 0.0);
+        if (point_normal_dot_light <= 0.0) {
+            continue;
+        }
+        let terms = cook_torrance_terms(
+            normal,
+            view_direction,
+            point_light_direction,
+            roughness,
+            metallic,
+            base_color,
+            f0,
+        );
+        let radiance = color_intensity.rgb * color_intensity.w;
+        point_direct += terms * radiance * attenuation * point_normal_dot_light;
     }
 
     let ao = textureSample(occlusion_texture, base_color_sampler, uv).r;
@@ -897,7 +975,7 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     // wrong for the other two.
     let emissive = input.emissive_factor.rgb * emissive_map
         + base_color * max(input.emissive_color, vec3<f32>(0.0));
-    var mapped = ambient + direct + environment_specular + transmitted + emissive;
+    var mapped = ambient + direct + point_direct + environment_specular + transmitted + emissive;
 
     mapped = apply_fog(mapped, input.world_position);
 

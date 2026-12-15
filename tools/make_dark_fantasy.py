@@ -62,9 +62,13 @@ in metres is ``2 * scale`` on every axis (sphere/cylinder radius equals
 the x/z scale). All sizes below are authored in metres and halved by the
 ``sized`` helper.
 
-Lighting note: the renderer currently implements only the first
-directional light (``scene_adapter.rs``); point/spot lights are ignored,
-so lantern warmth is emissive + bloom only, by design.
+Lighting note: the renderer shades the first directional light plus up
+to twelve point lights nearest the camera (``scene_adapter.rs``), with no
+point shadows. The six lantern orbs and three key house-window clusters
+carry real point lights on top of their emissive materials (nine points
+plus the moonlight is the whole <=10-light showcase rig); every other
+window stays emissive-only. Spot lights are still ignored: the scene
+format has no cone-angle fields for them.
 
 Determinism: one seeded ``random.Random`` drives every choice, the
 scene is built twice in memory and the two canonical JSON strings are
@@ -418,6 +422,7 @@ def build_scene():
         "presence_eyes": 0,
         "presence_halos": 0,
         "lanterns": 0,
+        "point_lights": 0,
         "rocks": 0,
         "trees": 0,
         "particles": 0,
@@ -586,6 +591,7 @@ def build_scene():
         # Framed amber windows on the street-facing (+Z local) wall.
         count = window_counts[index]
         fractions = {1: [0.0], 2: [-0.26, 0.26], 3: [-0.30, 0.0, 0.30]}[count]
+        window_positions = []
         for w_index, frac in enumerate(fractions):
             local = (width * frac, height * 0.15, depth / 2.0 + 0.01)
             b.add_solid(f"House {number:02d} Window Frame {w_index + 1}",
@@ -593,9 +599,27 @@ def build_scene():
                         rotation=house_q, cast_shadow=False)
             win_local = (width * frac, height * 0.15, depth / 2.0 + 0.05)
             win_mat = AMBER_WINDOW if (index + w_index) % 3 else AMBER_WINDOW_DIM
+            win_pos = at(win_local)
+            window_positions.append(win_pos)
             b.add_solid(f"House {number:02d} Window {w_index + 1}",
-                        at(win_local), (0.62, 0.9, 0.14), win_mat,
+                        win_pos, (0.62, 0.9, 0.14), win_mat,
                         rotation=house_q, cast_shadow=False)
+
+        # Three key window clusters (near entrance, mid-street, far) carry a
+        # real point light just street-side of the windows, so the spill
+        # reads on the wall and street. Every other window stays emissive.
+        if index in (0, 4, 8):
+            glow_cx = sum(p[0] for p in window_positions) / len(window_positions)
+            glow_cy = sum(p[1] for p in window_positions) / len(window_positions)
+            glow_cz = sum(p[2] for p in window_positions) / len(window_positions)
+            b.add(f"House {number:02d} Window Light", {
+                "transform": transform(
+                    (glow_cx + front[0] * 0.8, glow_cy, glow_cz + front[1] * 0.8)),
+                "light": light_comp(
+                    [1.0, 0.58, 0.22], intensity=8.0, light_type="point",
+                    range_m=10.0, cast_shadow=False),
+            })
+            stats["point_lights"] += 1
 
     # -- 6. Lanterns along the street. --------------------------------------
     lantern_t = [0.12, 0.30, 0.48, 0.66, 0.82, 0.95]
@@ -616,6 +640,17 @@ def build_scene():
         orb_centre = v_add(base, q_rotate(post_q, (0.0, post_h + 0.12, 0.0)))
         b.add_solid(f"Lantern {index + 1} Orb", orb_centre, (0.5, 0.5, 0.5),
                     AMBER_LANTERN, primitive="sphere", cast_shadow=False)
+        # The orb's real light: a warm point with no shadow (v1), so the
+        # street and the near walls take a pool of light under each lantern.
+        # Intensity 14 with the renderer's 1/(1+d^2) falloff is ~1.8
+        # radiance at the ground 2.6 m below, against the moon's ~0.3-0.7.
+        b.add(f"Lantern {index + 1} Light", {
+            "transform": transform(orb_centre),
+            "light": light_comp(
+                [1.0, 0.62, 0.24], intensity=14.0, light_type="point",
+                range_m=12.0, cast_shadow=False),
+        })
+        stats["point_lights"] += 1
         b.add_solid(f"Lantern {index + 1} Cap",
                     (orb_centre[0], orb_centre[1] + 0.34, orb_centre[2]),
                     (0.68, 0.12, 0.68), POST_TIMBER,
@@ -923,7 +958,11 @@ def self_check(scene, stats):
         "terrain": count_primitive("terrain"),
     }
     assert counts["camera"] == 1
-    assert counts["light"] == 1
+    # One directional moonlight plus the point lights (6 lanterns + 3 key
+    # window clusters); the showcase rig stays within ten lights in total.
+    assert counts["light"] == 1 + stats["point_lights"]
+    assert stats["point_lights"] == 9
+    assert counts["light"] <= 10
     assert counts["terrain"] == 1
     assert counts["particles"] == stats["particles"] == 2
     assert counts["script"] == stats["scripts"] == 1
