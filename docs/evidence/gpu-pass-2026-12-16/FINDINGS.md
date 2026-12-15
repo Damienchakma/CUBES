@@ -54,6 +54,20 @@ don't hide the window during benchmarks/screenshots.
   before first frame (starter scene without --project renders
   fine; reproduced Emerald + Village). Diagnosis launched.
 
+## Daytime captures (emerald-establishing + 3 templates)
+- Emerald establishing: mountain terrain sheets FLOAT with visible
+  edges above a harsh dark sea band; ground washed pale by fog +
+  terrain paint. Needs sheet overlap/sea rim fix + fog/exposure down.
+- Coastal: reads clearly (sand island, pier, palms, sparkle water)
+  but distant/pale-pink sand, sea disc edge line in foreground.
+- Canyon: beige-on-beige washout; stepped buttes + grey river ribbon
+  barely separate. Worst of the four — saturation/fog/exposure fix.
+- Alpine: snow paint + pale base + fog = everything white; cabins/
+  pines/tarn present but tiny. Base colour must deepen so snow only
+  lands on high flat faces.
+- Common cause: daytime presets too foggy/bright with pale authored
+  bases. Calibration iteration launched (generators only).
+
 ## Next captures owed
 - Emerald establishing shot (elevated camera override).
 - Village street-level + rooftop + close-up material shots after
