@@ -954,6 +954,16 @@ impl RuntimeSession {
                 .ensure_ambient_occlusion_targets(&self.gpu.device, width, height);
             self.renderer
                 .render_ambient_occlusion(&mut encoder, &self.gpu.device, None);
+        } else if self.renderer.frame_has_water() {
+            // The occlusion is off, but the water still marches its
+            // reflections against this frame's prepass depth (the scene
+            // pass's own depth attachment cannot be sampled by the pass
+            // writing it). Draw the depth alone — no search, no blur —
+            // and make sure the history the march reads exists at this
+            // size, independently of the occlusion setting.
+            self.renderer
+                .ensure_ssr_targets(&self.gpu.device, width, height);
+            self.renderer.render_depth_prepass(&mut encoder, None);
         }
         let metrics = {
             let timestamp_writes = self.renderer.timestamp_writes();

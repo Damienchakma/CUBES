@@ -300,10 +300,18 @@ impl AoPass {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
-                // The depth of the same prepass the occlusion came from.
-                // The water marches its reflection ray against this
-                // texture, so the reflection and the occlusion agree about
-                // the geometry.
+                // The depth of the prepass. The water marches its
+                // reflection ray against this texture in both modes: when
+                // the occlusion is on, the reflection and the occlusion
+                // agree about the geometry because they read the same
+                // depth; when the occlusion is off, the hosts still draw
+                // this depth (and only this depth) so the reflection has
+                // a current-frame source. The texture holds the scene-pass
+                // depth content for the non-water geometry, in a
+                // single-sample Depth32Float texture a fragment may legally
+                // sample — the scene pass's own depth attachment is
+                // RENDER_ATTACHMENT-only, may be multisampled, and cannot
+                // be read by the pass writing it.
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -496,6 +504,52 @@ impl AoPass {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(&targets.blurred_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&targets.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(history_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
+    }
+
+    /// The group the scene shader reads when the occlusion is off but the
+    /// water still marches reflections against a freshly drawn prepass
+    /// depth.
+    ///
+    /// Same layout as [`Self::read_bind_group`], so no pipeline-layout
+    /// change is needed; only the occlusion binding differs. Binding 0 gets
+    /// the renderer's white stand-in texture (the same one the
+    /// not-computed group uses), so the ambient light is left alone — the
+    /// strength in `ao_ssr_params.y` is also zero in this mode. Binding 2 is
+    /// the prepass depth and binding 3 the previous frame's colour, exactly
+    /// as in the occlusion group.
+    pub fn ssr_read_bind_group(
+        &self,
+        device: &wgpu::Device,
+        targets: &AoTargets,
+        history_view: &wgpu::TextureView,
+        white_view: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-ssr-read-bind-group"),
+            layout: &self.read_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(white_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,

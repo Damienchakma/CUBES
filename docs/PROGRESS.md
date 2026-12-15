@@ -320,3 +320,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   provider crash mid-task); lead verified Window::new inventory and
   spot-ran reset tests (8) green. Visual verification owed (modal
   backdrop, × hit areas, centred defaults at small sizes).
+
+## 2026-12-15 (late) — SSR decoupled from the AO toggle (2.4)
+
+- Deviation from the literal brief, with evidence: the scene depth
+  texture is RENDER_ATTACHMENT-only and multisampled, so it cannot
+  be bound into SSR's sampler slot. Instead both modes march
+  against the prepass depth; AO-off frames containing water draw
+  only that depth prepass (no AO search/blur/copy), AO-on unchanged.
+- `ao_params` renamed `ao_ssr_params`; its `.w` SSR-enable is a pure
+  readiness truth table (`ssr_enable_value`) that never reads the AO
+  toggle — Legacy/Low presets keep water reflections. No bind-group
+  layout change (new SSR read group reuses existing layout); a
+  `depth_prepass_rendered` flag prevents sampling stale depth.
+- Suites: renderer 96 (incl. naga validation), editor 165, runtime
+  18; clippy clean. Lead spot-ran SSR tests (3) green. Visual check
+  owed: Emerald Horizons water with AO off (runtime + editor).

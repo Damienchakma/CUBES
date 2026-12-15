@@ -97,12 +97,16 @@ struct Globals {
     /// bigger margin there than in the near cascade. The three values are the
     /// sizes of a texel of the three cascades, in world metres.
     cascade_offsets: [f32; 4],
-    /// The parameters of the ambient occlusion.
+    /// The parameters of the ambient occlusion and of the screen-space
+    /// reflections.
     ///
-    /// x = how far the search reaches, in metres, y = how much the occlusion
-    /// darkens the ambient light, z = the number of points the search takes in
-    /// the hemisphere above every pixel, w = reserved.
-    ao_params: [f32; 4],
+    /// x = how far the occlusion search reaches, in metres, y = how much the
+    /// occlusion darkens the ambient light, z = the number of points the
+    /// search takes in the hemisphere above every pixel, w = screen-space
+    /// reflections usable this frame (1.0 or 0.0). The w component is the
+    /// successor of the old `ao_params.w`: it reports SSR readiness alone
+    /// and does not follow the ambient occlusion toggle.
+    ao_ssr_params: [f32; 4],
     /// The size of the picture.
     ///
     /// x = the width in pixels, y = the height in pixels, z = one divided by
@@ -461,6 +465,93 @@ struct SsrHistory {
     height: u32,
 }
 
+/// Whether the two inputs of screen-space reflection are ready at the size
+/// of the picture. Pure, so the enable logic can be unit-tested without a
+/// GPU: the truth table is in the tests at the end of this file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SsrReadiness {
+    /// The history holds at least one finished frame of colour.
+    history_ready: bool,
+    /// A prepass depth texture exists at the size of the picture.
+    depth_at_size: bool,
+    /// The history texture exists at the size of the picture.
+    history_at_size: bool,
+}
+
+impl SsrReadiness {
+    fn usable(self) -> bool {
+        self.history_ready && self.depth_at_size && self.history_at_size
+    }
+}
+
+/// The value forwarded to the shader in `ao_ssr_params.w`.
+///
+/// The ambient occlusion toggle is an input only to prove it is not one:
+/// reflections follow the readiness of their own inputs, in both AO modes
+/// alike. Keeping the toggle in the signature makes the old coupling
+/// (AO off forced this to zero) impossible to reintroduce by accident —
+/// the value simply never reads it.
+fn ssr_enable_value(_ambient_occlusion_enabled: bool, readiness: SsrReadiness) -> f32 {
+    if readiness.usable() { 1.0 } else { 0.0 }
+}
+
+/// Which texture the water marches its reflection ray against.
+///
+/// Both modes use the prepass depth, and that is deliberate. The scene
+/// pass's own depth texture cannot be the source: in both hosts it is
+/// created with `RENDER_ATTACHMENT` only, it carries the scene sample
+/// count (so a multisampled view cannot enter this non-multisampled
+/// binding), and a fragment may not read the attachment of the pass it is
+/// writing. The prepass depth holds the same content instead — the same
+/// vertex shader (wind included), the same non-water batches, the same
+/// viewport and projection, cleared to 1.0 — in a single-sample
+/// `Depth32Float` texture that is legal to sample in the scene pass. When
+/// the occlusion is on the hosts draw it as part of the occlusion prepass;
+/// when it is off they draw only the depth (see `render_depth_prepass`), so
+/// the march never needs a copy and never samples a stand-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SsrDepthSource {
+    /// The depth written by the (occlusion) prepass this frame.
+    PrepassDepth,
+}
+
+fn ssr_depth_source(_ambient_occlusion_enabled: bool) -> SsrDepthSource {
+    SsrDepthSource::PrepassDepth
+}
+
+/// Which version of bind group 4 the scene pass binds.
+///
+/// Group 4 carries the occlusion, the SSR depth and the SSR history in one
+/// layout. With the occlusion on, the occlusion group wins. With it off,
+/// the SSR group (white occlusion stand-in, fresh prepass depth, history)
+/// wins when this frame's depth prepass actually ran; otherwise the inert
+/// white group stands in for everything, as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group4Choice {
+    /// Occlusion computed: blurred occlusion + prepass depth + history.
+    OcclusionRead,
+    /// Occlusion off, reflections on: white stand-in + prepass depth +
+    /// history.
+    SsrRead,
+    /// Neither: every binding is an inert stand-in.
+    White,
+}
+
+fn group4_choice(
+    ambient_occlusion_enabled: bool,
+    occlusion_read_ready: bool,
+    depth_prepass_rendered: bool,
+    ssr_read_ready: bool,
+) -> Group4Choice {
+    if ambient_occlusion_enabled && occlusion_read_ready {
+        Group4Choice::OcclusionRead
+    } else if depth_prepass_rendered && ssr_read_ready {
+        Group4Choice::SsrRead
+    } else {
+        Group4Choice::White
+    }
+}
+
 pub struct SceneRenderer {
     /// When rendering into an HDR target, skip the scene shader's tonemap/gamma.
     target_is_hdr: bool,
@@ -481,6 +572,11 @@ pub struct SceneRenderer {
     /// The passes of the ambient occlusion.
     ao_pass: crate::ao::AoPass,
     /// The textures of the ambient occlusion, when they have been made.
+    ///
+    /// The prepass depth in here is also the screen-space reflection march
+    /// source, so the targets (and the SSR history below) are ensured for
+    /// the reflections even when the occlusion itself is off — see
+    /// `ensure_ssr_targets`.
     ao_targets: Option<crate::ao::AoTargets>,
     /// The group that the search of the occlusion reads.
     ao_search_bind_group: Option<wgpu::BindGroup>,
@@ -488,6 +584,15 @@ pub struct SceneRenderer {
     ao_blur_bind_group: Option<wgpu::BindGroup>,
     /// The group that the scene shader reads the occlusion from.
     ao_read_bind_group: Option<wgpu::BindGroup>,
+    /// The group the scene shader reads when the occlusion is off but this
+    /// frame's depth prepass ran for the reflections: white occlusion
+    /// stand-in, the same prepass depth and the same history.
+    ssr_read_bind_group: Option<wgpu::BindGroup>,
+    /// Whether the depth prepass ran since the last `prepare`. Set by both
+    /// `render_ambient_occlusion` and `render_depth_prepass`; cleared by
+    /// `prepare`, so a frame whose host skipped the prepass never samples
+    /// last frame's depth by mistake.
+    depth_prepass_rendered: bool,
     /// The group that stands in for the occlusion when it is not computed.
     ao_white_bind_group: wgpu::BindGroup,
     /// The previous frame's colour for screen-space reflections.
@@ -1585,6 +1690,8 @@ impl SceneRenderer {
             ao_search_bind_group: None,
             ao_blur_bind_group: None,
             ao_read_bind_group: None,
+            ssr_read_bind_group: None,
+            depth_prepass_rendered: false,
             ao_white_bind_group,
             ssr_history: None,
             ssr_history_ready: false,
@@ -2075,7 +2182,9 @@ impl SceneRenderer {
     /// The uniforms of the renderer are written, the shadow maps are drawn and
     /// the instances are put into the buffer of the graphics card. The picture
     /// itself is drawn by `draw_scene`, and the depth and the normals that the
-    /// ambient occlusion needs are drawn by `render_ambient_occlusion`.
+    /// ambient occlusion needs are drawn by `render_ambient_occlusion` (or,
+    /// when the occlusion is off but the water needs them, the depth alone
+    /// by `render_depth_prepass`).
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -2087,6 +2196,10 @@ impl SceneRenderer {
         instances: &[RenderInstance],
         context: &SceneRenderContext,
     ) {
+        // The prepass depth is only fresh once this frame's host has drawn
+        // it (after prepare returns). Clear the marker now so draw_scene
+        // cannot pick up last frame's depth if the host skipped the draw.
+        self.depth_prepass_rendered = false;
         let view_projection = camera.view_projection(aspect_ratio);
         let environment = &context.environment;
         let light = context.directional_light;
@@ -2232,6 +2345,16 @@ impl SceneRenderer {
         // They cast no shadows in v1, so nothing here feeds the shadow pass.
         let selected_point_lights = select_point_lights(&context.point_lights, camera.position);
         let (point_light_params, point_lights) = pack_point_lights(&selected_point_lights);
+        // The march source is the prepass depth in both AO modes (see
+        // `ssr_depth_source` for why the scene pass's own depth attachment
+        // cannot be sampled). Keeping the choice explicit here is the one
+        // place a future source would change the enable rule below.
+        let ssr_depth = ssr_depth_source(context.ambient_occlusion.enabled);
+        let ssr_w = match ssr_depth {
+            SsrDepthSource::PrepassDepth => {
+                ssr_enable_value(context.ambient_occlusion.enabled, self.ssr_readiness(size))
+            }
+        };
         let globals = Globals {
             view_projection: view_projection.to_cols_array_2d(),
             inverse_view_projection: view_projection.inverse().to_cols_array_2d(),
@@ -2341,11 +2464,12 @@ impl SceneRenderer {
                 cascades[2].texel_size,
                 0.0,
             ],
-            // The ambient occlusion. The radius says how far the search reaches
-            // and the strength says how much of the finding is used. When the
-            // occlusion is switched off, the strength is zero, so the sky light
-            // is left alone.
-            ao_params: [
+            // The ambient occlusion and the screen-space reflections. The
+            // radius says how far the search reaches and the strength says
+            // how much of the finding is used. When the occlusion is
+            // switched off, the strength is zero, so the sky light is left
+            // alone.
+            ao_ssr_params: [
                 context.ambient_occlusion.radius.max(0.01),
                 if context.ambient_occlusion.enabled {
                     context.ambient_occlusion.intensity.clamp(0.0, 1.0)
@@ -2354,14 +2478,14 @@ impl SceneRenderer {
                 },
                 crate::ao::SAMPLES as f32,
                 // w: screen-space reflections are usable this frame. The
-                // depth comes from the occlusion prepass, so reflections
-                // follow the occlusion setting rather than drawing a second
-                // depth pass of their own.
-                if context.ambient_occlusion.enabled && self.ssr_available(size) {
-                    1.0
-                } else {
-                    0.0
-                },
+                // march reads the prepass depth in both modes (see
+                // `ssr_depth_source`): with the occlusion on, the hosts
+                // draw it with the occlusion prepass; with it off, they
+                // draw the depth alone via `render_depth_prepass`. The
+                // enable value therefore follows SSR readiness only and
+                // never the occlusion toggle — the Legacy/Low presets,
+                // which switch the occlusion off, keep their reflections.
+                ssr_w,
             ],
             // The size of the picture, so that the shaders can turn a place on
             // the screen into a place in the texture.
@@ -2435,6 +2559,36 @@ impl SceneRenderer {
         device: &wgpu::Device,
         viewport: Option<Viewport>,
     ) {
+        self.render_depth_prepass(encoder, viewport);
+        let Some(targets) = self.ao_targets.as_ref() else {
+            return;
+        };
+        let (Some(search), Some(blur)) = (
+            self.ao_search_bind_group.as_ref(),
+            self.ao_blur_bind_group.as_ref(),
+        ) else {
+            return;
+        };
+        self.ao_pass
+            .render(encoder, &self.bind_group, search, blur, targets);
+        let _ = device;
+    }
+
+    /// Draws only the depth and the normals of the scene, without searching
+    /// for the occlusion or smoothing it.
+    ///
+    /// This is the first pass of `render_ambient_occlusion`, factored out
+    /// for the frames where the occlusion is off but the water still needs
+    /// a current depth to march its reflections against: the prepass depth
+    /// is the SSR march source in both modes (see `ssr_depth_source`), and
+    /// drawing it costs one geometry pass over the non-water batches — no
+    /// search, no blur, no copy. Marks the depth fresh for `draw_scene`;
+    /// `prepare` clears the marker at the top of the next frame.
+    pub fn render_depth_prepass(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        viewport: Option<Viewport>,
+    ) {
         let Some(targets) = self.ao_targets.as_ref() else {
             return;
         };
@@ -2481,15 +2635,7 @@ impl SceneRenderer {
             pass.set_bind_group(0, &self.bind_group, &[]);
             self.draw_prepass(&mut pass);
         }
-        let (Some(search), Some(blur)) = (
-            self.ao_search_bind_group.as_ref(),
-            self.ao_blur_bind_group.as_ref(),
-        ) else {
-            return;
-        };
-        self.ao_pass
-            .render(encoder, &self.bind_group, search, blur, targets);
-        let _ = device;
+        self.depth_prepass_rendered = true;
     }
 
     /// Draws the geometry into the depth and the normals of the occlusion.
@@ -2535,6 +2681,24 @@ impl SceneRenderer {
         width: u32,
         height: u32,
     ) {
+        self.ensure_prepass_targets(device, width, height);
+    }
+
+    /// Makes sure that everything the screen-space reflections need has the
+    /// size of the picture, whether or not the occlusion is computed.
+    ///
+    /// The reflections march against the prepass depth and read the
+    /// previous frame's colour, so both textures (and their bind groups)
+    /// exist independently of the occlusion toggle. The occlusion-only
+    /// textures (raw and blurred) ride along because the targets are built
+    /// as one set; they simply stay unwritten while the occlusion is off.
+    /// Hosts call this on the occlusion-off path when the frame contains
+    /// water (see `frame_has_water`).
+    pub fn ensure_ssr_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+        self.ensure_prepass_targets(device, width, height);
+    }
+
+    fn ensure_prepass_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
         if self
@@ -2545,14 +2709,15 @@ impl SceneRenderer {
             return;
         }
         let targets = crate::ao::AoTargets::new(device, width, height);
-        // The reflection history is sized with the occlusion targets. A size
-        // change throws the old frame away (ready goes back to false), so the
-        // water falls back to the sky until one new frame has been copied.
-        let history_ready = self
+        // The reflection history is sized with the prepass targets, in
+        // whichever mode ensured them. A size change throws the old frame
+        // away (ready goes back to false), so the water falls back to the
+        // sky until one new frame has been copied.
+        let history_at_size = self
             .ssr_history
             .as_ref()
             .is_some_and(|history| history.width == width && history.height == height);
-        if !history_ready {
+        if !history_at_size {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("vela-ssr-history"),
                 size: wgpu::Extent3d {
@@ -2588,6 +2753,16 @@ impl SceneRenderer {
             &targets,
             &history_view,
         ));
+        // The same layout with a white occlusion stand-in, for the frames
+        // where the occlusion is off but the reflections are on. No new
+        // texture and no layout change: the white view, the prepass depth
+        // and the history are all textures the renderer already owns.
+        let white_view = self.default_view.clone();
+        self.ssr_read_bind_group =
+            Some(
+                self.ao_pass
+                    .ssr_read_bind_group(device, &targets, &history_view, &white_view),
+            );
         self.ao_targets = Some(targets);
     }
 
@@ -2671,20 +2846,34 @@ impl SceneRenderer {
         Some((width, height, pixels))
     }
 
-    /// Whether the water may march reflections this frame.
+    /// The readiness of the reflection inputs at the size of the picture.
     ///
-    /// Needs all three inputs at the size of the picture: the prepass depth
-    /// (which only exists while the occlusion targets do) and one finished
-    /// previous frame of colour. Anything less and the shader falls back to
-    /// the sky reflection rather than sampling a stand-in.
-    fn ssr_available(&self, size: (u32, u32)) -> bool {
-        self.ssr_history_ready
-            && self.ao_targets.as_ref().is_some_and(|targets| {
+    /// The depth half is the prepass depth texture, ensured by
+    /// `ensure_ssr_targets`/`ensure_ambient_occlusion_targets` alike — it no
+    /// longer depends on the occlusion being computed, only on the targets
+    /// existing at this size (which the hosts guarantee whenever the frame
+    /// contains water).
+    fn ssr_readiness(&self, size: (u32, u32)) -> SsrReadiness {
+        SsrReadiness {
+            history_ready: self.ssr_history_ready,
+            depth_at_size: self.ao_targets.as_ref().is_some_and(|targets| {
                 targets.width == size.0.max(1) && targets.height == size.1.max(1)
-            })
-            && self.ssr_history.as_ref().is_some_and(|history| {
+            }),
+            history_at_size: self.ssr_history.as_ref().is_some_and(|history| {
                 history.width == size.0.max(1) && history.height == size.1.max(1)
-            })
+            }),
+        }
+    }
+
+    /// Whether the prepared frame contains water.
+    ///
+    /// The hosts use this on the occlusion-off path to decide whether to
+    /// draw the depth prepass for the reflections: a frame without water
+    /// never samples the march depth, so redrawing the geometry for it
+    /// would be pure cost. Must be asked after `prepare`, which is what
+    /// fills `frame_batches`.
+    pub fn frame_has_water(&self) -> bool {
+        self.frame_batches.iter().any(|(key, _, _)| key.water)
     }
 
     /// Copies the finished scene colour into the reflection history.
@@ -2759,14 +2948,37 @@ impl SceneRenderer {
         render_pass.set_bind_group(1, &self.default_texture_bind_group, &[]);
         render_pass.set_bind_group(2, &self.shadow_bind_group, &[]);
         render_pass.set_bind_group(3, &self.ibl.bind_group, &[]);
-        // The occlusion of the screen. When it is not computed, a white texture
-        // stands in for it and leaves the ambient light alone.
-        if context.ambient_occlusion.enabled
-            && let Some(group) = self.ao_read_bind_group.as_ref()
-        {
-            render_pass.set_bind_group(4, group, &[]);
-        } else {
-            render_pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
+        // The occlusion of the screen, the reflection depth and the
+        // reflection history travel in one group (see `group4_choice`).
+        // With the occlusion on, its group carries the blurred result.
+        // With it off but this frame's depth prepass drawn, the SSR group
+        // carries a white stand-in for the occlusion (which also leaves
+        // the ambient light alone) plus the fresh depth, so the water
+        // marches identically in both modes. Otherwise every binding is
+        // inert and the shader's enable flag keeps the march dark anyway.
+        match group4_choice(
+            context.ambient_occlusion.enabled,
+            self.ao_read_bind_group.is_some(),
+            self.depth_prepass_rendered,
+            self.ssr_read_bind_group.is_some(),
+        ) {
+            Group4Choice::OcclusionRead => {
+                if let Some(group) = self.ao_read_bind_group.as_ref() {
+                    render_pass.set_bind_group(4, group, &[]);
+                } else {
+                    render_pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
+                }
+            }
+            Group4Choice::SsrRead => {
+                if let Some(group) = self.ssr_read_bind_group.as_ref() {
+                    render_pass.set_bind_group(4, group, &[]);
+                } else {
+                    render_pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
+                }
+            }
+            Group4Choice::White => {
+                render_pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
+            }
         }
         if context.show_grid {
             render_pass.set_pipeline(&self.grid_pipeline);
@@ -3301,7 +3513,7 @@ mod tests {
         ("shadow_params", "vec4<f32>"),
         ("cascade_params", "vec4<f32>"),
         ("cascade_offsets", "vec4<f32>"),
-        ("ao_params", "vec4<f32>"),
+        ("ao_ssr_params", "vec4<f32>"),
         ("screen_params", "vec4<f32>"),
         ("point_light_params", "vec4<f32>"),
         // Two packed vectors per point light; the count is MAX_POINT_LIGHTS
@@ -3395,5 +3607,122 @@ mod tests {
         let (params, packed) = pack_point_lights(&many);
         assert_eq!(params[0], MAX_POINT_LIGHTS as f32);
         assert_eq!(packed.len(), MAX_POINT_LIGHTS * 2);
+    }
+
+    #[test]
+    fn ssr_enable_value_is_independent_of_the_ao_toggle() {
+        // The truth table that used to couple the water to the occlusion
+        // setting: AO on/off crossed with every readiness combination.
+        // After the decoupling, only readiness decides — the AO toggle
+        // changes nothing in either column.
+        let ready = SsrReadiness {
+            history_ready: true,
+            depth_at_size: true,
+            history_at_size: true,
+        };
+        let not_ready = [
+            SsrReadiness {
+                history_ready: false,
+                ..ready
+            },
+            SsrReadiness {
+                depth_at_size: false,
+                ..ready
+            },
+            SsrReadiness {
+                history_at_size: false,
+                ..ready
+            },
+            SsrReadiness {
+                history_ready: false,
+                depth_at_size: false,
+                history_at_size: false,
+            },
+        ];
+        for ao_enabled in [true, false] {
+            assert_eq!(
+                ssr_enable_value(ao_enabled, ready),
+                1.0,
+                "ready inputs must enable SSR with AO {ao_enabled}"
+            );
+            for readiness in not_ready {
+                assert_eq!(
+                    ssr_enable_value(ao_enabled, readiness),
+                    0.0,
+                    "missing inputs must disable SSR with AO {ao_enabled}: {readiness:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ssr_marches_against_the_prepass_depth_in_both_modes() {
+        // The scene pass's own depth attachment cannot be sampled by the
+        // pass writing it (and is attachment-only, possibly multisampled,
+        // in both hosts), so both modes march against the prepass depth,
+        // which holds the same non-water scene depth content. This pins
+        // the decision: if a future source is added, this test is the one
+        // that should notice.
+        assert_eq!(
+            ssr_depth_source(true),
+            SsrDepthSource::PrepassDepth,
+            "AO on: march against the occlusion prepass depth"
+        );
+        assert_eq!(
+            ssr_depth_source(false),
+            SsrDepthSource::PrepassDepth,
+            "AO off: march against the depth-only prepass drawn for the reflections"
+        );
+    }
+
+    #[test]
+    fn group4_choice_follows_the_mode_and_the_fresh_depth() {
+        // AO on with its group ready: the occlusion group (which also
+        // carries depth and history) wins, as before.
+        assert_eq!(
+            group4_choice(true, true, true, true),
+            Group4Choice::OcclusionRead
+        );
+        // AO off, depth prepass drawn this frame, SSR group ready: the SSR
+        // group wins — white occlusion stand-in, fresh depth, history.
+        assert_eq!(
+            group4_choice(false, true, true, true),
+            Group4Choice::SsrRead
+        );
+        // AO off and no depth drawn this frame: never sample last frame's
+        // depth; the inert white group stands in.
+        assert_eq!(group4_choice(false, true, false, true), Group4Choice::White);
+        // AO off, depth drawn, but no SSR group at this size yet: white.
+        assert_eq!(
+            group4_choice(false, false, true, false),
+            Group4Choice::White
+        );
+        // AO on but its group is missing while a fresh SSR depth exists:
+        // reflections still get their group rather than the stand-in.
+        assert_eq!(
+            group4_choice(true, false, true, true),
+            Group4Choice::SsrRead
+        );
+    }
+
+    #[test]
+    fn the_ssr_gate_reads_ao_ssr_params_w_not_an_ao_switch() {
+        // The shader side of the decoupling: the march gate reads the w
+        // component of the renamed vector, and nothing in the scene shader
+        // gates the march on the occlusion strength (y) any more.
+        let scene = include_str!("shaders/scene.wgsl");
+        assert!(
+            scene.contains("globals.ao_ssr_params.w < 0.5"),
+            "the SSR gate must read ao_ssr_params.w"
+        );
+        assert!(
+            !scene.contains("ao_params"),
+            "the old ao_params name must not survive in the scene shader"
+        );
+        let globals = include_str!("shaders/globals.wgsl");
+        assert!(
+            globals.contains("ao_ssr_params: vec4<f32>"),
+            "the shared globals must declare ao_ssr_params"
+        );
     }
 }

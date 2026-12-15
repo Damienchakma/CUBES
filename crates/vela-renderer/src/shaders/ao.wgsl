@@ -41,8 +41,8 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     let world = world_position(input.uv, depth);
     let normal = octahedral_decode(textureLoad(scene_normal, pixel, 0).xy);
-    let radius = max(globals.ao_params.x, 0.01);
-    let samples = i32(globals.ao_params.z);
+    let radius = max(globals.ao_ssr_params.x, 0.01);
+    let samples = i32(globals.ao_ssr_params.z);
     let forward = normalize(globals.camera_forward.xyz);
 
     // The basis of the surface. The normal is the third direction, and the

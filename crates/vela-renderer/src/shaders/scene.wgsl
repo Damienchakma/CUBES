@@ -58,8 +58,12 @@ struct VertexOutput {
 @group(4) @binding(0) var occlusion_map: texture_2d<f32>;
 @group(4) @binding(1) var occlusion_sampler: sampler;
 // The prepass depth and the previous frame's colour, for the screen-space
-// reflections of the water. The depth is current; the colour is one frame
-// old, because a fragment cannot read the target it is writing.
+// reflections of the water. The depth is current-frame and holds the same
+// non-water geometry the scene pass depth wrote (same vertex shader, same
+// viewport, cleared to 1.0); it is sampled from the prepass texture rather
+// than the scene pass's own depth attachment, which a fragment may not read
+// in the pass that is writing it. The colour is one frame old, because a
+// fragment cannot read the target it is writing.
 @group(4) @binding(2) var ssr_scene_depth: texture_depth_2d;
 @group(4) @binding(3) var ssr_history_color: texture_2d<f32>;
 @group(4) @binding(4) var ssr_sampler: sampler;
@@ -564,7 +568,11 @@ fn screen_space_reflection(
     direction: vec3<f32>,
     roughness: f32,
 ) -> vec4<f32> {
-    if (globals.ao_params.w < 0.5 || direction.y <= 0.0) {
+    // ao_ssr_params.w is SSR readiness alone: previous-frame colour at the
+    // picture size plus a current prepass depth at the picture size. It is
+    // set independently of the ambient occlusion toggle (see prepare in
+    // renderer.rs), so reflections survive occlusion being switched off.
+    if (globals.ao_ssr_params.w < 0.5 || direction.y <= 0.0) {
         return vec4<f32>(0.0);
     }
     let hit_uv = ssr_march(origin, direction, roughness);
@@ -925,7 +933,7 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     // is added because the place of a pixel is the middle of its texel.
     let screen_uv = (input.clip_position.xy + vec2<f32>(0.5)) * globals.screen_params.zw;
     let screen_occlusion = textureSampleLevel(occlusion_map, occlusion_sampler, screen_uv, 0.0).r;
-    let screen_ao = mix(1.0, screen_occlusion, clamp(globals.ao_params.y, 0.0, 1.0));
+    let screen_ao = mix(1.0, screen_occlusion, clamp(globals.ao_ssr_params.y, 0.0, 1.0));
     let occlusion = clamp(ao * screen_ao, 0.0, 1.0);
     // The image based lighting: the sky lights the surface, and the ambient colour is
     // the light that bounces off the ground. The stronger the environment light is,

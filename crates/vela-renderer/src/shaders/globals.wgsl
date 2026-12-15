@@ -63,12 +63,17 @@ struct Globals {
     /// bigger margin there than in the near cascade. The three values are the
     /// sizes of a texel of the three cascades, in world metres.
     cascade_offsets: vec4<f32>,
-    /// The parameters of the ambient occlusion.
+    /// The parameters of the ambient occlusion and of the screen-space
+    /// reflections.
     ///
-    /// x = how far the search reaches, in metres, y = how much the occlusion
-    /// darkens the ambient light, z = the number of points the search takes in
-    /// the hemisphere above every pixel, w = screen-space reflections usable.
-    ao_params: vec4<f32>,
+    /// x = how far the occlusion search reaches, in metres, y = how much the
+    /// occlusion darkens the ambient light, z = the number of points the
+    /// search takes in the hemisphere above every pixel, w = screen-space
+    /// reflections usable this frame (1.0 or 0.0). The w component is the
+    /// successor of the old `ao_params.w`: it reports SSR readiness alone and
+    /// does not follow the ambient occlusion toggle, so turning occlusion off
+    /// no longer silently turns the water reflections off.
+    ao_ssr_params: vec4<f32>,
     /// The size of the picture.
     ///
     /// x = the width in pixels, y = the height in pixels, z = one divided by

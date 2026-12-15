@@ -732,6 +732,28 @@ impl EditorApp {
                         height,
                     }),
                 );
+            } else if self.scene_renderer.frame_has_water() {
+                // The occlusion is off, but the water still marches its
+                // reflections against this frame's prepass depth (the
+                // scene pass's own depth attachment cannot be sampled by
+                // the pass writing it). Draw the depth alone — no search,
+                // no blur — in the same viewport rectangle as the picture,
+                // and make sure the reflection history exists at this
+                // size, independently of the occlusion setting.
+                self.scene_renderer.ensure_ssr_targets(
+                    &self.gpu.device,
+                    self.surface_config.width,
+                    self.surface_config.height,
+                );
+                self.scene_renderer.render_depth_prepass(
+                    &mut encoder,
+                    Some(vela_renderer::Viewport {
+                        x,
+                        y,
+                        width,
+                        height,
+                    }),
+                );
             }
             render_time_ms = render_start.elapsed().as_secs_f32() * 1_000.0;
             // With multisampling the pass draws into the MSAA colour target
