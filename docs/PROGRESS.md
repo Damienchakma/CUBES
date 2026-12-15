@@ -648,3 +648,17 @@ docs/reports/. Levels: see EVIDENCE.md.
   the submission still candidate. Editor starter-scene capture
   shows new shell (app bar, labelled rail, inspector summary)
   rendering correctly — project-load hang is the only blocker.
+
+## 2026-12-16 — daytime calibration recaptured (Emerald/templates)
+
+- Lead recaptures at new default cameras: Emerald v2 layered ridges
+  + saturated valley (mountain sheets sunk 45–66 m, edges occluded
+  at the new pose; fog −40%, saturated bases, manifest exposure
+  aligned 1.0 — runtime uses manifest exposure, found by worker).
+  Alpine v2 readable cabins/tarn on blue-grey slopes (snow band
+  unreachable on this sheet: max local 0.81 < 0.90 — documented).
+  Coastal pier framing closer but sand still pink-pale; Canyon
+  improved but still washed, river segments spot through terrain.
+- Accepted as template proofs with documented limits; one more
+  saturation pass only if time remains after editor-hang fix and
+  packaging. Evidence: docs/evidence/gpu-pass-2026-12-16/*-v2.png.

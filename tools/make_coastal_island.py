@@ -135,7 +135,9 @@ def build_world():
         "Main Terrain", TERRAIN_SEED, TERRAIN_RESOLUTION, True,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.52, 0.47, 0.24, 1.0],  # sandy green authored base for terrainPaint
+        [0.48, 0.40, 0.18, 1.0],  # warm sand-green authored base for
+        # terrainPaint (2026-12-16: blue channel down so the rock-tint
+        # multiplier [1.2, 0.79, 1.5] stops reading pink-salmon)
         0.95,
     )
     shore_r = shoreline_radius(spec, SEA_TOP_Y)
@@ -144,12 +146,15 @@ def build_world():
     b = wt.Builder()
     stats = {"houses": 0, "palms": 0, "rocks": 0, "sway": 0, "water": 0}
 
-    # -- Camera: south, over the water, looking north across the island. --
-    cam_x, cam_z = 10.0, 205.0
+    # -- Camera: closer/lower over the south sea (2026-12-16), looking
+    # north across the island with the pier deck as a foreground leading
+    # line (pier end ~(14, sea+0.9, 159) is ~18 m ahead-below frame
+    # centre; houses/palms sit mid-frame, island fills the width). --
+    cam_x, cam_z = 16.0, 176.0
     cam_ground = spec.world_height_at(cam_x, cam_z)  # under the sea sheet edge; floor at sea
-    cam_y = max(cam_ground, SEA_TOP_Y) + 16.0
+    cam_y = max(cam_ground, SEA_TOP_Y) + 7.5
     camera_position = [cam_x, cam_y, cam_z]
-    camera_target = [-6.0, SEA_TOP_Y + 4.0, -70.0]
+    camera_target = [-4.0, SEA_TOP_Y + 3.2, -50.0]
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
     # Warm afternoon sun from behind-left of the camera (Emerald geometry).
@@ -158,7 +163,7 @@ def build_world():
 
     b.add("Main Camera", {
         "transform": wt.transform(camera_position, rotation=camera_rotation),
-        "camera": wt.camera_comp(fov=66.0, far=1500.0),
+        "camera": wt.camera_comp(fov=60.0, far=1500.0),
     })
     b.add("Directional Light", {
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
@@ -190,7 +195,9 @@ def build_world():
         "transform": wt.transform([0.0, sand_top - 0.3, 0.0],
                                   scale=(sand_radius, 0.3, sand_radius)),
         "mesh": wt.mesh_comp("cylinder"),
-        "material": wt.material_comp([0.76, 0.66, 0.42, 1.0], roughness=0.98),
+        # Deep warm sand (2026-12-16: was [0.76, 0.66, 0.42], reading pink
+        # under the warm sun + Oceanic ambient).
+        "material": wt.material_comp([0.64, 0.50, 0.27, 1.0], roughness=0.98),
     })
 
     # -- Village houses. ------------------------------------------------------

@@ -545,8 +545,17 @@ def add_house(builder: Builder, parent_id, label, ground_offset, yaw_deg, width,
 
 # ---------------------------------------------------------------------------
 # Artistic presets (artistic_presets() in crates/vela-scene/src/
-# environment.rs), copied number for number.  Only the three presets the
-# templates use.
+# environment.rs), copied number for number, then calibrated per template
+# from the 2026-12-16 GPU captures (docs/evidence/gpu-pass-2026-12-16/):
+# each preset below is used by exactly one template, so the tuning lives
+# here rather than in the Rust preset table --
+#   * Oceanic World (Coastal Island): fogDensity 0.0009 -> 0.00063 (-30%);
+#     the island read distant and pink-washed through the haze.
+#   * Classic CGI (Canyon): fogDensity 0.0012 -> 0.0006 (-50%) and
+#     exposure 1.25 -> 1.0; the capture was beige blow-out.
+#   * Misty Mountains (Alpine): fogDensity 0.0022 -> 0.00132 (-40%);
+#     exposure was already 1.0 and stays.
+# Everything else remains the Rust preset value.
 # ---------------------------------------------------------------------------
 
 
@@ -582,20 +591,27 @@ ENVIRONMENTS = {
     "Misty Mountains": _env(
         "atmosphere", [0.45, 0.55, 0.68], [0.72, 0.78, 0.84], [0.30, 0.36, 0.40],
         6.0, 0.75, 16.0, 0.85, 0.8, 0.85,
-        [0.60, 0.66, 0.72], 0.5, 1.0, [0.66, 0.72, 0.78], 0.0022, 0.6, 0.03),
+        [0.60, 0.66, 0.72], 0.5, 1.0, [0.66, 0.72, 0.78], 0.00132, 0.6, 0.03),
     "Oceanic World": _env(
         "atmosphere", [0.12, 0.42, 0.68], [0.70, 0.90, 0.95], [0.05, 0.20, 0.30],
         9.0, 0.25, 22.0, 0.65, 1.1, 1.0,
-        [0.50, 0.68, 0.80], 0.45, 1.15, [0.60, 0.78, 0.85], 0.0009, 0.5, 0.04),
+        [0.50, 0.68, 0.80], 0.45, 1.15, [0.60, 0.78, 0.85], 0.00063, 0.5, 0.04),
     "Classic CGI": _env(
         "gradient", [0.18, 0.38, 0.72], [0.98, 0.82, 0.60], [0.35, 0.28, 0.20],
         10.0, 0.0, 20.0, 0.76, 1.0, 0.7,
-        [0.70, 0.62, 0.50], 0.4, 1.25, [0.85, 0.78, 0.66], 0.0012, 0.4, 0.02),
+        [0.70, 0.62, 0.50], 0.4, 1.0, [0.85, 0.78, 0.66], 0.0006, 0.4, 0.02),
 }
 
 
-def build_manifest(name):
-    """Project manifest mirroring projects/Emerald Horizons exactly."""
+def build_manifest(name, exposure=1.15):
+    """Project manifest mirroring projects/Emerald Horizons exactly.
+
+    ``exposure`` is the manifest render exposure: the runtime/CLI use it
+    as the post-pass exposure override (snapshot.rs), so it must match
+    the scene environment exposure for a template (Emerald Horizons
+    itself carries 1.15 in both).  Canyon/Alpine pass their calibrated
+    scene exposure (1.0); Coastal keeps the default 1.15 (= Oceanic).
+    """
     return {
         "schemaVersion": 1,
         "name": name,
@@ -617,7 +633,7 @@ def build_manifest(name):
             "shadowsEnabled": True,
             "shadowResolution": 1024,
             "dynamicResolutionScale": 1.0,
-            "exposure": 1.15,
+            "exposure": exposure,
             "bloom": False,
             "bloomThreshold": 0.8,
             "bloomIntensity": 0.6,

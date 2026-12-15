@@ -41,16 +41,24 @@ Composition (camera looks toward -Z, north)
   the ported main-terrain heights in the midground band
   ``x in [-70, 70], z in [-95, -15]``; its Y is the sampled centre height
   minus 0.12 m, so its top face sits just above the basin centre.
-* Camera: on the south side at ``(-18, ground + 17, 128)`` looking at a
-  point just beyond the lake.  Foreground terrain and rocks fill the lower
-  frame, the lake sits in the midground, and the mountain ring (below) reads
-  as the background.  FOV 66 degrees, near 0.1, far 1200.
+* Camera: an establishing pose on the south-east shoulder at
+  ``(62, ground + 22, 118)`` looking north-west across the island to
+  ``(-35, 12, -190)``.  Foreground terrain and rocks fill the lower frame,
+  the lake sits right of centre in the midground, and the mountain ring
+  (below) reads as the background.  FOV 50 degrees, near 0.1, far 1200.
+  (Calibration 2026-12-16: the capture camera at (-90, 55, 130) stood
+  ~51 m above its ground and looked down on the mountain sheets from
+  above, exposing their floating southern edges over a dark sky-bottom
+  band; this pose is lower and closer, and the sheets are sunk deeper
+  -- see below -- so the main island occludes the sheet edges.)
 * Distant mountains: four large ``terrain`` primitives north of the lake
   (centres z = -500 .. -880, widths 680-1000 m, Y-scales 230-320) with
   island falloff *disabled* so their ridged sheets run edge to edge behind
   the lake.  Their southern edges start at z <= -160, behind the lake and
-  tucked at the main terrain's far rim; bases are sunk 10-16 m so the sheet
-  edges meet the main island instead of floating over it.
+  tucked at the main terrain's far rim; bases are now sunk 45-66 m
+  (translations below) so the southern sheet edges (median ~29-68 m at
+  the old 10-16 m sink, measured in-generator) drop to or below the main
+  island rim and meet it instead of floating over the gap behind it.
 * Rocks: 90 sphere primitives (0.4-3 m across), denser in the foreground
   and on the lake shore, sunk 35% of their vertical diameter into the
   sampled ground.
@@ -68,7 +76,10 @@ mirroring ``splitmix_unit`` in ``terrain.rs`` (state seeded with
 
 The world environment is the engine's own "Emerald Horizons" artistic
 preset (``artistic_presets()`` in ``crates/vela-scene/src/environment.rs``),
-copied number for number.
+copied number for number except the 2026-12-16 calibration in
+``EMERALD_ENVIRONMENT`` below (fog -40%, exposure 1.1 -> 1.0, sky bottom
+colour lightened toward the fog colour so any remaining gap behind the
+main rim reads as haze rather than a dark band).
 """
 
 from __future__ import annotations
@@ -327,10 +338,10 @@ MAIN_SCALE_Y = 55.0
 
 # (name, seed, resolution, translation, scale, baseColor, roughness)
 MOUNTAINS = [
-    ("Mountain North-West", 7101, 64, [-250.0, -10.0, -500.0], [340.0, 230.0, 340.0], [0.36, 0.42, 0.36, 1.0], 0.95),
-    ("Mountain North", 7102, 64, [-10.0, -12.0, -620.0], [400.0, 280.0, 400.0], [0.42, 0.46, 0.44, 1.0], 0.95),
-    ("Mountain North-East", 7103, 64, [260.0, -10.0, -520.0], [360.0, 240.0, 360.0], [0.39, 0.44, 0.38, 1.0], 0.95),
-    ("Mountain Far North", 7104, 64, [30.0, -16.0, -880.0], [500.0, 320.0, 500.0], [0.48, 0.54, 0.50, 1.0], 1.0),
+    ("Mountain North-West", 7101, 64, [-250.0, -45.0, -500.0], [340.0, 230.0, 340.0], [0.28, 0.34, 0.27, 1.0], 0.95),
+    ("Mountain North", 7102, 64, [-10.0, -54.0, -620.0], [400.0, 280.0, 400.0], [0.33, 0.37, 0.34, 1.0], 0.95),
+    ("Mountain North-East", 7103, 64, [260.0, -58.0, -520.0], [360.0, 240.0, 360.0], [0.30, 0.35, 0.29, 1.0], 0.95),
+    ("Mountain Far North", 7104, 64, [30.0, -66.0, -880.0], [500.0, 320.0, 500.0], [0.38, 0.44, 0.39, 1.0], 1.0),
 ]
 
 LAKE_RADIUS_X_M = 34.0
@@ -341,6 +352,14 @@ LAKE_DROP_M = 0.12  # translation sits this far below the sampled centre height
 CAMERA_X = -18.0
 CAMERA_Z = 128.0
 CAMERA_HEIGHT_ABOVE_GROUND_M = 17.0
+# Establishing camera (2026-12-16 calibration): SE shoulder looking NW.
+# CAMERA_X/Z above stay as the rock/mote scatter anchor so placements do
+# not move; only the camera pose and FOV change.
+ESTABLISHING_CAMERA_X = 62.0
+ESTABLISHING_CAMERA_Z = 118.0
+ESTABLISHING_CAMERA_HEIGHT_ABOVE_GROUND_M = 22.0
+ESTABLISHING_CAMERA_TARGET = [-35.0, 12.0, -190.0]
+ESTABLISHING_CAMERA_FOV_DEGREES = 50.0
 
 ROCK_COUNT = 90
 ROCK_SEED = 9917
@@ -571,14 +590,23 @@ def particles(color, rate, lifetime, speed, spread, gravity_scale, size_m) -> di
     }
 
 
-# "Emerald Horizons" artistic preset, copied from artistic_presets().
+# "Emerald Horizons" artistic preset, copied from artistic_presets(),
+# with the 2026-12-16 daytime calibration applied to this scene's copy
+# only (Rust preset unchanged): fogDensity 0.0006 -> 0.00036 (-40%),
+# exposure 1.1 -> 1.0, and sky bottomColor [0.16, 0.26, 0.18] ->
+# [0.42, 0.55, 0.48] (toward the fog colour [0.62, 0.74, 0.70], so the
+# band seen through any remaining gap behind the main rim reads as haze
+# instead of a dark "sea" stripe; this scene has no sea disc entity --
+# the band in the capture is the sky-bottom colour in that gap).  The
+# manifest render exposure below is likewise 1.0 (was 1.15), matching
+# the scene value, because the runtime post pass reads the manifest.
 EMERALD_ENVIRONMENT = {
     "sky": {
         "mode": "atmosphere",
         "solidColor": [0.25, 0.55, 0.65],
         "topColor": [0.25, 0.55, 0.65],
         "horizonColor": [0.75, 0.88, 0.72],
-        "bottomColor": [0.16, 0.26, 0.18],
+        "bottomColor": [0.42, 0.55, 0.48],
         "cloudCoverage": 0.3,
         "atmosphereStrength": 24.0,
         "mieAsymmetry": 0.7,
@@ -588,10 +616,10 @@ EMERALD_ENVIRONMENT = {
     },
     "ambientColor": [0.55, 0.68, 0.55],
     "ambientIntensity": 0.42,
-    "exposure": 1.1,
+    "exposure": 1.0,
     "toneMapping": "aces",
     "fogColor": [0.62, 0.74, 0.70],
-    "fogDensity": 0.0006,
+    "fogDensity": 0.00036,
     "fogSkyBlend": 0.35,
     "fogHeightFalloff": 0.05,
     "fogBaseHeight": 0.0,
@@ -607,7 +635,8 @@ def build_world():
         True,
         [0.0, 0.0, 0.0],
         [MAIN_WIDTH_M / 2.0, MAIN_SCALE_Y, MAIN_WIDTH_M / 2.0],
-        [0.30, 0.42, 0.22, 1.0],  # green-brown
+        [0.20, 0.32, 0.14, 1.0],  # deep green (2026-12-16: darker so the
+        # terrainPaint multipliers do not bleach the island pale)
         0.92,
     )
     mountains = [
@@ -618,10 +647,17 @@ def build_world():
     lake_x, lake_z, lake_ground_y = find_lake(main)
     lake_y = lake_ground_y - LAKE_DROP_M
 
-    camera_ground_y = main.world_height_at(CAMERA_X, CAMERA_Z)
-    camera_position = [CAMERA_X, camera_ground_y + CAMERA_HEIGHT_ABOVE_GROUND_M, CAMERA_Z]
-    # Aim just beyond the lake: water low in frame, peaks above it.
-    camera_target = [lake_x, lake_y + 2.0, lake_z - 60.0]
+    camera_ground_y = main.world_height_at(ESTABLISHING_CAMERA_X, ESTABLISHING_CAMERA_Z)
+    camera_position = [
+        ESTABLISHING_CAMERA_X,
+        camera_ground_y + ESTABLISHING_CAMERA_HEIGHT_ABOVE_GROUND_M,
+        ESTABLISHING_CAMERA_Z,
+    ]
+    # Aim NW across the island: lake right of centre, NW peaks above the
+    # main rim, foreground terrain filling the lower frame.  From this
+    # lower pose (~22 m above local ground, vs ~51 m for the capture
+    # camera) the main sheet occludes the sunk mountain sheet edges.
+    camera_target = list(ESTABLISHING_CAMERA_TARGET)
     camera_rotation = look_at_quat(camera_position, camera_target)
 
     # Warm afternoon sun from behind-left of the camera (south-west, high):
@@ -649,7 +685,7 @@ def build_world():
                 "type": "camera",
                 "properties": {
                     "projection": "perspective",
-                    "verticalFovDegrees": 66.0,
+                    "verticalFovDegrees": ESTABLISHING_CAMERA_FOV_DEGREES,
                     "near": 0.1,
                     "far": 1200.0,
                     "clearColor": [0.035, 0.047, 0.065, 1.0],
@@ -757,7 +793,9 @@ def build_world():
             "shadowsEnabled": True,
             "shadowResolution": 1024,
             "dynamicResolutionScale": 1.0,
-            "exposure": 1.15,
+            # Aligned to the calibrated scene exposure (1.0): the
+            # runtime post pass reads this manifest value.
+            "exposure": 1.0,
             "bloom": False,
             "bloomThreshold": 0.8,
             "bloomIntensity": 0.6,

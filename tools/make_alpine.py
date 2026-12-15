@@ -8,7 +8,7 @@ assets/ and scripts/).  Pure Python generation via world_template_common.py;
 no external assets, no Lua, no cargo/GPU.  Visual verification is owed once
 GPU/editor time is permitted.
 
-Layout (camera looks north-west from the south-east shoulder)
+Layout (camera looks north-west from just south of the tarn)
 ----------------------------------------------------------------
 * Terrain: one non-island sheet, seed 20261219, resolution 96,
   640 x 640 m, Y-scale 175 with a -4 m translation (at most ~69 m of
@@ -16,9 +16,22 @@ Layout (camera looks north-west from the south-east shoulder)
   the shader-side paint brightens flat ground near the top of the
   sheet's height band toward snow (a fixed multiplier of the authored
   colour, terrain_paint.rs) and tints steeps toward rock -- so snow
-  arrives from the flag, not from any texture.  The authored base is a
-  bright alpine meadow-green so the snow multiplier lands near white
-  on the high flat faces.
+  arrives from the flag, not from any texture.
+  Diagnosis (2026-12-16, measured in-generator): the shader's
+  sheet-normalised height is ``(worldY - baseY) / (scaleY * 0.42)``,
+  i.e. the generated height / 0.42, independent of the Y scale.  On
+  this sheet that value spans 0.21-0.81 (median 0.56, peak world
+  55.65 m over the 73.5 m canonical range) -- it never reaches the
+  0.90-1.0 snow band, so the snow multiplier NEVER fires here; the
+  all-white capture was the old bright authored base
+  [0.40, 0.46, 0.34] (chosen "so snow lands near white", which made
+  ordinary ground pale) plus the rock-tint multiplier's blue lift on
+  slopes plus Misty Mountains fog.  The authored base is therefore
+  now a darker blue-grey-green [0.18, 0.27, 0.24]: valleys read dark,
+  steeps/high ground take the blue-grey rock tint, and nothing reads
+  snow-white.  (A true snowline on this sheet would need generated
+  heights >= 0.90 of canonical -- a terrain/renderer change, out of
+  scope for this calibration slice.)
 * Tarn: a flattened cylinder in a low basin found by scanning the
   ported heightfield (Emerald's ``find_lake`` scoring: low centre, rim
   not much higher), water material, Emerald's lake encoding.
@@ -132,7 +145,8 @@ def build_world():
         "Main Terrain", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.40, 0.46, 0.34, 1.0],  # bright alpine meadow; snow paint multiplies up
+        [0.18, 0.27, 0.24, 1.0],  # darker blue-grey-green rock/grass
+        # (2026-12-16: was bright meadow [0.40, 0.46, 0.34]; see docstring)
         0.95,
     )
     tarn_x, tarn_z, tarn_ground_y = find_tarn(spec)
@@ -141,11 +155,15 @@ def build_world():
     b = wt.Builder()
     stats = {"pines": 0, "cabins": 0, "rocks": 0, "sway": 0, "water": 0}
 
-    # -- Camera: south-east shoulder, looking north-west at the cluster. ----
-    cam_x, cam_z = 96.0, 138.0
-    cam_y = spec.world_height_at(cam_x, cam_z) + 26.0
+    # -- Camera: closer/lower south of the tarn (2026-12-16), looking
+    # north-west at the cabin cluster: Cabins 01/02 ~58-79 m ahead-left,
+    # tarn ~95 m centre-right, Cabin 03 beyond it.  (Was the high
+    # south-east shoulder at (96, +138) with cabins 125-250 m away,
+    # reading as tiny dollhouses.) --
+    cam_x, cam_z = 95.0, 65.0
+    cam_y = spec.world_height_at(cam_x, cam_z) + 12.0
     camera_position = [cam_x, cam_y, cam_z]
-    camera_target = [tarn_x, tarn_y + 6.0, tarn_z - 36.0]
+    camera_target = [tarn_x - 24.0, tarn_y + 11.0, tarn_z + 10.0]
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
     # High, slightly cool sun from behind the camera's left (south-west).
@@ -154,7 +172,7 @@ def build_world():
 
     b.add("Main Camera", {
         "transform": wt.transform(camera_position, rotation=camera_rotation),
-        "camera": wt.camera_comp(fov=66.0, far=1800.0),
+        "camera": wt.camera_comp(fov=58.0, far=1800.0),
     })
     b.add("Directional Light", {
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
@@ -287,7 +305,9 @@ def build_world():
         f"camera at {[round(v, 2) for v in camera_position]} aimed at "
         f"{[round(v, 2) for v in camera_target]}",
     ]
-    return scene, wt.build_manifest(PROJECT_NAME), summary
+    # Manifest render exposure aligned to the scene exposure (1.0;
+    # the runtime post pass reads the manifest value, previously 1.15).
+    return scene, wt.build_manifest(PROJECT_NAME, exposure=1.0), summary
 
 
 def main(argv=None) -> int:

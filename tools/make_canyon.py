@@ -10,11 +10,13 @@ GPU/editor time is permitted.
 
 Preset choice: "Classic CGI" (not Oceanic World).  Classic CGI is the
 engine's warm gradient-sky preset -- sand-coloured horizon
-[0.98, 0.82, 0.60], warm ambient [0.70, 0.62, 0.50], exposure 1.25, light
-warm fog -- which is the desert-canyon read; Oceanic World's blue
-atmosphere (solid [0.12, 0.42, 0.68]) is the coastal preset already used
-by the Coastal Island template, and reusing it here would fight the red
-rock palette.  Numbers copied from artistic_presets().
+[0.98, 0.82, 0.60], warm ambient [0.70, 0.62, 0.50] -- which is the
+desert-canyon read; Oceanic World's blue atmosphere (solid
+[0.12, 0.42, 0.68]) is the coastal preset already used by the Coastal
+Island template, and reusing it here would fight the red rock palette.
+Numbers copied from artistic_presets() except the 2026-12-16 calibration
+in world_template_common.ENVIRONMENTS (exposure 1.25 -> 1.0, fog
+0.0012 -> 0.0006): the capture at preset values was beige blow-out.
 
 Layout (camera looks north, toward -Z, up the river)
 ----------------------------------------------------------------
@@ -87,12 +89,15 @@ TERRACE_COUNT = 18
 DEAD_TREE_COUNT = 5
 ROCK_COUNT = 16
 
+# 2026-12-16: darkened/riched from the old beige-leaning bands
+# ([0.55,0.32,0.18] ... [0.64,0.41,0.24]) into a red-brown range; the
+# capture showed them bleached to pale sand by exposure 1.25 + warm fog.
 STRATA = [
-    [0.55, 0.32, 0.18, 1.0],
-    [0.64, 0.41, 0.24, 1.0],
-    [0.47, 0.27, 0.15, 1.0],
-    [0.59, 0.37, 0.21, 1.0],
-    [0.51, 0.31, 0.19, 1.0],
+    [0.42, 0.20, 0.10, 1.0],
+    [0.50, 0.27, 0.13, 1.0],
+    [0.36, 0.17, 0.08, 1.0],
+    [0.46, 0.24, 0.11, 1.0],
+    [0.39, 0.19, 0.09, 1.0],
 ]
 def river_x(z: float) -> float:
     return 14.0 * math.sin(z * 0.02)
@@ -123,19 +128,24 @@ def build_world():
         "Main Terrain", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.52, 0.34, 0.20, 1.0],  # warm rock-brown authored base
+        [0.42, 0.25, 0.13, 1.0],  # deeper orange-brown authored base
+        # (2026-12-16: was [0.52, 0.34, 0.20], reading beige)
         0.97,
     )
     b = wt.Builder()
     stats = {"river_segments": 0, "buttes": 0, "walls": 0, "terraces": 0,
              "dead_trees": 0, "rocks": 0, "water": 0}
 
-    # -- Camera: high south-west, looking north up the river bend. ---------
-    cam_x, cam_z = -34.0, 196.0
-    cam_y = spec.world_height_at(cam_x, cam_z) + 24.0
+    # -- Camera: low in-canyon at the south river bend (2026-12-16),
+    # looking north along the river (x(z) = 14*sin(0.02z)) toward the
+    # buttes/walls: river centre-frame leading line, West Wall ~15 deg
+    # left and East Wall ~17 deg right in the midground, Butte 1 ~20 deg
+    # left and Butte 2 ~29 deg right behind them. --
+    cam_z = 162.0
+    cam_x = river_x(cam_z) - 6.0
+    cam_y = spec.world_height_at(cam_x, cam_z) + 7.0
     camera_position = [cam_x, cam_y, cam_z]
-    mid_ground = spec.world_height_at(river_x(-40.0), -40.0)
-    camera_target = [river_x(-60.0), mid_ground + 8.0, -60.0]
+    camera_target = [river_x(-110.0), spec.world_height_at(river_x(-110.0), -110.0) + 9.0, -110.0]
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
     # Low warm sun from the west (light travels east, down, slightly north).
@@ -144,7 +154,7 @@ def build_world():
 
     b.add("Main Camera", {
         "transform": wt.transform(camera_position, rotation=camera_rotation),
-        "camera": wt.camera_comp(fov=66.0, far=1500.0),
+        "camera": wt.camera_comp(fov=55.0, far=1500.0),
     })
     b.add("Directional Light", {
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
@@ -159,7 +169,9 @@ def build_world():
 
     # -- River: pitched plane segments hugging the sampled ground. ----------
     river_root = b.add_group("River", translation=(0.0, 0.0, 0.0))
-    river_mat = wt.material_comp([0.16, 0.38, 0.36, 1.0], roughness=0.08, water=True)
+    # Deeper blue-green (2026-12-16: was [0.16, 0.38, 0.36], reading grey
+    # in the bleached capture).
+    river_mat = wt.material_comp([0.06, 0.28, 0.30, 1.0], roughness=0.08, water=True)
     z_start = 168.0
     bank_checks = []
     for i in range(RIVER_SEGMENTS):
@@ -354,7 +366,9 @@ def build_world():
         f"camera at {[round(v, 2) for v in camera_position]} aimed at "
         f"{[round(v, 2) for v in camera_target]}",
     ]
-    return scene, wt.build_manifest(PROJECT_NAME), summary
+    # Manifest render exposure aligned to the calibrated scene exposure
+    # (the runtime post pass reads the manifest value).
+    return scene, wt.build_manifest(PROJECT_NAME, exposure=1.0), summary
 
 
 def main(argv=None) -> int:

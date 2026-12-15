@@ -13,15 +13,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              96.0,
-              63.55078,
-              138.0
+              95.0,
+              47.966019,
+              65.0
             ],
             "rotation": [
-              -0.080285,
-              0.024409,
-              0.001967,
-              0.996471
+              -0.067126,
+              0.183676,
+              0.012573,
+              0.980612
             ],
             "scale": [
               1.0,
@@ -34,7 +34,7 @@
           "type": "camera",
           "properties": {
             "projection": "perspective",
-            "verticalFovDegrees": 66.0,
+            "verticalFovDegrees": 58.0,
             "near": 0.1,
             "far": 1800.0,
             "clearColor": [
@@ -136,9 +136,9 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              0.4,
-              0.46,
-              0.34,
+              0.18,
+              0.27,
+              0.24,
               1.0
             ],
             "metallic": 0.0,
@@ -6437,7 +6437,7 @@
       0.72,
       0.78
     ],
-    "fogDensity": 0.0022,
+    "fogDensity": 0.00132,
     "fogSkyBlend": 0.6,
     "fogHeightFalloff": 0.03,
     "fogBaseHeight": 0.0
