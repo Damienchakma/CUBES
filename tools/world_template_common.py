@@ -551,8 +551,10 @@ def add_house(builder: Builder, parent_id, label, ground_offset, yaw_deg, width,
 # here rather than in the Rust preset table --
 #   * Oceanic World (Coastal Island): fogDensity 0.0009 -> 0.00063 (-30%);
 #     the island read distant and pink-washed through the haze.
-#   * Classic CGI (Canyon): fogDensity 0.0012 -> 0.0006 (-50%) and
-#     exposure 1.25 -> 1.0; the capture was beige blow-out.
+#   * Classic CGI (Canyon): fogDensity 0.0012 -> 0.00042 (-65% total;
+#     iteration 3 took another -30% off the iteration-2 0.0006) and
+#     exposure 1.25 -> 0.9 (iteration 2: 1.0); the captures were beige
+#     blow-out / washout. Canyon's manifest exposure matches (0.9).
 #   * Misty Mountains (Alpine): fogDensity 0.0022 -> 0.00132 (-40%);
 #     exposure was already 1.0 and stays.
 # Everything else remains the Rust preset value.
@@ -599,7 +601,7 @@ ENVIRONMENTS = {
     "Classic CGI": _env(
         "gradient", [0.18, 0.38, 0.72], [0.98, 0.82, 0.60], [0.35, 0.28, 0.20],
         10.0, 0.0, 20.0, 0.76, 1.0, 0.7,
-        [0.70, 0.62, 0.50], 0.4, 1.0, [0.85, 0.78, 0.66], 0.0006, 0.4, 0.02),
+        [0.70, 0.62, 0.50], 0.4, 0.9, [0.85, 0.78, 0.66], 0.00042, 0.4, 0.02),
 }
 
 
@@ -609,8 +611,9 @@ def build_manifest(name, exposure=1.15):
     ``exposure`` is the manifest render exposure: the runtime/CLI use it
     as the post-pass exposure override (snapshot.rs), so it must match
     the scene environment exposure for a template (Emerald Horizons
-    itself carries 1.15 in both).  Canyon/Alpine pass their calibrated
-    scene exposure (1.0); Coastal keeps the default 1.15 (= Oceanic).
+    itself carries 1.15 in both).  Canyon passes its calibrated scene
+    exposure (0.9, iteration 3), Alpine its own (1.0); Coastal keeps
+    the default 1.15 (= Oceanic).
     """
     return {
         "schemaVersion": 1,

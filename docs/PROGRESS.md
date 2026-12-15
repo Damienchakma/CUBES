@@ -714,3 +714,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   Lead-verified on screen: editor-village-fixed.png — DFV loads
   (328 entities in summary card), full shell paints. Runtime twin
   (same mapping in vela-runtime) launched as the follow-up.
+
+## 2026-12-16 — runtime twin fixed; editor matrix + daytime v3 verified
+
+- Runtime presentation_mode mirrors the editor fix (FifoRelaxed/
+  Fifo, never AutoNoVsync/Mailbox) incl. benchmark reconfigure
+  site; bench is offscreen, unaffected. Lead windowed-ran DFV:
+  paints at 60 FPS, Lua firing (capture partially under console).
+- Editor fresh-profile capture: default layout correct (scene
+  tree 328 nodes w/ type icons, Welcome floating, inspector
+  summary, Assets dock). Persisted user layout hides outliner —
+  Reset Layout path exists; noted for screenshot matrix.
+- Daytime iteration 3 recaptured: Coastal sand now warm tan
+  (pink mechanism was paint rock-multiplier blue lift on terrain
+  flanks; rebased authored colours by multiplier arithmetic).
+  Canyon saturation improved; river still spots where terrain
+  humps poke segments (segment-density fix queued if time).

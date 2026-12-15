@@ -79,7 +79,12 @@ impl ApplicationHandler for RuntimeApplication {
                     // flipping the flag alone left Fifo in place and every
                     // benchmark silently measured the refresh rate instead
                     // of the renderer. Reconfigure it for real.
-                    session.surface_config.present_mode = presentation_mode(session.render.vsync);
+                    let supported_modes = session
+                        .surface
+                        .get_capabilities(&session.gpu.adapter)
+                        .present_modes;
+                    session.surface_config.present_mode =
+                        presentation_mode(session.render.vsync, &supported_modes);
                     session
                         .surface
                         .configure(&session.gpu.device, &session.surface_config);
@@ -570,7 +575,7 @@ impl RuntimeSession {
             .ok_or_else(|| anyhow!("selected adapter is not compatible with the surface"))?;
         surface_config.format = format;
         surface_config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        surface_config.present_mode = presentation_mode(render.vsync);
+        surface_config.present_mode = presentation_mode(render.vsync, &capabilities.present_modes);
         surface_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
         surface_config.view_formats = vec![format];
         surface.configure(&gpu.device, &surface_config);
@@ -2905,11 +2910,24 @@ fn gamepad_axis(axis: GilrsAxis) -> Option<GamepadAxis> {
     }
 }
 
-fn presentation_mode(vsync: bool) -> wgpu::PresentMode {
+/// The swapchain present mode for the project's vsync setting.
+///
+/// Mirrors the editor's fix in `vela-editor/src/app.rs`: `vsync: false`
+/// must not use `AutoNoVsync`, which wgpu 30 resolves to `Immediate`
+/// first. Measured on this Windows/Vulkan path (RTX 3060 Ti, wgpu
+/// 30.0.2): `Immediate` and explicit `Mailbox` submit and present
+/// successfully but never composite — the window stayed blank white
+/// (`vsync: false` projects). `Fifo` and `FifoRelaxed` display
+/// correctly, so the no-vsync choice is `FifoRelaxed` when offered
+/// (it only tears when the app outruns the refresh), else `Fifo`.
+/// `Immediate` and `Mailbox` are never chosen.
+fn presentation_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu::PresentMode {
     if vsync {
         wgpu::PresentMode::Fifo
+    } else if supported.contains(&wgpu::PresentMode::FifoRelaxed) {
+        wgpu::PresentMode::FifoRelaxed
     } else {
-        wgpu::PresentMode::AutoNoVsync
+        wgpu::PresentMode::Fifo
     }
 }
 
@@ -3637,9 +3655,76 @@ mod tests {
     }
 
     #[test]
-    fn vsync_off_uses_wgpu_fallback_presentation_mode() {
-        assert_eq!(presentation_mode(true), wgpu::PresentMode::Fifo);
-        assert_eq!(presentation_mode(false), wgpu::PresentMode::AutoNoVsync);
+    fn runtime_presentation_mode_follows_project_vsync() {
+        use wgpu::PresentMode;
+        assert_eq!(
+            presentation_mode(true, &[PresentMode::Mailbox]),
+            PresentMode::Fifo
+        );
+        // Regression (blank-white window on vsync:false projects):
+        // never AutoNoVsync (wgpu 30 resolves it to Immediate first)
+        // and never Mailbox either — both submit+present fine on
+        // Windows/Vulkan but never composite there. FifoRelaxed is
+        // the no-vsync choice; without it, fall back to Fifo.
+        assert_eq!(
+            presentation_mode(
+                false,
+                &[
+                    PresentMode::Immediate,
+                    PresentMode::Mailbox,
+                    PresentMode::Fifo
+                ]
+            ),
+            PresentMode::Fifo
+        );
+        assert_eq!(
+            presentation_mode(
+                false,
+                &[
+                    PresentMode::Immediate,
+                    PresentMode::Mailbox,
+                    PresentMode::FifoRelaxed,
+                    PresentMode::Fifo
+                ]
+            ),
+            PresentMode::FifoRelaxed
+        );
+        assert_eq!(
+            presentation_mode(false, &[PresentMode::Immediate, PresentMode::Fifo]),
+            PresentMode::Fifo
+        );
+        assert_eq!(
+            presentation_mode(false, &[PresentMode::FifoRelaxed, PresentMode::Fifo]),
+            PresentMode::FifoRelaxed
+        );
+        assert_eq!(presentation_mode(false, &[]), PresentMode::Fifo);
+        // Explicitly: no supported set may select the modes that
+        // never composite on this platform.
+        for mode in [
+            presentation_mode(true, &[PresentMode::Mailbox]),
+            presentation_mode(
+                false,
+                &[
+                    PresentMode::Immediate,
+                    PresentMode::Mailbox,
+                    PresentMode::Fifo,
+                ],
+            ),
+            presentation_mode(
+                false,
+                &[
+                    PresentMode::Immediate,
+                    PresentMode::Mailbox,
+                    PresentMode::FifoRelaxed,
+                    PresentMode::Fifo,
+                ],
+            ),
+            presentation_mode(false, &[]),
+        ] {
+            assert_ne!(mode, PresentMode::AutoNoVsync);
+            assert_ne!(mode, PresentMode::Mailbox);
+            assert_ne!(mode, PresentMode::Immediate);
+        }
     }
 
     #[test]

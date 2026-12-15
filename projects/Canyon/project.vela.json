@@ -19,7 +19,7 @@
     "shadowsEnabled": true,
     "shadowResolution": 1024,
     "dynamicResolutionScale": 1.0,
-    "exposure": 1.0,
+    "exposure": 0.9,
     "bloom": false,
     "bloomThreshold": 0.8,
     "bloomIntensity": 0.6,

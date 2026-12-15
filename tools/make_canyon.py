@@ -15,8 +15,10 @@ desert-canyon read; Oceanic World's blue atmosphere (solid
 [0.12, 0.42, 0.68]) is the coastal preset already used by the Coastal
 Island template, and reusing it here would fight the red rock palette.
 Numbers copied from artistic_presets() except the 2026-12-16 calibration
-in world_template_common.ENVIRONMENTS (exposure 1.25 -> 1.0, fog
-0.0012 -> 0.0006): the capture at preset values was beige blow-out.
+in world_template_common.ENVIRONMENTS (exposure 1.25 -> 0.9, fog
+0.0012 -> 0.00042): iteration 2 took exposure to 1.0 and fog to 0.0006,
+and iteration 3 (from the v2 capture arithmetic -- fogged meadow still
+only R/B 2.35 at 250 m) took exposure to 0.9 and fog down another 30%.
 
 Layout (camera looks north, toward -Z, up the river)
 ----------------------------------------------------------------
@@ -30,9 +32,15 @@ Layout (camera looks north, toward -Z, up the river)
   x(z) = 14*sin(z*0.02) from z=168 to z=-156; each segment's centre sits
   on the chord between its two sampled bank heights and it is pitched
   from those heights (rotation about the local X axis after yaw), so the
-  strip hugs the sampled terrain instead of spearing through it.  The
-  generator asserts the plane stays within 2 m of the sampled ground
-  (plus its lift) at quarter points along every segment -- the residual
+  strip hugs the sampled terrain instead of spearing through it.  Each
+  segment is sunk a further RIVER_SINK_M (iteration 3) below the
+  chord+lift line so pitched edges tuck into the banks instead of
+  spearing over dips as visible ribbon spots; the ends still land
+  RIVER_LIFT_M - RIVER_SINK_M (0.20 m) above their bank samples, so they
+  stay anchored-looking with no hover gap.  The generator asserts the
+  plane stays within 2 m of the sampled ground (plus its nominal lift)
+  at quarter points along every segment, with the measured iteration-3
+  budget 1.41 m (iteration-2 max) + 0.15 m sink = 1.56 m -- the residual
   is real terrain curvature over 22 m of fractal sheet, and a bump that
   pokes through reads as a rapid, not a glitch.
 * Stratified rock, three ways, all flat boxes in canyon hues:
@@ -80,7 +88,8 @@ RIVER_SEGMENTS = 19
 RIVER_HALF_WIDTH_M = 4.5
 RIVER_STEP_M = 18.0
 RIVER_SEG_LEN_M = 22.0
-RIVER_LIFT_M = 0.35        # segment centre above sampled ground
+RIVER_LIFT_M = 0.35        # nominal bank lift above sampled ground
+RIVER_SINK_M = 0.15        # iteration 3: extra sink below chord+lift (ends +0.20 m)
 BUTTE_COUNT = 3
 BUTTE_SLABS = 5
 WALL_COUNT = 2
@@ -92,6 +101,13 @@ ROCK_COUNT = 16
 # 2026-12-16: darkened/riched from the old beige-leaning bands
 # ([0.55,0.32,0.18] ... [0.64,0.41,0.24]) into a red-brown range; the
 # capture showed them bleached to pale sand by exposure 1.25 + warm fog.
+# Iteration 3: hues KEPT. The slabs carry no terrainPaint (cube prims),
+# and their authored ratios are already saturated (R/B 3.85-4.50,
+# B/G 0.46-0.50); fog at 250-280 m toward [0.85, 0.78, 0.66] is what
+# cuts R/B to ~2.6 (B/G ~0.6), so the fix is fog -30% + exposure 0.9
+# (recovering R/B to ~2.9 fogged), not darker authored values -- which
+# would also converge the terrace slabs onto the deepened terrain hue
+# and hide them. Strata materials have no paint multiplier to blame.
 STRATA = [
     [0.42, 0.20, 0.10, 1.0],
     [0.50, 0.27, 0.13, 1.0],
@@ -128,8 +144,15 @@ def build_world():
         "Main Terrain", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.42, 0.25, 0.13, 1.0],  # deeper orange-brown authored base
-        # (2026-12-16: was [0.52, 0.34, 0.20], reading beige)
+        [0.38, 0.20, 0.07, 1.0],  # deeper orange-brown authored base
+        # Iteration 3 (2026-12-16): was [0.42, 0.25, 0.13]. Authored x
+        # rock [1.2, 0.79, 1.5] gave steep faces [0.504, 0.198, 0.195]
+        # (B/G 0.99 -- grey); valley x grass [0.53, 0.81, 0.75] gave
+        # near-equal R/G (1.10 -- beige). New blue 0.13 -> 0.07 (and
+        # G 0.25 -> 0.20) gives rock [0.456, 0.158, 0.105] (B/G 0.66),
+        # valley-mid [0.288, 0.180, 0.061] (R/B 4.72 vs 2.81), and
+        # fogged-at-250 m meadow R/B 3.31 at the new fog density
+        # (vs 2.35 iteration 2).
         0.97,
     )
     b = wt.Builder()
@@ -192,7 +215,11 @@ def build_world():
         # Centre on the chord between the two bank heights (not the centre
         # sample): the pitched ends then land on their banks by construction
         # and only genuine terrain curvature shows up in the check below.
-        centre = (river_x(zc), (h_south + h_north) / 2.0 + RIVER_LIFT_M, zc)
+        # Iteration 3: sunk RIVER_SINK_M below chord+lift so the strip
+        # tucks into the banks; ends sit at bank + (lift - sink) = +0.20 m,
+        # still anchored-looking with no hover gap at the joins.
+        centre = (river_x(zc),
+                  (h_south + h_north) / 2.0 + RIVER_LIFT_M - RIVER_SINK_M, zc)
         seg = b.add_solid(f"River Segment {i + 1:02d}", river_root, centre,
                           (RIVER_HALF_WIDTH_M * 2.0, 1.0, RIVER_SEG_LEN_M),
                           river_mat, primitive="plane", rotation=q)
@@ -203,8 +230,12 @@ def build_world():
         props = b.entities[str(seg)]["components"]["transform"]["properties"]
         props["scale"] = wt.r6((RIVER_HALF_WIDTH_M, 1.0, RIVER_SEG_LEN_M / 2.0))
         # Numeric check: pitched ends land on their sampled banks (xz), and
-        # quarter points stay within 2 m of the sampled ground + lift (the
-        # residual is terrain curvature; ends are chord-anchored).
+        # quarter points stay within 2 m of the sampled ground + nominal
+        # lift (the residual is terrain curvature; ends are chord-anchored).
+        # Iteration-3 budget: iteration-2 max deviation was 1.41 m against
+        # ground+lift; the 0.15 m sink moves every sample 0.15 m further
+        # from that same reference on the below side, so the budget is
+        # 1.41 + 0.15 = 1.56 m (asserted with rounding headroom below).
         for local_z, (wx, wz) in ((RIVER_SEG_LEN_M / 2.0, (x_south, z_south)),
                                   (-RIVER_SEG_LEN_M / 2.0, (x_north, z_north))):
             end = wt.q_rotate(q, (0.0, 0.0, local_z))
@@ -219,6 +250,7 @@ def build_world():
         stats["river_segments"] += 1
         stats["water"] += 1
     assert max(bank_checks) < 2.0, max(bank_checks)
+    assert max(bank_checks) <= 1.41 + RIVER_SINK_M + 0.05, max(bank_checks)
 
     # -- Buttes: shrunk stacks on the sampled ground. -------------------------
     mesas_root = b.add_group("Mesas", translation=(0.0, 0.0, 0.0))
@@ -367,8 +399,9 @@ def build_world():
         f"{[round(v, 2) for v in camera_target]}",
     ]
     # Manifest render exposure aligned to the calibrated scene exposure
-    # (the runtime post pass reads the manifest value).
-    return scene, wt.build_manifest(PROJECT_NAME, exposure=1.0), summary
+    # (the runtime post pass reads the manifest value). Iteration 3:
+    # 1.0 -> 0.9 in both, matching the Classic CGI scene environment.
+    return scene, wt.build_manifest(PROJECT_NAME, exposure=0.9), summary
 
 
 def main(argv=None) -> int:

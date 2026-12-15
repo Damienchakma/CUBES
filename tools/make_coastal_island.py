@@ -135,9 +135,15 @@ def build_world():
         "Main Terrain", TERRAIN_SEED, TERRAIN_RESOLUTION, True,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.48, 0.40, 0.18, 1.0],  # warm sand-green authored base for
-        # terrainPaint (2026-12-16: blue channel down so the rock-tint
-        # multiplier [1.2, 0.79, 1.5] stops reading pink-salmon)
+        [0.42, 0.36, 0.10, 1.0],  # warm sand-green authored base for
+        # terrainPaint. Iteration 3 (2026-12-16): was [0.48, 0.40, 0.18] --
+        # authored x rock multiplier [1.2, 0.79, 1.5] gave steep flanks
+        # [0.576, 0.316, 0.270] (B/G 0.85, pink-salmon), and Oceanic fog
+        # [0.60, 0.78, 0.85] at ~180 m pushed B/G to 0.91. The new blue
+        # channel (0.18 -> 0.10) gives rock [0.504, 0.284, 0.150]
+        # (B/G 0.53, fogged 0.67) and valley grass x [0.53, 0.81, 0.75]
+        # [0.223, 0.292, 0.075]; R/G also deepens slightly so the grass
+        # area reads less pale.
         0.95,
     )
     shore_r = shoreline_radius(spec, SEA_TOP_Y)
@@ -195,9 +201,15 @@ def build_world():
         "transform": wt.transform([0.0, sand_top - 0.3, 0.0],
                                   scale=(sand_radius, 0.3, sand_radius)),
         "mesh": wt.mesh_comp("cylinder"),
-        # Deep warm sand (2026-12-16: was [0.76, 0.66, 0.42], reading pink
-        # under the warm sun + Oceanic ambient).
-        "material": wt.material_comp([0.64, 0.50, 0.27, 1.0], roughness=0.98),
+        # Deep warm sand. terrain_paint=False explicit: this is a cylinder
+        # disc, not terrain (validate/checker require terrainPaint on
+        # terrain sheets only, so the rock multiplier never touches it).
+        # Iteration 3 (2026-12-16): was [0.64, 0.50, 0.27] (B/G 0.54,
+        # R/B 2.37); blue down to 0.20 gives B/G 0.43, R/B 3.10 -- the
+        # peachy read under the warm sun [1.0, 0.85, 0.65] + Oceanic
+        # ambient/fog shifts golden-tan instead of pink.
+        "material": wt.material_comp([0.62, 0.47, 0.20, 1.0], roughness=0.98,
+                                     terrain_paint=False),
     })
 
     # -- Village houses. ------------------------------------------------------

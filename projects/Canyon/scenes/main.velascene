@@ -136,9 +136,9 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              0.42,
-              0.25,
-              0.13,
+              0.38,
+              0.2,
+              0.07,
               1.0
             ],
             "metallic": 0.0,
@@ -203,7 +203,7 @@
           "properties": {
             "translation": [
               -3.033451,
-              27.85729,
+              27.70729,
               168.0
             ],
             "rotation": [
@@ -268,7 +268,7 @@
           "properties": {
             "translation": [
               1.97568,
-              27.614839,
+              27.464839,
               150.0
             ],
             "rotation": [
@@ -333,7 +333,7 @@
           "properties": {
             "translation": [
               6.731517,
-              28.511971,
+              28.361971,
               132.0
             ],
             "rotation": [
@@ -398,7 +398,7 @@
           "properties": {
             "translation": [
               10.62433,
-              30.497097,
+              30.347097,
               114.0
             ],
             "rotation": [
@@ -463,7 +463,7 @@
           "properties": {
             "translation": [
               13.155037,
-              32.416722,
+              32.266722,
               96.0
             ],
             "rotation": [
@@ -528,7 +528,7 @@
           "properties": {
             "translation": [
               13.999184,
-              33.71251,
+              33.56251,
               78.0
             ],
             "rotation": [
@@ -593,7 +593,7 @@
           "properties": {
             "translation": [
               13.048547,
-              35.563816,
+              35.413816,
               60.0
             ],
             "rotation": [
@@ -658,7 +658,7 @@
           "properties": {
             "translation": [
               10.425004,
-              39.030814,
+              38.880814,
               42.0
             ],
             "rotation": [
@@ -723,7 +723,7 @@
           "properties": {
             "translation": [
               6.464908,
-              41.454195,
+              41.304195,
               24.0
             ],
             "rotation": [
@@ -788,7 +788,7 @@
           "properties": {
             "translation": [
               1.675971,
-              40.739909,
+              40.589909,
               6.0
             ],
             "rotation": [
@@ -853,7 +853,7 @@
           "properties": {
             "translation": [
               -3.327837,
-              41.200701,
+              41.050701,
               -12.0
             ],
             "rotation": [
@@ -918,7 +918,7 @@
           "properties": {
             "translation": [
               -7.904995,
-              42.19925,
+              42.04925,
               -30.0
             ],
             "rotation": [
@@ -983,7 +983,7 @@
           "properties": {
             "translation": [
               -11.468682,
-              42.899827,
+              42.749827,
               -48.0
             ],
             "rotation": [
@@ -1048,7 +1048,7 @@
           "properties": {
             "translation": [
               -13.562011,
-              43.532878,
+              43.382878,
               -66.0
             ],
             "rotation": [
@@ -1113,7 +1113,7 @@
           "properties": {
             "translation": [
               -13.916605,
-              44.719299,
+              44.569299,
               -84.0
             ],
             "rotation": [
@@ -1178,7 +1178,7 @@
           "properties": {
             "translation": [
               -12.487001,
-              43.804201,
+              43.654201,
               -102.0
             ],
             "rotation": [
@@ -1243,7 +1243,7 @@
           "properties": {
             "translation": [
               -9.456485,
-              40.24345,
+              40.09345,
               -120.0
             ],
             "rotation": [
@@ -1308,7 +1308,7 @@
           "properties": {
             "translation": [
               -5.213587,
-              35.963094,
+              35.813094,
               -138.0
             ],
             "rotation": [
@@ -1373,7 +1373,7 @@
           "properties": {
             "translation": [
               -0.302274,
-              32.253402,
+              32.103402,
               -156.0
             ],
             "rotation": [
@@ -6594,14 +6594,14 @@
       0.5
     ],
     "ambientIntensity": 0.4,
-    "exposure": 1.0,
+    "exposure": 0.9,
     "toneMapping": "aces",
     "fogColor": [
       0.85,
       0.78,
       0.66
     ],
-    "fogDensity": 0.0006,
+    "fogDensity": 0.00042,
     "fogSkyBlend": 0.4,
     "fogHeightFalloff": 0.02,
     "fogBaseHeight": 0.0
