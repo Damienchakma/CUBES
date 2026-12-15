@@ -1,9 +1,11 @@
 # Performance report
 
-Only measured numbers belong here. Date, scene, resolution and settings
+Only measured numbers belong here. Nature Forest was removed on 2026-12-15
+(third-party-derived content, see docs/reports/nature-forest-removal-2026-12-15.txt);
+forest figures below are the historical record, Emerald Horizons is current. Date, scene, resolution and settings
 travel with every figure; estimates are labelled as such.
 
-## 2026-12-15 — Nature Forest authorised validation (RTX 3060 Ti, Vulkan)
+## 2026-12-15 — authorised validation of the removed forest project (historical)
 
 1280×720, custom preset, MSAA 4×, bloom on, shadows 1024px, 120 warm-up +
 120 measured frames, visible window:
@@ -43,7 +45,7 @@ changes do not regress non-vegetation scenes.
   `render.vsync = false` after the surface was already configured Fifo, so
   runs silently measured the refresh rate (a 16.67 ms/60 FPS plateau with
   1.9 ms of GPU work). The surface is now reconfigured to AutoNoVsync for
-  benchmarks. Re-measured Nature Forest (60 frames): **6.42 ms average
+  benchmarks. Re-measured the forest before its removal (60 frames): **6.42 ms average
   (155.9 FPS)**, 1% low 7.01 ms, CPU 5.77 ms (cull 2.57 with stamp dedup —
   a HashSet dedup measured slower at 7.21 ms and was replaced), GPU scene
   1.40 ms, shadow 0.07 ms, 574,058 triangles, 5,167 instances. The earlier

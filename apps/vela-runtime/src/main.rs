@@ -887,7 +887,7 @@ impl RuntimeSession {
         let instances = self.render_instances(&camera);
         self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
         // The camera and directional light were resolved at load time; re-scanning the scene
-        // every frame was a measurable cost in the 114k-entity forest.
+        // every frame was a measurable cost in a 114k-entity scene.
         let context = SceneRenderContext {
             environment: self.scene.effective_environment(),
             directional_light: self
@@ -1357,7 +1357,7 @@ impl RuntimeSession {
 
     /// Runs the scripts of the entities that ask for them.
     ///
-    /// The dispatch walks the bound entities only, not the whole scene. The forest
+    /// The dispatch walks the bound entities only, not the whole scene. A large
     /// scene has 113,703 entities and a handful of scripts, so the old walk cost
     /// 113,703 Lua calls every frame for a script that had no business running
     /// on most of them.
@@ -1942,7 +1942,7 @@ impl RuntimeSession {
             return;
         }
         let root = self.project.paths().root().to_path_buf();
-        // Group entities by asset: the forest has 114k entities but only ~8 unique GLBs. Each GLB
+        // Group entities by asset: a large scene has 114k entities but only ~8 unique GLBs. Each GLB
         // is imported exactly once and the resulting material is applied to every user.
         let mut users: HashMap<String, Vec<EntityId>> = HashMap::new();
         for entity in self.scene.entities.values() {
@@ -2895,13 +2895,13 @@ mod tests {
     fn project_argument_rejoins_paths_with_spaces() {
         let path = parse_project_argument(
             vec![
-                "C:\\Users\\damie\\CUBES\\projects\\Nature".to_owned(),
-                "Forest".to_owned(),
+                "C:\\Users\\damie\\CUBES\\projects\\Emerald".to_owned(),
+                "Horizons".to_owned(),
             ]
             .into_iter(),
         )
         .expect("project argument");
-        assert!(path.to_string_lossy().ends_with("Nature Forest"));
+        assert!(path.to_string_lossy().ends_with("Emerald Horizons"));
     }
 
     #[test]
@@ -2975,11 +2975,11 @@ mod tests {
     #[test]
     fn benchmark_options_do_not_consume_the_project_path() {
         let arguments = vec![
-            "C:\\Users\\damie\\CUBES\\projects\\Nature Forest".to_owned(),
+            "C:\\Users\\damie\\CUBES\\projects\\Emerald Horizons".to_owned(),
             "--benchmark".to_owned(),
         ];
         let path = parse_project_argument(arguments.iter().cloned()).expect("project path");
-        assert!(path.to_string_lossy().ends_with("Nature Forest"));
+        assert!(path.to_string_lossy().ends_with("Emerald Horizons"));
         assert!(parse_benchmark_options(&arguments).is_some());
     }
 

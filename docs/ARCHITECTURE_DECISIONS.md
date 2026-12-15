@@ -43,10 +43,12 @@ Render Lab proof path on machines without a usable GPU. The real-time
 renderer remains the quality reference; the CPU path states its limits
 (sky-only reflections, one-bounce sun visibility) in its module docs.
 
-## 2026-12-15 — Nature Forest stays local-only pending provenance
+## 2026-12-15 — Nature Forest removed; Emerald Horizons is the showcase
 
 The provenance audit (`docs/reports/forest-provenance-audit.txt`) found no
-licence evidence for the converted Unity asset-store content. The forest
-remains for internal benchmarking; the original `Emerald Horizons`
-showcase (CUBES-generated primitives only) is the distributable demo path.
-Nothing is pushed to the remote without re-verification.
+licence evidence for the converted Unity asset-store content, so the
+project was deleted entirely (record:
+`docs/reports/nature-forest-removal-2026-12-15.txt`). The original
+`Emerald Horizons` showcase (CUBES-generated primitives only) is the
+distributable demo path. Nothing is pushed to the remote without
+re-verification.

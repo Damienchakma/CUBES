@@ -1,6 +1,6 @@
 """Builds the small test project of the image based lighting.
 
-The project is a copy of the environment of the forest with the clouds turned off,
+The project is a copy of the environment of the Emerald Horizons showcase with the clouds turned off,
 so the numbers of the GPU can be compared with the numbers of the replica in
 `tools/sky_probe.py` without the noise of the clouds in the way.
 
@@ -16,16 +16,16 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FOREST = ROOT / "projects" / "Nature Forest" / "scenes" / "main.velascene"
+SHOWCASE_SCENE = ROOT / "projects" / "Emerald Horizons" / "scenes" / "main.velascene"
 TARGET = ROOT / "projects" / "IBL Test"
 
-# The quaternion of the light of the forest, so the sun is in the same place.
+# The quaternion of the light of the showcase, so the sun is in the same place.
 LIGHT_ROTATION = [-0.42542792516361105, -0.7309685073542773, -0.0, 0.533569228636027]
 
 
-def forest_environment() -> dict:
-    """The environment block of the forest scene, read from the tail of the file."""
-    with FOREST.open("r", encoding="utf-8") as handle:
+def showcase_environment() -> dict:
+    """The environment block of the showcase scene, read from the tail of the file."""
+    with SHOWCASE_SCENE.open("r", encoding="utf-8") as handle:
         handle.seek(0, 2)
         size = handle.tell()
         handle.seek(max(0, size - 8192))
@@ -105,7 +105,7 @@ def mesh(primitive: str, visible=True) -> dict:
 
 
 def main() -> int:
-    environment = forest_environment()
+    environment = showcase_environment()
     # The clouds are the one part of the sky that cannot be compared texel by texel:
     # the noise of the clouds is computed in f32 on the GPU and in f64 in the
     # replica, so the pattern differs. With the coverage at zero the rest of the

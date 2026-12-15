@@ -1,8 +1,9 @@
 # Next session
 
-State at `35378c3` + MCP terrain tool (see git log). Working tree: only the
-pre-existing `projects/Nature Forest/.vela/filesystem_cache.json`
-modification, deliberately uncommitted — do not discard it.
+State at HEAD (see git log). Nature Forest was removed 2026-12-15
+(see docs/reports/nature-forest-removal-2026-12-15.txt); Emerald Horizons
+is the showcase project now. Working tree should be clean apart from
+generated caches.
 
 ## Hard rules (unchanged)
 

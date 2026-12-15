@@ -9,14 +9,14 @@ Status labels: Implemented / Tested / Verified / Not implemented.
 | Shadow map (single directional light) | Verified | runtime draw-call logs, 4 shadow draw calls, 0.05 ms GPU shadow pass |
 | Cascaded shadow map: three maps, split along the view, texel snapping, distance fade | Implemented, unit-tested, GPU-verified | `crates/vela-renderer/src/shadow.rs` (3 cascades, `cascade_splits`, `cascade_projection`, `cascade_reaches`); the forest runs 12 shadow draw calls and 0.09 ms of GPU shadow time; the near texel went from 1.0 m to 0.045 m; the report `reports/csm-validation-2026-12-04.txt` shows no acne (the energy between neighbouring rows did not rise: 7.393 against 7.519), no peter-panning (the reach of a shadow past a bright edge did not grow) and no seam (the change per band of rows is smooth) |
 | The split of the cascades is mixed in the logarithm | Implemented, unit-tested | `cascade_splits` in `crates/vela-renderer/src/shadow.rs`; mixing the plain metres pulled the first cascade out to 150.7 m, the logarithm puts it at 19.8 m; `tools/cascade_report.py` repeats the arithmetic on the scene file |
-| Splatmap terrain blending (4 Unity layers) | Tested | screenshot `nature-forest-fidelity.png` |
+| Splatmap terrain blending (4 Unity layers) | Tested | removed forest capture (project deleted 2026-12-15); splat path itself unchanged |
 | Alpha-cutout foliage, double-sided pipeline | Verified | eight-tree diagnostic |
 | Mipmaps, sRGB vs linear data textures | Implemented | renderer.rs |
-| HDR Rgba16Float target, bloom, ACES tonemap | Verified | `nature-forest-runtime-first-person.png`, `PERFORMANCE_BENCHMARKS.md` |
+| HDR Rgba16Float target, bloom, ACES tonemap | Verified | runtime captures (deleted with the forest project); post pass in `crates/vela-renderer/src/post.rs` |
 | sRGB output encoding on a plain swapchain | Verified | `post.wgsl` encodes gamma; the swapchain applies no transfer function |
 | Camera-relative culling, spatial grid, one-time loads | Verified | 787 instances drawn out of 113,703 entities |
-| Water: fresnel, depth colour, animated waves, GGX sun, environment reflection, transparency, foam, shadows, shoreline discard | Verified | `scene.wgsl` `shade_water`; screenshot `nature-forest-pond-first-person.png`; the naga shader test compiles the path |
-| Water reflects the canopy of the surrounding forest, not only the sky | Verified | `canopy_reflection` in `scene.wgsl`; the tree line in the pond is visible in the screenshot |
+| Water: fresnel, depth colour, animated waves, GGX sun, environment reflection, transparency, foam, shadows, shoreline discard | Verified | `scene.wgsl` `shade_water`; the naga shader test compiles the path |
+| Water reflects the surrounding scene (SSR) | Implemented (superseded by the 2026-12-15 SSR section below; the old procedural canopy term was deleted) | `screen_space_reflection` in `scene.wgsl` |
 | In-engine frame capture from the HDR target (no operating-system screen grab) | Verified | `vela_renderer::capture_texture`, `capture_hdr_texture`, runtime `--screenshot` |
 | Shader compilation validated without a GPU | Verified | `crates/vela-renderer/src/shader_validation.rs` |
 | Quality presets Low/Medium/High/Ultra/Cinematic plus the legacy alias | Implemented | `GraphicsPreset`; `Balanced` still loads as `Medium` |
@@ -65,15 +65,14 @@ Architecture details and measured adapter capabilities: `RENDERING_ARCHITECTURE_
 | Water screen-space reflections against the prepass depth with previous-frame colour | Implemented, **not GPU-verified**; not ray tracing | `ssr_march`/`screen_space_reflection` in `scene.wgsl`; history texture owned by the renderer (`copy_ssr_history`); the procedural canopy reflection is deleted; off-screen reflections fall back to the sky by design |
 | Editor Frutiger Aero redesign: aqua identity bar, workspace tabs, tool rail, viewport toolbar | Implemented, compiles, **not visually verified** | `apps/vela-editor/src/design.rs`, `ui.rs`; no editor launch this cycle |
 
-### Authorised GPU validation, 2026-12-15 (runtime only, two runs)
+### Authorised GPU validation, 2026-12-15 (runtime only; project since removed)
 
-`reports/forest-fix-validation-2026-12-15.txt`. Nature Forest at 1280x720,
-120 warm-up + 120 measured frames: 9.20 ms average (108.7 FPS), 1% low
-10.16 ms, worst 10.82 ms, CPU 8.39 ms (cull 3.72), GPU scene 4.06 ms, shadow
-0.12 ms, 6,550 instances (was 787), 677,984 triangles, MSAA 4x. AO Test is
-byte-identical to its 2026-12-04 validated capture. No device-lost or
-driver error in either log; read-only `nvidia-smi` before/after stayed at
-41-42 C idle on the after readings. Pixel bands confirm the grass
-population and the pond reflection source changed and the sky did not;
-still captures cannot judge temporal flicker, and the editor redesign was
-not part of this authorisation, so those two remain visually unverified.
+The forest project used for these runs was deleted the same day (see
+`reports/nature-forest-removal-2026-12-15.txt`); the numbers stand as the
+historical record: 9.20 ms average at 1280x720 MSAA 4x with the grass fix
+(6,550 instances, was 787), later re-measured at 6.42 ms after the
+present-mode benchmark fix. AO Test remains byte-identical to its
+2026-12-04 capture. Emerald Horizons (the replacement showcase) measured
+0.77 ms / 78,820 triangles after the grid-overdraw fix. Still captures
+cannot judge temporal flicker, and the editor redesign remains visually
+unverified.

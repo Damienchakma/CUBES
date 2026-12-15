@@ -21,11 +21,10 @@ starting points; individual project values remain editable after applying.
 
 ## Per-class reality
 
-- **Modern desktop (RTX 3060 Ti class): verified.** Nature Forest at
-  1280×720, MSAA 4×, CSM shadows, SSAO, SSR water, vegetation thinning:
-  9.20 ms average frame (108.7 FPS) in the authorised 2026-12-15 run.
-  Emerald Horizons (original showcase) loads and CPU-renders; GPU frame
-  times for it are not yet measured.
+- **Modern desktop (RTX 3060 Ti class): verified.** Emerald Horizons at
+  1280×720, MSAA 4× measured 0.77 ms/frame after the grid-overdraw fix;
+  Nature Forest (removed 2026-12-15, historical) measured 6.42 ms with the
+  same settings in the final re-measurement. See PERFORMANCE_REPORT.md.
 - **Older Intel integrated (i3-M370 class): not tested.** The wgpu Vulkan/D3D12
   path may not initialise on such GPUs; there is no compatibility renderer
   yet. The `Legacy` preset bounds the cost *if* a device is available

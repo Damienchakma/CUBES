@@ -80,7 +80,7 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
         let argument = &arguments[index];
         if argument == "--project" || argument == "-p" {
             // Windows splits unquoted paths with spaces into several argv entries. Rejoin all
-            // following non-flag tokens so "Nature Forest" still opens reliably.
+            // following non-flag tokens so "Emerald Horizons" still opens reliably.
             let mut parts = Vec::new();
             index += 1;
             while index < arguments.len() && !arguments[index].starts_with("--") {
@@ -108,12 +108,12 @@ mod tests {
     fn project_argument_joins_paths_with_spaces() {
         let args = vec![
             "--project".to_owned(),
-            "C:\\Users\\damie\\CUBES\\projects\\Nature".to_owned(),
-            "Forest".to_owned(),
+            "C:\\Users\\damie\\CUBES\\projects\\Emerald".to_owned(),
+            "Horizons".to_owned(),
             "--play".to_owned(),
         ];
         let path = parse_project_argument(args.into_iter()).expect("project argument");
-        assert!(path.to_string_lossy().ends_with("Nature Forest"));
+        assert!(path.to_string_lossy().ends_with("Emerald Horizons"));
     }
 
     #[test]

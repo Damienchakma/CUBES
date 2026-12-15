@@ -193,8 +193,10 @@ across the other steps.
 
 ## 3. Rules for this workstream
 
-1. **The engine must not become dependent on the Nature Forest project.** The forest
-   is the integration test. Every feature is first proved on a small scene.
+1. **The engine must not become dependent on any single showcase project.**
+   (The asset-store forest that once served as the integration test was
+   removed 2026-12-15; Emerald Horizons is the original showcase now.)
+   Every feature is first proved on a small scene.
 2. **Nothing is claimed before it is tested.** A compile is not a feature.
 3. **The formats stay compatible.** `project.vela.json`, `*.velascene` and `vela://`
    keep working. New fields are optional or defaulted.

@@ -68,8 +68,8 @@ milestone validation rather than a stable release.
 - HDR render target in the standalone runtime with exposure, approximate bloom and ACES
   filmic tonemapping in a configurable post pass. Scene shaders skip their own tonemap when
   rendering into HDR, and editor Project Settings exposes exposure/bloom controls.
-- The Nature Forest is now a permanent project in `projects/Nature Forest` with one-click Play,
-  Edit and Play-in-Editor launchers. The editor supports `--play` to start directly in play mode.
+- (Removed 2026-12-15 with the Nature Forest project; see docs/reports/nature-forest-removal-2026-12-15.txt.)
+  The editor supports `--play` to start directly in play mode.
 - Editor Play mode now creates a third-person player with acceleration, sprint, jump, gravity and
   terrain collision from the imported heightmap, with a follow camera and scene restore on Stop.
 - Editor rendering uses the same camera-relative bounds culling as the runtime, preventing freezes

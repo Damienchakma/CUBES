@@ -16,7 +16,7 @@ The crates keep their `vela-*` names and the project format keeps `project.vela.
 | Path | What it is |
 |---|---|
 | `C:\Users\damie\CUBES` | the repository, branch `main`, local commits only |
-| `projects/Nature Forest` | the playable forest project, 113,703 entities |
+| `projects/Emerald Horizons` | the original CUBES-generated showcase (100 entities) |
 | `apps/vela-runtime` | the standalone first-person player |
 | `apps/vela-editor` | the editor |
 | `crates/vela-scene` | the scene graph, the components and the shared character controller |
@@ -543,8 +543,8 @@ is compiled, unit-tested, integration-tested, runtime-tested and visually verifi
 
 ## Measured result (the shadow map cycle, on the Vulkan backend)
 
-Nature Forest, first person, `custom` preset, 1280×720, vsync off, 120 warm-up and 30
-measured frames:
+Emerald Horizons class scenes were measured after the forest was removed; the
+forest numbers in this section are the historical record of the shadow/AO cycles:
 
 - average 5.55 ms (180.1 FPS), 1% low 5.67 ms (176.4 FPS), worst 5.77 ms (173.5 FPS)
 - CPU 5.51 ms (cull 0.26 ms, submit 1.24 ms, post 0.01 ms)
@@ -560,7 +560,7 @@ worst, 4 draw calls, 9 shadow draw calls, 1336 triangles, 12 instances.
 The earlier `high`-preset reference was 180.0 FPS average, 167.4 FPS 1% low, 6.73 ms
 worst, 5.57 ms CPU and 0.74 ms GPU scene pass. **The two are not comparable:** the
 preset and the frame count are different. The raw reports are in `docs/reports/`, and
-the details are in `docs/PERFORMANCE_BENCHMARKS.md`.
+the details were in `docs/PERFORMANCE_BENCHMARKS.md` (removed with the project).
 
 ## Measured result (the ambient occlusion cycle, on the Vulkan backend)
 
@@ -568,7 +568,7 @@ Run 14 of 2026-12-04, three short visible runs of 30 measured frames, read-only
 `nvidia-smi` before and after, one repeated capture (the first forest capture did not
 write its screenshot):
 
-- Nature Forest: 5.56 ms average (179.8 FPS), worst 8.34 ms, CPU 6.20 ms
+- (historical, removed project) 5.56 ms average (179.8 FPS), worst 8.34 ms, CPU 6.20 ms
   (cull 1.49, submit 2.92), GPU scene pass 1.08 ms, shadow pass 0.10 ms —
   the frame time is unchanged from the run before the occlusion (5.55 ms)
 - `AO Test`: 0.85 ms average (1172.2 FPS), worst 1.38 ms, CPU 0.78 ms
@@ -632,7 +632,7 @@ running process still uses the old file; the next launch of the app uses the pat
 | `python tools/sky_probe.py --scene` | the numbers in `docs/reports/ibl-numeric-verification-2026-12-02.txt` |
 | `python tools/compare_ibl.py … --maps sky,irradiance,prefiltered,brdf` | the numbers in `docs/reports/ibl-gpu-verification-2026-12-03.txt` |
 | `python tools/shadow_check.py <after> --before <before>` | the numbers in `docs/reports/csm-validation-2026-12-04.txt` |
-| `python tools/cascade_report.py "projects/Nature Forest/scenes/main.velascene"` | the split and the texels of the cascades |
+| `python tools/cascade_report.py "projects/Emerald Horizons/scenes/main.velascene"` | the split and the texels of the cascades |
 
 ## Known problems
 

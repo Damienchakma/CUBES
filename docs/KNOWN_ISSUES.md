@@ -34,11 +34,9 @@ is understood.
 - Terrain primitive is one generated sheet per parameter set — no chunked
   streaming terrain yet; per-entity seed/resolution/island exist, sculpt
   deltas are stored per entity.
-- Nature Forest is third-party-derived content (see
-  `docs/reports/forest-provenance-audit.txt`): keep local-only, never push,
-  and do not present the forest screenshots as original CUBES work.
-  Local `main` was 86 commits ahead of `origin/main` at audit time —
-  verify the remote state before any future push is even considered.
-- `projects/Nature Forest/.vela/filesystem_cache.json` has a pre-existing
-  uncommitted modification of unknown ownership. Preserved deliberately;
-  do not commit or discard it without establishing what changed it.
+- Nature Forest was removed entirely on 2026-12-15 (see
+  `docs/reports/nature-forest-removal-2026-12-15.txt`): it was converted
+  Unity asset-store content with no licence evidence. Emerald Horizons is
+  the original CUBES-generated showcase. Local `main` was 86 commits ahead
+  of `origin/main` at audit time — verify the remote state before any
+  future push is even considered.

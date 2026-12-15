@@ -1,5 +1,12 @@
 # Overnight progress — 2026-12-15 forest + editor fix cycle
 
+> Removal note (2026-12-15, later directive): the Nature Forest project was
+> deleted entirely — it was converted Unity asset-store content with no
+> licence evidence. Historical entries below mentioning it are records of
+> work done at the time, not current state. See
+> `docs/reports/nature-forest-removal-2026-12-15.txt`. Emerald Horizons is
+> the showcase now.
+
 Supervisor cycle: grass LOD, foliage flicker, fog, water SSR, editor UI
 redesign, then CPU validation. Full evidence:
 `docs/reports/forest-and-editor-fix-cycle-2026-12-15.txt`.

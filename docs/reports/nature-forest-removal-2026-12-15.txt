@@ -1,0 +1,69 @@
+Nature Forest removal record — 2026-12-15
+==========================================
+
+Reason: the project is a conversion of downloaded Unity asset-store
+content ("Forest Scene" by Astra113, Conifers [BOTD], Standard Assets
+grass/layers, Rocks and Boulders 2, YughuesFreeBushes2018) with no licence
+or copyright evidence anywhere in the repository. Full audit:
+docs/reports/forest-provenance-audit.txt (retained as the legal record).
+The user's directive: remove the map completely — not hidden, renamed,
+or archived in-repo. Emerald Horizons (100% CUBES-generated primitives)
+is the showcase now.
+
+Removed (deleted from disk and from git):
+- projects/Nature Forest/ — entire project: 64 files, 155,089,215 bytes
+  (project.vela.json, scenes/main.velascene at 113,703 entities, 44 GLB
+  models, 9 textures, .vela cache, Play/Edit .bat launchers, docs,
+  import_report.json). This includes the previously preserved uncommitted
+  .vela/filesystem_cache.json modification: it was editor-generated cache
+  inside the prohibited project, and the removal directive supersedes the
+  earlier preserve instruction for this file. Nothing was copied elsewhere.
+- tools/forest/ — the Unity importer tooling for this map only
+  (12 scripts + README). Generic terrain/pond concepts survive as
+  engine features (generator, sculpting, carve-equivalent sculpting).
+- docs/screenshots/nature-forest-*.png (6), forest-previous-approximation.png,
+  progress.html (the forest progress page).
+- docs/reports/ao2-forest-2026-12-04.png, csm-forest-2026-12-04.png,
+  csm2-forest-2026-12-04.png, forest-fix-2026-12-15.png,
+  forest-fix2-2026-12-15.png, leaf-forest-2026-12-04.png.
+- docs/reports/forest-fix-validation-2026-12-15.txt and
+  forest-and-editor-fix-cycle-2026-12-15.txt (forest-specific validation
+  reports whose captures no longer exist).
+- docs/PLAYABLE_DEMO.md, docs/PERFORMANCE_BENCHMARKS.md,
+  docs/RECONSTRUCTION_PROGRESS.md (documents whose subject was this map).
+
+Reference scrub (functional references removed or repointed):
+- apps/vela-editor + apps/vela-runtime argument-parsing tests now use
+  "Emerald Horizons" as the spaced-path example.
+- tools/make_ibl_test_project.py reads the showcase environment from
+  Emerald Horizons (was: the forest scene).
+- tools/cascade_report.py example path -> Emerald Horizons.
+- Editor preferences (LOCALAPPDATA/cubes/editor-preferences.json):
+  Nature Forest removed from recentProjects; Emerald Horizons was
+  already present.
+- Current-state docs (AGENT_HANDOFF, HARDWARE_COMPATIBILITY,
+  PERFORMANCE_REPORT, KNOWN_ISSUES, NEXT_SESSION, RENDERING_STATUS,
+  ENGINE_ROADMAP, ARCHITECTURE_DECISIONS, OVERNIGHT_PROGRESS banner,
+  CHANGELOG bullet, .gitignore comment) updated to Emerald Horizons /
+  removal notes.
+
+Retained deliberately (historical/legal record, not showcase material):
+- docs/reports/forest-provenance-audit.txt (the legal record itself).
+- Dated validation reports that used the forest as a test scene
+  (ao-validation, csm-validation, copy-on-write-validation,
+  ibl-first-run-pixel-sampling, leaf-translucency-...) — their numeric
+  evidence backs RENDERING_STATUS claims; the captures they referenced
+  are deleted, and the reports are historical records, not presentation
+  of the map as a CUBES creation.
+- Historical mentions inside OVERNIGHT_PROGRESS.md dated entries and
+  CHANGELOG history, under a removal banner.
+
+Verification:
+- `projects/Nature Forest` and `tools/forest` no longer exist on disk.
+- Repository grep for "Nature Forest" returns only: this report, the
+  provenance audit, the retained historical reports above, and the
+  OVERNIGHT_PROGRESS banner/history.
+- Editor launches clean with no project (no missing-asset errors);
+  Emerald Horizons loads and renders (see PERFORMANCE_REPORT).
+- No code, default startup path, or recent-projects entry references
+  the deleted project.

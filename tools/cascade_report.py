@@ -9,7 +9,7 @@ checked without starting the renderer.
 
 Usage:
 
-    python tools/cascade_report.py "projects/Nature Forest/scenes/main.velascene" \
+    python tools/cascade_report.py "projects/Emerald Horizons/scenes/main.velascene" \
         [--width 1280] [--height 720] [--shadow-map 1024]
 """
 
