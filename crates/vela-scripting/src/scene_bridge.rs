@@ -694,10 +694,13 @@ mod tests {
             &BTreeMap::new(),
             Some([7.0, 8.0, 9.0]),
         );
-        let script = scripts.host().get("player.lua").unwrap();
-        assert_eq!(script.global("cam_x"), Some(mlua::Value::Number(7.0)));
+        {
+            let script = scripts.host().get("player.lua").unwrap();
+            assert_eq!(script.global("cam_x"), Some(mlua::Value::Number(7.0)));
+        }
         // Without a camera feed the getter returns nil, not a zero vector.
         scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
+        let script = scripts.host().get("player.lua").unwrap();
         assert_eq!(script.global("cam_x"), Some(mlua::Value::Number(-1.0)));
     }
 

@@ -770,6 +770,7 @@ mod tests {
                 }),
             )]),
             commands: Vec::new(),
+            camera_position: None,
         }
     }
 
