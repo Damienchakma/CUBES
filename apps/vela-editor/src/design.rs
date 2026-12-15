@@ -14,6 +14,36 @@ pub const SPACING_SM: f32 = 8.0;
 pub const SPACING_MD: f32 = 12.0;
 pub const SPACING_LG: f32 = 18.0;
 
+/// The two radii of the shape language: pill-soft for controls, smaller
+/// for window glass. Reduced-effects mode flattens the control radius.
+pub const CONTROL_RADIUS: u8 = 8;
+pub const SURFACE_RADIUS: u8 = 6;
+
+/// Type sizes outside the TextStyle roles, named once instead of literals.
+pub const FONT_PANEL_TITLE: f32 = 15.0;
+pub const FONT_SECTION: f32 = 13.0;
+pub const FONT_BUTTON_SMALL: f32 = 12.0;
+pub const FONT_APP_TITLE: f32 = 16.0;
+
+/// The viewport toolbar chip: deep translucent ocean glass in both themes.
+pub fn chip_fill() -> Color32 {
+    Color32::from_rgba_unmultiplied(14, 64, 80, 205)
+}
+pub const CHIP_TEXT: Color32 = Color32::from_rgb(240, 252, 254);
+pub const CHIP_ACCENT: Color32 = Color32::from_rgb(140, 224, 238);
+pub const CHIP_MUTED: Color32 = Color32::from_rgb(160, 200, 210);
+
+/// The Aero gloss band: one translucent white line along the top edge of a
+/// raised surface. Painted last in a panel so it sits over the fill.
+pub fn gloss_top_line(ui: &Ui) {
+    let rect = ui.clip_rect();
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top() + 1.0,
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 90)),
+    );
+}
+
 /// The accent colour of the editor: the aqua of the Frutiger Aero era —
 /// optimistic, glossy cyan rather than a developer tool's steel blue.
 pub const ACCENT: Color32 = Color32::from_rgb(18, 158, 190);
@@ -101,7 +131,7 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     // Frutiger Aero controls are glossy and round-cornered, not sharp
     // developer-tool rectangles. Reduced-effects mode keeps the identity
     // colours but flattens the corners and tightens spacing for weak GPUs.
-    let corner = if reduced_effects { 4 } else { 8 };
+    let corner = if reduced_effects { 4 } else { CONTROL_RADIUS };
     for widgets in [
         &mut style.visuals.widgets.noninteractive,
         &mut style.visuals.widgets.inactive,
@@ -161,7 +191,7 @@ pub fn menu_frame(dark: bool) -> Frame {
 pub fn surface_frame(dark: bool) -> Frame {
     Frame::new()
         .inner_margin(SPACING_SM)
-        .corner_radius(4.0)
+        .corner_radius(SURFACE_RADIUS as f32)
         .stroke(Stroke::new(
             1.0,
             if dark { DARK_BORDER } else { LIGHT_BORDER },
@@ -170,7 +200,7 @@ pub fn surface_frame(dark: bool) -> Frame {
 
 pub fn panel_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong().size(15.0));
+        ui.label(RichText::new(title).strong().size(FONT_PANEL_TITLE));
         if let Some(subtitle) = subtitle {
             ui.label(RichText::new(subtitle).weak().small());
         }
@@ -195,7 +225,7 @@ pub fn section(ui: &mut Ui, id: &str, title: &str, content: impl FnOnce(&mut Ui)
 /// title with a thin line that reaches the edge of the panel.
 pub fn category_header(ui: &mut Ui, title: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong().size(13.0));
+        ui.label(RichText::new(title).strong().size(FONT_SECTION));
         let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().add(Shape::line_segment(
@@ -229,7 +259,7 @@ pub fn toolbar_button(
 ) -> bool {
     ui.add_enabled(
         enabled,
-        Button::new(RichText::new(label).size(12.0))
+        Button::new(RichText::new(label).size(FONT_BUTTON_SMALL))
             .min_size(vec2(44.0, 24.0))
             .selected(selected),
     )
@@ -256,6 +286,24 @@ pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
         );
     }
     response.clicked()
+}
+
+/// A full-width sideways-nav row (settings sidebar): filled when active,
+/// never an underline.
+pub fn nav_row_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
+    let text_color = if selected {
+        Color32::WHITE
+    } else {
+        ui.visuals().text_color()
+    };
+    let button = Button::new(RichText::new(label).strong().color(text_color))
+        .min_size(vec2(ui.available_width(), 28.0));
+    let button = if selected {
+        button.fill(ACCENT)
+    } else {
+        button.fill(Color32::TRANSPARENT)
+    };
+    ui.add(button).on_hover_text(label).clicked()
 }
 
 pub fn status_pill(ui: &mut Ui, label: &str, color: Color32) {
@@ -379,13 +427,13 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabl
     if selected {
         painter.rect_filled(
             rect.shrink(1.0),
-            CornerRadius::same(7),
+            CornerRadius::same(CONTROL_RADIUS),
             Color32::from_rgba_unmultiplied(18, 158, 190, 90),
         );
     } else if response.hovered() && enabled {
         painter.rect_filled(
             rect.shrink(1.0),
-            CornerRadius::same(7),
+            CornerRadius::same(CONTROL_RADIUS),
             ui.visuals().widgets.hovered.bg_fill,
         );
     }
@@ -513,6 +561,40 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
             }
         }
         Icon::Cube => {
+            // Two-tone filled faces under the outline, in the Aero manner.
+            let shade = |alpha: u8| {
+                Color32::from_rgba_unmultiplied(strong.r(), strong.g(), strong.b(), alpha)
+            };
+            painter.add(Shape::convex_polygon(
+                vec![
+                    point(-6.0, -2.0),
+                    point(0.0, -6.0),
+                    point(0.0, 0.0),
+                    point(-6.0, 4.0),
+                ],
+                shade(54),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                vec![
+                    point(6.0, -2.0),
+                    point(0.0, -6.0),
+                    point(0.0, 0.0),
+                    point(6.0, 4.0),
+                ],
+                shade(96),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                vec![
+                    point(-6.0, 4.0),
+                    point(0.0, 0.0),
+                    point(6.0, 4.0),
+                    point(0.0, 7.5),
+                ],
+                shade(150),
+                Stroke::NONE,
+            ));
             painter.add(line(point(-6.0, -2.0), point(0.0, -6.0)));
             painter.add(line(point(0.0, -6.0), point(6.0, -2.0)));
             painter.add(line(point(6.0, -2.0), point(6.0, 4.0)));
@@ -545,6 +627,11 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
             ));
         }
         Icon::Folder => {
+            painter.add(Shape::rect_filled(
+                Rect::from_min_max(point(-7.0, -5.0), point(7.0, 6.0)),
+                1.5,
+                Color32::from_rgba_unmultiplied(strong.r(), strong.g(), strong.b(), 70),
+            ));
             painter.add(line(point(-7.0, -5.0), point(-1.0, -5.0)));
             painter.add(line(point(-1.0, -5.0), point(1.0, -2.0)));
             painter.add(line(point(1.0, -2.0), point(7.0, -2.0)));

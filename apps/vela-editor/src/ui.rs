@@ -74,7 +74,12 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 // The application identity leads the bar, so the product name
                 // is never mistaken for another tool.
                 design::draw_icon(ui, design::Icon::Cube, ACCENT);
-                ui.label(RichText::new("CUBES").strong().size(16.0).color(ACCENT));
+                ui.label(
+                    RichText::new("CUBES")
+                        .strong()
+                        .size(design::FONT_APP_TITLE)
+                        .color(ACCENT),
+                );
                 ui.label(RichText::new("Creative Studio").weak().small());
                 design::separator(ui);
                 ui.menu_button("File", |ui| {
@@ -123,10 +128,7 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                     menu_command(ui, state, CommandId::FocusSelected);
                 });
                 ui.menu_button("Project", |ui| {
-                    menu_command(ui, state, CommandId::NewProject);
-                    menu_command(ui, state, CommandId::OpenProject);
-                    menu_command(ui, state, CommandId::SaveScene);
-                    design::separator(ui);
+                    // Project-level actions only; file operations live in File.
                     menu_command(ui, state, CommandId::Basic3DStarter);
                 });
                 ui.menu_button("View", |ui| {
@@ -175,6 +177,7 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                             .on_hover_text("Unsaved changes");
                     }
                 });
+                design::gloss_top_line(ui);
             });
         });
 }
@@ -201,43 +204,8 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
 
                 design::separator(ui);
                 workspace_tabs(ui, state);
-                design::separator(ui);
-                for (icon, tool, command, tooltip) in [
-                    (
-                        design::Icon::Move,
-                        TransformTool::Translate,
-                        CommandId::TransformMove,
-                        "Move tool (W)",
-                    ),
-                    (
-                        design::Icon::Rotate,
-                        TransformTool::Rotate,
-                        CommandId::TransformRotate,
-                        "Rotate tool (E)",
-                    ),
-                    (
-                        design::Icon::Scale,
-                        TransformTool::Scale,
-                        CommandId::TransformScale,
-                        "Scale tool (R)",
-                    ),
-                    (
-                        design::Icon::Sculpt,
-                        TransformTool::Sculpt,
-                        CommandId::TransformSculpt,
-                        "Sculpt terrain (drag on a terrain; Shift lowers)",
-                    ),
-                ] {
-                    if design::icon_button(
-                        ui,
-                        icon,
-                        tooltip,
-                        state.transform_tool == tool,
-                        commands::is_enabled(command, state),
-                    ) {
-                        commands::execute(CommandRequest::new(command), state, ui.ctx());
-                    }
-                }
+                // Transform tools live in the left rail now (one home each);
+                // this bar carries navigation and transport only.
                 design::separator(ui);
                 if design::icon_button(
                     ui,
@@ -310,6 +278,7 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                         commands::execute(CommandRequest::new(play_command), state, ui.ctx());
                     }
                 });
+                design::gloss_top_line(ui);
             });
         });
 }
@@ -2049,13 +2018,8 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
     ui.label(RichText::new("Artistic presets").strong().small());
     ui.horizontal_wrapped(|ui| {
         for (name, preset) in vela_scene::artistic_presets() {
-            if ui
-                .button(name)
-                .on_hover_text(format!(
-                    "Apply the {name} environment (sky, fog, ambient, exposure)"
-                ))
-                .clicked()
-            {
+            let active = environment == preset;
+            if design::pill_tab_button(ui, name, active) {
                 environment = preset;
                 discrete_changed = true;
             }
@@ -2239,6 +2203,7 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderFile {
     pub name: String,
+    pub path: PathBuf,
     pub width: u32,
     pub height: u32,
     pub bytes: u64,
@@ -2264,6 +2229,7 @@ pub fn list_render_files(dir: &std::path::Path) -> Vec<RenderFile> {
                 .unwrap_or((0, 0));
             Some(RenderFile {
                 name: entry.file_name().to_string_lossy().into_owned(),
+                path,
                 width,
                 height,
                 bytes: entry.metadata().map(|meta| meta.len()).unwrap_or(0),
@@ -2296,7 +2262,14 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         for file in &files {
             ui.horizontal(|ui| {
-                design::draw_icon(ui, design::Icon::Folder, ACCENT);
+                match state.gallery_texture(&file.path, ui.ctx()) {
+                    Some(texture) => {
+                        ui.image((texture.id(), egui::vec2(96.0, 54.0)));
+                    }
+                    None => {
+                        design::draw_icon(ui, design::Icon::Folder, ACCENT);
+                    }
+                }
                 ui.label(RichText::new(&file.name).strong());
                 if file.width > 0 {
                     ui.label(RichText::new(format!("{}×{}", file.width, file.height)).weak());
@@ -3420,7 +3393,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         // the play state, the selection and the frame action, instead of a
         // bare row of labels the 3D view could swallow.
         egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(14, 64, 80, 205))
+            .fill(design::chip_fill())
             .stroke(Stroke::new(1.0, ACCENT))
             .corner_radius(8.0)
             .inner_margin(egui::Margin::symmetric(10, 6))
@@ -3429,7 +3402,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     ui.label(
                         RichText::new("Perspective")
                             .strong()
-                            .color(Color32::from_rgb(240, 252, 254)),
+                            .color(design::CHIP_TEXT),
                     );
                     ui.separator();
                     ui.label(
@@ -3448,16 +3421,12 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                             .get(&id)
                             .map(|entity| entity.name.as_str())
                             .unwrap_or("Missing entity");
-                        ui.label(
-                            RichText::new(name)
-                                .strong()
-                                .color(Color32::from_rgb(140, 224, 238)),
-                        );
+                        ui.label(RichText::new(name).strong().color(design::CHIP_ACCENT));
                     } else {
                         ui.label(
                             RichText::new("Nothing selected")
                                 .weak()
-                                .color(Color32::from_rgb(160, 200, 210)),
+                                .color(design::CHIP_MUTED),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -3685,7 +3654,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                                 (SettingsTab::Input, "Input Map"),
                                 (SettingsTab::Mcp, "AI & Automation"),
                             ] {
-                                if design::tab_button(ui, label, tab == value) {
+                                if design::nav_row_button(ui, label, tab == value) {
                                     tab = value;
                                 }
                             }

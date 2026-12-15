@@ -544,6 +544,8 @@ pub struct EditorState {
     preferences_dirty: bool,
     layout_save_at: Option<Instant>,
     asset_bounds: HashMap<String, LocalBounds>,
+    /// Decoded gallery thumbnails, bounded (cleared wholesale past 64).
+    gallery_textures: HashMap<PathBuf, egui::TextureHandle>,
     viewport_press_origin: Option<egui::Pos2>,
     viewport_last_pointer: Option<egui::Pos2>,
     viewport_dragging: bool,
@@ -686,6 +688,7 @@ impl Default for EditorState {
             preferences_dirty: false,
             layout_save_at: None,
             asset_bounds: HashMap::new(),
+            gallery_textures: HashMap::new(),
             viewport_press_origin: None,
             viewport_last_pointer: None,
             viewport_dragging: false,
@@ -2650,6 +2653,36 @@ impl EditorState {
             self.dirty = true;
         }
         changed > 0
+    }
+
+    /// Loads (once per path) a gallery thumbnail texture for the Renders
+    /// tab. Bounded: the cache clears wholesale past 64 entries.
+    pub fn gallery_texture(
+        &mut self,
+        path: &std::path::Path,
+        ctx: &egui::Context,
+    ) -> Option<egui::TextureHandle> {
+        if let Some(texture) = self.gallery_textures.get(path) {
+            return Some(texture.clone());
+        }
+        if self.gallery_textures.len() > 64 {
+            self.gallery_textures.clear();
+        }
+        let image = image::ImageReader::open(path).ok()?.decode().ok()?;
+        let thumb = image.thumbnail(160, 90);
+        let rgba = thumb.as_rgba8()?;
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [thumb.width() as usize, thumb.height() as usize],
+            rgba.as_raw(),
+        );
+        let handle = ctx.load_texture(
+            path.to_string_lossy().into_owned(),
+            color,
+            egui::TextureOptions::default(),
+        );
+        self.gallery_textures
+            .insert(path.to_path_buf(), handle.clone());
+        Some(handle)
     }
 
     /// Builds the CPU proof-render job for the Render Lab: the selected
