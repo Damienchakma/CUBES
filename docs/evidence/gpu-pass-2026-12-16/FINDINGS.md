@@ -68,6 +68,30 @@ don't hide the window during benchmarks/screenshots.
 - Common cause: daytime presets too foggy/bright with pale authored
   bases. Calibration iteration launched (generators only).
 
+## Editor matrix (fresh profile, maximized 1936x1048)
+- Studio/worldlab/renderlab/gamestudio captures: single app bar,
+  workspace pills switch layouts; World Lab inspector shows
+  Beginner guide + preset pills + Sky gradient fields; Render Lab
+  column shows camera position/target/FOV + Vista/Stills chips,
+  atmosphere picker, proof size chips, queue button, honest
+  terrain-only captions; Game Studio auto-opens Script dock.
+- Inspector with Main Camera selected: Transform units + revert
+  icons, Camera controller/FOV/Near/Far slider+numeric rows,
+  Components footer (Transform cannot be removed, Camera Remove).
+  Empty state: scene summary card (328 entities, env line, quick
+  actions to existing commands only).
+- Command Palette (Ctrl+K): centered, searchable, category+shortcut
+  hints (Editor Settings listed). Settings window: nav rows with
+  icons, Appearance (theme, reduced effects, UI scale chips),
+  AI & Automation (trust/enable, env-name-only storage, transport
+  stdio), footer Reset/Cancel/Apply, × close — pilot spec met.
+- Outliner (default layout): 328 nodes, filter, Add/Make prefab/
+  Group, type icons per row, hover eye/lock. NOTE: persisted user
+  layout from older sessions can hide the outliner (Reset Layout
+  in View/Settings->Interface restores defaults).
+- Editor viewport grade differs from runtime (no bloom/post in
+  editor — known task 2.6); village windows read dim in editor.
+
 ## Next captures owed
 - Emerald establishing shot (elevated camera override).
 - Village street-level + rooftop + close-up material shots after

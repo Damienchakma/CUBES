@@ -730,3 +730,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   flanks; rebased authored colours by multiplier arithmetic).
   Canyon saturation improved; river still spots where terrain
   humps poke segments (segment-density fix queued if time).
+
+## 2026-12-16 — editor screenshot matrix captured (Gate 1 evidence)
+
+- Fresh-profile maximized captures: Studio default layout (scene
+  tree 328 nodes w/ type icons, Welcome floating, Assets dock),
+  World Lab (World inspector: Beginner guide, preset pills, Sky
+  gradient), Render Lab (camera/FOV/lens chips, atmosphere, proof
+  sizes, honest terrain-only captions, queue button), Game Studio
+  (Script dock auto-open), Command Palette (Ctrl+K, shortcuts),
+  Editor Settings (Appearance + UI scale chips) and AI & Automation
+  (trust/enable, env-name-only storage), Inspector with Main Camera
+  selected (slider+numeric rows, revert icons, components footer).
+- Findings: persisted user layout can hide the outliner (Reset
+  Layout restores); editor viewport has no bloom/post (2.6 owed);
+  status bar clips at maximized bottom edge under taskbar.
+  Screenshots in docs/evidence/gpu-pass-2026-12-16/.
