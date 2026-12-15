@@ -1,7 +1,8 @@
 //! Central registry and execution path for editor commands.
 
 use crate::state::{
-    EditorModal, EditorState, LogLevel, NewEntityKind, PlayMode, SettingsTab, TransformTool,
+    EditorModal, EditorState, LogLevel, NewEntityKind, PendingConfirm, PlayMode, SettingsTab,
+    TransformTool,
 };
 use egui::{Context, Key, KeyboardShortcut, Modifiers};
 use std::path::PathBuf;
@@ -44,6 +45,7 @@ pub enum CommandId {
     ToggleInspector,
     ToggleBottomPanel,
     ToggleStatusBar,
+    ResetLayout,
     SelectAssetsTab,
     SelectConsoleTab,
     SelectProfilerTab,
@@ -103,6 +105,7 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::ToggleInspector,
     CommandId::ToggleBottomPanel,
     CommandId::ToggleStatusBar,
+    CommandId::ResetLayout,
     CommandId::SelectAssetsTab,
     CommandId::SelectConsoleTab,
     CommandId::SelectProfilerTab,
@@ -162,6 +165,7 @@ impl CommandId {
             Self::ToggleInspector => "view.toggle_inspector",
             Self::ToggleBottomPanel => "view.toggle_bottom_panel",
             Self::ToggleStatusBar => "view.toggle_status_bar",
+            Self::ResetLayout => "view.reset_workspace_layout",
             Self::SelectAssetsTab => "view.select_assets_tab",
             Self::SelectConsoleTab => "view.select_console_tab",
             Self::SelectProfilerTab => "view.select_profiler_tab",
@@ -587,6 +591,20 @@ pub static COMMANDS: &[CommandSpec] = &[
         is_enabled: always_enabled,
     },
     CommandSpec {
+        // UI_SPEC §1.7: category Editor (View menu + palette +
+        // Settings → Interface all run this one command). No shortcut:
+        // §11.1's locked map and §11.2's proposed additions assign
+        // none to Reset Workspace Layout, so none is invented here.
+        // Executing it arms the §1.7 confirm modal; confirming runs
+        // `EditorState::reset_workspace_layout`.
+        id: CommandId::ResetLayout,
+        title: "Reset Workspace Layout",
+        category: CommandCategory::Editor,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: editing_enabled,
+    },
+    CommandSpec {
         id: CommandId::SelectAssetsTab,
         title: "Select Assets Tab",
         category: CommandCategory::View,
@@ -985,6 +1003,10 @@ pub fn execute(
             state.set_status_bar_visible(visible);
             CommandOutcome::Executed
         }
+        CommandId::ResetLayout => {
+            state.request_confirm(PendingConfirm::reset_layout());
+            CommandOutcome::Executed
+        }
         CommandId::SelectAssetsTab => {
             state.set_bottom_tab(BottomDockTab::Assets);
             CommandOutcome::Executed
@@ -1096,7 +1118,15 @@ pub fn matches_query(command: &CommandSpec, query: &str) -> bool {
 }
 
 pub fn handle_shortcuts(context: &Context, state: &mut EditorState) -> bool {
-    if state.input_capture || state.rename_target.is_some() {
+    // True modals block editor input (UI_SPEC §1.2 rule 7): while a
+    // project modal or a generic confirm is up, no accelerator fires —
+    // not even the palette toggle. Esc is not a command shortcut; the
+    // §1.6 dismissal stack in `ui.rs` owns it.
+    if state.input_capture
+        || state.rename_target.is_some()
+        || state.modal != EditorModal::None
+        || state.pending_confirm.is_some()
+    {
         return false;
     }
     let wants_keyboard_input = context.egui_wants_keyboard_input();
@@ -1286,6 +1316,7 @@ mod tests {
             "view.toggle_inspector",
             "view.toggle_bottom_panel",
             "view.toggle_status_bar",
+            "view.reset_workspace_layout",
             "view.select_assets_tab",
             "view.select_console_tab",
             "view.select_profiler_tab",
@@ -1551,6 +1582,120 @@ mod tests {
 
         assert!(state.command_palette_open);
         assert_eq!(text, "keep/this");
+    }
+
+    #[test]
+    fn reset_layout_is_registered_for_the_palette_without_a_shortcut() {
+        // UI_SPEC §1.7/§11.2: Reset Workspace Layout is an Editor
+        // category command, palette-searchable, with no shortcut in
+        // either the locked map (§11.1) or the proposed additions
+        // (§11.2) — so the registry must claim none.
+        let command = spec(CommandId::ResetLayout);
+        assert_eq!(command.id.as_str(), "view.reset_workspace_layout");
+        assert_eq!(command.title, "Reset Workspace Layout");
+        assert_eq!(command.category, CommandCategory::Editor);
+        assert!(command.show_in_palette);
+        assert!(command.shortcuts.is_empty());
+        assert!(matches_query(command, "reset workspace"));
+        assert!(matches_query(command, "view.reset_workspace_layout"));
+        assert_eq!(
+            palette_commands("reset workspace layout")
+                .into_iter()
+                .map(|command| command.id)
+                .collect::<Vec<_>>(),
+            vec![CommandId::ResetLayout]
+        );
+        assert!(ALL_COMMAND_IDS.contains(&CommandId::ResetLayout));
+    }
+
+    #[test]
+    fn reset_layout_command_arms_the_confirm_without_resetting_yet() {
+        use crate::state::ConfirmAction;
+        use vela_core::preferences::WindowGeometry;
+
+        let mut state = EditorState::default();
+        state.preferences.window_geometry.insert(
+            "welcome".to_owned(),
+            WindowGeometry {
+                pos: [10.0, 20.0],
+                size: [440.0, 320.0],
+            },
+        );
+        state.set_bottom_tab(BottomDockTab::Console);
+
+        assert_eq!(
+            execute(
+                CommandRequest::new(CommandId::ResetLayout),
+                &mut state,
+                &Context::default()
+            ),
+            CommandOutcome::Executed
+        );
+        // Arming the confirm must not have reset anything yet.
+        let pending = state.pending_confirm.expect("confirm armed");
+        assert_eq!(pending.action, ConfirmAction::ResetLayout);
+        assert_eq!(pending.title, "Reset layout?");
+        assert_eq!(pending.confirm_label, "Reset layout");
+        assert!(!state.preferences.window_geometry.is_empty());
+        assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Console);
+
+        // Cancelling drops the confirm and leaves the layout alone.
+        state.cancel_confirm();
+        assert!(state.pending_confirm.is_none());
+        assert!(!state.preferences.window_geometry.is_empty());
+
+        // Re-arming through the same command path and confirming runs
+        // the reset exactly once.
+        execute(
+            CommandRequest::new(CommandId::ResetLayout),
+            &mut state,
+            &Context::default(),
+        );
+        state.confirm_pending();
+        assert!(state.pending_confirm.is_none());
+        assert!(state.preferences.window_geometry.is_empty());
+        assert_eq!(
+            state.preferences.layout,
+            vela_core::FixedDockLayout::default()
+        );
+    }
+
+    #[test]
+    fn reset_layout_is_unavailable_while_playing() {
+        let mut state = EditorState::default();
+        state.set_play_mode(PlayMode::Playing);
+        assert!(!is_enabled(CommandId::ResetLayout, &state));
+        assert_eq!(
+            execute(
+                CommandRequest::new(CommandId::ResetLayout),
+                &mut state,
+                &Context::default()
+            ),
+            CommandOutcome::Unavailable
+        );
+        assert!(state.pending_confirm.is_none());
+    }
+
+    #[test]
+    fn modal_blocks_command_shortcuts() {
+        // §1.2 rule 7: with a true modal up, accelerators must not fire
+        // (here: Ctrl+K must not open the palette over the modal).
+        let mut state = EditorState::default();
+        state.modal = EditorModal::NewProject;
+        let context = Context::default();
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::Key {
+            key: Key::K,
+            physical_key: Some(Key::K),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        });
+        let output = context.run_ui(input, |_| {
+            assert!(!handle_shortcuts(&context, &mut state));
+        });
+        output.drop_without_applying_deltas();
+        assert!(!state.command_palette_open);
     }
 
     #[test]

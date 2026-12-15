@@ -393,10 +393,68 @@ pub struct InspectorSnapshot {
     pub component_kinds: Vec<ComponentKind>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorModal {
     None,
     NewProject,
     OpenProject,
+}
+
+/// The creative workspaces of the single CUBES application (UI_SPEC
+/// §3/§10): a workspace is a saved arrangement of the existing docks,
+/// not a separate product. The active workspace is read back from the
+/// dock state; an arrangement matching no workspace reads back as
+/// `None` and the UI shows an honest `Custom` pill for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Workspace {
+    Studio,
+    WorldLab,
+    RenderLab,
+    GameStudio,
+}
+
+impl Workspace {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Studio => "Studio",
+            Self::WorldLab => "World Lab",
+            Self::RenderLab => "Render Lab",
+            Self::GameStudio => "Game Studio",
+        }
+    }
+}
+
+/// The action a generic confirm modal will carry out when confirmed
+/// (UI_SPEC §1.2 "Confirm (generic)" table row).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmAction {
+    ResetLayout,
+}
+
+/// A pending generic confirm modal (UI_SPEC §1.2/§1.7): static copy so
+/// the modal renderer needs no owned strings. `confirm_label` names the
+/// destructive verb itself (e.g. "Reset layout"), never a bare "OK".
+#[derive(Clone, Copy, Debug)]
+pub struct PendingConfirm {
+    pub title: &'static str,
+    pub message: &'static str,
+    pub confirm_label: &'static str,
+    pub action: ConfirmAction,
+}
+
+impl PendingConfirm {
+    /// The Reset Workspace Layout confirmation (UI_SPEC §1.7: the single
+    /// modal use of "Reset layout?" with Reset/Cancel).
+    pub fn reset_layout() -> Self {
+        Self {
+            title: "Reset layout?",
+            message: "Restore the active workspace arrangement and clear saved \
+                      window positions? Theme, scale, projects and MCP servers \
+                      are unchanged.",
+            confirm_label: "Reset layout",
+            action: ConfirmAction::ResetLayout,
+        }
+    }
 }
 
 /// Scene totals for the inspector empty-state summary card (UI_SPEC §6.2),
@@ -687,6 +745,8 @@ pub struct EditorState {
     pub modal: EditorModal,
     pub modal_path: String,
     pub modal_name: String,
+    /// A pending generic confirm modal (UI_SPEC §1.2), if one is armed.
+    pub pending_confirm: Option<PendingConfirm>,
     pub command_palette_open: bool,
     pub command_palette_query: String,
     pub command_palette_selected: usize,
@@ -859,6 +919,7 @@ impl Default for EditorState {
             modal: EditorModal::None,
             modal_path: String::new(),
             modal_name: "Untitled Game".to_owned(),
+            pending_confirm: None,
             command_palette_open: false,
             command_palette_query: String::new(),
             command_palette_selected: 0,
@@ -1107,6 +1168,126 @@ impl EditorState {
         self.preferences.layout.inspector_tab = tab;
         self.sync_layout_to_draft();
         self.preferences_dirty = true;
+    }
+
+    /// The named workspace whose arrangement the current dock state
+    /// matches, or `None` for an honest `Custom` arrangement
+    /// (UI_SPEC §3/§10; widths may differ freely without becoming
+    /// Custom — only visibility flags and tab selection count).
+    pub fn current_workspace(&self) -> Option<Workspace> {
+        let layout = &self.preferences.layout;
+        match (layout.inspector_tab, layout.bottom_tab) {
+            (InspectorDockTab::Object, BottomDockTab::Assets)
+                if self.preferences.show_hierarchy =>
+            {
+                Some(Workspace::Studio)
+            }
+            (InspectorDockTab::World, BottomDockTab::Assets) => Some(Workspace::WorldLab),
+            (InspectorDockTab::World, BottomDockTab::Renders) => Some(Workspace::RenderLab),
+            (InspectorDockTab::Object, BottomDockTab::Script) => Some(Workspace::GameStudio),
+            _ => None,
+        }
+    }
+
+    /// Applies a named workspace's factory arrangement (UI_SPEC §10):
+    /// panel visibility plus the inspector/bottom tab selections.
+    /// Panel widths are left alone — switching workspace is not a reset.
+    pub fn apply_workspace(&mut self, workspace: Workspace) {
+        use BottomDockTab as Bottom;
+        use InspectorDockTab as Inspector;
+        match workspace {
+            Workspace::Studio => {
+                self.set_hierarchy_visible(true);
+                self.set_inspector_visible(true);
+                self.set_bottom_panel_visible(true);
+                self.set_inspector_tab(Inspector::Object);
+                self.set_bottom_tab(Bottom::Assets);
+            }
+            Workspace::WorldLab => {
+                self.set_hierarchy_visible(true);
+                self.set_inspector_visible(true);
+                self.set_bottom_panel_visible(true);
+                self.set_inspector_tab(Inspector::World);
+                self.set_bottom_tab(Bottom::Assets);
+            }
+            Workspace::RenderLab => {
+                // The viewport gets the room; environment and performance stay.
+                self.set_hierarchy_visible(false);
+                self.set_inspector_visible(true);
+                self.set_bottom_panel_visible(true);
+                self.set_inspector_tab(Inspector::World);
+                self.set_bottom_tab(Bottom::Renders);
+            }
+            Workspace::GameStudio => {
+                self.set_hierarchy_visible(true);
+                self.set_inspector_visible(true);
+                self.set_bottom_panel_visible(true);
+                self.set_inspector_tab(Inspector::Object);
+                self.set_bottom_tab(Bottom::Script);
+            }
+        }
+    }
+
+    /// Arms a generic confirm modal (UI_SPEC §1.2). Arming never runs
+    /// the action — `confirm_pending` does, `cancel_confirm` drops it.
+    pub fn request_confirm(&mut self, confirm: PendingConfirm) {
+        self.pending_confirm = Some(confirm);
+    }
+
+    /// Drops a pending confirm without running its action (Cancel,
+    /// title-bar × and Esc all funnel here).
+    pub fn cancel_confirm(&mut self) {
+        self.pending_confirm = None;
+    }
+
+    /// Runs the pending confirm's action and clears it. The confirmed
+    /// effect lives here, behind the modal, so the View menu, the
+    /// palette and Settings → Interface all share one code path:
+    /// `commands::execute(ResetLayout)` arms the confirm, this runs it.
+    pub fn confirm_pending(&mut self) {
+        let Some(pending) = self.pending_confirm.take() else {
+            return;
+        };
+        match pending.action {
+            ConfirmAction::ResetLayout => {
+                self.reset_workspace_layout();
+            }
+        }
+    }
+
+    /// Resets the workspace layout to its factory default (UI_SPEC
+    /// §1.7): the active workspace's dock layout (widths, tabs and
+    /// visibility) is restored, all saved floating-window geometry is
+    /// cleared, and the open scene's outliner expansion is cleared
+    /// (in memory and in `expanded_by_project`). A Custom arrangement
+    /// resets to Studio, the default workspace. Theme, scale,
+    /// beginner mode, projects, recent projects and MCP servers are
+    /// untouched. An open Settings draft is re-synced on exactly the
+    /// layout fields so unsaved draft edits elsewhere survive.
+    /// Returns the workspace that was restored.
+    pub fn reset_workspace_layout(&mut self) -> Workspace {
+        let active = self.current_workspace().unwrap_or(Workspace::Studio);
+        self.preferences.layout = vela_core::FixedDockLayout::default();
+        self.sync_layout_to_draft();
+        self.apply_workspace(active);
+        self.set_status_bar_visible(true);
+        self.preferences.window_geometry.clear();
+        self.expanded_entities.clear();
+        self.record_expanded_entities();
+        if let Some(draft) = self.settings_draft.as_mut() {
+            // The setters above only sync a draft field when the applied
+            // value changed; force the reset layout into the draft so
+            // Apply cannot resurrect the pre-reset arrangement.
+            draft.layout = self.preferences.layout.clone();
+            draft.show_hierarchy = self.preferences.show_hierarchy;
+            draft.show_inspector = self.preferences.show_inspector;
+            draft.show_bottom_panel = self.preferences.show_bottom_panel;
+            draft.show_status_bar = self.preferences.show_status_bar;
+            draft.window_geometry.clear();
+        }
+        self.preferences_dirty = true;
+        self.log(LogLevel::Info, format!("Layout reset ({})", active.label()));
+        active
     }
 
     pub fn record_hierarchy_width(&mut self, width: f32) {
@@ -7409,5 +7590,174 @@ mod tests {
         assert!(state.settings_draft.is_some());
         assert!(state.input_validation.is_some());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn reset_workspace_layout_clears_geometry_and_restores_factory_dock() {
+        let mut state = EditorState::default();
+        // Drift from every factory value the reset owns.
+        state.preferences.layout.hierarchy_width = 999.0;
+        state.preferences.layout.inspector_width = 150.0;
+        state.preferences.layout.bottom_height = 500.0;
+        state.set_bottom_tab(BottomDockTab::Console);
+        state.set_hierarchy_visible(false);
+        state.set_status_bar_visible(false);
+        state.preferences.window_geometry.insert(
+            "editorSettings".to_owned(),
+            vela_core::preferences::WindowGeometry {
+                pos: [1.0, 2.0],
+                size: [880.0, 600.0],
+            },
+        );
+        state.preferences.window_geometry.insert(
+            "welcome".to_owned(),
+            vela_core::preferences::WindowGeometry {
+                pos: [3.0, 4.0],
+                size: [440.0, 320.0],
+            },
+        );
+        let expanded_id = *state.scene.entities.keys().next().unwrap();
+        state.expanded_entities.insert(expanded_id);
+        state.preferences.expanded_by_project.insert(
+            "C:/elsewhere/main.velascene".to_owned(),
+            vec![expanded_id.raw()],
+        );
+        // Values the reset must not touch (UI_SPEC §1.7).
+        state.dark_theme = false;
+        state.preferences.dark_theme = false;
+        state.preferences.ui_scale = 1.5;
+        state.preferences.beginner_mode = false;
+        state.preferences.recent_projects = vec!["C:/projects/demo".to_owned()];
+        state.preferences.mcp_servers = vec![McpServerConfig::default()];
+
+        // A Custom arrangement (Console tab, hierarchy hidden) resets
+        // to Studio, the default workspace.
+        let restored = state.reset_workspace_layout();
+
+        assert_eq!(restored, Workspace::Studio);
+        assert_eq!(state.current_workspace(), Some(Workspace::Studio));
+        assert_eq!(
+            state.preferences.layout,
+            vela_core::FixedDockLayout::default()
+        );
+        assert!(state.preferences.show_hierarchy);
+        assert!(state.preferences.show_inspector);
+        assert!(state.preferences.show_bottom_panel);
+        assert!(state.preferences.show_status_bar);
+        assert!(state.preferences.window_geometry.is_empty());
+        assert!(state.expanded_entities.is_empty());
+        // Only the open scene's expansion is cleared: other scenes'
+        // persisted expansion entries survive untouched.
+        assert_eq!(
+            state
+                .preferences
+                .expanded_by_project
+                .get("C:/elsewhere/main.velascene"),
+            Some(&vec![expanded_id.raw()])
+        );
+        // Theme, scale, beginner mode, projects and MCP servers are
+        // not the reset's business (§1.7).
+        assert!(!state.dark_theme);
+        assert!(!state.preferences.dark_theme);
+        assert_eq!(state.preferences.ui_scale, 1.5);
+        assert!(!state.preferences.beginner_mode);
+        assert_eq!(state.preferences.recent_projects, vec!["C:/projects/demo"]);
+        assert_eq!(state.preferences.mcp_servers.len(), 1);
+        assert!(state.logs.iter().any(|entry| {
+            entry.level == LogLevel::Info && entry.message == "Layout reset (Studio)"
+        }));
+    }
+
+    #[test]
+    fn reset_workspace_layout_restores_the_active_named_workspace() {
+        let mut state = EditorState::default();
+        state.apply_workspace(Workspace::RenderLab);
+        state.preferences.layout.hierarchy_width = 123.0;
+        state.preferences.layout.bottom_height = 700.0;
+        state.preferences.show_inspector = false;
+
+        let restored = state.reset_workspace_layout();
+
+        assert_eq!(restored, Workspace::RenderLab);
+        assert_eq!(state.current_workspace(), Some(Workspace::RenderLab));
+        let expected = vela_core::FixedDockLayout {
+            inspector_tab: InspectorDockTab::World,
+            bottom_tab: BottomDockTab::Renders,
+            ..Default::default()
+        };
+        assert_eq!(state.preferences.layout, expected);
+        assert!(!state.preferences.show_hierarchy);
+        assert!(state.preferences.show_inspector);
+        assert!(state.preferences.show_bottom_panel);
+        assert!(state.logs.iter().any(|entry| {
+            entry.level == LogLevel::Info && entry.message == "Layout reset (Render Lab)"
+        }));
+    }
+
+    #[test]
+    fn reset_confirm_cancel_discards_and_confirm_runs_the_reset() {
+        let mut state = EditorState::default();
+        state.preferences.window_geometry.insert(
+            "about".to_owned(),
+            vela_core::preferences::WindowGeometry {
+                pos: [0.0, 0.0],
+                size: [360.0, 220.0],
+            },
+        );
+        state.set_bottom_tab(BottomDockTab::Profiler);
+
+        state.request_confirm(PendingConfirm::reset_layout());
+        state.cancel_confirm();
+        assert!(state.pending_confirm.is_none());
+        assert!(!state.preferences.window_geometry.is_empty());
+        assert_eq!(state.preferences.layout.bottom_tab, BottomDockTab::Profiler);
+
+        state.request_confirm(PendingConfirm::reset_layout());
+        state.confirm_pending();
+        assert!(state.pending_confirm.is_none());
+        assert!(state.preferences.window_geometry.is_empty());
+        assert_eq!(
+            state.preferences.layout,
+            vela_core::FixedDockLayout::default()
+        );
+
+        // Confirming with nothing armed is a no-op.
+        state.confirm_pending();
+        assert!(state.pending_confirm.is_none());
+    }
+
+    #[test]
+    fn reset_workspace_layout_resyncs_an_open_settings_draft() {
+        let mut state = EditorState::default();
+        state.open_settings();
+        let draft = state.settings_draft.as_mut().unwrap();
+        // An unsaved draft edit unrelated to layout must survive.
+        draft.dark_theme = false;
+        draft.window_geometry.insert(
+            "editorSettings".to_owned(),
+            vela_core::preferences::WindowGeometry {
+                pos: [9.0, 9.0],
+                size: [880.0, 600.0],
+            },
+        );
+        // Applied-layout drift the draft has not seen (direct field
+        // writes bypass the setters' draft sync on purpose).
+        state.preferences.show_hierarchy = false;
+        state.preferences.layout.hierarchy_width = 111.0;
+        state.preferences.window_geometry.insert(
+            "welcome".to_owned(),
+            vela_core::preferences::WindowGeometry::default(),
+        );
+
+        state.reset_workspace_layout();
+
+        let draft = state.settings_draft.as_ref().unwrap();
+        assert_eq!(draft.layout, vela_core::FixedDockLayout::default());
+        assert!(draft.show_hierarchy);
+        assert!(draft.show_inspector);
+        assert!(draft.show_bottom_panel);
+        assert!(draft.show_status_bar);
+        assert!(draft.window_geometry.is_empty());
+        assert!(!draft.dark_theme);
     }
 }

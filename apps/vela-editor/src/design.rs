@@ -201,6 +201,14 @@ pub const SETTINGS_SEARCH_WIDTH: f32 = 220.0;
 pub const DIALOG_MAX_WIDTH_FRACTION: f32 = 0.92;
 pub const DIALOG_MAX_HEIGHT_FRACTION: f32 = 0.86;
 
+/// Modal backdrop dim (tokens.json `backdrop` [3, 18, 26, 120]): drawn
+/// behind true modals only (new/open project, generic confirm — UI_SPEC
+/// §1.2 rule 7). Settings, the palette and the simple windows never dim.
+/// A function, not a const: `from_rgba_unmultiplied` is not const fn.
+pub fn modal_backdrop_color() -> Color32 {
+    Color32::from_rgba_unmultiplied(3, 18, 26, 120)
+}
+
 /// The viewport toolbar chip: deep translucent ocean glass in both themes.
 pub fn chip_fill() -> Color32 {
     Color32::from_rgba_unmultiplied(14, 64, 80, 205)

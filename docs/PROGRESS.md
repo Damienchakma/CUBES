@@ -300,3 +300,23 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Suites: renderer 92 (incl. naga validation of extended Globals),
   editor 156, runtime 18, scene 88; clippy clean. Lead spot-ran
   point-light tests (7) green. Visual + perf verification owed.
+
+## 2026-12-15 (late) — all windows on the floating system (1.12)
+
+- Welcome/Templates/Quick Start/About: non-modal, movable,
+  resizable, persisted geometry, ×/Esc/Close. New/Open project and
+  generic Confirm: true modals (backdrop token from tokens.json,
+  centred-default + movable, editor shortcuts gated off while up).
+  Command palette stays anchored top-centre by design (§11.3) and
+  gained × + Close. `Window::new` now exists only in the helper and
+  the palette. One Esc helper implements §1.6 order (popup → rename
+  → palette → modal/confirm → Settings → simple windows).
+- `ResetLayout` is a real CommandId (`view.reset_workspace_layout`,
+  no shortcut — §11 assigns none): View menu, palette, and
+  Settings→Interface all run one path — confirm modal, then factory
+  workspace layout + all window geometry cleared + expansion
+  cleared; theme/scale/projects/MCP untouched.
+- 165 editor tests + clippy clean (CPU only, worker resumed after a
+  provider crash mid-task); lead verified Window::new inventory and
+  spot-ran reset tests (8) green. Visual verification owed (modal
+  backdrop, × hit areas, centred defaults at small sizes).

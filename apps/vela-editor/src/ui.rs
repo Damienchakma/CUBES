@@ -4,7 +4,8 @@ use crate::hierarchy::HierarchyIndex;
 use crate::properties;
 use crate::state::{
     EditorModal, EditorState, EntityKindPriority, GizmoAxis, GizmoDrag, GroupingRule, LogEntry,
-    LogLevel, PlayMode, SettingsTab, TransformSnapshot, TransformTool, entity_is_group_like,
+    LogLevel, PlayMode, SettingsTab, TransformSnapshot, TransformTool, Workspace,
+    entity_is_group_like,
 };
 use egui::{
     Align, Align2, Color32, Context, Frame, Id, Key, Modifiers, PointerButton, Pos2, Rect,
@@ -53,6 +54,10 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
         viewport_panel(root, state);
         project_modal(&context, state);
         settings_window(&context, state);
+        // The generic confirm renders after Settings so Reset
+        // Workspace Layout's modal sits on top of the window that
+        // armed it (UI_SPEC §1.6/§1.7).
+        confirm_window(&context, state);
         welcome_window(&context, state);
         template_window(&context, state);
     } else {
@@ -156,6 +161,8 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                     menu_command(ui, state, CommandId::SelectAssetsTab);
                     menu_command(ui, state, CommandId::SelectConsoleTab);
                     menu_command(ui, state, CommandId::SelectProfilerTab);
+                    design::separator(ui);
+                    menu_command(ui, state, CommandId::ResetLayout);
                 });
                 ui.menu_button("Debug", |ui| {
                     menu_command(ui, state, CommandId::PlayStart);
@@ -392,69 +399,22 @@ fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
     }
 }
 
-/// The creative workspaces of the single CUBES application.
-///
-/// A workspace is a saved arrangement of the existing docks, not a separate
-/// product: switching one shows or hides panels and selects the dock tabs
-/// its work lives in. The active workspace is read back from the dock state;
-/// an arrangement matching no workspace reads back as `None` and the tab
-/// strip shows an honest `Custom` pill for it (UI_SPEC §3/§10) instead of
-/// silently highlighting nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Workspace {
-    Studio,
-    WorldLab,
-    RenderLab,
-    GameStudio,
-}
-
+/// The creative workspaces of the single CUBES application (UI_SPEC
+/// §3/§10): a workspace is a saved arrangement of the existing docks,
+/// not a separate product. The type and its read/apply logic live in
+/// `state.rs` (`Workspace`, `EditorState::current_workspace` /
+/// `apply_workspace`) so the Reset Workspace Layout command, which
+/// runs through `commands.rs`, shares exactly this code path; these
+/// wrappers keep the UI call sites and tests readable. An arrangement
+/// matching no workspace reads back as `None` and the tab strip shows
+/// an honest `Custom` pill for it instead of silently highlighting
+/// nothing.
 fn current_workspace(state: &EditorState) -> Option<Workspace> {
-    let layout = &state.preferences.layout;
-    match (layout.inspector_tab, layout.bottom_tab) {
-        (InspectorDockTab::Object, BottomDockTab::Assets) if state.preferences.show_hierarchy => {
-            Some(Workspace::Studio)
-        }
-        (InspectorDockTab::World, BottomDockTab::Assets) => Some(Workspace::WorldLab),
-        (InspectorDockTab::World, BottomDockTab::Renders) => Some(Workspace::RenderLab),
-        (InspectorDockTab::Object, BottomDockTab::Script) => Some(Workspace::GameStudio),
-        _ => None,
-    }
+    state.current_workspace()
 }
 
 fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
-    use BottomDockTab as Bottom;
-    use InspectorDockTab as Inspector;
-    match workspace {
-        Workspace::Studio => {
-            state.set_hierarchy_visible(true);
-            state.set_inspector_visible(true);
-            state.set_bottom_panel_visible(true);
-            state.set_inspector_tab(Inspector::Object);
-            state.set_bottom_tab(Bottom::Assets);
-        }
-        Workspace::WorldLab => {
-            state.set_hierarchy_visible(true);
-            state.set_inspector_visible(true);
-            state.set_bottom_panel_visible(true);
-            state.set_inspector_tab(Inspector::World);
-            state.set_bottom_tab(Bottom::Assets);
-        }
-        Workspace::RenderLab => {
-            // The viewport gets the room; environment and performance stay.
-            state.set_hierarchy_visible(false);
-            state.set_inspector_visible(true);
-            state.set_bottom_panel_visible(true);
-            state.set_inspector_tab(Inspector::World);
-            state.set_bottom_tab(Bottom::Renders);
-        }
-        Workspace::GameStudio => {
-            state.set_hierarchy_visible(true);
-            state.set_inspector_visible(true);
-            state.set_bottom_panel_visible(true);
-            state.set_inspector_tab(Inspector::Object);
-            state.set_bottom_tab(Bottom::Script);
-        }
-    }
+    state.apply_workspace(workspace);
 }
 
 /// Below this bar width the workspace pills collapse to one `Workspace`
@@ -531,12 +491,7 @@ fn workspace_tabs(ui: &mut Ui, state: &mut EditorState) {
 }
 
 fn workspace_label(workspace: Workspace) -> &'static str {
-    match workspace {
-        Workspace::Studio => "Studio",
-        Workspace::WorldLab => "World Lab",
-        Workspace::RenderLab => "Render Lab",
-        Workspace::GameStudio => "Game Studio",
-    }
+    workspace.label()
 }
 
 fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &str) -> bool {
@@ -1010,7 +965,13 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
                 let name = state.rename_buffer.clone();
                 state.rename_selection(name);
                 state.rename_target = None;
-            } else if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            } else if ui
+                .ctx()
+                .input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                // Consume (not just observe) so no other layer can
+                // also act on this press: exactly one Esc layer per
+                // press (UI_SPEC §1.6).
                 state.rename_target = None;
             }
             return;
@@ -4342,6 +4303,17 @@ fn floating_window_placement(
             min_size,
         );
     }
+    centred_window_placement(default_size, min_size, screen)
+}
+
+/// Centred default placement for a window with no persisted geometry
+/// (first open, and every modal open — modals are never persisted):
+/// the clamped default size centred on screen (UI_SPEC §1.3).
+fn centred_window_placement(
+    default_size: egui::Vec2,
+    min_size: egui::Vec2,
+    screen: Rect,
+) -> (Pos2, egui::Vec2) {
     let (_, size) = clamp_window_geometry(Pos2::ZERO, default_size, screen, min_size);
     let centred = Pos2::new(
         screen.center().x - size.x / 2.0,
@@ -4394,7 +4366,45 @@ fn floating_window<R>(
     screen: Rect,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<egui::InnerResponse<Option<R>>> {
-    let (pos, size) = placement;
+    floating_window_inner(
+        context,
+        title,
+        open,
+        FloatingWindowSpec {
+            placement,
+            min_size,
+            screen,
+            resizable: true,
+            order: egui::Order::Middle,
+        },
+        add_contents,
+    )
+}
+
+/// The geometry and behaviour knobs every floating window shares, so
+/// the Settings-pilot signature (`floating_window`) and the modal
+/// path agree on one window contract: `resizable` (content-sized
+/// micro-dialogs such as the generic confirm stay fixed-size,
+/// UI_SPEC §1.2 rule 2) and the layer `order` (true modals ride
+/// `Order::Foreground`, above their backdrop).
+#[derive(Clone, Copy)]
+struct FloatingWindowSpec {
+    placement: (Pos2, egui::Vec2),
+    min_size: egui::Vec2,
+    screen: Rect,
+    resizable: bool,
+    order: egui::Order,
+}
+
+fn floating_window_inner<R>(
+    context: &Context,
+    title: &str,
+    open: &mut bool,
+    spec: FloatingWindowSpec,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<egui::InnerResponse<Option<R>>> {
+    let (pos, size) = spec.placement;
+    let screen = spec.screen;
     let max_size = if screen.width() > 0.0 && screen.height() > 0.0 {
         vec2(
             screen.width() * design::DIALOG_MAX_WIDTH_FRACTION,
@@ -4405,16 +4415,152 @@ fn floating_window<R>(
     };
     egui::Window::new(title)
         .open(open)
+        .order(spec.order)
         .collapsible(false)
-        .resizable(true)
+        .resizable(spec.resizable)
         .movable(true)
         // Motion tokens: no animation on window open/close in v1.
         .fade_out(false)
         .default_pos(pos)
         .default_size(size)
-        .min_size(min_size)
+        .min_size(spec.min_size)
         .max_size(max_size)
         .show(context, add_contents)
+}
+
+/// Draws the modal backdrop (UI_SPEC §1.2 rule 7, tokens.json
+/// `backdrop`): a full-screen dim on a Foreground area that also
+/// registers itself as egui's modal layer, so layers beneath it stop
+/// accepting interaction and the backdrop widget itself swallows
+/// clicks/drags aimed at the editor. Clicking the backdrop does not
+/// dismiss — Cancel, × and Esc are the modal exits. Must be shown
+/// before the modal window itself, which rides the same Foreground
+/// order and therefore lands on top.
+fn modal_backdrop(context: &Context, screen: Rect) {
+    if screen.width() <= 0.0 || screen.height() <= 0.0 {
+        return;
+    }
+    let area = egui::Area::new(Id::unique("cubes-modal-backdrop"))
+        .kind(egui::UiKind::Modal)
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(true);
+    let layer = area.layer();
+    area.show(context, |ui| {
+        let (rect, _response) =
+            ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
+        ui.painter()
+            .rect_filled(rect, 0.0, design::modal_backdrop_color());
+    });
+    context.memory_mut(|memory| memory.set_modal_layer(layer));
+}
+
+/// A true modal window (UI_SPEC §1.2 rule 7): the shared floating
+/// window at a centred default placement (never persisted, never
+/// anchored — it is movable like every window), over the modal
+/// backdrop, on the Foreground layer. The caller owns `open` and maps
+/// ×/Esc/Cancel onto its cancel semantics.
+/// A modal's size inputs (see `modal_window`).
+#[derive(Clone, Copy)]
+struct ModalWindowSpec {
+    default_size: egui::Vec2,
+    min_size: egui::Vec2,
+    screen: Rect,
+    resizable: bool,
+}
+
+fn modal_window<R>(
+    context: &Context,
+    title: &str,
+    open: &mut bool,
+    spec: ModalWindowSpec,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<egui::InnerResponse<Option<R>>> {
+    modal_backdrop(context, spec.screen);
+    floating_window_inner(
+        context,
+        title,
+        open,
+        FloatingWindowSpec {
+            placement: centred_window_placement(spec.default_size, spec.min_size, spec.screen),
+            min_size: spec.min_size,
+            screen: spec.screen,
+            resizable: spec.resizable,
+            order: egui::Order::Foreground,
+        },
+        add_contents,
+    )
+}
+
+/// Consumes one Esc press for the calling layer, if that layer is the
+/// innermost dismissal target (UI_SPEC §1.6): egui's native context
+/// menus first, then inline rename, then the command palette, then
+/// modals, then Settings, then the simple windows. `higher_open`
+/// reports any layer above the caller (the caller supplies its own
+/// peer guards); the palette and rename checks are shared by every
+/// layer below them. Exactly one layer consumes per press because
+/// `consume_key` removes the event for later renderers in the frame.
+fn consume_escape(context: &Context, state: &EditorState, higher_open: bool) -> bool {
+    if higher_open
+        || state.rename_target.is_some()
+        || state.command_palette_open
+        || egui::Popup::is_any_open(context)
+    {
+        return false;
+    }
+    context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+}
+
+/// Whether any layer above the simple non-modal windows is open:
+/// a project modal, a generic confirm, or Settings (UI_SPEC §1.6).
+fn window_above_simple_open(state: &EditorState) -> bool {
+    state.modal != EditorModal::None
+        || state.pending_confirm.is_some()
+        || state.settings_draft.is_some()
+}
+
+/// Records a non-modal floating window's settled rectangle into the
+/// applied preferences (and any open Settings draft, so Apply cannot
+/// resurrect a stale map), saving the preferences file once the
+/// drag/resize pointer is released — the Settings pilot's pattern,
+/// factored out for the simple windows. Modals never record.
+fn record_floating_window_geometry<R>(
+    context: &Context,
+    state: &mut EditorState,
+    key: &str,
+    response: &Option<egui::InnerResponse<Option<R>>>,
+    min_size: egui::Vec2,
+    screen: Rect,
+) {
+    let pointer_down = context.input(|input| input.pointer.any_down());
+    let latch_id = Id::unique(("cubes-floating-window-pointer", key));
+    let pointer_was_down = pointer_down
+        || context
+            .data(|data| data.get_temp::<bool>(latch_id))
+            .unwrap_or(false);
+    context.data_mut(|data| {
+        data.insert_temp(latch_id, pointer_down);
+    });
+    let Some(inner) = response else {
+        return;
+    };
+    let rect = inner.response.rect;
+    let (pos, size) = clamp_window_geometry(rect.min, rect.size(), screen, min_size);
+    let changed = store_window_geometry(&mut state.preferences.window_geometry, key, pos, size);
+    if changed {
+        if let Some(draft) = state.settings_draft.as_mut() {
+            draft.window_geometry.insert(
+                key.to_owned(),
+                WindowGeometry {
+                    pos: [pos.x, pos.y],
+                    size: [size.x, size.y],
+                },
+            );
+        }
+        if pointer_was_down && !pointer_down {
+            save_window_geometry_preferences(state);
+        }
+    }
 }
 
 /// Whether the Settings draft differs from what is applied, for the
@@ -4472,13 +4618,15 @@ fn settings_window(context: &Context, state: &mut EditorState) {
     let mut reset = false;
     let mut reset_layout = false;
 
-    // Esc stack (UI_SPEC §1.6): the command palette (rendered after this
-    // window) and inline rename consume Escape first, so Settings only
-    // takes it when neither layer is active. Esc = Cancel (discard draft).
-    if !state.command_palette_open
-        && state.rename_target.is_none()
-        && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
-    {
+    // Esc stack (UI_SPEC §1.6): context menus, inline rename, the
+    // command palette (rendered after this window) and any modal
+    // confirm consume Escape first, so Settings only takes it when no
+    // layer above it is active. Esc = Cancel (discard draft).
+    if consume_escape(
+        context,
+        state,
+        state.modal != EditorModal::None || state.pending_confirm.is_some(),
+    ) {
         cancel = true;
     }
 
@@ -4713,33 +4861,13 @@ fn settings_window(context: &Context, state: &mut EditorState) {
 
     if reset_layout && !apply && !cancel && !reset {
         // Reset Workspace Layout (UI_SPEC §1.7), Settings → Interface:
-        // factory arrangement for the active workspace, saved window
-        // geometry cleared, outliner expansion cleared. Theme, scale,
-        // projects and MCP servers are untouched. The confirm modal is
-        // deferred with the modal-window slice (TODO).
-        let active = current_workspace(state).unwrap_or(Workspace::Studio);
-        apply_workspace(state, active);
-        // apply_workspace syncs the stored draft; resync this frame's
-        // local draft clone or the store-back below resurrects the old layout.
-        draft.layout = state.preferences.layout.clone();
-        draft.show_hierarchy = state.preferences.show_hierarchy;
-        draft.show_inspector = state.preferences.show_inspector;
-        draft.show_bottom_panel = state.preferences.show_bottom_panel;
-        draft.show_status_bar = state.preferences.show_status_bar;
-        let removed = state
-            .preferences
-            .window_geometry
-            .remove(SETTINGS_GEOMETRY_KEY)
-            .is_some();
-        draft.window_geometry.remove(SETTINGS_GEOMETRY_KEY);
-        state.expanded_entities.clear();
-        state.log(
-            LogLevel::Info,
-            format!("Layout reset ({})", workspace_label(active)),
-        );
-        if removed {
-            save_window_geometry_preferences(state);
-        }
+        // the SAME command path as the View menu and the palette —
+        // `execute(ResetLayout)` arms the confirm modal rendered later
+        // in this frame, and confirming it runs
+        // `EditorState::reset_workspace_layout`, which re-syncs the
+        // stored draft's layout fields (this frame's local draft clone
+        // is stored back below, before the confirm can be clicked).
+        commands::execute(CommandRequest::new(CommandId::ResetLayout), state, context);
     }
 
     state.settings_search = search;
@@ -5966,12 +6094,33 @@ fn command_palette(context: &Context, state: &mut EditorState) {
     let mut close = false;
     let mut selection_moved = false;
 
+    // The command palette is the one anchored window (UI_SPEC §1.2
+    // rule 1, §11.3): top-centre at y ≈ 12% of the screen, 560pt wide
+    // capped at 92% of the screen, never movable or persisted. It
+    // still gets the shared close contract — × via `.open()`, a
+    // labelled Close button, and Esc (consumed here, above every
+    // modal/Settings layer in the §1.6 stack).
+    let screen = context.viewport_rect();
+    let max_size = if screen.width() > 0.0 && screen.height() > 0.0 {
+        vec2(
+            screen.width() * design::DIALOG_MAX_WIDTH_FRACTION,
+            screen.height() * design::DIALOG_MAX_HEIGHT_FRACTION,
+        )
+    } else {
+        egui::Vec2::INFINITY
+    };
+    let palette_width = 560.0_f32.min(max_size.x);
+    let palette_y = screen.height() * 0.12;
+    let mut palette_open = true;
+
     let response = egui::Window::new("Command Palette")
+        .open(&mut palette_open)
         .collapsible(false)
         .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .max_size(max_size)
+        .anchor(Align2::CENTER_TOP, vec2(0.0, palette_y))
         .show(context, |ui| {
-            ui.set_width(560.0);
+            ui.set_width(palette_width);
 
             let filtered = commands::palette_commands(&query);
             let enabled = |index: usize| {
@@ -6032,6 +6181,13 @@ fn command_palette(context: &Context, state: &mut EditorState) {
             selected = selected.min(filtered.len().saturating_sub(1));
             if filtered.is_empty() {
                 design::empty_state(ui, "No matching commands", "Try a different search term.");
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Close").clicked() {
+                            close = true;
+                        }
+                    });
+                });
                 return;
             }
 
@@ -6070,11 +6226,18 @@ fn command_palette(context: &Context, state: &mut EditorState) {
                         });
                     }
                 });
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
         });
 
     state.command_palette_query = query;
     state.command_palette_selected = selected;
-    if response.is_none() {
+    if !palette_open || response.is_none() {
         close = true;
     }
     if let Some(id) = execute_id
@@ -6087,16 +6250,53 @@ fn command_palette(context: &Context, state: &mut EditorState) {
     }
 }
 
+/// Persistence key for the Welcome window's saved geometry
+/// (UI_SPEC §1.3 `windowGeometry.welcome`).
+const WELCOME_GEOMETRY_KEY: &str = "welcome";
+/// Persistence key for the Templates window's saved geometry.
+const TEMPLATES_GEOMETRY_KEY: &str = "templates";
+/// Persistence key for the Quick Start window's saved geometry.
+const QUICK_START_GEOMETRY_KEY: &str = "quickStart";
+/// Persistence key for the About window's saved geometry.
+const ABOUT_GEOMETRY_KEY: &str = "about";
+
 fn welcome_window(context: &Context, state: &mut EditorState) {
     if !state.show_welcome {
         return;
     }
-    egui::Window::new("Welcome to CUBES")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(context, |ui| {
-            ui.set_width(440.0);
+    // Esc stack (§1.6): Welcome sits below the palette, the modals,
+    // Settings and the later-rendered simple windows; × and Esc take
+    // the same dismiss path as the Close button (existing semantics).
+    if consume_escape(
+        context,
+        state,
+        window_above_simple_open(state)
+            || state.show_templates
+            || state.show_help
+            || state.show_about,
+    ) {
+        state.dismiss_welcome();
+        return;
+    }
+    let screen = context.viewport_rect();
+    let min_size = vec2(360.0, 300.0);
+    let placement = floating_window_placement(
+        &state.preferences,
+        WELCOME_GEOMETRY_KEY,
+        vec2(440.0, 320.0),
+        min_size,
+        screen,
+    );
+    let mut window_open = true;
+    let response = floating_window(
+        context,
+        "Welcome to CUBES",
+        &mut window_open,
+        placement,
+        min_size,
+        screen,
+        |ui| {
+            ui.set_width(ui.available_width().min(440.0));
             ui.vertical_centered(|ui| {
                 ui.add_space(6.0);
                 ui.heading("Make something in 3D");
@@ -6132,19 +6332,52 @@ fn welcome_window(context: &Context, state: &mut EditorState) {
                     state.dismiss_welcome();
                 }
             });
-        });
+        },
+    );
+    record_floating_window_geometry(
+        context,
+        state,
+        WELCOME_GEOMETRY_KEY,
+        &response,
+        min_size,
+        screen,
+    );
+    if !window_open {
+        state.dismiss_welcome();
+    }
 }
 
 fn template_window(context: &Context, state: &mut EditorState) {
     if !state.show_templates {
         return;
     }
-    egui::Window::new("Start From Template")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(context, |ui| {
-            ui.set_width(440.0);
+    if consume_escape(
+        context,
+        state,
+        window_above_simple_open(state) || state.show_help || state.show_about,
+    ) {
+        state.show_templates = false;
+        return;
+    }
+    let screen = context.viewport_rect();
+    let min_size = vec2(440.0, 340.0);
+    let placement = floating_window_placement(
+        &state.preferences,
+        TEMPLATES_GEOMETRY_KEY,
+        vec2(560.0, 360.0),
+        min_size,
+        screen,
+    );
+    let mut window_open = true;
+    let response = floating_window(
+        context,
+        "Start From Template",
+        &mut window_open,
+        placement,
+        min_size,
+        screen,
+        |ui| {
+            ui.set_width(ui.available_width().min(560.0));
             ui.label("Basic 3D Starter - camera, light, cube and ground");
             if ui.button("Use Basic 3D Starter").clicked() {
                 commands::execute(
@@ -6170,19 +6403,52 @@ fn template_window(context: &Context, state: &mut EditorState) {
             if ui.button("Close").clicked() {
                 state.show_templates = false;
             }
-        });
+        },
+    );
+    record_floating_window_geometry(
+        context,
+        state,
+        TEMPLATES_GEOMETRY_KEY,
+        &response,
+        min_size,
+        screen,
+    );
+    if !window_open {
+        state.show_templates = false;
+    }
 }
 
 fn help_window(context: &Context, state: &mut EditorState) {
     if !state.show_help {
         return;
     }
-    egui::Window::new("Quick start")
-        .collapsible(false)
-        .resizable(true)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(context, |ui| {
-            ui.set_width(460.0);
+    if consume_escape(
+        context,
+        state,
+        window_above_simple_open(state) || state.show_about,
+    ) {
+        state.show_help = false;
+        return;
+    }
+    let screen = context.viewport_rect();
+    let min_size = vec2(360.0, 260.0);
+    let placement = floating_window_placement(
+        &state.preferences,
+        QUICK_START_GEOMETRY_KEY,
+        vec2(460.0, 300.0),
+        min_size,
+        screen,
+    );
+    let mut window_open = true;
+    let response = floating_window(
+        context,
+        "Quick start",
+        &mut window_open,
+        placement,
+        min_size,
+        screen,
+        |ui| {
+            ui.set_width(ui.available_width().min(460.0));
             ui.label("1. Create a project or open an existing one.");
             ui.label("2. Add a cube from the hierarchy Add menu.");
             ui.label("3. Click an object to select it, then edit it in the Inspector.");
@@ -6190,22 +6456,51 @@ fn help_window(context: &Context, state: &mut EditorState) {
             ui.label("5. Drag the coloured X, Y or Z gizmo arrow to move the selection.");
             ui.label("6. Press Play to preview, then Stop to restore the edited scene.");
             ui.label("7. Save with Ctrl+S or File > Save scene.");
-            if ui.button("Got it").clicked() {
+            if ui.button("Close").clicked() {
                 state.show_help = false;
             }
-        });
+        },
+    );
+    record_floating_window_geometry(
+        context,
+        state,
+        QUICK_START_GEOMETRY_KEY,
+        &response,
+        min_size,
+        screen,
+    );
+    if !window_open {
+        state.show_help = false;
+    }
 }
 
 fn about_window(context: &Context, state: &mut EditorState) {
     if !state.show_about {
         return;
     }
-    egui::Window::new("About CUBES")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(context, |ui| {
-            ui.set_width(360.0);
+    if consume_escape(context, state, window_above_simple_open(state)) {
+        state.show_about = false;
+        return;
+    }
+    let screen = context.viewport_rect();
+    let min_size = vec2(320.0, 190.0);
+    let placement = floating_window_placement(
+        &state.preferences,
+        ABOUT_GEOMETRY_KEY,
+        vec2(360.0, 220.0),
+        min_size,
+        screen,
+    );
+    let mut window_open = true;
+    let response = floating_window(
+        context,
+        "About CUBES",
+        &mut window_open,
+        placement,
+        min_size,
+        screen,
+        |ui| {
+            ui.set_width(ui.available_width().min(360.0));
             ui.heading("CUBES");
             ui.label("A lightweight, AI-native 3D creation platform.");
             ui.label("Version 0.1.0-dev");
@@ -6214,7 +6509,67 @@ fn about_window(context: &Context, state: &mut EditorState) {
             if ui.button("Close").clicked() {
                 state.show_about = false;
             }
-        });
+        },
+    );
+    record_floating_window_geometry(
+        context,
+        state,
+        ABOUT_GEOMETRY_KEY,
+        &response,
+        min_size,
+        screen,
+    );
+    if !window_open {
+        state.show_about = false;
+    }
+}
+
+/// The generic confirm modal (UI_SPEC §1.2 table, §1.7): 420pt wide,
+/// min 360pt, centred by default (never persisted), over the modal
+/// backdrop, with Cancel plus the action's own verb as the primary
+/// button. ×, Esc and Cancel all disarm without running the action;
+/// the verb button runs it via `EditorState::confirm_pending`.
+fn confirm_window(context: &Context, state: &mut EditorState) {
+    let Some(confirm) = state.pending_confirm else {
+        return;
+    };
+    if consume_escape(context, state, state.modal != EditorModal::None) {
+        state.cancel_confirm();
+        return;
+    }
+    let screen = context.viewport_rect();
+    let mut window_open = true;
+    let mut confirmed = false;
+    let mut cancelled = false;
+    modal_window(
+        context,
+        confirm.title,
+        &mut window_open,
+        ModalWindowSpec {
+            default_size: vec2(420.0, 150.0),
+            min_size: vec2(360.0, 140.0),
+            screen,
+            resizable: false,
+        },
+        |ui| {
+            ui.set_width(ui.available_width().min(420.0));
+            ui.label(confirm.message);
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                if design::primary_button(ui, confirm.confirm_label, true) {
+                    confirmed = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancelled = true;
+                }
+            });
+        },
+    );
+    if confirmed {
+        state.confirm_pending();
+    } else if cancelled || !window_open {
+        state.cancel_confirm();
+    }
 }
 
 fn project_modal(context: &Context, state: &mut EditorState) {
@@ -6223,12 +6578,26 @@ fn project_modal(context: &Context, state: &mut EditorState) {
         EditorModal::OpenProject => "Open CUBES Project",
         EditorModal::None => return,
     };
-    egui::Window::new(title)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(context, |ui| {
-            ui.set_width(420.0);
+    // True modal (UI_SPEC §1.2 rule 7): backdrop dim, editor input
+    // blocked, centred default placement. Esc = Cancel; × = Cancel.
+    if consume_escape(context, state, state.pending_confirm.is_some()) {
+        state.modal = EditorModal::None;
+        return;
+    }
+    let screen = context.viewport_rect();
+    let mut window_open = true;
+    modal_window(
+        context,
+        title,
+        &mut window_open,
+        ModalWindowSpec {
+            default_size: vec2(480.0, 220.0),
+            min_size: vec2(420.0, 190.0),
+            screen,
+            resizable: true,
+        },
+        |ui| {
+            ui.set_width(ui.available_width().min(480.0));
             ui.label("Project directory");
             ui.text_edit_singleline(&mut state.modal_path);
             if matches!(state.modal, EditorModal::NewProject) {
@@ -6236,16 +6605,13 @@ fn project_modal(context: &Context, state: &mut EditorState) {
                 ui.text_edit_singleline(&mut state.modal_name);
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
-                    state.modal = EditorModal::None;
-                }
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 let action = match state.modal {
                     EditorModal::NewProject => "Create",
                     EditorModal::OpenProject => "Open",
                     EditorModal::None => "",
                 };
-                if ui.button(action).clicked() {
+                if design::primary_button(ui, action, true) {
                     let path = std::path::PathBuf::from(&state.modal_path);
                     let name = state.modal_name.clone();
                     let result = match state.modal {
@@ -6259,8 +6625,15 @@ fn project_modal(context: &Context, state: &mut EditorState) {
                         state.modal = EditorModal::None;
                     }
                 }
+                if ui.button("Cancel").clicked() {
+                    state.modal = EditorModal::None;
+                }
             });
-        });
+        },
+    );
+    if !window_open {
+        state.modal = EditorModal::None;
+    }
 }
 
 #[cfg(test)]
@@ -6667,6 +7040,25 @@ mod tests {
             screen,
         );
         assert_eq!(pos, Pos2::new(1920.0 - 48.0, 1080.0 - 48.0));
+    }
+
+    #[test]
+    fn centred_window_placement_is_the_modal_default() {
+        // Modals open centred at their clamped default size and are
+        // never persisted (UI_SPEC §1.2 rule 7, §1.3): the placement
+        // is a pure function of the defaults and the screen.
+        let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(1920.0, 1080.0));
+        let (pos, size) = centred_window_placement(vec2(480.0, 220.0), vec2(420.0, 190.0), screen);
+        assert_eq!(size, vec2(480.0, 220.0));
+        assert_eq!(pos, Pos2::new(1920.0 / 2.0 - 240.0, 1080.0 / 2.0 - 110.0));
+
+        // Tiny screens cap at 92%×86% even for oversized defaults;
+        // defaults already under the cap pass through unchanged.
+        let tiny = Rect::from_min_max(Pos2::ZERO, Pos2::new(640.0, 360.0));
+        let (_, size) = centred_window_placement(vec2(480.0, 220.0), vec2(420.0, 190.0), tiny);
+        assert_eq!(size, vec2(480.0, 220.0));
+        let (_, size) = centred_window_placement(vec2(900.0, 600.0), vec2(420.0, 190.0), tiny);
+        assert_eq!(size, vec2(640.0 * 0.92, 360.0 * 0.86));
     }
 
     #[test]
