@@ -795,3 +795,7 @@ docs/reports/. Levels: see EVIDENCE.md.
   (36 s, 1280x720, 4.5 MB). Mid-frame spot-check passed.
 - Square/presence poses reframed after first captures (empty /
   inside-ring) — final frames in frames/04-square.png, 06-presence.png.
+- Panic hook LIVE-FIRE verified (lead): temporary panic in release
+  runtime → exit 0xC0000409 with CUBES_LOG_DIR log file containing
+  timestamp/thread/payload/location/backtrace, stderr chained;
+  trigger reverted, clean rebuild done. Silent-crash gap closed.
