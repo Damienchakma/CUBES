@@ -663,6 +663,91 @@ pub fn property_row<R>(
     (value.expect("property row widget always runs"), revert)
 }
 
+/// Outcome of one [`slider_numeric_row`] gesture (UI_SPEC §6.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SliderNumericResponse {
+    pub changed: bool,
+    pub drag_started: bool,
+    pub drag_stopped: bool,
+    pub revert: bool,
+}
+
+/// The house-standard slider + numeric row (UI_SPEC §6.4): weak label
+/// (112pt) → slider (flex remainder, ≥120pt at normal inspector widths,
+/// shrinking when the panel is narrow) → numeric `DragValue` (72pt,
+/// mono, unit suffix) → revert icon iff `modified` — the exact
+/// [`property_row`] revert contract, so callers handle `revert` with
+/// their existing `state.revert_property(key)` call. `speed`/`decimals`
+/// tune the numeric entry only (the slider pointer drag is range-bound
+/// either way); wide-range fields whose slider would be hostile keep
+/// their bare `DragValue` rows in `ui.rs` and just gain unit suffixes.
+// The parameter list mirrors the UI_SPEC §6.4 signature plus the
+// numeric-entry tuning (`speed`/`decimals`).
+#[allow(clippy::too_many_arguments)]
+pub fn slider_numeric_row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    speed: f32,
+    decimals: usize,
+    unit: &str,
+    modified: bool,
+    revert_tooltip: &str,
+) -> SliderNumericResponse {
+    let mut response = SliderNumericResponse::default();
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(112.0, 24.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.label(RichText::new(label).weak());
+            },
+        );
+        // Reserve the numeric field (72pt) and the revert icon (26pt +
+        // spacing) so the slider gets the flex remainder, never ≥120pt
+        // only at the expense of pushing the number off-panel.
+        let reserve = 72.0 + if modified { 34.0 } else { 0.0 } + 8.0;
+        let slider_width = (ui.available_width() - reserve).max(48.0);
+        ui.allocate_ui_with_layout(
+            vec2(slider_width, 24.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let slider = ui.add(
+                    egui::Slider::new(value, range.clone())
+                        .show_value(false)
+                        .fixed_decimals(decimals),
+                );
+                response.changed |= slider.changed();
+                response.drag_started |= slider.drag_started();
+                response.drag_stopped |= slider.drag_stopped();
+            },
+        );
+        // `DragValue` has no `desired_width` in egui 0.37, so the 72pt
+        // numeric column is its containing allocation instead.
+        ui.allocate_ui_with_layout(
+            vec2(72.0, 24.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let numeric = ui.add(
+                    egui::DragValue::new(value)
+                        .range(range.clone())
+                        .speed(speed)
+                        .fixed_decimals(decimals)
+                        .suffix(unit),
+                );
+                response.changed |= numeric.changed();
+                response.drag_started |= numeric.drag_started();
+                response.drag_stopped |= numeric.drag_stopped();
+            },
+        );
+        if modified && icon_button(ui, Icon::Undo, revert_tooltip, false, true) {
+            response.revert = true;
+        }
+    });
+    response
+}
+
 pub fn property_filter(ui: &mut Ui, query: &mut String) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Filter").weak());

@@ -4,8 +4,8 @@ use crate::hierarchy::HierarchyIndex;
 use crate::properties;
 use crate::state::{
     EditorModal, EditorState, EntityKindPriority, GizmoAxis, GizmoDrag, GroupingRule, LogEntry,
-    LogLevel, PlayMode, RenderJobState, SettingsTab, TransformSnapshot, TransformTool, Workspace,
-    entity_is_group_like,
+    LogLevel, PlayMode, RenderJobState, SceneSummary, SettingsTab, TransformSnapshot,
+    TransformTool, Workspace, entity_is_group_like,
 };
 use egui::{
     Align, Align2, Color32, Context, Frame, Id, Key, Modifiers, PointerButton, Pos2, Rect,
@@ -487,6 +487,22 @@ fn beginner_section_title(beginner_mode: bool, searching: bool, title: &str) -> 
     } else {
         title.to_owned()
     }
+}
+
+/// A fresh terrain seed for the §6.3 dice button: clock nanos folded
+/// into the seed DragValue's 0..=1_000_000 range. The editor has no RNG
+/// service; the test fixtures already use this time-nanos pattern for
+/// unique temp dirs, and a seed only needs to differ from the last one.
+fn random_terrain_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(1337);
+    terrain_seed_from_nanos(nanos)
+}
+
+fn terrain_seed_from_nanos(nanos: u128) -> u64 {
+    (nanos % 1_000_000) as u64
 }
 
 /// Whether the advanced fog fields (sky-blend, height falloff, base
@@ -1649,40 +1665,98 @@ fn quick_action_button(
     clicked
 }
 
-/// The empty-state scene-summary card (UI_SPEC §6.2, kills D4): scene
-/// name, entity counts by kind from the real scene, the environment
-/// preset line with a jump to the World tab, and quick actions mapped to
-/// existing commands only. Shown when nothing is selected (Object tab);
-/// the World-tab lead-in reuse is part of the later §6.3 rebuild.
-fn inspector_empty_state(ui: &mut Ui, state: &mut EditorState) {
-    let summary = state.scene_summary();
-    // Pro density (UI_SPEC §10.1): the same card collapses to a single
-    // quiet counts line; Beginner keeps the full card below.
-    if empty_state_density(state.preferences.beginner_mode) == EmptyStateDensity::ProQuietLine {
-        ui.label(
-            RichText::new(format!(
-                "{} entities · {} meshes · {} terrains · {} lights · {} cameras · {} particles — Environment: {}",
-                summary.entities,
-                summary.meshes,
-                summary.terrains,
-                summary.lights,
-                summary.cameras,
-                summary.particles,
-                summary.environment_label
-            ))
-            .weak()
-            .small(),
-        );
-        return;
-    }
-    let frame = egui::Frame::new()
+/// The §6.2 summary counts as one quiet line (also the Pro form of both
+/// the empty-state card and the World-tab lead-in below).
+fn scene_summary_line(summary: &SceneSummary) -> String {
+    format!(
+        "{} entities · {} meshes · {} terrains · {} lights · {} cameras · {} particles — Environment: {}",
+        summary.entities,
+        summary.meshes,
+        summary.terrains,
+        summary.lights,
+        summary.cameras,
+        summary.particles,
+        summary.environment_label
+    )
+}
+
+/// The tier-1 flat card frame the §6.2 summary surfaces sit in.
+fn summary_card_frame(ui: &Ui) -> egui::Frame {
+    egui::Frame::new()
         .fill(ui.visuals().widgets.noninteractive.bg_fill)
         .stroke(Stroke::new(
             design::HAIRLINE_PT,
             ui.visuals().widgets.noninteractive.bg_stroke.color,
         ))
         .corner_radius(design::SURFACE_RADIUS as f32)
-        .inner_margin(egui::Margin::same(design::SPACING_MD as i8));
+        .inner_margin(egui::Margin::same(design::SPACING_MD as i8))
+}
+
+/// The §6.2 counts grid: Caption labels, Fira Mono numerals.
+fn scene_counts_grid(ui: &mut Ui, summary: &SceneSummary) {
+    egui::Grid::new("scene-summary-counts")
+        .num_columns(2)
+        .spacing(vec2(18.0, 2.0))
+        .show(ui, |ui| {
+            for (label, value) in [
+                ("Entities", summary.entities),
+                ("Meshes", summary.meshes),
+                ("Terrains", summary.terrains),
+                ("Lights", summary.lights),
+                ("Cameras", summary.cameras),
+                ("Particles", summary.particles),
+            ] {
+                ui.label(RichText::new(label).weak().small());
+                ui.label(
+                    RichText::new(value.to_string())
+                        .font(design::fira_monospace(design::FONT_BODY)),
+                );
+                ui.end_row();
+            }
+        });
+}
+
+/// The World-tab summary lead-in (UI_SPEC §6.2 clause 2: the summary
+/// card is shown "always at the top of World tab lead-in"). It reuses
+/// the same counts grid + environment line and the same Beginner/Pro
+/// density as the empty-state card; the card's Object-specific parts
+/// (the `Nothing selected` title and the `Open World tab` link) are
+/// omitted here because on the World tab nothing is empty and the tab
+/// is already open — the title is the scene name instead.
+fn world_summary_lead_in(ui: &mut Ui, state: &mut EditorState) {
+    let summary = state.scene_summary();
+    if empty_state_density(state.preferences.beginner_mode) == EmptyStateDensity::ProQuietLine {
+        ui.label(RichText::new(scene_summary_line(&summary)).weak().small());
+        return;
+    }
+    summary_card_frame(ui).show(ui, |ui| {
+        ui.label(RichText::new(&summary.name).strong());
+        ui.add_space(design::SPACING_XS);
+        scene_counts_grid(ui, &summary);
+        ui.add_space(design::SPACING_SM);
+        ui.label(
+            RichText::new(format!("Environment: {}", summary.environment_label))
+                .weak()
+                .small(),
+        );
+    });
+}
+
+/// The empty-state scene-summary card (UI_SPEC §6.2, kills D4): scene
+/// name, entity counts by kind from the real scene, the environment
+/// preset line with a jump to the World tab, and quick actions mapped to
+/// existing commands only. Shown when nothing is selected (Object tab);
+/// the World tab shows the adapted lead-in of
+/// [`world_summary_lead_in`], never this card verbatim.
+fn inspector_empty_state(ui: &mut Ui, state: &mut EditorState) {
+    let summary = state.scene_summary();
+    // Pro density (UI_SPEC §10.1): the same card collapses to a single
+    // quiet counts line; Beginner keeps the full card below.
+    if empty_state_density(state.preferences.beginner_mode) == EmptyStateDensity::ProQuietLine {
+        ui.label(RichText::new(scene_summary_line(&summary)).weak().small());
+        return;
+    }
+    let frame = summary_card_frame(ui);
     frame.show(ui, |ui| {
         ui.label(
             RichText::new("Nothing selected")
@@ -1697,26 +1771,7 @@ fn inspector_empty_state(ui: &mut Ui, state: &mut EditorState) {
         ui.add_space(design::SPACING_SM);
         ui.label(RichText::new(&summary.name).strong());
         ui.add_space(design::SPACING_XS);
-        egui::Grid::new("scene-summary-counts")
-            .num_columns(2)
-            .spacing(vec2(18.0, 2.0))
-            .show(ui, |ui| {
-                for (label, value) in [
-                    ("Entities", summary.entities),
-                    ("Meshes", summary.meshes),
-                    ("Terrains", summary.terrains),
-                    ("Lights", summary.lights),
-                    ("Cameras", summary.cameras),
-                    ("Particles", summary.particles),
-                ] {
-                    ui.label(RichText::new(label).weak().small());
-                    ui.label(
-                        RichText::new(value.to_string())
-                            .font(design::fira_monospace(design::FONT_BODY)),
-                    );
-                    ui.end_row();
-                }
-            });
+        scene_counts_grid(ui, &summary);
         ui.add_space(design::SPACING_SM);
         ui.horizontal(|ui| {
             ui.label(
@@ -1811,7 +1866,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::Position;
             let ((changed, drag_started), revert) = design::property_row(
                 ui,
-                &mixed_label(&mixed, key, "Position"),
+                &mixed_label(&mixed, key, "Position (m)"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| vector3_editor(ui, "", &mut snapshot.transform.translation),
@@ -1839,7 +1894,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             let key = properties::PropertyKey::Scale;
             let ((changed, drag_started), revert) = design::property_row(
                 ui,
-                &mixed_label(&mixed, key, "Scale"),
+                &mixed_label(&mixed, key, "Scale ×"),
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| vector3_editor(ui, "", &mut snapshot.transform.scale),
@@ -1923,6 +1978,33 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             if mesh.asset.as_deref() == Some("") {
                 mesh.asset = None;
             }
+
+            let key = properties::PropertyKey::MeshVisible;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Visible",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut mesh.visible, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            mesh_changed |= changed;
+
+            let key = properties::PropertyKey::CastShadow;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Cast shadows",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut mesh.cast_shadow, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            mesh_changed |= changed;
+
             if mesh.primitive == PrimitiveKind::Terrain {
                 let key = properties::PropertyKey::TerrainSeed;
                 let (changed, revert) = design::property_row(
@@ -1932,13 +2014,26 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     state.property_is_modified(key),
                     |ui| {
                         let mut seed = mesh.terrain_seed.unwrap_or(1337) as f32;
-                        let changed = ui
+                        let mut changed = ui
                             .add(
                                 egui::DragValue::new(&mut seed)
                                     .speed(1.0)
                                     .range(0.0..=1_000_000.0),
                             )
                             .changed();
+                        // Dice (§6.3): a fresh seed from the clock. There is
+                        // no editor RNG service to wire to, so this reuses
+                        // the time-nanos pattern the test fixtures use.
+                        if design::svg_icon_button(
+                            ui,
+                            "terrain-seed",
+                            "Random terrain seed",
+                            false,
+                            true,
+                        ) {
+                            seed = random_terrain_seed() as f32;
+                            changed = true;
+                        }
                         if changed {
                             mesh.terrain_seed = Some(seed.round().max(0.0) as u64);
                         }
@@ -1992,6 +2087,19 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     state.revert_property(key);
                 }
                 mesh_changed |= changed;
+
+                // Size/height caveat (§6.3): the generated sheet is a
+                // fixed 2 m across locally, so landscape size and height
+                // travel through this entity's Transform Scale above.
+                // Surfaced as a note rather than hidden fake fields.
+                ui.label(
+                    RichText::new(
+                        "Size and height come from this entity's Transform Scale — \
+                         the terrain sheet is 2 m across in local space.",
+                    )
+                    .weak()
+                    .small(),
+                );
 
                 ui.horizontal(|ui| {
                     if design::toolbar_icon_button(
@@ -2081,33 +2189,68 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 state.set_material(material.clone());
             }
 
+            // §6.4 slider + numeric rows (0..=1 in the normalised domain).
             let key = properties::PropertyKey::Metallic;
-            let (changed, revert) = design::property_row(
+            let response = design::slider_numeric_row(
                 ui,
                 "Metallic",
-                &revert_tooltip(key),
+                &mut material.metallic,
+                0.0..=1.0,
+                0.01,
+                2,
+                "",
                 state.property_is_modified(key),
-                |ui| {
-                    ui.add(egui::Slider::new(&mut material.metallic, 0.0..=1.0).show_value(true))
-                        .changed()
-                },
+                &revert_tooltip(key),
             );
-            if revert {
+            if response.revert {
                 state.revert_property(key);
             }
-            if changed {
+            if response.changed {
                 state.set_material(material.clone());
             }
 
             let key = properties::PropertyKey::Roughness;
-            let (changed, revert) = design::property_row(
+            let response = design::slider_numeric_row(
                 ui,
                 "Roughness",
+                &mut material.roughness,
+                0.0..=1.0,
+                0.01,
+                2,
+                "",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_material(material.clone());
+            }
+
+            let key = properties::PropertyKey::Emissive;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Emissive color",
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
-                    ui.add(egui::Slider::new(&mut material.roughness, 0.04..=1.0).show_value(true))
-                        .changed()
+                    let mut color = Color32::from_rgba_unmultiplied(
+                        (material.emissive[0].clamp(0.0, 1.0) * 255.0) as u8,
+                        (material.emissive[1].clamp(0.0, 1.0) * 255.0) as u8,
+                        (material.emissive[2].clamp(0.0, 1.0) * 255.0) as u8,
+                        255,
+                    );
+                    let changed = ui.color_edit_button_srgba(&mut color).changed();
+                    if changed {
+                        let rgba = color.to_srgba_unmultiplied();
+                        material.emissive = [
+                            rgba[0] as f32 / 255.0,
+                            rgba[1] as f32 / 255.0,
+                            rgba[2] as f32 / 255.0,
+                        ];
+                    }
+                    changed
                 },
             );
             if revert {
@@ -2117,10 +2260,95 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 state.set_material(material.clone());
             }
 
+            let key = properties::PropertyKey::EmissiveFactor;
+            let ((changed, _drag_started), revert) = design::property_row(
+                ui,
+                "Emissive factor",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| vector3_editor(ui, "", &mut material.emissive_factor),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_material(material.clone());
+            }
+            ui.label(
+                RichText::new("Factor multiplies the emissive colour (and emissive map).")
+                    .weak()
+                    .small(),
+            );
+
+            macro_rules! material_bool_row {
+                ($key:expr, $label:expr, $field:ident) => {{
+                    let key = $key;
+                    let (changed, revert) = design::property_row(
+                        ui,
+                        $label,
+                        &revert_tooltip(key),
+                        state.property_is_modified(key),
+                        |ui| ui.checkbox(&mut material.$field, "").changed(),
+                    );
+                    if revert {
+                        state.revert_property(key);
+                    }
+                    if changed {
+                        state.set_material(material.clone());
+                    }
+                }};
+            }
+            material_bool_row!(
+                properties::PropertyKey::MaterialWater,
+                "Water surface",
+                water
+            );
+            material_bool_row!(
+                properties::PropertyKey::AlphaCutout,
+                "Alpha cutout",
+                alpha_cutout
+            );
+
+            let key = properties::PropertyKey::AlphaThreshold;
+            let response = design::slider_numeric_row(
+                ui,
+                "Alpha threshold",
+                &mut material.alpha_threshold,
+                0.0..=1.0,
+                0.01,
+                2,
+                "",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_material(material.clone());
+            }
+
+            material_bool_row!(properties::PropertyKey::Sway, "Sway", sway);
+            ui.label(
+                RichText::new("Sways in the wind at full vegetation strength.")
+                    .weak()
+                    .small(),
+            );
+            material_bool_row!(
+                properties::PropertyKey::TerrainPaint,
+                "Terrain paint",
+                terrain_paint
+            );
+            ui.label(
+                RichText::new("Rock on steep slopes, snow near the top, over the base color.")
+                    .weak()
+                    .small(),
+            );
+
             let key = properties::PropertyKey::BaseColorTexture;
             let (changed, revert) = design::property_row(
                 ui,
-                "Texture",
+                "Base texture",
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
@@ -2201,31 +2429,35 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         && properties::section_matches("Light", &query)
     {
         design::property_section(ui, "inspector-light", "Light", |ui| {
-            egui::ComboBox::from_id_salt("light-type")
-                .selected_text(format!("{:?}", light.light_type))
-                .show_ui(ui, |ui| {
-                    for light_type in [LightType::Directional, LightType::Point, LightType::Spot] {
-                        if ui
-                            .selectable_label(
-                                light.light_type == light_type,
-                                format!("{light_type:?}"),
-                            )
-                            .clicked()
-                        {
-                            light.light_type = light_type;
-                            state.set_light(light);
-                        }
-                    }
-                });
-            let key = properties::PropertyKey::LightIntensity;
+            // §6.3 Light rows in spec order: type, colour, intensity,
+            // range, cast shadow, then the spot cone cosines for spots.
+            let key = properties::PropertyKey::LightType;
             let (changed, revert) = design::property_row(
                 ui,
-                &mixed_label(&mixed, key, "Intensity"),
+                "Type",
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
-                    ui.add(egui::Slider::new(&mut light.intensity, 0.0..=20.0).show_value(true))
-                        .changed()
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("light-type")
+                        .selected_text(format!("{:?}", light.light_type))
+                        .show_ui(ui, |ui| {
+                            for light_type in
+                                [LightType::Directional, LightType::Point, LightType::Spot]
+                            {
+                                if ui
+                                    .selectable_label(
+                                        light.light_type == light_type,
+                                        format!("{light_type:?}"),
+                                    )
+                                    .clicked()
+                                {
+                                    light.light_type = light_type;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
                 },
             );
             if revert {
@@ -2234,12 +2466,144 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             if changed {
                 state.set_light(light);
             }
-            if light.light_type == LightType::Directional
-                && ui
-                    .checkbox(&mut light.cast_shadow, "Cast shadows")
-                    .changed()
-            {
+
+            let key = properties::PropertyKey::LightColor;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Color",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut color = Color32::from_rgba_unmultiplied(
+                        (light.color[0].clamp(0.0, 1.0) * 255.0) as u8,
+                        (light.color[1].clamp(0.0, 1.0) * 255.0) as u8,
+                        (light.color[2].clamp(0.0, 1.0) * 255.0) as u8,
+                        255,
+                    );
+                    let changed = ui.color_edit_button_srgba(&mut color).changed();
+                    if changed {
+                        let rgba = color.to_srgba_unmultiplied();
+                        light.color = [
+                            rgba[0] as f32 / 255.0,
+                            rgba[1] as f32 / 255.0,
+                            rgba[2] as f32 / 255.0,
+                        ];
+                    }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
                 state.set_light(light);
+            }
+
+            let key = properties::PropertyKey::LightIntensity;
+            let intensity_label = mixed_label(&mixed, key, "Intensity");
+            let response = design::slider_numeric_row(
+                ui,
+                &intensity_label,
+                &mut light.intensity,
+                0.0..=20.0,
+                0.1,
+                2,
+                " ×",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_light(light);
+            }
+
+            let key = properties::PropertyKey::LightRange;
+            let response = design::slider_numeric_row(
+                ui,
+                "Range",
+                &mut light.range,
+                0.0..=100.0,
+                0.5,
+                1,
+                " m",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_light(light);
+            }
+
+            let key = properties::PropertyKey::LightCastShadow;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Cast shadows",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut light.cast_shadow, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_light(light);
+            }
+
+            if light.light_type == LightType::Spot {
+                // Cone cosines: 1 is a hairline cone, 0 a hemisphere.
+                // The sliders present 0..=1; the registry setter clamps
+                // to [-1, 1] and stores the pair as authored — the
+                // renderers' `validated_spot_cosines` swap stays the
+                // authoritative fix for an inverted pair downstream.
+                let key = properties::PropertyKey::SpotInnerCos;
+                let response = design::slider_numeric_row(
+                    ui,
+                    "Spot inner cosine",
+                    &mut light.spot_inner_cos,
+                    0.0..=1.0,
+                    0.01,
+                    3,
+                    "",
+                    state.property_is_modified(key),
+                    &revert_tooltip(key),
+                );
+                if response.revert {
+                    state.revert_property(key);
+                }
+                if response.changed {
+                    state.set_light(light);
+                }
+
+                let key = properties::PropertyKey::SpotOuterCos;
+                let response = design::slider_numeric_row(
+                    ui,
+                    "Spot outer cosine",
+                    &mut light.spot_outer_cos,
+                    0.0..=1.0,
+                    0.01,
+                    3,
+                    "",
+                    state.property_is_modified(key),
+                    &revert_tooltip(key),
+                );
+                if response.revert {
+                    state.revert_property(key);
+                }
+                if response.changed {
+                    state.set_light(light);
+                }
+                ui.label(
+                    RichText::new(
+                        "Cone falloff between the inner and outer cosine. \
+                         An inverted pair is swapped when shaded.",
+                    )
+                    .weak()
+                    .small(),
+                );
             }
         });
     }
@@ -2248,43 +2612,98 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         && properties::section_matches("Camera", &query)
     {
         design::property_section(ui, "inspector-camera", "Camera", |ui| {
-            egui::ComboBox::from_id_salt("camera-controller")
-                .selected_text(match camera.controller {
-                    CameraControllerMode::Fixed => "Fixed",
-                    CameraControllerMode::FirstPerson => "First person",
-                })
-                .show_ui(ui, |ui| {
-                    for (mode, label) in [
-                        (CameraControllerMode::Fixed, "Fixed"),
-                        (CameraControllerMode::FirstPerson, "First person"),
-                    ] {
-                        if ui
-                            .selectable_label(camera.controller == mode, label)
-                            .clicked()
-                        {
-                            camera.controller = mode;
-                            state.set_camera(camera);
-                        }
-                    }
-                });
-            let key = properties::PropertyKey::Fov;
+            let key = properties::PropertyKey::CameraController;
             let (changed, revert) = design::property_row(
                 ui,
-                &mixed_label(&mixed, key, "Field of view"),
+                "Controller",
                 &revert_tooltip(key),
                 state.property_is_modified(key),
                 |ui| {
-                    ui.add(
-                        egui::Slider::new(&mut camera.vertical_fov_degrees, 20.0..=120.0)
-                            .show_value(true),
-                    )
-                    .changed()
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("camera-controller")
+                        .selected_text(match camera.controller {
+                            CameraControllerMode::Fixed => "Fixed",
+                            CameraControllerMode::FirstPerson => "First person",
+                        })
+                        .show_ui(ui, |ui| {
+                            for (mode, label) in [
+                                (CameraControllerMode::Fixed, "Fixed"),
+                                (CameraControllerMode::FirstPerson, "First person"),
+                            ] {
+                                if ui
+                                    .selectable_label(camera.controller == mode, label)
+                                    .clicked()
+                                {
+                                    camera.controller = mode;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
                 },
             );
             if revert {
                 state.revert_property(key);
             }
             if changed {
+                state.set_camera(camera);
+            }
+
+            let key = properties::PropertyKey::Fov;
+            let fov_label = mixed_label(&mixed, key, "Field of view");
+            let response = design::slider_numeric_row(
+                ui,
+                &fov_label,
+                &mut camera.vertical_fov_degrees,
+                20.0..=120.0,
+                0.5,
+                1,
+                "°",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_camera(camera);
+            }
+
+            let key = properties::PropertyKey::CameraNear;
+            let response = design::slider_numeric_row(
+                ui,
+                "Near",
+                &mut camera.near,
+                0.01..=10.0,
+                0.01,
+                2,
+                " m",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_camera(camera);
+            }
+
+            let key = properties::PropertyKey::CameraFar;
+            let response = design::slider_numeric_row(
+                ui,
+                "Far",
+                &mut camera.far,
+                10.0..=10_000.0,
+                1.0,
+                0,
+                " m",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
                 state.set_camera(camera);
             }
         });
@@ -2371,59 +2790,71 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     state.set_physics(physics);
                 }
                 let key = properties::PropertyKey::Mass;
-                let (changed, revert) = design::property_row(
+                let response = design::slider_numeric_row(
                     ui,
                     "Mass",
-                    &revert_tooltip(key),
+                    &mut physics.mass,
+                    0.01..=100.0,
+                    0.1,
+                    2,
+                    " kg",
                     state.property_is_modified(key),
-                    |ui| {
-                        ui.add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
-                            .changed()
-                    },
+                    &revert_tooltip(key),
                 );
-                if revert {
+                if response.revert {
                     state.revert_property(key);
                 }
-                if changed {
+                if response.changed {
                     state.set_physics(physics);
                 }
                 let key = properties::PropertyKey::Friction;
-                let (changed, revert) = design::property_row(
+                let response = design::slider_numeric_row(
                     ui,
                     "Friction",
-                    &revert_tooltip(key),
+                    &mut physics.friction,
+                    0.0..=2.0,
+                    0.05,
+                    2,
+                    "",
                     state.property_is_modified(key),
-                    |ui| {
-                        ui.add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
-                            .changed()
-                    },
+                    &revert_tooltip(key),
                 );
-                if revert {
+                if response.revert {
                     state.revert_property(key);
                 }
-                if changed {
+                if response.changed {
                     state.set_physics(physics);
                 }
                 let key = properties::PropertyKey::Restitution;
-                let (changed, revert) = design::property_row(
+                let response = design::slider_numeric_row(
                     ui,
                     "Restitution",
+                    &mut physics.restitution,
+                    0.0..=1.0,
+                    0.05,
+                    2,
+                    "",
+                    state.property_is_modified(key),
+                    &revert_tooltip(key),
+                );
+                if response.revert {
+                    state.revert_property(key);
+                }
+                if response.changed {
+                    state.set_physics(physics);
+                }
+                let key = properties::PropertyKey::Trigger;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Trigger",
                     &revert_tooltip(key),
                     state.property_is_modified(key),
-                    |ui| {
-                        ui.add(
-                            egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true),
-                        )
-                        .changed()
-                    },
+                    |ui| ui.checkbox(&mut physics.is_trigger, "").changed(),
                 );
                 if revert {
                     state.revert_property(key);
                 }
                 if changed {
-                    state.set_physics(physics);
-                }
-                if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
                     state.set_physics(physics);
                 }
                 // The layers. Two bodies touch only when the layer of the one is in
@@ -2485,6 +2916,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ui.add(
                         egui::DragValue::new(&mut volume.center[0])
                             .speed(0.5)
+                            .suffix(" m")
                             .range(-10000.0..=10000.0),
                     )
                     .changed()
@@ -2506,6 +2938,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ui.add(
                         egui::DragValue::new(&mut volume.center[1])
                             .speed(0.5)
+                            .suffix(" m")
                             .range(-10000.0..=10000.0),
                     )
                     .changed()
@@ -2527,6 +2960,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ui.add(
                         egui::DragValue::new(&mut volume.radius)
                             .speed(0.5)
+                            .suffix(" m")
                             .range(0.0..=10000.0),
                     )
                     .changed()
@@ -2548,6 +2982,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ui.add(
                         egui::DragValue::new(&mut volume.level)
                             .speed(0.1)
+                            .suffix(" m")
                             .range(-10000.0..=10000.0),
                     )
                     .changed()
@@ -2559,6 +2994,15 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             if changed {
                 state.set_water_volume(volume);
             }
+            // §6.3 Water explainer, verbatim.
+            ui.label(
+                RichText::new(
+                    "Level is relative to entity/world origin; reflections need reflected \
+                     content on screen (SSR).",
+                )
+                .weak()
+                .small(),
+            );
         });
     }
 
@@ -2709,14 +3153,202 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         );
     }
 
+    // Script (§6.3, NEW section — was a label-only footer row): path
+    // (validated like every other asset path) + enabled, with a jump
+    // into the bottom Script tab that opens this entity's file.
+    if let Some(mut script) = snapshot.script.clone()
+        && properties::section_matches("Script", &query)
+    {
+        design::property_section(ui, "inspector-script", "Script", |ui| {
+            let key = properties::PropertyKey::ScriptPath;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Script path",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let changed = ui.text_edit_singleline(&mut script.path).changed();
+                    if let Some(error) = key.validate(&script.path) {
+                        ui.label(RichText::new(error).color(ERROR).small());
+                    }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_script(script.clone());
+            }
+
+            let key = properties::PropertyKey::ScriptEnabled;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Enabled",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut script.enabled, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_script(script.clone());
+            }
+
+            let has_path = !script.path.trim().is_empty();
+            if ui
+                .add_enabled(has_path, egui::Button::new("Open in Script tab"))
+                .on_hover_text("Open this script in the Script tab below")
+                .clicked()
+            {
+                state.open_script(&script.path.clone());
+                commands::execute(
+                    CommandRequest::new(CommandId::SelectScriptTab),
+                    state,
+                    ui.ctx(),
+                );
+            }
+            if !has_path {
+                ui.label(
+                    RichText::new("Set a script path to open it here.")
+                        .weak()
+                        .small(),
+                );
+            }
+        });
+    }
+
+    // AudioSource (§6.3, NEW section): the fields the component actually
+    // exposes (asset/volume/looping/spatial). There is no play-on-start
+    // field in `AudioSourceComponent`, so none is invented here.
+    if let Some(mut audio) = snapshot.audio.clone()
+        && properties::section_matches("AudioSource", &query)
+    {
+        design::property_section(ui, "inspector-audio", "AudioSource", |ui| {
+            let key = properties::PropertyKey::AudioAsset;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Audio asset",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let asset = audio.asset.get_or_insert_with(String::new);
+                    let changed = ui.text_edit_singleline(asset).changed();
+                    if let Some(error) = key.validate(asset) {
+                        ui.label(RichText::new(error).color(ERROR).small());
+                    }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                if audio.asset.as_deref() == Some("") {
+                    audio.asset = None;
+                }
+                state.set_audio(audio.clone());
+            }
+
+            let key = properties::PropertyKey::AudioVolume;
+            let response = design::slider_numeric_row(
+                ui,
+                "Volume",
+                &mut audio.volume,
+                0.0..=1.0,
+                0.01,
+                2,
+                "",
+                state.property_is_modified(key),
+                &revert_tooltip(key),
+            );
+            if response.revert {
+                state.revert_property(key);
+            }
+            if response.changed {
+                state.set_audio(audio.clone());
+            }
+
+            macro_rules! audio_bool_row {
+                ($key:expr, $label:expr, $field:ident) => {{
+                    let key = $key;
+                    let (changed, revert) = design::property_row(
+                        ui,
+                        $label,
+                        &revert_tooltip(key),
+                        state.property_is_modified(key),
+                        |ui| ui.checkbox(&mut audio.$field, "").changed(),
+                    );
+                    if revert {
+                        state.revert_property(key);
+                    }
+                    if changed {
+                        state.set_audio(audio.clone());
+                    }
+                }};
+            }
+            audio_bool_row!(properties::PropertyKey::AudioLooping, "Looping", looping);
+            audio_bool_row!(properties::PropertyKey::AudioSpatial, "Spatial", spatial);
+        });
+    }
+
+    // Animation (§6.3 summary section): active clip name/duration/track
+    // count plus a jump to the bottom Animation tab, where editing
+    // lives (§9). No PropertyKeys by design — nothing here is a typed
+    // scalar the registry could revert.
+    if snapshot.component_kinds.contains(&ComponentKind::Animation)
+        && properties::section_matches("Animation", &query)
+    {
+        design::property_section(ui, "inspector-animation", "Animation", |ui| {
+            match state.animation_snapshot() {
+                Some(component) => {
+                    let summary = match component.active_clip() {
+                        Some(clip) => format!(
+                            "Clip: {} · {:.2} s · {} tracks",
+                            clip.name,
+                            clip.duration,
+                            clip.tracks.len()
+                        ),
+                        None => "No clips".to_owned(),
+                    };
+                    ui.label(RichText::new(summary).weak().small());
+                    if ui.button("Open Animation tab").clicked() {
+                        commands::execute(
+                            CommandRequest::new(CommandId::SelectAnimationTab),
+                            state,
+                            ui.ctx(),
+                        );
+                    }
+                }
+                None => {
+                    ui.label(
+                        RichText::new("No animation on the primary node.")
+                            .weak()
+                            .small(),
+                    );
+                }
+            }
+        });
+    }
+
     ui.separator();
     ui.label("Components");
     for kind in snapshot.component_kinds.clone() {
         ui.horizontal(|ui| {
             ui.label(kind.as_str());
-            if kind != ComponentKind::Transform
-                && design::svg_icon_button(ui, "delete", "Remove component", false, true)
-            {
+            // §6.3 footer: labelled Remove (icon+text, not a bare glyph);
+            // Transform is the one non-removable kind, explained inline.
+            if kind == ComponentKind::Transform {
+                ui.label(RichText::new("(cannot be removed)").weak().small());
+            } else if design::toolbar_icon_button(
+                ui,
+                "delete",
+                "Remove",
+                false,
+                true,
+                "Remove component",
+            ) {
                 state.remove_component(kind);
             }
         });
@@ -2735,6 +3367,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::Script,
                     ComponentKind::AudioSource,
                     ComponentKind::WaterVolume,
+                    ComponentKind::Animation,
                     ComponentKind::Particles,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
@@ -2747,6 +3380,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
 
 fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
     design::panel_heading(ui, "World Environment", Some("scene"));
+    // §6.2 clause 2: the scene summary leads the World tab (adapted —
+    // see `world_summary_lead_in` for which card parts carry over).
+    world_summary_lead_in(ui, state);
     let mut environment = state.environment_snapshot();
     let mut discrete_changed = false;
     let mut continuous_changed = false;
@@ -8290,6 +8926,14 @@ mod tests {
         assert!(!fog_advanced_visible(true, "   "));
         assert!(fog_advanced_visible(true, "fog"));
         assert!(!fog_advanced_visible(true, "zzz-no-match"));
+    }
+
+    #[test]
+    fn terrain_dice_seed_stays_inside_the_seed_range() {
+        assert_eq!(terrain_seed_from_nanos(0), 0);
+        assert_eq!(terrain_seed_from_nanos(999_999), 999_999);
+        assert_eq!(terrain_seed_from_nanos(1_000_000), 0);
+        assert_eq!(terrain_seed_from_nanos(1_234_567_890), 567_890);
     }
 
     #[test]

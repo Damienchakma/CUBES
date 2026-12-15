@@ -6,10 +6,10 @@
 //! revert all come from one registry.
 
 use vela_scene::{
-    BodyType, CameraComponent, CameraControllerMode, ColliderShape, Component, ComponentKind,
-    EntityRecord, LightComponent, LightType, MaterialComponent, MeshComponent,
-    ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, SkyMode, ToneMappingMode, Transform,
-    WaterVolumeComponent, WorldEnvironment,
+    AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
+    Component, ComponentKind, EntityRecord, LightComponent, LightType, MaterialComponent,
+    MeshComponent, ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, SkyMode,
+    ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -36,12 +36,23 @@ pub enum PropertyKey {
     MetallicRoughnessTexture,
     OcclusionTexture,
     EmissiveTexture,
+    EmissiveFactor,
+    MaterialWater,
+    AlphaCutout,
+    AlphaThreshold,
+    Sway,
+    TerrainPaint,
     LightType,
     LightColor,
     LightIntensity,
     LightRange,
+    LightCastShadow,
+    SpotInnerCos,
+    SpotOuterCos,
     CameraController,
     Fov,
+    CameraNear,
+    CameraFar,
     PhysicsBody,
     Mass,
     Friction,
@@ -62,6 +73,12 @@ pub enum PropertyKey {
     ParticleSpread,
     ParticleGravity,
     ParticleSize,
+    ScriptPath,
+    ScriptEnabled,
+    AudioAsset,
+    AudioVolume,
+    AudioLooping,
+    AudioSpatial,
     // World
     SkyMode,
     SkyTopColor,
@@ -305,6 +322,48 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "none",
     },
     PropertyDescriptor {
+        key: PropertyKey::EmissiveFactor,
+        label: "Emissive factor",
+        section: "Material",
+        kind: PropertyKind::Vector3,
+        default: "0, 0, 0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::MaterialWater,
+        label: "Water surface",
+        section: "Material",
+        kind: PropertyKind::Bool,
+        default: "false",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::AlphaCutout,
+        label: "Alpha cutout",
+        section: "Material",
+        kind: PropertyKind::Bool,
+        default: "false",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::AlphaThreshold,
+        label: "Alpha threshold",
+        section: "Material",
+        kind: PropertyKind::Float,
+        default: "0.35",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::Sway,
+        label: "Sway",
+        section: "Material",
+        kind: PropertyKind::Bool,
+        default: "false",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::TerrainPaint,
+        label: "Terrain paint",
+        section: "Material",
+        kind: PropertyKind::Bool,
+        default: "false",
+    },
+    PropertyDescriptor {
         key: PropertyKey::LightType,
         label: "Light type",
         section: "Light",
@@ -333,6 +392,27 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "20",
     },
     PropertyDescriptor {
+        key: PropertyKey::LightCastShadow,
+        label: "Cast shadows",
+        section: "Light",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SpotInnerCos,
+        label: "Spot inner cosine",
+        section: "Light",
+        kind: PropertyKind::Float,
+        default: "0.906",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SpotOuterCos,
+        label: "Spot outer cosine",
+        section: "Light",
+        kind: PropertyKind::Float,
+        default: "0.766",
+    },
+    PropertyDescriptor {
         key: PropertyKey::CameraController,
         label: "Controller",
         section: "Camera",
@@ -345,6 +425,20 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         section: "Camera",
         kind: PropertyKind::Float,
         default: "60°",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::CameraNear,
+        label: "Near",
+        section: "Camera",
+        kind: PropertyKind::Float,
+        default: "0.05",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::CameraFar,
+        label: "Far",
+        section: "Camera",
+        kind: PropertyKind::Float,
+        default: "500",
     },
     PropertyDescriptor {
         key: PropertyKey::PhysicsBody,
@@ -485,6 +579,48 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         section: "Particles",
         kind: PropertyKind::Float,
         default: "0.08",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ScriptPath,
+        label: "Script path",
+        section: "Script",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::ScriptEnabled,
+        label: "Script enabled",
+        section: "Script",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::AudioAsset,
+        label: "Audio asset",
+        section: "AudioSource",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::AudioVolume,
+        label: "Volume",
+        section: "AudioSource",
+        kind: PropertyKind::Float,
+        default: "1",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::AudioLooping,
+        label: "Looping",
+        section: "AudioSource",
+        kind: PropertyKind::Bool,
+        default: "false",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::AudioSpatial,
+        label: "Spatial",
+        section: "AudioSource",
+        kind: PropertyKind::Bool,
+        default: "false",
     },
     PropertyDescriptor {
         key: PropertyKey::SkyMode,
@@ -645,14 +781,27 @@ impl PropertyKey {
             | K::MetallicRoughnessTexture
             | K::OcclusionTexture
             | K::EmissiveTexture => PropertyValue::Text(String::new()),
+            K::EmissiveFactor => {
+                PropertyValue::Vector3(MaterialComponent::default().emissive_factor)
+            }
+            K::MaterialWater => PropertyValue::Bool(MaterialComponent::default().water),
+            K::AlphaCutout => PropertyValue::Bool(MaterialComponent::default().alpha_cutout),
+            K::AlphaThreshold => PropertyValue::Float(MaterialComponent::default().alpha_threshold),
+            K::Sway => PropertyValue::Bool(MaterialComponent::default().sway),
+            K::TerrainPaint => PropertyValue::Bool(MaterialComponent::default().terrain_paint),
             K::LightType => PropertyValue::Choice(format!("{:?}", LightType::default())),
             K::LightColor => PropertyValue::Color([1.0, 0.92, 0.82, 1.0]),
             K::LightIntensity => PropertyValue::Float(LightComponent::default().intensity),
             K::LightRange => PropertyValue::Float(LightComponent::default().range),
+            K::LightCastShadow => PropertyValue::Bool(LightComponent::default().cast_shadow),
+            K::SpotInnerCos => PropertyValue::Float(LightComponent::default().spot_inner_cos),
+            K::SpotOuterCos => PropertyValue::Float(LightComponent::default().spot_outer_cos),
             K::CameraController => {
                 PropertyValue::Choice(format!("{:?}", CameraControllerMode::default()))
             }
             K::Fov => PropertyValue::Float(CameraComponent::default().vertical_fov_degrees),
+            K::CameraNear => PropertyValue::Float(CameraComponent::default().near),
+            K::CameraFar => PropertyValue::Float(CameraComponent::default().far),
             K::PhysicsBody => PropertyValue::Choice(format!("{:?}", BodyType::default())),
             K::Mass => PropertyValue::Float(PhysicsComponent::default().mass),
             K::Friction => PropertyValue::Float(PhysicsComponent::default().friction),
@@ -683,6 +832,15 @@ impl PropertyKey {
                 PropertyValue::Float(ParticleEmitterComponent::default().gravity_scale)
             }
             K::ParticleSize => PropertyValue::Float(ParticleEmitterComponent::default().size_m),
+            // `ScriptComponent` has no `Default` impl (its path is authored);
+            // the editor's Add-component action creates it enabled, matching
+            // the descriptor default above.
+            K::ScriptPath => PropertyValue::Text(String::new()),
+            K::ScriptEnabled => PropertyValue::Bool(true),
+            K::AudioAsset => PropertyValue::Text(String::new()),
+            K::AudioVolume => PropertyValue::Float(AudioSourceComponent::default().volume),
+            K::AudioLooping => PropertyValue::Bool(AudioSourceComponent::default().looping),
+            K::AudioSpatial => PropertyValue::Bool(AudioSourceComponent::default().spatial),
             K::SkyMode => PropertyValue::Choice(format!("{:?}", SkyMode::default())),
             K::SkyTopColor => PropertyValue::Color(rgba(WorldEnvironment::default().sky.top_color)),
             K::SkyHorizonColor => {
@@ -771,6 +929,12 @@ impl PropertyKey {
             | K::Metallic
             | K::Roughness
             | K::Emissive
+            | K::EmissiveFactor
+            | K::MaterialWater
+            | K::AlphaCutout
+            | K::AlphaThreshold
+            | K::Sway
+            | K::TerrainPaint
             | K::BaseColorTexture
             | K::NormalTexture
             | K::MetallicRoughnessTexture
@@ -784,6 +948,12 @@ impl PropertyKey {
                     K::Metallic => Some(PropertyValue::Float(material.metallic)),
                     K::Roughness => Some(PropertyValue::Float(material.roughness)),
                     K::Emissive => Some(PropertyValue::Color(rgba(material.emissive))),
+                    K::EmissiveFactor => Some(PropertyValue::Vector3(material.emissive_factor)),
+                    K::MaterialWater => Some(PropertyValue::Bool(material.water)),
+                    K::AlphaCutout => Some(PropertyValue::Bool(material.alpha_cutout)),
+                    K::AlphaThreshold => Some(PropertyValue::Float(material.alpha_threshold)),
+                    K::Sway => Some(PropertyValue::Bool(material.sway)),
+                    K::TerrainPaint => Some(PropertyValue::Bool(material.terrain_paint)),
                     _ => Some(PropertyValue::Text(
                         match self {
                             K::NormalTexture => &material.normal_texture,
@@ -797,7 +967,13 @@ impl PropertyKey {
                     )),
                 }
             }
-            K::LightType | K::LightColor | K::LightIntensity | K::LightRange => {
+            K::LightType
+            | K::LightColor
+            | K::LightIntensity
+            | K::LightRange
+            | K::LightCastShadow
+            | K::SpotInnerCos
+            | K::SpotOuterCos => {
                 let Some(Component::Light(light)) = component(ComponentKind::Light) else {
                     return None;
                 };
@@ -805,10 +981,13 @@ impl PropertyKey {
                     K::LightType => Some(PropertyValue::Choice(format!("{:?}", light.light_type))),
                     K::LightColor => Some(PropertyValue::Color(rgba(light.color))),
                     K::LightIntensity => Some(PropertyValue::Float(light.intensity)),
+                    K::LightCastShadow => Some(PropertyValue::Bool(light.cast_shadow)),
+                    K::SpotInnerCos => Some(PropertyValue::Float(light.spot_inner_cos)),
+                    K::SpotOuterCos => Some(PropertyValue::Float(light.spot_outer_cos)),
                     _ => Some(PropertyValue::Float(light.range)),
                 }
             }
-            K::CameraController | K::Fov => {
+            K::CameraController | K::Fov | K::CameraNear | K::CameraFar => {
                 let Some(Component::Camera(camera)) = component(ComponentKind::Camera) else {
                     return None;
                 };
@@ -816,6 +995,8 @@ impl PropertyKey {
                     K::CameraController => {
                         Some(PropertyValue::Choice(format!("{:?}", camera.controller)))
                     }
+                    K::CameraNear => Some(PropertyValue::Float(camera.near)),
+                    K::CameraFar => Some(PropertyValue::Float(camera.far)),
                     _ => Some(PropertyValue::Float(camera.vertical_fov_degrees)),
                 }
             }
@@ -878,6 +1059,29 @@ impl PropertyKey {
                     K::ParticleSpread => Some(PropertyValue::Float(particles.spread)),
                     K::ParticleGravity => Some(PropertyValue::Float(particles.gravity_scale)),
                     _ => Some(PropertyValue::Float(particles.size_m)),
+                }
+            }
+            K::ScriptPath | K::ScriptEnabled => {
+                let Some(Component::Script(script)) = component(ComponentKind::Script) else {
+                    return None;
+                };
+                match self {
+                    K::ScriptPath => Some(PropertyValue::Text(script.path.clone())),
+                    _ => Some(PropertyValue::Bool(script.enabled)),
+                }
+            }
+            K::AudioAsset | K::AudioVolume | K::AudioLooping | K::AudioSpatial => {
+                let Some(Component::AudioSource(audio)) = component(ComponentKind::AudioSource)
+                else {
+                    return None;
+                };
+                match self {
+                    K::AudioAsset => {
+                        Some(PropertyValue::Text(audio.asset.clone().unwrap_or_default()))
+                    }
+                    K::AudioVolume => Some(PropertyValue::Float(audio.volume)),
+                    K::AudioLooping => Some(PropertyValue::Bool(audio.looping)),
+                    _ => Some(PropertyValue::Bool(audio.spatial)),
                 }
             }
             _ => None,
@@ -1030,6 +1234,12 @@ impl PropertyKey {
             | K::Metallic
             | K::Roughness
             | K::Emissive
+            | K::EmissiveFactor
+            | K::MaterialWater
+            | K::AlphaCutout
+            | K::AlphaThreshold
+            | K::Sway
+            | K::TerrainPaint
             | K::BaseColorTexture
             | K::NormalTexture
             | K::MetallicRoughnessTexture
@@ -1069,6 +1279,48 @@ impl PropertyKey {
                         }
                         None => false,
                     },
+                    K::EmissiveFactor => match value.as_vector3() {
+                        Some(factor) => {
+                            material.emissive_factor = factor;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::MaterialWater => match value.as_bool() {
+                        Some(water) => {
+                            material.water = water;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::AlphaCutout => match value.as_bool() {
+                        Some(cutout) => {
+                            material.alpha_cutout = cutout;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::AlphaThreshold => match value.as_float() {
+                        Some(threshold) if threshold.is_finite() => {
+                            material.alpha_threshold = threshold.clamp(0.0, 1.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::Sway => match value.as_bool() {
+                        Some(sway) => {
+                            material.sway = sway;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::TerrainPaint => match value.as_bool() {
+                        Some(paint) => {
+                            material.terrain_paint = paint;
+                            true
+                        }
+                        None => false,
+                    },
                     _ => match value.as_text() {
                         Some(text) => {
                             let value = if text.is_empty() { None } else { Some(text) };
@@ -1087,7 +1339,13 @@ impl PropertyKey {
                     },
                 }
             }
-            K::LightType | K::LightColor | K::LightIntensity | K::LightRange => {
+            K::LightType
+            | K::LightColor
+            | K::LightIntensity
+            | K::LightRange
+            | K::LightCastShadow
+            | K::SpotInnerCos
+            | K::SpotOuterCos => {
                 let Some(Component::Light(light)) =
                     entity.components.get_mut(&ComponentKind::Light)
                 else {
@@ -1117,6 +1375,32 @@ impl PropertyKey {
                         }
                         None => false,
                     },
+                    // Spot cone cosines (UI_SPEC §6.3/§6.4): the inspector
+                    // sliders present 0..=1, and this setter clamps to the
+                    // cosine domain [-1, 1]. The pair is stored exactly as
+                    // authored — an inverted pair (`inner < outer`) is NOT
+                    // swapped here; `LightComponent::validated_spot_cosines`
+                    // remains the one authoritative swap at collect time in
+                    // the renderers, so the scene file shows what was authored.
+                    K::SpotInnerCos | K::SpotOuterCos => match value.as_float() {
+                        Some(cos) if cos.is_finite() => {
+                            let cos = cos.clamp(-1.0, 1.0);
+                            if matches!(self, K::SpotInnerCos) {
+                                light.spot_inner_cos = cos;
+                            } else {
+                                light.spot_outer_cos = cos;
+                            }
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::LightCastShadow => match value.as_bool() {
+                        Some(cast_shadow) => {
+                            light.cast_shadow = cast_shadow;
+                            true
+                        }
+                        None => false,
+                    },
                     _ => match value.as_float() {
                         Some(range) => {
                             light.range = range;
@@ -1126,7 +1410,7 @@ impl PropertyKey {
                     },
                 }
             }
-            K::CameraController | K::Fov => {
+            K::CameraController | K::Fov | K::CameraNear | K::CameraFar => {
                 let Some(Component::Camera(camera)) =
                     entity.components.get_mut(&ComponentKind::Camera)
                 else {
@@ -1142,6 +1426,24 @@ impl PropertyKey {
                             None => false,
                         }
                     }
+                    // The near plane must stay well inside the far plane for
+                    // a usable projection, so each setter keeps headroom
+                    // against its sibling instead of storing an invalid pair.
+                    K::CameraNear => match value.as_float() {
+                        Some(near) if near.is_finite() => {
+                            let headroom = (camera.far * 0.5).max(0.001);
+                            camera.near = near.clamp(0.001, headroom);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::CameraFar => match value.as_float() {
+                        Some(far) if far.is_finite() => {
+                            camera.far = far.max(camera.near * 2.0);
+                            true
+                        }
+                        _ => false,
+                    },
                     _ => match value.as_float() {
                         Some(fov) => {
                             camera.vertical_fov_degrees = fov;
@@ -1314,6 +1616,66 @@ impl PropertyKey {
                     },
                 }
             }
+            K::ScriptPath | K::ScriptEnabled => {
+                let Some(Component::Script(script)) =
+                    entity.components.get_mut(&ComponentKind::Script)
+                else {
+                    return false;
+                };
+                match self {
+                    K::ScriptPath => match value.as_text() {
+                        Some(path) => {
+                            script.path = path;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_bool() {
+                        Some(enabled) => {
+                            script.enabled = enabled;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::AudioAsset | K::AudioVolume | K::AudioLooping | K::AudioSpatial => {
+                let Some(Component::AudioSource(audio)) =
+                    entity.components.get_mut(&ComponentKind::AudioSource)
+                else {
+                    return false;
+                };
+                match self {
+                    K::AudioAsset => match value.as_text() {
+                        Some(asset) => {
+                            audio.asset = if asset.is_empty() { None } else { Some(asset) };
+                            true
+                        }
+                        None => false,
+                    },
+                    K::AudioVolume => match value.as_float() {
+                        Some(volume) if volume.is_finite() => {
+                            audio.volume = volume.clamp(0.0, 1.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::AudioLooping => match value.as_bool() {
+                        Some(looping) => {
+                            audio.looping = looping;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_bool() {
+                        Some(spatial) => {
+                            audio.spatial = spatial;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
             _ => false,
         }
     }
@@ -1424,6 +1786,8 @@ impl PropertyKey {
                 | Self::MetallicRoughnessTexture
                 | Self::OcclusionTexture
                 | Self::EmissiveTexture
+                | Self::ScriptPath
+                | Self::AudioAsset
         ) {
             return None;
         }
@@ -1653,6 +2017,188 @@ mod tests {
         let sky = PropertyValue::Choice("Gradient".to_owned());
         assert!(PropertyKey::SkyMode.set_world(&mut environment, sky.clone()));
         assert_eq!(PropertyKey::SkyMode.get_world(&environment), Some(sky));
+    }
+
+    /// UI_SPEC §6.3 coverage: every Light, Material, Camera, Mesh,
+    /// Script and AudioSource field the spec lists has a key whose
+    /// get/set round-trips on a fixture entity carrying all of them.
+    /// (Animation is a summary-only section with no keys by design; the
+    /// splat/layer material textures are not §6.3 rows.)
+    #[test]
+    fn section_63_fields_round_trip_on_a_fixture_entity() {
+        let mut entity = EntityRecord {
+            id: vela_core::EntityId(7),
+            name: "Section63".to_owned(),
+            parent: None,
+            visible: true,
+            locked: false,
+            components: std::collections::BTreeMap::new(),
+        };
+        entity.components.insert(
+            ComponentKind::Mesh,
+            Component::Mesh(MeshComponent::default()),
+        );
+        entity.components.insert(
+            ComponentKind::Material,
+            Component::Material(MaterialComponent::default()),
+        );
+        entity.components.insert(
+            ComponentKind::Light,
+            Component::Light(LightComponent {
+                light_type: LightType::Spot,
+                ..LightComponent::default()
+            }),
+        );
+        entity.components.insert(
+            ComponentKind::Camera,
+            Component::Camera(CameraComponent::default()),
+        );
+        entity.components.insert(
+            ComponentKind::Script,
+            Component::Script(vela_scene::ScriptComponent {
+                path: "scripts/main.lua".to_owned(),
+                enabled: true,
+            }),
+        );
+        entity.components.insert(
+            ComponentKind::AudioSource,
+            Component::AudioSource(AudioSourceComponent::default()),
+        );
+        let environment = WorldEnvironment::default();
+
+        let cases = [
+            // Mesh (spec §6.3 Mesh rows beyond the pre-existing ones).
+            (PropertyKey::MeshVisible, PropertyValue::Bool(false)),
+            (PropertyKey::CastShadow, PropertyValue::Bool(false)),
+            // Material.
+            (PropertyKey::Metallic, PropertyValue::Float(0.25)),
+            (PropertyKey::Roughness, PropertyValue::Float(0.5)),
+            (
+                PropertyKey::Emissive,
+                PropertyValue::Color([0.125, 0.25, 0.375, 1.0]),
+            ),
+            (
+                PropertyKey::EmissiveFactor,
+                PropertyValue::Vector3([1.0, 0.5, 0.25]),
+            ),
+            (PropertyKey::MaterialWater, PropertyValue::Bool(true)),
+            (PropertyKey::AlphaCutout, PropertyValue::Bool(true)),
+            (PropertyKey::AlphaThreshold, PropertyValue::Float(0.5)),
+            (PropertyKey::Sway, PropertyValue::Bool(true)),
+            (PropertyKey::TerrainPaint, PropertyValue::Bool(true)),
+            (
+                PropertyKey::BaseColorTexture,
+                PropertyValue::Text("assets/grass.png".to_owned()),
+            ),
+            (
+                PropertyKey::NormalTexture,
+                PropertyValue::Text("assets/grass-n.png".to_owned()),
+            ),
+            // Light.
+            (
+                PropertyKey::LightType,
+                PropertyValue::Choice("Point".to_owned()),
+            ),
+            (
+                PropertyKey::LightColor,
+                PropertyValue::Color([1.0, 0.5, 0.25, 1.0]),
+            ),
+            (PropertyKey::LightIntensity, PropertyValue::Float(7.5)),
+            (PropertyKey::LightRange, PropertyValue::Float(12.5)),
+            (PropertyKey::LightCastShadow, PropertyValue::Bool(false)),
+            (PropertyKey::SpotInnerCos, PropertyValue::Float(0.875)),
+            (PropertyKey::SpotOuterCos, PropertyValue::Float(0.5)),
+            // Camera near/far (defaults 0.05/500 keep the pair valid).
+            (PropertyKey::CameraNear, PropertyValue::Float(0.25)),
+            (PropertyKey::CameraFar, PropertyValue::Float(1000.0)),
+            // Script / AudioSource (new sections, §6.3).
+            (
+                PropertyKey::ScriptPath,
+                PropertyValue::Text("scripts/hero.lua".to_owned()),
+            ),
+            (PropertyKey::ScriptEnabled, PropertyValue::Bool(false)),
+            (
+                PropertyKey::AudioAsset,
+                PropertyValue::Text("audio/theme.ogg".to_owned()),
+            ),
+            (PropertyKey::AudioVolume, PropertyValue::Float(0.5)),
+            (PropertyKey::AudioLooping, PropertyValue::Bool(true)),
+            (PropertyKey::AudioSpatial, PropertyValue::Bool(true)),
+        ];
+        for (key, value) in cases {
+            // `descriptor()` panics when a key has no registry row, so
+            // reaching the round-trip proves the descriptor exists.
+            let _ = key.descriptor();
+            assert!(key.set_entity(&mut entity, value.clone()), "{key:?} set");
+            assert_eq!(
+                key.get_entity(&entity, &environment),
+                Some(value),
+                "{key:?} get"
+            );
+        }
+
+        // Sway and terrain_paint toggle both ways (the setters above set
+        // them on; reverting to the off default must also round-trip).
+        for key in [PropertyKey::Sway, PropertyKey::TerrainPaint] {
+            assert!(key.set_entity(&mut entity, PropertyValue::Bool(false)));
+            assert_eq!(
+                key.get_entity(&entity, &environment),
+                Some(PropertyValue::Bool(false))
+            );
+        }
+
+        // Asset-path validation now covers the new text fields too.
+        assert!(PropertyKey::ScriptPath.validate("../evil.lua").is_some());
+        assert!(
+            PropertyKey::AudioAsset
+                .validate("audio/theme.ogg")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn spot_cosine_setters_clamp_and_store_the_authored_pair() {
+        let mut entity = EntityRecord {
+            id: vela_core::EntityId(8),
+            name: "Spot".to_owned(),
+            parent: None,
+            visible: true,
+            locked: false,
+            components: std::collections::BTreeMap::new(),
+        };
+        entity.components.insert(
+            ComponentKind::Light,
+            Component::Light(LightComponent {
+                light_type: LightType::Spot,
+                ..LightComponent::default()
+            }),
+        );
+        let environment = WorldEnvironment::default();
+
+        // Out-of-domain values clamp into [-1, 1] in the setter.
+        assert!(PropertyKey::SpotInnerCos.set_entity(&mut entity, PropertyValue::Float(2.0)));
+        assert_eq!(
+            PropertyKey::SpotInnerCos.get_entity(&entity, &environment),
+            Some(PropertyValue::Float(1.0))
+        );
+        assert!(PropertyKey::SpotOuterCos.set_entity(&mut entity, PropertyValue::Float(-3.0)));
+        assert_eq!(
+            PropertyKey::SpotOuterCos.get_entity(&entity, &environment),
+            Some(PropertyValue::Float(-1.0))
+        );
+        // Non-finite values are rejected, never stored.
+        assert!(!PropertyKey::SpotInnerCos.set_entity(&mut entity, PropertyValue::Float(f32::NAN)));
+
+        // An inverted authored pair is stored as authored; the swap stays
+        // authoritative in `validated_spot_cosines` downstream.
+        assert!(PropertyKey::SpotInnerCos.set_entity(&mut entity, PropertyValue::Float(0.5)));
+        assert!(PropertyKey::SpotOuterCos.set_entity(&mut entity, PropertyValue::Float(0.75)));
+        let Some(Component::Light(light)) = entity.components.get(&ComponentKind::Light) else {
+            panic!("fixture light missing");
+        };
+        assert_eq!(light.spot_inner_cos, 0.5);
+        assert_eq!(light.spot_outer_cos, 0.75);
+        assert_eq!(light.validated_spot_cosines(), (0.75, 0.5));
     }
 
     #[test]

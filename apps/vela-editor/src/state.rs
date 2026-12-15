@@ -494,6 +494,8 @@ pub struct InspectorSnapshot {
     pub physics: Option<PhysicsComponent>,
     pub particles: Option<vela_scene::ParticleEmitterComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
+    pub script: Option<vela_scene::ScriptComponent>,
+    pub audio: Option<vela_scene::AudioSourceComponent>,
     pub component_kinds: Vec<ComponentKind>,
 }
 
@@ -4396,6 +4398,14 @@ impl EditorState {
             Some(Component::Particles(particles)) => Some(particles),
             _ => None,
         };
+        let script = match component(ComponentKind::Script) {
+            Some(Component::Script(script)) => Some(script),
+            _ => None,
+        };
+        let audio = match component(ComponentKind::AudioSource) {
+            Some(Component::AudioSource(audio)) => Some(audio),
+            _ => None,
+        };
         Some(InspectorSnapshot {
             id,
             name: entity.name.clone(),
@@ -4413,6 +4423,8 @@ impl EditorState {
             physics,
             particles,
             water_volume,
+            script,
+            audio,
             component_kinds: entity.components.keys().copied().collect(),
         })
     }
@@ -5253,12 +5265,47 @@ impl EditorState {
         });
     }
 
+    /// Writes a script component (inspector Script section, §6.3),
+    /// mirroring [`Self::set_light`]: one checkpoint, applied to every
+    /// selected entity that carries the component.
+    pub fn set_script(&mut self, script: vela_scene::ScriptComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Script(current)) = scene.component_mut(id, ComponentKind::Script) {
+                *current = script.clone();
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    /// Writes an audio source component (inspector AudioSource section,
+    /// §6.3), mirroring [`Self::set_light`].
+    pub fn set_audio(&mut self, audio: vela_scene::AudioSourceComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::AudioSource(current)) =
+                scene.component_mut(id, ComponentKind::AudioSource)
+            {
+                *current = audio.clone();
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     pub fn set_camera(&mut self, camera: CameraComponent) {
         self.checkpoint();
         self.for_each_selected(|scene, id| {
             if let Ok(Component::Camera(current)) = scene.component_mut(id, ComponentKind::Camera)
                 && (current.vertical_fov_degrees != camera.vertical_fov_degrees
-                    || current.controller != camera.controller)
+                    || current.controller != camera.controller
+                    || current.near != camera.near
+                    || current.far != camera.far
+                    || current.projection != camera.projection
+                    || current.clear_color != camera.clear_color)
             {
                 *current = camera;
                 true

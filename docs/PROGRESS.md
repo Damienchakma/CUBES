@@ -579,3 +579,20 @@ docs/reports/. Levels: see EVIDENCE.md.
 - 360 PNGs embedded (+197 KB payload), deterministic rasterisation
   re-verified; 188 editor tests + clippy clean. Lead verified 120
   files on disk + registry tests green. Legibility pass owed.
+
+## 2026-12-16 — Inspector §6.3/§6.4 rebuild complete (1.14)
+
+- 16 new property keys with descriptors/defaults/get/set: Light
+  (colour, range, cast-all-types, spot cosines clamped, pair stored
+  as-authored — collector swap stays authoritative), Material
+  (emissive factor, water, cutout+threshold, sway, terrain_paint),
+  Camera near/far (sibling-aware guard fixed — edits previously
+  dropped), Script + AudioSource sections (new snapshot/setters),
+  Animation summary section. §6.4 slider+numeric row helper with
+  revert affordance; wide-range fields keep numeric DragValue.
+- World-tab summary lead-in implemented (adapted title/no self-link);
+  full World group rebuild deferred. 191 editor tests + clippy
+  clean. Lead spot-ran §6.3 round-trip + spot-cosine setters green.
+- GPU re-authorized by user (read-only health check: RTX 3060 Ti,
+  driver 621.47, 38.6°C, 1.17/8 GiB — healthy). Visual verification
+  pass begins: runtime captures + editor screenshots next.
