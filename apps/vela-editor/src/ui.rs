@@ -11,18 +11,19 @@ use egui::{
     RichText, Sense, Shape, Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use vela_core::preferences::WindowGeometry;
 use vela_core::{
     BottomDockTab, EditorPreferences, FixedDockLayout, GraphicsBackend, GraphicsPreset,
-    InspectorDockTab, RenderSettings,
+    InspectorDockTab, McpServerConfig, RenderSettings,
 };
 use vela_input::{
     AxisBinding, AxisTarget, Binding, ButtonBinding, GamepadAxis, GamepadButton, InputMap,
     MouseAxis, MouseButton,
 };
+use vela_mcp::McpStatus;
 use vela_renderer::Camera;
 use vela_scene::{
     AnimationProperty, CameraControllerMode, ComponentKind, Interpolation, LightType,
@@ -35,7 +36,6 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     commands::handle_shortcuts(&context, state);
     if state.play_mode == PlayMode::Editing {
         menu_bar(root, state);
-        editor_toolbar(root, state);
         tool_rail_panel(root, state);
         if state.preferences.show_hierarchy {
             hierarchy_panel(root, state);
@@ -56,6 +56,7 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
         welcome_window(&context, state);
         template_window(&context, state);
     } else {
+        collapsed_play_bar(root, state);
         if state.preferences.show_status_bar {
             status_bar(root, state);
         }
@@ -66,23 +67,37 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     command_palette(&context, state);
 }
 
+/// The ONE application bar (UI_SPEC §3): identity, the project name (its
+/// only occurrence in top chrome), the menus, the workspace pills, and the
+/// right-hand undo/redo, AI/MCP, theme and transport clusters. The former
+/// second toolbar panel was folded into this bar; `collapsed_play_bar` is
+/// its play-mode form.
 fn menu_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("menu_bar")
-        .exact_size(36.0)
+        .exact_size(52.0)
         .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
+            // Centre the 28pt-tall controls in the 52pt token height (the
+            // frame contributes 4pt top/bottom margins).
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
+                let bar_width = ui.available_width();
                 // The application identity leads the bar, so the product name
                 // is never mistaken for another tool.
-                design::draw_icon(ui, design::Icon::Cube, ACCENT);
-                ui.label(
-                    RichText::new("CUBES")
-                        .strong()
-                        .font(design::fira_bold(design::FONT_WORDMARK))
-                        .color(ACCENT),
-                );
-                ui.label(RichText::new("Creative Studio").weak().small());
+                app_identity(ui);
                 design::separator(ui);
+                // The project name's only occurrence in top chrome (D1);
+                // the status bar no longer repeats it.
+                let project_name = state
+                    .project
+                    .as_ref()
+                    .map(|project| project.manifest().name.as_str())
+                    .unwrap_or("Untitled Scene");
+                ui.add(egui::Label::new(RichText::new(project_name).strong()).truncate());
+                if state.dirty {
+                    ui.label(RichText::new("●").color(WARNING).small())
+                        .on_hover_text("Unsaved changes");
+                }
                 ui.menu_button("File", |ui| {
                     menu_command(ui, state, CommandId::NewProject);
                     menu_command(ui, state, CommandId::OpenProject);
@@ -155,92 +170,59 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                     menu_command(ui, state, CommandId::QuickStart);
                     menu_command(ui, state, CommandId::About);
                 });
-                // The project and the play state sit at the far end of the
-                // application bar, where the eye expects session state.
+                // Workspace pills (§3 item 5): full pills above the
+                // breakpoint, one Workspace menu below it, so the
+                // right-hand clusters keep their room in narrow windows.
+                if workspace_pills_collapsed(bar_width) {
+                    let active = current_workspace(state);
+                    ui.menu_button("Workspace", |ui| {
+                        for workspace in [
+                            Workspace::Studio,
+                            Workspace::WorldLab,
+                            Workspace::RenderLab,
+                            Workspace::GameStudio,
+                        ] {
+                            if ui
+                                .selectable_label(
+                                    active == Some(workspace),
+                                    workspace_label(workspace),
+                                )
+                                .clicked()
+                            {
+                                apply_workspace(state, workspace);
+                                ui.close();
+                            }
+                        }
+                        if active.is_none() {
+                            ui.add_enabled(false, egui::Button::new("Custom"))
+                                .on_hover_text(CUSTOM_WORKSPACE_TOOLTIP);
+                        }
+                    });
+                } else {
+                    // Centre the pill strip between the menus and the
+                    // right-hand clusters. Widths are estimates (pill
+                    // min-width plus label slack); the spacer floors at
+                    // zero so narrow windows degrade to in-flow pills.
+                    let pill_count = workspace_pills(current_workspace(state)).len() as f32;
+                    let pills_width = pill_count * WORKSPACE_PILL_ESTIMATE_PT
+                        + ui.spacing().item_spacing.x * (pill_count - 1.0).max(0.0);
+                    let slack =
+                        (ui.available_width() - APP_BAR_RIGHT_RESERVE_PT - pills_width).max(0.0);
+                    ui.add_space(slack / 2.0);
+                    workspace_tabs(ui, state);
+                }
+                // Right cluster (§3 items 6-7): right-to-left, so transport
+                // is added first (rightmost) and undo/redo last (leftmost
+                // of the cluster). Disabled states come from the registry.
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    design::status_pill(
-                        ui,
-                        match state.play_mode {
-                            PlayMode::Editing => "Editing",
-                            PlayMode::Playing => "Playing",
-                            PlayMode::Paused => "Paused",
-                        },
-                        ACCENT,
-                    );
-                    let project_name = state
-                        .project
-                        .as_ref()
-                        .map(|project| project.manifest().name.as_str())
-                        .unwrap_or("Untitled Scene");
-                    ui.label(RichText::new(project_name).strong().small());
-                    if state.dirty {
-                        ui.label(RichText::new("●").color(WARNING).small())
-                            .on_hover_text("Unsaved changes");
-                    }
-                });
-                design::gloss_top_line(ui);
-            });
-        });
-}
-
-fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
-    let undo_hint = shortcut_hint(root.ctx(), CommandId::Undo, "Undo");
-    let redo_hint = shortcut_hint(root.ctx(), CommandId::Redo, "Redo");
-    egui::Panel::top("editor_toolbar")
-        .exact_size(48.0)
-        // Same glass frame as the menu bar above: the two strips read as
-        // one application bar with a hairline divider.
-        .frame(design::menu_frame(state.dark_theme))
-        .show(root, |ui| {
-            ui.horizontal(|ui| {
-                let project_name = state
-                    .project
-                    .as_ref()
-                    .map(|project| project.manifest().name.as_str())
-                    .unwrap_or("Untitled Scene");
-                ui.add(egui::Label::new(RichText::new(project_name).strong()).truncate());
-                if state.dirty {
-                    ui.label(RichText::new("*").color(WARNING));
-                }
-
-                design::separator(ui);
-                workspace_tabs(ui, state);
-                // Transform tools live in the left rail now (one home each);
-                // this bar carries navigation and transport only.
-                design::separator(ui);
-                if design::icon_button(
-                    ui,
-                    design::Icon::Undo,
-                    &undo_hint,
-                    false,
-                    commands::is_enabled(CommandId::Undo, state),
-                ) {
-                    commands::execute(CommandRequest::new(CommandId::Undo), state, ui.ctx());
-                }
-                if design::icon_button(
-                    ui,
-                    design::Icon::Redo,
-                    &redo_hint,
-                    false,
-                    commands::is_enabled(CommandId::Redo, state),
-                ) {
-                    commands::execute(CommandRequest::new(CommandId::Redo), state, ui.ctx());
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if design::toolbar_button(ui, "MCP", false, true, "Configure AI/MCP servers") {
-                        commands::execute(
-                            CommandRequest::new(CommandId::OpenMcpSettings),
-                            state,
-                            ui.ctx(),
-                        );
-                    }
+                    transport_cluster(ui, state);
+                    design::separator(ui);
                     if design::icon_button(
                         ui,
                         design::Icon::Theme,
                         "Toggle editor theme",
                         false,
-                        true,
+                        commands::is_enabled(CommandId::ToggleDarkTheme, state),
                     ) {
                         commands::execute(
                             CommandRequest::new(CommandId::ToggleDarkTheme),
@@ -248,40 +230,159 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
-                    design::separator(ui);
-                    if design::icon_button(
+                    let indicator =
+                        mcp_indicator(&state.preferences.mcp_servers, &state.mcp_status);
+                    let dot_color = match indicator {
+                        McpIndicator::Connected => SUCCESS,
+                        McpIndicator::Error => ERROR,
+                        McpIndicator::ConfiguredNotConnected => WARNING,
+                        McpIndicator::None => ui.visuals().weak_text_color(),
+                    };
+                    if design::icon_button_with_status_dot(
                         ui,
-                        design::Icon::Stop,
-                        "Stop play preview (F8)",
+                        design::Icon::AiPlug,
+                        indicator.tooltip(),
                         false,
-                        commands::is_enabled(CommandId::PlayStop, state),
+                        commands::is_enabled(CommandId::OpenMcpSettings, state),
+                        Some(dot_color),
                     ) {
                         commands::execute(
-                            CommandRequest::new(CommandId::PlayStop),
+                            CommandRequest::new(CommandId::OpenMcpSettings),
                             state,
                             ui.ctx(),
                         );
                     }
-                    let (play_icon, play_command, tooltip) = match state.play_mode {
-                        PlayMode::Playing => {
-                            (design::Icon::Pause, CommandId::PlayPause, "Pause preview")
-                        }
-                        PlayMode::Paused => {
-                            (design::Icon::Play, CommandId::PlayResume, "Resume preview")
-                        }
-                        PlayMode::Editing => (
-                            design::Icon::Play,
-                            CommandId::PlayStart,
-                            "Play preview (F6)",
-                        ),
-                    };
-                    if design::icon_button(ui, play_icon, tooltip, false, true) {
-                        commands::execute(CommandRequest::new(play_command), state, ui.ctx());
+                    design::separator(ui);
+                    let undo_hint = shortcut_hint(ui.ctx(), CommandId::Undo, "Undo");
+                    let redo_hint = shortcut_hint(ui.ctx(), CommandId::Redo, "Redo");
+                    if design::icon_button(
+                        ui,
+                        design::Icon::Redo,
+                        &redo_hint,
+                        false,
+                        commands::is_enabled(CommandId::Redo, state),
+                    ) {
+                        commands::execute(CommandRequest::new(CommandId::Redo), state, ui.ctx());
+                    }
+                    if design::icon_button(
+                        ui,
+                        design::Icon::Undo,
+                        &undo_hint,
+                        false,
+                        commands::is_enabled(CommandId::Undo, state),
+                    ) {
+                        commands::execute(CommandRequest::new(CommandId::Undo), state, ui.ctx());
                     }
                 });
                 design::gloss_top_line(ui);
             });
         });
+}
+
+/// The play-mode form of the ONE app bar (UI_SPEC §3 item 7): identity,
+/// the mode pill and the transport cluster only. The play-mode viewport
+/// overlay keeps its own Pause/Stop controls as the secondary surface.
+fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
+    egui::Panel::top("menu_bar")
+        .exact_size(52.0)
+        .frame(design::menu_frame(state.dark_theme))
+        .show(root, |ui| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                app_identity(ui);
+                design::separator(ui);
+                design::status_pill(
+                    ui,
+                    match state.play_mode {
+                        PlayMode::Editing => "Editing",
+                        PlayMode::Playing => "Playing",
+                        PlayMode::Paused => "Paused",
+                    },
+                    ACCENT,
+                );
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    transport_cluster(ui, state);
+                });
+                design::gloss_top_line(ui);
+            });
+        });
+}
+
+/// `CUBES` wordmark + weak product descriptor, leading the app bar.
+fn app_identity(ui: &mut Ui) {
+    design::draw_icon(ui, design::Icon::Cube, ACCENT);
+    ui.label(
+        RichText::new("CUBES")
+            .strong()
+            .font(design::fira_bold(design::FONT_WORDMARK))
+            .color(ACCENT),
+    );
+    ui.label(RichText::new("Creative Studio").weak().small());
+}
+
+/// Transport cluster (UI_SPEC §3 item 7) for the right-hand end of the app
+/// bar. The container is right-to-left: Stop is added first (rightmost,
+/// at the edge), then Pause/Resume, then the primary Play. Play is the
+/// labelled primary button in Beginner mode and icon-only in Pro; in play
+/// mode Stop takes the primary role. Enabled states come from the command
+/// registry, so F6/F8 keep their locked meanings (UI_SPEC §11).
+fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
+    match state.play_mode {
+        PlayMode::Editing => {
+            if design::icon_button(
+                ui,
+                design::Icon::Stop,
+                &shortcut_hint(ui.ctx(), CommandId::PlayStop, "Stop play preview"),
+                false,
+                commands::is_enabled(CommandId::PlayStop, state),
+            ) {
+                commands::execute(CommandRequest::new(CommandId::PlayStop), state, ui.ctx());
+            }
+            if design::icon_button(
+                ui,
+                design::Icon::Pause,
+                "Pause preview",
+                false,
+                commands::is_enabled(CommandId::PlayPause, state),
+            ) {
+                commands::execute(CommandRequest::new(CommandId::PlayPause), state, ui.ctx());
+            }
+            let play_enabled = commands::is_enabled(CommandId::PlayStart, state);
+            if state.preferences.beginner_mode {
+                if design::primary_button(ui, "Play", play_enabled) {
+                    commands::execute(CommandRequest::new(CommandId::PlayStart), state, ui.ctx());
+                }
+            } else if design::icon_button(
+                ui,
+                design::Icon::Play,
+                &shortcut_hint(ui.ctx(), CommandId::PlayStart, "Play preview"),
+                false,
+                play_enabled,
+            ) {
+                commands::execute(CommandRequest::new(CommandId::PlayStart), state, ui.ctx());
+            }
+        }
+        PlayMode::Playing | PlayMode::Paused => {
+            if design::primary_button(ui, "Stop", commands::is_enabled(CommandId::PlayStop, state))
+            {
+                commands::execute(CommandRequest::new(CommandId::PlayStop), state, ui.ctx());
+            }
+            let (icon, command, tooltip) = if state.play_mode == PlayMode::Playing {
+                (design::Icon::Pause, CommandId::PlayPause, "Pause preview")
+            } else {
+                (design::Icon::Play, CommandId::PlayResume, "Resume preview")
+            };
+            if design::icon_button(
+                ui,
+                icon,
+                tooltip,
+                false,
+                commands::is_enabled(command, state),
+            ) {
+                commands::execute(CommandRequest::new(command), state, ui.ctx());
+            }
+        }
+    }
 }
 
 /// The creative workspaces of the single CUBES application.
@@ -349,28 +450,76 @@ fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
     }
 }
 
+/// Below this bar width the workspace pills collapse to one `Workspace`
+/// menu button (UI_SPEC §3 item 5).
+const WORKSPACE_MENU_BREAKPOINT_PT: f32 = 900.0;
+/// Estimated pill width for centring the strip: the 76pt min-width token
+/// plus label slack at the Button text size.
+const WORKSPACE_PILL_ESTIMATE_PT: f32 = 88.0;
+/// Width reserved for the right-hand clusters when centring the pills.
+const APP_BAR_RIGHT_RESERVE_PT: f32 = 360.0;
+/// Why the `Custom` pill shows (UI_SPEC §3 item 5); Reset Workspace
+/// Layout lives in Settings → Interface today.
+const CUSTOM_WORKSPACE_TOOLTIP: &str = "Arrangement doesn't match a workspace — Reset Workspace Layout to restore (Settings → Interface)";
+
+fn workspace_pills_collapsed(bar_width_pt: f32) -> bool {
+    bar_width_pt < WORKSPACE_MENU_BREAKPOINT_PT
+}
+
+/// One entry of the workspace pill strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkspacePill {
+    Named(Workspace),
+    /// Manually rearranged docks matching no named workspace.
+    Custom,
+}
+
+/// The pill strip for the current arrangement: the four named workspaces,
+/// plus `Custom` when the arrangement matches none of them (the honest
+/// replacement for the former silent no-highlight).
+fn workspace_pills(active: Option<Workspace>) -> Vec<WorkspacePill> {
+    let mut pills: Vec<WorkspacePill> = [
+        Workspace::Studio,
+        Workspace::WorldLab,
+        Workspace::RenderLab,
+        Workspace::GameStudio,
+    ]
+    .iter()
+    .map(|workspace| WorkspacePill::Named(*workspace))
+    .collect();
+    if active.is_none() {
+        pills.push(WorkspacePill::Custom);
+    }
+    pills
+}
+
 fn workspace_tabs(ui: &mut Ui, state: &mut EditorState) {
     let active = current_workspace(state);
-    // AI configuration lives in Settings (AI & Automation), not here: the
-    // creative workspaces stay focused on creating.
-    for (workspace, label) in [
-        (Workspace::Studio, "Studio"),
-        (Workspace::WorldLab, "World Lab"),
-        (Workspace::RenderLab, "Render Lab"),
-        (Workspace::GameStudio, "Game Studio"),
-    ] {
-        if design::pill_tab_button(ui, label, active == Some(workspace)) {
-            apply_workspace(state, workspace);
+    // AI configuration is not a workspace: it lives in Settings (AI &
+    // Automation), reached from the app-bar MCP button.
+    for pill in workspace_pills(active) {
+        match pill {
+            WorkspacePill::Named(workspace) => {
+                if design::pill_tab_button(
+                    ui,
+                    workspace_label(workspace),
+                    active == Some(workspace),
+                ) {
+                    apply_workspace(state, workspace);
+                }
+            }
+            // Custom: muted (never the accent-filled active style), and
+            // clicking it changes nothing — switching a named workspace
+            // above is the way back.
+            WorkspacePill::Custom => {
+                let _ = design::pill_tab_button_tooltipped(
+                    ui,
+                    "Custom",
+                    false,
+                    CUSTOM_WORKSPACE_TOOLTIP,
+                );
+            }
         }
-    }
-    if active.is_none() {
-        // Custom arrangement: manually rearranged docks matching no named
-        // workspace. Clicking it changes nothing (switching a named
-        // workspace above is the way back); Reset Workspace Layout in
-        // Settings → Interface restores the factory arrangement.
-        // TODO(ui-slice): muted pill style + "doesn't match a workspace"
-        // tooltip per UI_SPEC §3 need a pill variant with a tooltip param.
-        let _ = design::pill_tab_button(ui, "Custom", true);
     }
 }
 
@@ -3107,7 +3256,8 @@ fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
     });
 
     let controls = egui::Area::new(egui::Id::unique("play-mode-controls"))
-        .fixed_pos(egui::pos2(12.0, 12.0))
+        // Below the collapsed play-mode app bar (UI_SPEC §3 item 7).
+        .fixed_pos(egui::pos2(12.0, state.viewport_rect.top() + 12.0))
         .order(egui::Order::Middle)
         .show(root, |ui| {
             Frame::new()
@@ -3148,7 +3298,7 @@ fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
     state.play_controls_rect = Some(controls.response.rect);
     if state.play_mode == PlayMode::Playing {
         let hint = egui::Area::new(egui::Id::unique("play-mode-hint"))
-            .fixed_pos(egui::pos2(12.0, 56.0))
+            .fixed_pos(egui::pos2(12.0, state.viewport_rect.top() + 56.0))
             .order(egui::Order::Middle)
             .show(root, |ui| {
                 Frame::new()
@@ -3550,18 +3700,118 @@ fn viewport_selection_target(press: Option<(Pos2, bool)>, gizmo_was_active: bool
     press.and_then(|(origin, dragging)| (!dragging).then_some(origin))
 }
 
+/// AI/MCP status for the app-bar indicator dot (UI_SPEC §3 item 6),
+/// resolved only from applied server configs and live session statuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum McpIndicator {
+    /// At least one server is connected.
+    Connected,
+    /// A session is in error and none is connected.
+    Error,
+    /// At least one trusted+enabled server exists, but none is connected.
+    ConfiguredNotConnected,
+    /// No server can connect (none configured, or none trusted+enabled).
+    None,
+}
+
+impl McpIndicator {
+    fn tooltip(self) -> &'static str {
+        match self {
+            McpIndicator::Connected => "AI servers connected — open AI & Automation Settings",
+            McpIndicator::Error => "AI server error — open AI & Automation Settings",
+            McpIndicator::ConfiguredNotConnected => {
+                "AI server configured — not connected. Open AI & Automation Settings"
+            }
+            McpIndicator::None => "No AI server connected — open AI & Automation Settings",
+        }
+    }
+}
+
+fn mcp_indicator(
+    servers: &[McpServerConfig],
+    statuses: &HashMap<String, McpStatus>,
+) -> McpIndicator {
+    let mut configured = false;
+    let mut error = false;
+    for server in servers {
+        match statuses.get(&server.id) {
+            Some(McpStatus::Connected) => return McpIndicator::Connected,
+            Some(McpStatus::Error) => error = true,
+            _ => {}
+        }
+        if server.enabled && server.trusted {
+            configured = true;
+        }
+    }
+    if error {
+        McpIndicator::Error
+    } else if configured {
+        McpIndicator::ConfiguredNotConnected
+    } else {
+        McpIndicator::None
+    }
+}
+
+/// Display label for a graphics quality preset (the capitalised forms the
+/// Settings combo uses; `GraphicsPreset::as_str` stays the serde form).
+fn preset_label(preset: GraphicsPreset) -> &'static str {
+    match preset {
+        GraphicsPreset::Legacy => "Legacy",
+        GraphicsPreset::Low => "Low",
+        GraphicsPreset::Balanced => "Balanced",
+        GraphicsPreset::Medium => "Medium",
+        GraphicsPreset::High => "High",
+        GraphicsPreset::Ultra => "Ultra",
+        GraphicsPreset::Cinematic => "Cinematic",
+        GraphicsPreset::Custom => "Custom",
+    }
+}
+
+/// `{preset} · {backend}` for the status bar (UI_SPEC §3.1), from the open
+/// project's render preset and the live graphics backend. Either part is
+/// omitted when its source is absent; `None` when both are.
+fn quality_profile_label(
+    preset: Option<GraphicsPreset>,
+    backend: &str,
+    is_software: bool,
+) -> Option<String> {
+    let backend = if backend.is_empty() {
+        None
+    } else if is_software {
+        Some(format!("{backend} (software)"))
+    } else {
+        Some(backend.to_owned())
+    };
+    match (preset, backend) {
+        (Some(preset), Some(backend)) => Some(format!("{} · {}", preset_label(preset), backend)),
+        (Some(preset), None) => Some(preset_label(preset).to_owned()),
+        (None, Some(backend)) => Some(backend),
+        (None, None) => None,
+    }
+}
+
+/// FPS pill colour (UI_SPEC §3.1 thresholds, unchanged from the former
+/// inline logic: ≥55 SUCCESS, ≥30 WARNING, else ERROR).
+fn fps_status_color(fps: f32) -> Color32 {
+    if fps >= 55.0 {
+        SUCCESS
+    } else if fps >= 30.0 {
+        WARNING
+    } else {
+        ERROR
+    }
+}
+
 fn status_bar(root: &mut Ui, state: &EditorState) {
     egui::Panel::bottom("status_bar")
         .exact_size(26.0)
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
-                let project = state
-                    .project
-                    .as_ref()
-                    .map(|project| project.manifest().name.as_str())
-                    .unwrap_or("No project");
-                ui.add(egui::Label::new(RichText::new(project).strong().small()).truncate());
+                // Left segment (UI_SPEC §3.1): mode pill → tool → selection
+                // → dirty pill. The project name is not repeated here; the
+                // app bar owns it (D1). A lost graphics device overrides
+                // the whole left segment.
                 if state.device_lost {
                     // The device is gone: there is nothing to draw any more. The
                     // editor says so instead of pretending that everything is fine.
@@ -3576,56 +3826,64 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                             .small(),
                     )
                     .on_hover_text(reason);
-                }
-                if state.dirty {
-                    design::status_pill(ui, "modified", WARNING);
-                }
-                design::separator(ui);
-                design::status_pill(
-                    ui,
-                    match state.play_mode {
-                        PlayMode::Editing => "Editing",
-                        PlayMode::Playing => "Playing",
-                        PlayMode::Paused => "Paused",
-                    },
-                    ACCENT,
-                );
-                ui.label(RichText::new(state.transform_tool.as_str()).small());
-                if state.selected_count() > 1 {
-                    ui.label(
-                        RichText::new(format!("{} nodes selected", state.selected_count()))
-                            .color(ACCENT)
-                            .small(),
+                } else {
+                    design::status_pill(
+                        ui,
+                        match state.play_mode {
+                            PlayMode::Editing => "Editing",
+                            PlayMode::Playing => "Playing",
+                            PlayMode::Paused => "Paused",
+                        },
+                        ACCENT,
                     );
-                } else if let Some(id) = state.selected {
-                    let name = state
-                        .scene
-                        .entities
-                        .get(&id)
-                        .map(|entity| entity.name.as_str())
-                        .unwrap_or("Missing entity");
-                    ui.add(egui::Label::new(RichText::new(name).color(ACCENT).small()).truncate());
-                }
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if !state.graphics.backend.is_empty() {
-                        let label = if state.graphics.is_software {
-                            format!("{} (software)", state.graphics.backend)
-                        } else {
-                            state.graphics.backend.clone()
-                        };
-                        ui.add(egui::Label::new(RichText::new(label).weak().small()).truncate())
-                            .on_hover_text(&state.graphics.adapter);
-                        design::separator(ui);
-                    }
-                    let fps = state.performance.frames_per_second;
-                    let fps_color = if fps >= 55.0 {
-                        SUCCESS
-                    } else if fps >= 30.0 {
-                        WARNING
+                    ui.label(RichText::new(state.transform_tool.as_str()).small());
+                    if state.selected_count() > 1 {
+                        ui.label(
+                            RichText::new(format!("{} nodes selected", state.selected_count()))
+                                .color(ACCENT)
+                                .small(),
+                        );
+                    } else if let Some(id) = state.selected {
+                        let name = state
+                            .scene
+                            .entities
+                            .get(&id)
+                            .map(|entity| entity.name.as_str())
+                            .unwrap_or("Missing entity");
+                        ui.add(
+                            egui::Label::new(RichText::new(name).color(ACCENT).small()).truncate(),
+                        );
                     } else {
-                        ERROR
-                    };
-                    design::status_pill(ui, &format!("{fps:.0} FPS"), fps_color);
+                        ui.label(RichText::new("Nothing selected").weak().small());
+                    }
+                    if state.dirty {
+                        design::status_pill(ui, "modified", WARNING);
+                    }
+                }
+                // Centre: the render-queue indicator (UI_SPEC §3.1/§9) is
+                // omitted until a queue with real progress exists — there
+                // is no such state today, and a fabricated percentage
+                // would be worse than none. Memory is likewise omitted:
+                // `PerformanceStats` has no memory source yet (§3.1).
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    let fps = state.performance.frames_per_second;
+                    design::status_pill(ui, &format!("{fps:.0} FPS"), fps_status_color(fps));
+                    let preset = state
+                        .project
+                        .as_ref()
+                        .map(|project| project.manifest().render.preset);
+                    if let Some(label) = quality_profile_label(
+                        preset,
+                        &state.graphics.backend,
+                        state.graphics.is_software,
+                    ) {
+                        design::separator(ui);
+                        let response = ui
+                            .add(egui::Label::new(RichText::new(label).weak().small()).truncate());
+                        if !state.graphics.adapter.is_empty() {
+                            response.on_hover_text(&state.graphics.adapter);
+                        }
+                    }
                 });
             });
         });
@@ -5916,5 +6174,94 @@ mod tests {
         let origin = Pos2::new(24.0, 36.0);
         assert_eq!(viewport_selection_target(Some((origin, true)), false), None);
         assert_eq!(viewport_selection_target(Some((origin, false)), true), None);
+    }
+
+    #[test]
+    fn workspace_pills_add_custom_only_when_unmatched() {
+        assert_eq!(
+            workspace_pills(Some(Workspace::Studio)),
+            [
+                WorkspacePill::Named(Workspace::Studio),
+                WorkspacePill::Named(Workspace::WorldLab),
+                WorkspacePill::Named(Workspace::RenderLab),
+                WorkspacePill::Named(Workspace::GameStudio),
+            ]
+        );
+        let custom = workspace_pills(None);
+        assert_eq!(custom.len(), 5);
+        assert_eq!(custom.last(), Some(&WorkspacePill::Custom));
+    }
+
+    #[test]
+    fn workspace_pills_collapse_below_the_breakpoint() {
+        assert!(workspace_pills_collapsed(899.0));
+        assert!(!workspace_pills_collapsed(900.0));
+        assert!(!workspace_pills_collapsed(1920.0));
+    }
+
+    #[test]
+    fn mcp_indicator_resolves_from_applied_configs_and_statuses() {
+        let server = |id: &str, enabled: bool, trusted: bool| McpServerConfig {
+            id: id.to_owned(),
+            enabled,
+            trusted,
+            ..McpServerConfig::default()
+        };
+        assert_eq!(mcp_indicator(&[], &HashMap::new()), McpIndicator::None);
+        assert_eq!(
+            mcp_indicator(&[server("a", false, false)], &HashMap::new()),
+            McpIndicator::None
+        );
+        assert_eq!(
+            mcp_indicator(&[server("a", true, true)], &HashMap::new()),
+            McpIndicator::ConfiguredNotConnected
+        );
+        let mut statuses = HashMap::new();
+        statuses.insert("a".to_owned(), McpStatus::Error);
+        statuses.insert("b".to_owned(), McpStatus::Connected);
+        assert_eq!(
+            mcp_indicator(
+                &[server("a", true, true), server("b", true, true)],
+                &statuses
+            ),
+            McpIndicator::Connected
+        );
+        statuses.remove("b");
+        assert_eq!(
+            mcp_indicator(&[server("a", true, true)], &statuses),
+            McpIndicator::Error
+        );
+    }
+
+    #[test]
+    fn quality_profile_label_uses_only_real_sources() {
+        assert_eq!(
+            quality_profile_label(Some(GraphicsPreset::High), "Vulkan", false).as_deref(),
+            Some("High · Vulkan")
+        );
+        assert_eq!(
+            quality_profile_label(Some(GraphicsPreset::Balanced), "Metal", true).as_deref(),
+            Some("Balanced · Metal (software)")
+        );
+        assert_eq!(
+            quality_profile_label(Some(GraphicsPreset::Low), "", false).as_deref(),
+            Some("Low")
+        );
+        assert_eq!(
+            quality_profile_label(None, "Vulkan", false).as_deref(),
+            Some("Vulkan")
+        );
+        assert_eq!(quality_profile_label(None, "", false), None);
+        assert_eq!(preset_label(GraphicsPreset::Custom), "Custom");
+    }
+
+    #[test]
+    fn fps_status_color_keeps_the_spec_thresholds() {
+        assert_eq!(fps_status_color(60.0), SUCCESS);
+        assert_eq!(fps_status_color(55.0), SUCCESS);
+        assert_eq!(fps_status_color(54.0), WARNING);
+        assert_eq!(fps_status_color(30.0), WARNING);
+        assert_eq!(fps_status_color(29.0), ERROR);
+        assert_eq!(fps_status_color(0.0), ERROR);
     }
 }

@@ -568,6 +568,12 @@ pub fn status_pill(ui: &mut Ui, label: &str, color: Color32) {
 /// A workspace tab: a filled pill when active, quiet text when not. Used
 /// only for the top-level workspace selector; dock tabs keep `tab_button`.
 pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
+    pill_tab_button_tooltipped(ui, label, selected, label)
+}
+
+/// [`pill_tab_button`] with an explicit hover tooltip (the `Custom`
+/// workspace pill explains why it shows instead of repeating its label).
+pub fn pill_tab_button_tooltipped(ui: &mut Ui, label: &str, selected: bool, tooltip: &str) -> bool {
     let text_color = if selected {
         Color32::WHITE
     } else {
@@ -582,7 +588,7 @@ pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     } else {
         button.fill(Color32::from_rgba_unmultiplied(18, 158, 190, 26))
     };
-    ui.add(button).on_hover_text(label).clicked()
+    ui.add(button).on_hover_text(tooltip).clicked()
 }
 
 pub fn empty_state(ui: &mut Ui, title: &str, help: &str) {
@@ -649,6 +655,7 @@ pub enum Icon {
     Pause,
     Stop,
     Theme,
+    AiPlug,
     Eye,
     EyeOff,
     Lock,
@@ -663,6 +670,30 @@ pub enum Icon {
 /// A 26×26 clickable icon with a glossy aqua ground and a tooltip.
 /// Returns true when enabled and clicked.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabled: bool) -> bool {
+    icon_button_inner(ui, icon, tooltip, selected, enabled, None)
+}
+
+/// [`icon_button`] with a small status dot painted at the top-right corner
+/// (the app-bar AI/MCP indicator, UI_SPEC §3 item 6).
+pub fn icon_button_with_status_dot(
+    ui: &mut Ui,
+    icon: Icon,
+    tooltip: &str,
+    selected: bool,
+    enabled: bool,
+    dot: Option<Color32>,
+) -> bool {
+    icon_button_inner(ui, icon, tooltip, selected, enabled, dot)
+}
+
+fn icon_button_inner(
+    ui: &mut Ui,
+    icon: Icon,
+    tooltip: &str,
+    selected: bool,
+    enabled: bool,
+    status_dot: Option<Color32>,
+) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
     let strong = if selected {
         ACCENT
@@ -686,6 +717,9 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabl
         );
     }
     paint_icon_shape(&painter, rect, icon, strong);
+    if let Some(dot) = status_dot {
+        painter.circle_filled(Pos2::new(rect.max.x - 4.5, rect.min.y + 4.5), 3.0, dot);
+    }
 
     let response = response.on_hover_text(tooltip);
     enabled && response.clicked()
@@ -886,6 +920,19 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
             painter.add(line(point(7.0, -2.0), point(7.0, 6.0)));
             painter.add(line(point(7.0, 6.0), point(-7.0, 6.0)));
             painter.add(line(point(-7.0, 6.0), point(-7.0, -5.0)));
+        }
+        Icon::AiPlug => {
+            // A two-prong plug: prongs, body and a short cord stub.
+            painter.add(line(point(-3.0, -7.0), point(-3.0, -3.0)));
+            painter.add(line(point(3.0, -7.0), point(3.0, -3.0)));
+            painter.add(Shape::rect_stroke(
+                Rect::from_min_max(point(-5.0, -3.0), point(5.0, 3.0)),
+                1.5,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+            painter.add(line(point(0.0, 3.0), point(0.0, 6.0)));
+            painter.add(line(point(0.0, 6.0), point(4.0, 6.0)));
         }
     }
 }

@@ -201,3 +201,22 @@ docs/reports/. Levels: see EVIDENCE.md.
   Recorded in ART_DIRECTION Appendix B.
 - 134 editor tests + clippy clean (CPU only, no GUI launch);
   lead spot-ran design tests (4) green. Visual check owed.
+
+## 2026-12-15 (late) — single app bar (UI slice 2, TASKS 1.8)
+
+- Two stacked top bars (84pt, project name 3×) merged into ONE 52pt
+  app bar: identity + project name once (+ dirty ●), all six menus
+  verbatim, workspace pills (Custom muted; collapse to a Workspace
+  menu below 900pt), undo/redo, MCP plug icon with status dot,
+  theme toggle, Play-primary transport (labelled in Beginner mode).
+  `editor_toolbar` deleted; nothing dropped (mapping in commit).
+  Play mode gets the collapsed bar per spec §3 item 7.
+- Status bar rebuilt from real sources only: mode → tool →
+  selection (now "Nothing selected" when empty) → modified; right:
+  quality profile `{preset} · {backend}` → FPS pill. Memory and
+  render-queue centre omitted honestly (no such state exists;
+  comments mark where they land later).
+- 139 editor tests + clippy clean (CPU only); lead verified
+  `editor_toolbar` gone and spot-ran pill tests green. Visual
+  tuning owed: pill-centring estimates, narrow-width collapse,
+  AiPlug glyph — screenshot pass when GUI verification resumes.
