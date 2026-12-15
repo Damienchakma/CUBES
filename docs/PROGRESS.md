@@ -52,3 +52,25 @@ docs/reports/. Levels: see EVIDENCE.md.
   fetched official pages mentions AI-assisted development or disclosure.
 - Judging 2027: Impact, Creativity & innovation, Execution, Presentation.
   No money prizes listed; certificates + categories.
+
+## 2026-12-15 (late) — Phase 0 audits reviewed and adopted
+
+- `docs/audit/CODEBASE.md`, `RENDERER.md`, `HARDWARE.md` reviewed by lead.
+  431 `#[test]` counted; 11-row Claims-vs-Reality table (most feature
+  claims: works-unverified or partial).
+- Harshest findings adopted into TASKS: `vela-ecs` has zero dependents
+  (post-competition delete-or-wire); both showcases have 0 textured
+  materials / 0 asset meshes / 1 light (look-dev is a content problem);
+  Point/Spot lights are inert in the shader today; wind/translucency are
+  gated on asset-filename substrings; editor viewport has no bloom/post
+  so it does not match the runtime look; SSR dies when AO is toggled off.
+- Hardware verdicts: RTX 3060 Ti/Vulkan supported (measured, narrowly);
+  i3-M370/Ironlake unsupported by construction (GL 2.1 vs wgpu GL 3.3
+  floor) — never claim support; Pi current tree untested, 2 GiB texture
+  budget unsafe on shared memory. Ironlake external API facts marked
+  unverified in-file (websearch HTTP 402 outage; Mesa V3D docs fetched).
+- Lead fix: display-space dither moved into `post.wgsl` (unconditional,
+  exposure-independent) + environment-pass dither floor raised to a
+  constant — the earlier exposure-scaled version was weakest exactly on
+  the dark night sky where banding showed. Renderer Phase 0 capture
+  config (shadow 2048, emissive HDR) tracked as TASKS 1.5.

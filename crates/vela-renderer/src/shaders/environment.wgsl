@@ -67,10 +67,13 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     let mapped = apply_tone_mapping(color);
     // Ordered dither breaks the visible banding of smooth gradients (the
-    // banded purple sky in captures) at 8-bit output. Applied in display
-    // space, scaled by exposure so HDR values keep their headroom.
+    // banded purple sky in captures) at 8-bit output. Exposure-independent
+    // amplitude: dark night skies are exactly where banding bites hardest,
+    // so scaling by exposure (previous version) nearly removed it there.
+    // The runtime path also dithers in display space in post.wgsl; this
+    // pass covers the editor/direct-to-surface path.
     let dither = (pixel_hash(vec2<i32>(input.clip_position.xy)) - 0.5)
-        * (1.5 / 255.0) * max(globals.environment_params.x, 0.05);
+        * (1.5 / 255.0);
     var output = mapped + vec3<f32>(dither);
     if (globals.render_params.x < -0.5) {
         return vec4<f32>(max(output, vec3<f32>(0.0)), 1.0);

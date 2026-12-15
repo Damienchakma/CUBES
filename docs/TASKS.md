@@ -12,9 +12,9 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 | # | Task | Owner | Acceptance | Status |
 |---|---|---|---|---|
 | 0.1 | Verify InnovArt rules online, write RULES.md + PLAN.md | AI/MCP agent | URLs + access dates; verified vs unverified separated | REVIEW (docs written 2026-12-15; Devpost 403-blocked, human check owed — see 0.9) |
-| 0.2 | CODEBASE.md audit incl. Claims vs Reality | Audit worker | file:line evidence per claim | DOING |
-| 0.3 | RENDERER.md audit + plan | Audit worker | architecture, artefacts, phased plan | DOING |
-| 0.4 | HARDWARE.md audit (3060 Ti / i3-M370 / Pi) | Audit worker | measured vs assumed separated; no false support claims | DOING |
+| 0.2 | CODEBASE.md audit incl. Claims vs Reality | Audit worker | file:line evidence per claim | REVIEW (lead-reviewed 2026-12-15; 11-row table, 431 tests counted) |
+| 0.3 | RENDERER.md audit + plan | Audit worker | architecture, artefacts, phased plan | REVIEW (lead-reviewed 2026-12-15; Phase 0/1/2 plan adopted below) |
+| 0.4 | HARDWARE.md audit (3060 Ti / i3-M370 / Pi) | Audit worker | measured vs assumed separated; no false support claims | REVIEW (Ironlake = unsupported by construction; Pi untested — never claim support. External Ironlake API facts unverified: websearch 402) |
 | 0.5 | ART_DIRECTION.md + tokens.json (single source of truth) | Design Director | tokens machine-readable; rubric defined | DOING |
 | 0.6 | UI_SPEC.md (windowing, DPI, outliner, inspector, workspaces) | Design Director | implementable by UI agent without reinterpretation | DOING |
 | 0.7 | Lead approves 0.5 + 0.6; freeze interfaces (command API, render snapshot, ui-kit API) | Lead | approval recorded here | TODO |
@@ -30,6 +30,7 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 | 1.2 | Renderer quality: sky dither (banding), shadow stability check | Renderer agent | before/after captures of village hero shot | TODO |
 | 1.3 | Material system v1: procedural strata/stone/timber recipes in shaders | Renderer + World Lab | village surfaces textured, no flat colour in hero shot | TODO |
 | 1.4 | Intent Layer v1: create_world / place_village / set_mood semantic ops | AI/MCP agent | MCP + CLI parity, dry-run, tests | TODO |
+| 1.5 | Renderer Phase 0 capture fixes (audit RENDERER.md §7): post display-space dither DONE in post.wgsl + exposure-independent env dither; village shadow 2048 + shorter reach; emissive windows raised to HDR > bloom threshold; judge stills from runtime, never editor | Lead (dither) + Renderer/Showcase (config) | before/after runtime captures; banding/glow visible in reply | DOING |
 
 ## Phase 2 — renderer build-out
 
@@ -37,7 +38,11 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 |---|---|---|---|---|
 | 2.1 | Offline path tracer upgrade (BVH over scene snapshot, GI-lite, soft shadows) | Renderer agent | renders village scene snapshot; memory cap; cancel/resume | TODO |
 | 2.2 | Shared material/environment snapshot between realtime + offline | Lead + Renderer | same scene renders both paths; comparison test with tolerances | TODO |
-| 2.3 | Point/spot lights in realtime renderer (lanterns/windows feel) | Renderer agent | ≤10-light night rig on village; perf measured | TODO |
+| 2.3 | Point/spot lights in realtime renderer (currently inert: format+editor exist, shader is single-directional) | Renderer agent | ≤10-light night rig on village; perf measured | TODO |
+| 2.4 | SSR decouple from AO toggle (own depth source; AO-off presets currently kill reflections silently) | Renderer agent | water reflects with AO off; no UI surprise | TODO |
+| 2.5 | Vegetation wind/translucency by component/material flag, not asset-filename substring (scatter/primitive trees currently static+opaque) | Renderer + World Lab | primitive trees sway; filename-independent | TODO |
+| 2.6 | Editor render parity: editor has no bloom/post today (viewport ≠ runtime look) — either wire post into editor or badge the difference in UI | Renderer + UI agents | editor hero matches runtime grade within tolerance, or explicit UI notice | TODO |
+| 2.7 | POST-COMPETITION debt (audit §7 Phase 2): fold shadow submit into frame encoder; 2-level bloom; budgeted cache eviction (2 GiB constant unsafe on shared-memory HW); delete-or-wire `vela-ecs` (zero dependents) | Renderer/Lead | after Dec 30 freeze only | TODO (deferred) |
 
 ## Phase 3 — World Lab / Render Lab completion
 

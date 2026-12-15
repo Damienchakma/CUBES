@@ -36,6 +36,15 @@ fn aces(color: vec3<f32>) -> vec3<f32> {
     return clamp((color * (a * color + b)) / (color * (c * color + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+/// Interleaved gradient noise in [0, 1) — same definition as the sky/AO
+/// passes, so the whole frame shares one dither hash.
+fn pixel_hash(pixel: vec2<i32>) -> f32 {
+    var hash = u32(max(pixel.x, 0)) * 374761393u + u32(max(pixel.y, 0)) * 668265263u;
+    hash = (hash ^ (hash >> 13u)) * 1274126177u;
+    hash = hash ^ (hash >> 16u);
+    return f32(hash & 0x00FFFFFFu) * (1.0 / 16777216.0);
+}
+
 @fragment
 fn fragment_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let dimensions = textureDimensions(hdr_texture);
@@ -61,5 +70,8 @@ fn fragment_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     // does not perform an sRGB transfer function. The encoded value therefore has to be
     // written here, exactly as the direct-to-surface scene path does.
     let gamma = pow(mapped, vec3<f32>(1.0 / 2.2));
-    return vec4<f32>(gamma, 1.0);
+    // Display-space ordered dither, exposure-independent: this is where
+    // smooth gradients (fog-tinted sky included) quantise to 8-bit bands.
+    let dither = (pixel_hash(vec2<i32>(position.xy)) - 0.5) * (1.5 / 255.0);
+    return vec4<f32>(clamp(gamma + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
