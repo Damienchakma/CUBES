@@ -42,6 +42,16 @@ fn apply_tone_mapping(color: vec3<f32>) -> vec3<f32> {
     );
 }
 
+/// Interleaved gradient noise in [0, 1): the same hash the AO search uses
+/// for its per-pixel rotation, shared here so the sky dither and the
+/// occlusion noise are one definition.
+fn pixel_hash(pixel: vec2<i32>) -> f32 {
+    var hash = u32(max(pixel.x, 0)) * 374761393u + u32(max(pixel.y, 0)) * 668265263u;
+    hash = (hash ^ (hash >> 13u)) * 1274126177u;
+    hash = hash ^ (hash >> 16u);
+    return f32(hash & 0x00FFFFFFu) * (1.0 / 16777216.0);
+}
+
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sky_mode = globals.environment_params.y;
@@ -56,9 +66,15 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let color = sky_color(ray);
 
     let mapped = apply_tone_mapping(color);
+    // Ordered dither breaks the visible banding of smooth gradients (the
+    // banded purple sky in captures) at 8-bit output. Applied in display
+    // space, scaled by exposure so HDR values keep their headroom.
+    let dither = (pixel_hash(vec2<i32>(input.clip_position.xy)) - 0.5)
+        * (1.5 / 255.0) * max(globals.environment_params.x, 0.05);
+    var output = mapped + vec3<f32>(dither);
     if (globals.render_params.x < -0.5) {
-        return vec4<f32>(mapped, 1.0);
+        return vec4<f32>(max(output, vec3<f32>(0.0)), 1.0);
     }
-    let gamma = pow(mapped, vec3<f32>(1.0 / 2.2));
-    return vec4<f32>(gamma, 1.0);
+    output = pow(max(output, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    return vec4<f32>(output, 1.0);
 }
