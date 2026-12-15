@@ -14,8 +14,8 @@ use vela_input::{
 };
 use vela_physics::{EventKind, ScenePhysics};
 use vela_renderer::{
-    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, PostProcessor,
-    PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
+    BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
+    PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
     camera_from_entity, directional_light_from_entity, load_gltf_primitive, split_asset_key,
     vegetation_wind, write_rgba_png,
 };
@@ -81,6 +81,15 @@ impl ApplicationHandler for RuntimeApplication {
                     session
                         .surface
                         .configure(&session.gpu.device, &session.surface_config);
+                    if let (Some(position), Some(target)) =
+                        (options.camera_position, options.camera_target)
+                    {
+                        session.camera_override = Some((
+                            glam::Vec3::from_array(position),
+                            glam::Vec3::from_array(target),
+                            options.camera_fov,
+                        ));
+                    }
                     // A fixed animation time makes a capture reproducible: the waves and
                     // the wind are in the same place in every run.
                     session.renderer.set_animation_time(options.animation_time);
@@ -275,6 +284,8 @@ struct RuntimeSession {
     /// The start of the previous frame, used to measure the frame period.
     last_frame_start: Instant,
     frame_interval: Duration,
+    /// Staged-capture camera override (position, target, fov degrees).
+    camera_override: Option<(Vec3, Vec3, Option<f32>)>,
     last_frame_request: Instant,
     last_report: Instant,
     report_frames: u32,
@@ -541,6 +552,7 @@ impl RuntimeSession {
             last_frame: Instant::now(),
             last_frame_start: Instant::now(),
             frame_interval,
+            camera_override: None,
             last_frame_request: Instant::now(),
             last_report: Instant::now(),
             report_frames: 0,
@@ -1937,9 +1949,24 @@ impl RuntimeSession {
     }
 
     fn camera(&self) -> Camera {
-        self.active_camera
+        let base = self
+            .active_camera
             .and_then(|id| camera_from_entity(&self.scene, id))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        match self.camera_override {
+            Some((position, target, fov)) => Camera {
+                position,
+                target,
+                projection: match fov {
+                    Some(degrees) => CameraProjection::Perspective {
+                        vertical_fov_degrees: degrees,
+                    },
+                    None => base.projection,
+                },
+                ..base
+            },
+            None => base,
+        }
     }
 
     fn load_asset_meshes(&mut self) {
@@ -2674,6 +2701,11 @@ pub struct BenchmarkOptions {
     /// after the measurement. The file holds one byte per pixel, so the finding
     /// of the search can be checked against the numbers of the CPU.
     pub ao_dump: Option<PathBuf>,
+    /// Camera override for staged captures (cinematic shots): position,
+    /// target and vertical FOV replace the scene camera for the run.
+    pub camera_position: Option<[f32; 3]>,
+    pub camera_target: Option<[f32; 3]>,
+    pub camera_fov: Option<f32>,
 }
 
 impl Default for BenchmarkOptions {
@@ -2686,8 +2718,23 @@ impl Default for BenchmarkOptions {
             animation_time: None,
             ibl_dump: None,
             ao_dump: None,
+            camera_position: None,
+            camera_target: None,
+            camera_fov: None,
         }
     }
+}
+
+/// Parses an `x,y,z` argument into three finite floats.
+fn parse_xyz(value: &str) -> Option<[f32; 3]> {
+    let mut parts = value.split(',');
+    let x: f32 = parts.next()?.trim().parse().ok()?;
+    let y: f32 = parts.next()?.trim().parse().ok()?;
+    let z: f32 = parts.next()?.trim().parse().ok()?;
+    if parts.next().is_some() || ![x, y, z].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    Some([x, y, z])
 }
 
 /// Reads `--benchmark` options from the command line.
@@ -2743,6 +2790,31 @@ pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions>
                 enabled = true;
                 if let Some(path) = arguments.get(index + 1) {
                     options.ao_dump = Some(PathBuf::from(path));
+                    index += 1;
+                }
+            }
+            "--camera-position" => {
+                enabled = true;
+                if let Some(value) = arguments.get(index + 1).and_then(|v| parse_xyz(v)) {
+                    options.camera_position = Some(value);
+                    index += 1;
+                }
+            }
+            "--camera-target" => {
+                enabled = true;
+                if let Some(value) = arguments.get(index + 1).and_then(|v| parse_xyz(v)) {
+                    options.camera_target = Some(value);
+                    index += 1;
+                }
+            }
+            "--camera-fov" => {
+                enabled = true;
+                if let Some(value) = arguments
+                    .get(index + 1)
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                {
+                    options.camera_fov = Some(value);
                     index += 1;
                 }
             }
@@ -2986,6 +3058,33 @@ mod tests {
         let path = parse_project_argument(arguments.iter().cloned()).expect("project path");
         assert!(path.to_string_lossy().ends_with("Emerald Horizons"));
         assert!(parse_benchmark_options(&arguments).is_some());
+    }
+
+    #[test]
+    fn camera_override_flags_parse_xyz_and_fov() {
+        let options = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--camera-position".to_owned(),
+            "-38, 6, 62".to_owned(),
+            "--camera-target".to_owned(),
+            "5,18,-80".to_owned(),
+            "--camera-fov".to_owned(),
+            "38".to_owned(),
+            "--screenshot".to_owned(),
+            "shot.png".to_owned(),
+        ])
+        .expect("benchmark options");
+        assert_eq!(options.camera_position, Some([-38.0, 6.0, 62.0]));
+        assert_eq!(options.camera_target, Some([5.0, 18.0, -80.0]));
+        assert_eq!(options.camera_fov, Some(38.0));
+        // Malformed values are ignored, not panicked on.
+        let bad = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--camera-position".to_owned(),
+            "left,down".to_owned(),
+        ])
+        .expect("benchmark options");
+        assert_eq!(bad.camera_position, None);
     }
 
     #[test]
