@@ -785,3 +785,13 @@ docs/reports/. Levels: see EVIDENCE.md.
   0→372 in house region, low-threshold diagnostic proves bloom
   taps live; lead recaptured editor-parity-after.png confirming
   the lifted grade. Suites: editor 200, renderer 119, clippy clean.
+
+## 2026-12-16 — cinematic assembled from runtime captures
+
+- 6 scripted poses (hero → push-in → street → square → tower →
+  presence close-up; animation-time varied for motes), captured
+  hidden-mode, assembled with FFmpeg slow zooms + fades:
+  docs/evidence/cinematic-2026-12-16/cubes-village-cinematic.mp4
+  (36 s, 1280x720, 4.5 MB). Mid-frame spot-check passed.
+- Square/presence poses reframed after first captures (empty /
+  inside-ring) — final frames in frames/04-square.png, 06-presence.png.
