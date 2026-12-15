@@ -1,0 +1,25 @@
+﻿GPU device-lost detected 2026-12-15 (late session)
+====================================================
+
+Detection: read-only `nvidia-smi` queries before a planned short
+runtime screenshot capture. No GPU workload was running from this
+session at detection time (only a CPU `cargo build --release` had
+just completed). No GPU work was attempted after detection.
+
+Raw output (both `nvidia-smi` and
+`nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu,memory.used`):
+
+    Unable to determine the device handle for GPU0: 0000:0A:00.0:
+    GPU is lost. Reboot the system to recover this GPU
+
+    No devices were found
+
+Per standing safety rules: NO reboot/restart/power-cycle was
+performed (user constraint), no driver/GPU settings were touched,
+no further GPU workloads attempted. Runtime screenshot verification
+(TASKS 1.5) is blocked until the user decides how to recover the
+device. Known context: the editor had an undiagnosed crash
+(0xc0000409, 2026-12-02) on this machine; whether today's device
+loss is related is unknown. GPU captures earlier on 2026-12-15
+(village stills C1-C5) succeeded, so the loss occurred sometime
+after those ran.

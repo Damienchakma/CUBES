@@ -128,3 +128,16 @@ docs/reports/. Levels: see EVIDENCE.md.
   pass (drag/resize Settings, close via ×/Esc, reopen = restored
   geometry) is the Gate 1 acceptance. Deferred slices tracked in
   TASKS 1.1 (other windows, Reset-layout menu entry, nav icons).
+- Release editor+runtime rebuilt with the pilot (shortcut binaries
+  current as of `f5e2417`).
+
+## 2026-12-15 (late) — GPU device-lost; captures blocked
+
+- Read-only `nvidia-smi` before planned village runtime captures
+  returned "GPU is lost… No devices were found". No GPU workload was
+  running from this session (CPU cargo build only) and none was
+  attempted after detection. No reboot/settings touched (standing
+  rules). Evidence: `docs/reports/gpu-lost-2026-12-15.txt`.
+- Blocked until user recovers the device: runtime capture
+  verification (TASKS 1.5), editor GUI visual pass (1.1). CPU work
+  (docs, unit tests, content generation) unaffected.
