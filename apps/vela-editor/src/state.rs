@@ -102,6 +102,109 @@ pub enum PlayMode {
     Paused,
 }
 
+/// One step of the first-run tour (UI_SPEC §10.1). The instruction copy
+/// is the spec table's Instruction column verbatim; every step is gated
+/// on a state predicate over existing editor state, never on a
+/// tour-only command.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TourStep {
+    #[default]
+    Starter,
+    Orbit,
+    Select,
+    Move,
+    Terrain,
+    Emerald,
+    Play,
+    Save,
+}
+
+impl TourStep {
+    pub const ALL: [Self; 8] = [
+        Self::Starter,
+        Self::Orbit,
+        Self::Select,
+        Self::Move,
+        Self::Terrain,
+        Self::Emerald,
+        Self::Play,
+        Self::Save,
+    ];
+
+    /// Zero-based position, for the `Step n of 8` progress label.
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|step| *step == self).unwrap_or(0)
+    }
+
+    pub fn next(self) -> Option<Self> {
+        Self::ALL.get(self.index() + 1).copied()
+    }
+
+    pub fn previous(self) -> Option<Self> {
+        self.index()
+            .checked_sub(1)
+            .and_then(|index| Self::ALL.get(index).copied())
+    }
+
+    /// Short card title for the step.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Starter => "Basic 3D Starter",
+            Self::Orbit => "Orbit the camera",
+            Self::Select => "Select Player Cube",
+            Self::Move => "Move the selection",
+            Self::Terrain => "Add terrain",
+            Self::Emerald => "Emerald Horizons",
+            Self::Play => "Playtest",
+            Self::Save => "Save your scene",
+        }
+    }
+
+    /// The one-sentence instruction from the UI_SPEC §10.1 table.
+    pub fn instruction(self) -> &'static str {
+        match self {
+            Self::Starter => "Start from the Basic 3D Starter.",
+            Self::Orbit => "Orbit: right-drag in the viewport, scroll to zoom.",
+            Self::Select => "Click Player Cube in the Scene tree.",
+            Self::Move => "Press W, drag the red X arrow.",
+            Self::Terrain => "Add ▸ Terrain island.",
+            Self::Emerald => "Open the World tab, click Emerald Horizons.",
+            Self::Play => "Press F6 to play, F8 to stop.",
+            Self::Save => "Save with Ctrl+S.",
+        }
+    }
+}
+
+/// Camera movement (metres of position or target) that satisfies the
+/// Orbit tour predicate — above any floating-point wander of an
+/// untouched orbit camera, far below one deliberate drag or zoom tick.
+const TOUR_CAMERA_EPSILON_METERS: f32 = 0.01;
+/// Selection movement (metres) that satisfies the Move tour predicate.
+const TOUR_MOVE_EPSILON_METERS: f32 = 0.0001;
+
+/// Session-only first-run tour state (UI_SPEC §10.1: current step lives
+/// in `EditorState`, not in preferences; only `tour_completed` persists).
+/// The snapshots are the minimal extra state the snapshot predicates
+/// (orbit camera, gizmo move) and the play latch need: they are captured
+/// when a step becomes current, so a step the user already performed
+/// before starting the tour simply reads as complete and the tour
+/// auto-advances past it instead of demanding busywork.
+#[derive(Clone, Debug, Default)]
+pub struct TourState {
+    pub active: bool,
+    pub step: TourStep,
+    /// Latched while the Play step is current and Play mode is reached;
+    /// the step completes only once Play has been seen *and* the editor
+    /// is back in Editing.
+    pub play_seen: bool,
+    /// Set by Back: while the user is revisiting an earlier step the
+    /// per-frame poll must not bounce them forward again — the Next
+    /// button (enabled only by a true predicate) is the way forward.
+    pub manual_back: bool,
+    camera_snapshot: Option<(Vec3, Vec3)>,
+    move_snapshot: Option<(EntityId, Vec3)>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SettingsTab {
     #[default]
@@ -1207,6 +1310,9 @@ pub struct EditorState {
     pub show_help: bool,
     pub show_templates: bool,
     pub show_about: bool,
+    /// First-run tour session state (UI_SPEC §10.1); progress is never
+    /// persisted, only `preferences.tour_completed` is.
+    pub tour: TourState,
     pub gizmo_axis: Option<GizmoAxis>,
     pub gizmo_drag: Option<GizmoDrag>,
     pub transform_tool: TransformTool,
@@ -1371,6 +1477,7 @@ impl Default for EditorState {
             show_help: false,
             show_templates: false,
             show_about: false,
+            tour: TourState::default(),
             gizmo_axis: None,
             gizmo_drag: None,
             transform_tool,
@@ -2133,6 +2240,211 @@ impl EditorState {
         self.show_templates = false;
         self.modal = EditorModal::NewProject;
         self.modal_name = "CUBES Game".to_owned();
+    }
+
+    /// Starts (or restarts) the first-run tour from step 1, closing the
+    /// Quick Start and Templates windows that launch it. Abandoning a
+    /// tour and relaunching always restarts at step 1 with predicates
+    /// re-evaluated (UI_SPEC §10.1); steps already done in state are
+    /// skipped by the poll that runs immediately.
+    pub fn start_tour(&mut self) {
+        self.show_help = false;
+        self.show_templates = false;
+        self.tour = TourState {
+            active: true,
+            step: TourStep::Starter,
+            ..TourState::default()
+        };
+        self.capture_tour_step_snapshot();
+        self.poll_tour();
+    }
+
+    /// Dismisses the tour without completing it (Skip tour, the ×, or
+    /// Esc — UI_SPEC §10.1: one press, no confirm). `tour_completed`
+    /// keeps its previous value, and relaunching from Help restarts at
+    /// step 1.
+    pub fn dismiss_tour(&mut self) {
+        if !self.tour.active {
+            return;
+        }
+        self.tour = TourState::default();
+        self.log(
+            LogLevel::Info,
+            "Tour dismissed — restart it anytime from Help → First-run tour",
+        );
+    }
+
+    /// Captures the snapshot the current step's predicate compares
+    /// against. Called every time a step becomes current (start,
+    /// auto-advance, Back, Next), so revisiting a snapshot step with
+    /// Back honestly requires doing it again from there.
+    fn capture_tour_step_snapshot(&mut self) {
+        match self.tour.step {
+            TourStep::Orbit => {
+                let camera = self.editor_camera();
+                self.tour.camera_snapshot = Some((camera.position, self.camera_target));
+            }
+            TourStep::Move => {
+                self.tour.move_snapshot = self.tour_selected_translation();
+            }
+            TourStep::Play => {
+                self.tour.play_seen = false;
+            }
+            _ => {}
+        }
+    }
+
+    fn tour_selected_translation(&self) -> Option<(EntityId, Vec3)> {
+        let id = self.selected?;
+        let snapshot = self.transform_snapshot_for(id)?;
+        Some((id, Vec3::from_array(snapshot.translation)))
+    }
+
+    /// The UI_SPEC §10.1 predicate for one tour step, read literally
+    /// over existing state. Pure: it never mutates, so the tour card can
+    /// poll it every frame and `advance_tour_step` can gate Next on it.
+    pub fn tour_step_predicate(&self, step: TourStep) -> bool {
+        match step {
+            // Starter scene entities present (Player Cube / Main Camera).
+            TourStep::Starter => self
+                .scene
+                .entities
+                .values()
+                .any(|entity| entity.name == "Player Cube" || entity.name == "Main Camera"),
+            // Camera position/target moved > ε from the step-start snapshot.
+            TourStep::Orbit => {
+                let Some((position, target)) = self.tour.camera_snapshot else {
+                    return false;
+                };
+                let camera = self.editor_camera();
+                camera.position.distance(position) > TOUR_CAMERA_EPSILON_METERS
+                    || self.camera_target.distance(target) > TOUR_CAMERA_EPSILON_METERS
+            }
+            // `selected.is_some()` — any selection satisfies the step.
+            TourStep::Select => self.selected.is_some(),
+            // The selected entity's translation changed from step-start.
+            TourStep::Move => {
+                let Some((id, translation)) = self.tour.move_snapshot else {
+                    return false;
+                };
+                self.selected == Some(id)
+                    && self
+                        .tour_selected_translation()
+                        .is_some_and(|(current_id, current)| {
+                            current_id == id
+                                && current.distance(translation) > TOUR_MOVE_EPSILON_METERS
+                        })
+            }
+            // A Terrain mesh entity exists.
+            TourStep::Terrain => self.scene.entities.values().any(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Mesh),
+                    Some(Component::Mesh(mesh)) if mesh.primitive == PrimitiveKind::Terrain
+                )
+            }),
+            // Environment equals the Emerald preset (preset-name match helper).
+            TourStep::Emerald => vela_scene::artistic_preset("Emerald Horizons")
+                .is_some_and(|preset| preset == self.scene.effective_environment()),
+            // Play reached Playing/Pausing once, then returned to Editing.
+            TourStep::Play => self.tour.play_seen && self.play_mode == PlayMode::Editing,
+            // Not dirty.
+            TourStep::Save => !self.dirty,
+        }
+    }
+
+    /// Whether the current step's predicate is true right now.
+    pub fn current_tour_step_complete(&self) -> bool {
+        self.tour.active && self.tour_step_predicate(self.tour.step)
+    }
+
+    /// Per-frame tour advance (UI_SPEC §10.1: checked each frame for
+    /// manual predicates, which also covers after every command). While
+    /// the current predicate holds, the tour auto-advances — so a step
+    /// done before the tour started is skipped, never repeated. The
+    /// Play latch updates even while parked on a Back revisit.
+    pub fn poll_tour(&mut self) {
+        if !self.tour.active {
+            return;
+        }
+        if self.tour.step == TourStep::Play && self.play_mode != PlayMode::Editing {
+            self.tour.play_seen = true;
+        }
+        // The Move snapshot is taken at step entry when a selection
+        // exists; if the user selects only after arriving, capture then
+        // (the predicate still requires a later movement).
+        if self.tour.step == TourStep::Move && self.tour.move_snapshot.is_none() {
+            self.tour.move_snapshot = self.tour_selected_translation();
+        }
+        if self.tour.manual_back {
+            return;
+        }
+        // At most eight advances can happen (Starter..Save); the bound
+        // also guards against a predicate loop ever forming.
+        for _ in 0..TourStep::ALL.len() {
+            if !self.tour.active || !self.tour_step_predicate(self.tour.step) {
+                return;
+            }
+            match self.tour.step.next() {
+                Some(next) => {
+                    self.tour.step = next;
+                    self.capture_tour_step_snapshot();
+                    if next == TourStep::Play && self.play_mode != PlayMode::Editing {
+                        self.tour.play_seen = true;
+                    }
+                }
+                None => {
+                    self.complete_tour();
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The card's Next button: advances only when the predicate is
+    /// already true — Next never advances on its own authority
+    /// (UI_SPEC §10.1). Manual Back parking clears here.
+    pub fn advance_tour_step(&mut self) -> bool {
+        if !self.current_tour_step_complete() {
+            return false;
+        }
+        self.tour.manual_back = false;
+        match self.tour.step.next() {
+            Some(next) => {
+                self.tour.step = next;
+                self.capture_tour_step_snapshot();
+                self.poll_tour();
+                true
+            }
+            None => {
+                self.complete_tour();
+                true
+            }
+        }
+    }
+
+    /// The card's Back button: revisit the previous step's instruction
+    /// with a fresh snapshot, parked against auto-advance until Next.
+    pub fn tour_back(&mut self) -> bool {
+        if !self.tour.active {
+            return false;
+        }
+        let Some(previous) = self.tour.step.previous() else {
+            return false;
+        };
+        self.tour.step = previous;
+        self.tour.manual_back = true;
+        self.capture_tour_step_snapshot();
+        true
+    }
+
+    /// Finishing the Save step persists completion through the existing
+    /// preferences dirty flag (saved by `save_preferences_if_dirty`)
+    /// and logs the spec's completion line.
+    fn complete_tour(&mut self) {
+        self.tour = TourState::default();
+        self.preferences.tour_completed = true;
+        self.preferences_dirty = true;
+        self.log(LogLevel::Info, "Tour complete — press F6 anytime to play");
     }
 
     /// The editor camera's vertical FOV, normalised for projection: a
@@ -8768,5 +9080,244 @@ mod tests {
         assert!(!path.exists());
         assert_eq!(state.selected_render_path, None);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn tour_steps_are_the_spec_eight_in_order() {
+        assert_eq!(
+            TourStep::ALL,
+            [
+                TourStep::Starter,
+                TourStep::Orbit,
+                TourStep::Select,
+                TourStep::Move,
+                TourStep::Terrain,
+                TourStep::Emerald,
+                TourStep::Play,
+                TourStep::Save,
+            ]
+        );
+        assert_eq!(TourStep::Starter.index(), 0);
+        assert_eq!(TourStep::Save.index(), 7);
+        assert_eq!(TourStep::Starter.next(), Some(TourStep::Orbit));
+        assert_eq!(TourStep::Save.next(), None);
+        assert_eq!(TourStep::Save.previous(), Some(TourStep::Play));
+        assert_eq!(TourStep::Starter.previous(), None);
+        for step in TourStep::ALL {
+            assert!(!step.title().is_empty());
+            assert!(!step.instruction().is_empty());
+        }
+        assert_eq!(
+            TourStep::Emerald.instruction(),
+            "Open the World tab, click Emerald Horizons."
+        );
+        assert_eq!(
+            TourStep::Play.instruction(),
+            "Press F6 to play, F8 to stop."
+        );
+    }
+
+    #[test]
+    fn tour_walkthrough_completes_only_through_true_predicates() {
+        let mut state = EditorState {
+            selected: None,
+            selected_ids: BTreeSet::new(),
+            selection_anchor: None,
+            dirty: true,
+            ..EditorState::default()
+        };
+
+        // A fresh editor already has the starter scene, so step 1 is
+        // done before the tour starts and the card opens on Orbit —
+        // the tour never demands busywork (§10.1).
+        state.start_tour();
+        assert!(state.tour.active);
+        assert_eq!(state.tour.step, TourStep::Orbit);
+        assert!(!state.current_tour_step_complete());
+
+        // Orbit: moving the editor camera satisfies the snapshot.
+        let camera = state.editor_camera();
+        state.set_editor_camera_position_target(
+            camera.position + Vec3::new(1.0, 0.0, 0.0),
+            state.camera_target,
+        );
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Select);
+        assert!(!state.current_tour_step_complete());
+
+        // Select: any selection satisfies the literal predicate.
+        let cube = state
+            .scene
+            .entities
+            .iter()
+            .find(|(_, entity)| entity.name == "Player Cube")
+            .map(|(id, _)| *id)
+            .expect("starter scene has Player Cube");
+        state.select_only(cube);
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Move);
+        assert!(
+            !state.current_tour_step_complete(),
+            "selecting alone must not complete the Move step"
+        );
+
+        // Move: the selected entity's translation must change from the
+        // step-start snapshot (the starter cube has no Transform, so
+        // its snapshot is the origin; giving it one at X=1 is a move).
+        state
+            .scene
+            .add_component(
+                cube,
+                Component::Transform(Transform {
+                    translation: Vec3::X,
+                    ..Transform::default()
+                }),
+            )
+            .expect("cube gains a transform");
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Terrain);
+
+        // Terrain: a Terrain mesh entity must exist.
+        state.add_entity(NewEntityKind::Terrain);
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Emerald);
+
+        // Emerald: the environment must equal the Emerald preset.
+        let emerald = vela_scene::artistic_preset("Emerald Horizons").expect("preset exists");
+        state.set_environment(emerald);
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Play);
+        assert!(!state.tour.play_seen);
+
+        // Play: reaching Playing latches, but the step completes only
+        // once the editor is back in Editing.
+        state.set_play_mode(PlayMode::Playing);
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Play);
+        assert!(state.tour.play_seen);
+        assert!(!state.current_tour_step_complete());
+        state.set_play_mode(PlayMode::Editing);
+        // The fixture's direct state writes never set the dirty flag
+        // the way commands do; a real tour arrives at Save dirty.
+        state.dirty = true;
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Save);
+
+        // Save: completion below requires !dirty, so the step parks
+        // while the scene stays dirty...
+        assert!(state.dirty);
+        assert!(!state.current_tour_step_complete());
+        // ...and saving completes the tour, persists the flag through
+        // the dirty flag, and logs the spec's completion line.
+        state.dirty = false;
+        state.poll_tour();
+        assert!(!state.tour.active);
+        assert!(state.preferences.tour_completed);
+        assert!(state.preferences_dirty);
+        assert!(state.logs.iter().any(|entry| {
+            entry.level == LogLevel::Info
+                && entry.message == "Tour complete — press F6 anytime to play"
+        }));
+    }
+
+    #[test]
+    fn tour_next_never_advances_without_its_predicate_and_back_parks() {
+        let mut state = EditorState::default();
+        state.set_scene(Scene::default());
+        state.dirty = true;
+
+        state.start_tour();
+        assert_eq!(state.tour.step, TourStep::Starter);
+        assert!(!state.advance_tour_step(), "Next must not advance");
+        assert_eq!(state.tour.step, TourStep::Starter);
+        assert!(!state.tour_back(), "no step before Starter");
+
+        // Doing step 1 in state auto-advances the poll to Orbit.
+        state.scene.create_entity("Player Cube");
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Orbit);
+
+        // Back revisits Starter parked: even though its predicate is
+        // true, the poll must not bounce forward again.
+        assert!(state.tour_back());
+        assert_eq!(state.tour.step, TourStep::Starter);
+        assert!(state.tour.manual_back);
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Starter);
+        // Next (predicate true) is the way forward again.
+        assert!(state.advance_tour_step());
+        assert_eq!(state.tour.step, TourStep::Orbit);
+        assert!(!state.tour.manual_back);
+    }
+
+    #[test]
+    fn tour_dismiss_keeps_completion_false_and_restart_resets_to_step_one() {
+        let mut state = EditorState::default();
+        state.set_scene(Scene::default());
+        state.dirty = true;
+
+        state.start_tour();
+        assert!(state.tour.active);
+        state.dismiss_tour();
+        assert!(!state.tour.active);
+        assert!(!state.preferences.tour_completed);
+        assert!(
+            state
+                .logs
+                .iter()
+                .any(|entry| entry.message.contains("Tour dismissed"))
+        );
+        // Dismissing an inactive tour is a no-op (no duplicate log).
+        let log_count = state.logs.len();
+        state.dismiss_tour();
+        assert_eq!(state.logs.len(), log_count);
+
+        // Relaunch restarts at step 1 with predicates re-evaluated:
+        // the empty scene holds the tour on Starter again.
+        state.start_tour();
+        assert!(state.tour.active);
+        assert_eq!(state.tour.step, TourStep::Starter);
+    }
+
+    #[test]
+    fn tour_play_step_needs_playing_seen_then_editing() {
+        let mut state = EditorState::default();
+        state.tour.active = true;
+        state.tour.step = TourStep::Play;
+        // Already Editing but Play was never reached on this step.
+        state.poll_tour();
+        assert_eq!(state.tour.step, TourStep::Play);
+        assert!(!state.current_tour_step_complete());
+
+        state.set_play_mode(PlayMode::Paused);
+        state.poll_tour();
+        assert!(
+            state.tour.play_seen,
+            "Paused also proves Playing was reached"
+        );
+        assert!(!state.current_tour_step_complete());
+        assert_eq!(state.tour.step, TourStep::Play);
+    }
+
+    #[test]
+    fn tour_completion_survives_a_preferences_round_trip() {
+        let root = drop_test_root("tour-completion");
+        let preferences_path = root.join("editor-preferences.json");
+        let mut state = EditorState {
+            preferences_path: preferences_path.clone(),
+            ..EditorState::default()
+        };
+        // Park on the final step in a clean scene: one poll completes.
+        state.tour.active = true;
+        state.tour.step = TourStep::Save;
+        state.dirty = false;
+        state.poll_tour();
+        assert!(!state.tour.active);
+        assert!(state.preferences.tour_completed);
+
+        state.save_preferences_if_dirty();
+        let loaded = EditorPreferences::load_from(&preferences_path).unwrap();
+        assert!(loaded.tour_completed);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

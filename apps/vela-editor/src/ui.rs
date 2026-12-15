@@ -40,6 +40,10 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     // keep repainting while a job is running so the bars stay live
     // without any animation-only percentages.
     state.poll_render_queue();
+    // The first-run tour predicates are checked every frame (UI_SPEC
+    // §10.1: after each command and for manual steps like orbit/select),
+    // in Editing and Play alike so the Play step's latch sees F6/F8.
+    state.poll_tour();
     if state.render_queue.is_running() {
         context.request_repaint();
     }
@@ -71,12 +75,16 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
         confirm_window(&context, state);
         welcome_window(&context, state);
         template_window(&context, state);
+        // Non-modal tour card: rendered last in Editing so it floats
+        // over the viewport without ever dimming or blocking input.
+        tour_card(root, state);
     } else {
         collapsed_play_bar(root, state);
         if state.preferences.show_status_bar {
             status_bar(root, state);
         }
         play_mode_viewport(root, state);
+        tour_card(root, state);
     }
     help_window(&context, state);
     about_window(&context, state);
@@ -186,6 +194,17 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 ui.menu_button("Help", |ui| {
                     menu_command(ui, state, CommandId::Welcome);
                     menu_command(ui, state, CommandId::QuickStart);
+                    // Tour restart (UI_SPEC §10.1, Help entry per task):
+                    // a direct state call, since the command registry in
+                    // commands.rs is outside this slice's owned files.
+                    if ui
+                        .button("First-run tour")
+                        .on_hover_text("Restart the 8-step first-run tour")
+                        .clicked()
+                    {
+                        state.start_tour();
+                        ui.close();
+                    }
                     menu_command(ui, state, CommandId::About);
                 });
                 // Workspace pills (§3 item 5): full pills above the
@@ -444,6 +463,57 @@ fn workspace_pills_collapsed(bar_width_pt: f32) -> bool {
     bar_width_pt < WORKSPACE_MENU_BREAKPOINT_PT
 }
 
+/// Beginner density for an inspector section (UI_SPEC §10.1): Pro is
+/// always `(default_open = true, force_open = None)` — the exact
+/// pre-density rendering. Beginner starts the section collapsed, but an
+/// active property-filter search forces it open for that frame, so a
+/// searched control is revealed (with its `Advanced` title chip) rather
+/// than hidden behind the Beginner default.
+fn beginner_section_open(beginner_mode: bool, searching: bool) -> (bool, Option<bool>) {
+    if !beginner_mode {
+        (true, None)
+    } else if searching {
+        (true, Some(true))
+    } else {
+        (false, None)
+    }
+}
+
+/// Section title under Beginner density: a filter-revealed Beginner
+/// section carries the `· Advanced` chip the density rule promises.
+fn beginner_section_title(beginner_mode: bool, searching: bool, title: &str) -> String {
+    if beginner_mode && searching {
+        format!("{title} · Advanced")
+    } else {
+        title.to_owned()
+    }
+}
+
+/// Whether the advanced fog fields (sky-blend, height falloff, base
+/// height) render: always in Pro; in Beginner only when the filter
+/// search actually matches Fog (an empty query does not count, even
+/// though `section_matches` treats it as a match for whole sections).
+fn fog_advanced_visible(beginner_mode: bool, query: &str) -> bool {
+    !beginner_mode || (!query.trim().is_empty() && properties::section_matches("Fog", query))
+}
+
+/// Inspector empty-state density (UI_SPEC §10.1): Beginner gets the full
+/// summary card with quick actions; Pro collapses it to a single quiet
+/// counts line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EmptyStateDensity {
+    BeginnerCard,
+    ProQuietLine,
+}
+
+fn empty_state_density(beginner_mode: bool) -> EmptyStateDensity {
+    if beginner_mode {
+        EmptyStateDensity::BeginnerCard
+    } else {
+        EmptyStateDensity::ProQuietLine
+    }
+}
+
 /// One entry of the workspace pill strip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WorkspacePill {
@@ -554,14 +624,23 @@ fn shortcut_hint(context: &Context, id: CommandId, label: &str) -> String {
         .unwrap_or_else(|| label.to_owned())
 }
 
+/// Beginner/Pro tool-rail width (UI_SPEC §10.1): 72pt with a text label
+/// under each glyph in Beginner, 52pt icon-only in Pro.
+fn tool_rail_width_pt(beginner_mode: bool) -> f32 {
+    if beginner_mode { 72.0 } else { 52.0 }
+}
+
 /// The vertical tool rail at the left edge of the workspace.
 ///
 /// It carries the transform tools at the point of the work — next to the
 /// hierarchy they act on — instead of only in the top toolbar. Every button
 /// runs the same command as its toolbar twin, so the two never disagree.
+/// Beginner mode (§10.1 density rule) widens the rail and labels each
+/// glyph underneath; Pro keeps the icon-only 52pt rail byte-for-byte.
 fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
+    let beginner = state.preferences.beginner_mode;
     egui::Panel::left("tool_rail")
-        .exact_size(52.0)
+        .exact_size(tool_rail_width_pt(beginner))
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.vertical_centered(|ui| {
@@ -601,6 +680,9 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                     ) {
                         commands::execute(CommandRequest::new(command), state, ui.ctx());
                     }
+                    if beginner {
+                        ui.label(RichText::new(tool.as_str()).weak().small());
+                    }
                     ui.add_space(4.0);
                 }
                 design::separator(ui);
@@ -618,6 +700,9 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                         state,
                         ui.ctx(),
                     );
+                }
+                if beginner {
+                    ui.label(RichText::new("Frame").weak().small());
                 }
             });
         });
@@ -1521,6 +1606,25 @@ fn quick_action_button(
 /// the World-tab lead-in reuse is part of the later §6.3 rebuild.
 fn inspector_empty_state(ui: &mut Ui, state: &mut EditorState) {
     let summary = state.scene_summary();
+    // Pro density (UI_SPEC §10.1): the same card collapses to a single
+    // quiet counts line; Beginner keeps the full card below.
+    if empty_state_density(state.preferences.beginner_mode) == EmptyStateDensity::ProQuietLine {
+        ui.label(
+            RichText::new(format!(
+                "{} entities · {} meshes · {} terrains · {} lights · {} cameras · {} particles — Environment: {}",
+                summary.entities,
+                summary.meshes,
+                summary.terrains,
+                summary.lights,
+                summary.cameras,
+                summary.particles,
+                summary.environment_label
+            ))
+            .weak()
+            .small(),
+        );
+        return;
+    }
     let frame = egui::Frame::new()
         .fill(ui.visuals().widgets.noninteractive.bg_fill)
         .stroke(Stroke::new(
@@ -2136,160 +2240,182 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
     if let Some(mut physics) = snapshot.physics
         && properties::section_matches("Physics", &query)
     {
-        design::property_section(ui, "inspector-physics", "Physics", |ui| {
-            // The type of the body. A static body does not move, a dynamic body
-            // falls and a kinematic body is moved by the game.
-            let key = properties::PropertyKey::PhysicsBody;
-            let mut body_name = format!("{:?}", physics.body_type);
-            let (changed, revert) = design::property_row(
-                ui,
-                "Body",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    let before = body_name.clone();
-                    egui::ComboBox::from_id_salt("inspector-physics-body")
-                        .selected_text(body_name.clone())
-                        .show_ui(ui, |ui| {
-                            for option in ["Static", "Dynamic", "Kinematic"] {
-                                ui.selectable_value(&mut body_name, option.to_owned(), option);
-                            }
-                        });
-                    before != body_name
-                },
+        // Beginner density (§10.1): Physics starts collapsed with its
+        // explainer always on; a filter search reveals it (Advanced chip).
+        let beginner = state.preferences.beginner_mode;
+        let searching = !query.trim().is_empty();
+        if beginner {
+            ui.label(
+                RichText::new("Bodies and colliders. Collapsed in Beginner mode — expand here or search the filter to edit.")
+                    .weak()
+                    .small(),
             );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed && let Some(body_type) = properties::body_type_from_name(&body_name) {
-                physics.body_type = body_type;
-                state.set_physics(physics);
-            }
-            // The shape of the collider. Changing the shape replaces it with the
-            // default of that shape, because the numbers of two shapes cannot be
-            // carried over from one to the other.
-            let key = properties::PropertyKey::PhysicsCollider;
-            let mut shape_name = properties::collider_name(&physics.collider);
-            let (changed, revert) = design::property_row(
-                ui,
-                "Collider",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    let before = shape_name.clone();
-                    egui::ComboBox::from_id_salt("inspector-physics-collider")
-                        .selected_text(shape_name.clone())
-                        .show_ui(ui, |ui| {
-                            for option in ["Box", "Sphere", "Capsule"] {
-                                ui.selectable_value(&mut shape_name, option.to_owned(), option);
-                            }
-                        });
-                    before != shape_name
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed && let Some(collider) = properties::collider_from_name(&shape_name) {
-                physics.collider = collider;
-                state.set_physics(physics);
-            }
-            let key = properties::PropertyKey::Mass;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Mass",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    ui.add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
+        }
+        let (default_open, force_open) = beginner_section_open(beginner, searching);
+        let section_title = beginner_section_title(beginner, searching, "Physics");
+        design::property_section_with_default(
+            ui,
+            "inspector-physics",
+            &section_title,
+            default_open,
+            force_open,
+            |ui| {
+                // The type of the body. A static body does not move, a dynamic body
+                // falls and a kinematic body is moved by the game.
+                let key = properties::PropertyKey::PhysicsBody;
+                let mut body_name = format!("{:?}", physics.body_type);
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Body",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        let before = body_name.clone();
+                        egui::ComboBox::from_id_salt("inspector-physics-body")
+                            .selected_text(body_name.clone())
+                            .show_ui(ui, |ui| {
+                                for option in ["Static", "Dynamic", "Kinematic"] {
+                                    ui.selectable_value(&mut body_name, option.to_owned(), option);
+                                }
+                            });
+                        before != body_name
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed && let Some(body_type) = properties::body_type_from_name(&body_name) {
+                    physics.body_type = body_type;
+                    state.set_physics(physics);
+                }
+                // The shape of the collider. Changing the shape replaces it with the
+                // default of that shape, because the numbers of two shapes cannot be
+                // carried over from one to the other.
+                let key = properties::PropertyKey::PhysicsCollider;
+                let mut shape_name = properties::collider_name(&physics.collider);
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Collider",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        let before = shape_name.clone();
+                        egui::ComboBox::from_id_salt("inspector-physics-collider")
+                            .selected_text(shape_name.clone())
+                            .show_ui(ui, |ui| {
+                                for option in ["Box", "Sphere", "Capsule"] {
+                                    ui.selectable_value(&mut shape_name, option.to_owned(), option);
+                                }
+                            });
+                        before != shape_name
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed && let Some(collider) = properties::collider_from_name(&shape_name) {
+                    physics.collider = collider;
+                    state.set_physics(physics);
+                }
+                let key = properties::PropertyKey::Mass;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Mass",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        ui.add(egui::Slider::new(&mut physics.mass, 0.01..=100.0).show_value(true))
+                            .changed()
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    state.set_physics(physics);
+                }
+                let key = properties::PropertyKey::Friction;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Friction",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        ui.add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
+                            .changed()
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    state.set_physics(physics);
+                }
+                let key = properties::PropertyKey::Restitution;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Restitution",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        ui.add(
+                            egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true),
+                        )
                         .changed()
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                state.set_physics(physics);
-            }
-            let key = properties::PropertyKey::Friction;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Friction",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    ui.add(egui::Slider::new(&mut physics.friction, 0.0..=2.0).show_value(true))
-                        .changed()
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                state.set_physics(physics);
-            }
-            let key = properties::PropertyKey::Restitution;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Restitution",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    ui.add(egui::Slider::new(&mut physics.restitution, 0.0..=1.0).show_value(true))
-                        .changed()
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                state.set_physics(physics);
-            }
-            if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
-                state.set_physics(physics);
-            }
-            // The layers. Two bodies touch only when the layer of the one is in
-            // the mask of the other and the layer of the other is in the mask of
-            // the one.
-            let key = properties::PropertyKey::PhysicsLayer;
-            let mut layer = physics.layer as f32;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Layer",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    ui.add(egui::DragValue::new(&mut layer).range(0..=255).speed(1.0))
-                        .changed()
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                physics.layer = layer.round().clamp(0.0, 255.0) as u8;
-                state.set_physics(physics);
-            }
-            let key = properties::PropertyKey::PhysicsMask;
-            let mut mask = physics.mask as f32;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Mask",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    ui.add(egui::DragValue::new(&mut mask).range(0..=255).speed(1.0))
-                        .changed()
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                physics.mask = mask.round().clamp(0.0, 255.0) as u8;
-                state.set_physics(physics);
-            }
-        });
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    state.set_physics(physics);
+                }
+                if ui.checkbox(&mut physics.is_trigger, "Trigger").changed() {
+                    state.set_physics(physics);
+                }
+                // The layers. Two bodies touch only when the layer of the one is in
+                // the mask of the other and the layer of the other is in the mask of
+                // the one.
+                let key = properties::PropertyKey::PhysicsLayer;
+                let mut layer = physics.layer as f32;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Layer",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        ui.add(egui::DragValue::new(&mut layer).range(0..=255).speed(1.0))
+                            .changed()
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    physics.layer = layer.round().clamp(0.0, 255.0) as u8;
+                    state.set_physics(physics);
+                }
+                let key = properties::PropertyKey::PhysicsMask;
+                let mut mask = physics.mask as f32;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Mask",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        ui.add(egui::DragValue::new(&mut mask).range(0..=255).speed(1.0))
+                            .changed()
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    physics.mask = mask.round().clamp(0.0, 255.0) as u8;
+                    state.set_physics(physics);
+                }
+            },
+        );
     }
 
     if let Some(mut volume) = snapshot.water_volume
@@ -2386,128 +2512,148 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
     if let Some(mut particles) = snapshot.particles
         && properties::section_matches("Particles", &query)
     {
-        design::property_section(ui, "inspector-particles", "Particles", |ui| {
-            let key = properties::PropertyKey::ParticleEnabled;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Emitting",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| ui.checkbox(&mut particles.enabled, "").changed(),
+        // Beginner density (§10.1): Particles starts collapsed with its
+        // explainer always on; a filter search reveals it (Advanced chip).
+        let beginner = state.preferences.beginner_mode;
+        let searching = !query.trim().is_empty();
+        if beginner {
+            ui.label(
+                RichText::new("Particle emitters. Collapsed in Beginner mode — expand here or search the filter to edit.")
+                    .weak()
+                    .small(),
             );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                state.set_particles(particles);
-            }
+        }
+        let (default_open, force_open) = beginner_section_open(beginner, searching);
+        let section_title = beginner_section_title(beginner, searching, "Particles");
+        design::property_section_with_default(
+            ui,
+            "inspector-particles",
+            &section_title,
+            default_open,
+            force_open,
+            |ui| {
+                let key = properties::PropertyKey::ParticleEnabled;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Emitting",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| ui.checkbox(&mut particles.enabled, "").changed(),
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    state.set_particles(particles);
+                }
 
-            let key = properties::PropertyKey::ParticleColor;
-            let (changed, revert) = design::property_row(
-                ui,
-                "Color",
-                &revert_tooltip(key),
-                state.property_is_modified(key),
-                |ui| {
-                    let mut color = Color32::from_rgba_unmultiplied(
-                        (particles.color[0].clamp(0.0, 1.0) * 255.0) as u8,
-                        (particles.color[1].clamp(0.0, 1.0) * 255.0) as u8,
-                        (particles.color[2].clamp(0.0, 1.0) * 255.0) as u8,
-                        255,
-                    );
-                    let changed = ui.color_edit_button_srgba(&mut color).changed();
-                    if changed {
-                        let rgba = color.to_srgba_unmultiplied();
-                        particles.color = [
-                            rgba[0] as f32 / 255.0,
-                            rgba[1] as f32 / 255.0,
-                            rgba[2] as f32 / 255.0,
-                        ];
-                    }
-                    changed
-                },
-            );
-            if revert {
-                state.revert_property(key);
-            }
-            if changed {
-                state.set_particles(particles);
-            }
+                let key = properties::PropertyKey::ParticleColor;
+                let (changed, revert) = design::property_row(
+                    ui,
+                    "Color",
+                    &revert_tooltip(key),
+                    state.property_is_modified(key),
+                    |ui| {
+                        let mut color = Color32::from_rgba_unmultiplied(
+                            (particles.color[0].clamp(0.0, 1.0) * 255.0) as u8,
+                            (particles.color[1].clamp(0.0, 1.0) * 255.0) as u8,
+                            (particles.color[2].clamp(0.0, 1.0) * 255.0) as u8,
+                            255,
+                        );
+                        let changed = ui.color_edit_button_srgba(&mut color).changed();
+                        if changed {
+                            let rgba = color.to_srgba_unmultiplied();
+                            particles.color = [
+                                rgba[0] as f32 / 255.0,
+                                rgba[1] as f32 / 255.0,
+                                rgba[2] as f32 / 255.0,
+                            ];
+                        }
+                        changed
+                    },
+                );
+                if revert {
+                    state.revert_property(key);
+                }
+                if changed {
+                    state.set_particles(particles);
+                }
 
-            macro_rules! particle_float_row {
-                ($key:expr, $label:expr, $field:ident, $speed:expr, $min:expr, $max:expr) => {{
-                    let key = $key;
-                    let (changed, revert) = design::property_row(
-                        ui,
-                        $label,
-                        &revert_tooltip(key),
-                        state.property_is_modified(key),
-                        |ui| {
-                            ui.add(
-                                egui::DragValue::new(&mut particles.$field)
-                                    .speed($speed)
-                                    .range($min..=$max),
-                            )
-                            .changed()
-                        },
-                    );
-                    if revert {
-                        state.revert_property(key);
-                    }
-                    if changed {
-                        state.set_particles(particles);
-                    }
-                }};
-            }
-            particle_float_row!(
-                properties::PropertyKey::ParticleRate,
-                "Per second",
-                rate_per_second,
-                1.0,
-                0.0,
-                10000.0
-            );
-            particle_float_row!(
-                properties::PropertyKey::ParticleLifetime,
-                "Lifetime (s)",
-                lifetime_seconds,
-                0.05,
-                0.01,
-                3600.0
-            );
-            particle_float_row!(
-                properties::PropertyKey::ParticleSpeed,
-                "Speed (m/s)",
-                speed_mps,
-                0.1,
-                0.0,
-                1000.0
-            );
-            particle_float_row!(
-                properties::PropertyKey::ParticleSpread,
-                "Spread",
-                spread,
-                0.01,
-                0.0,
-                1.0
-            );
-            particle_float_row!(
-                properties::PropertyKey::ParticleGravity,
-                "Gravity scale",
-                gravity_scale,
-                0.05,
-                -4.0,
-                8.0
-            );
-            particle_float_row!(
-                properties::PropertyKey::ParticleSize,
-                "Size (m)",
-                size_m,
-                0.005,
-                0.001,
-                100.0
-            );
-        });
+                macro_rules! particle_float_row {
+                    ($key:expr, $label:expr, $field:ident, $speed:expr, $min:expr, $max:expr) => {{
+                        let key = $key;
+                        let (changed, revert) = design::property_row(
+                            ui,
+                            $label,
+                            &revert_tooltip(key),
+                            state.property_is_modified(key),
+                            |ui| {
+                                ui.add(
+                                    egui::DragValue::new(&mut particles.$field)
+                                        .speed($speed)
+                                        .range($min..=$max),
+                                )
+                                .changed()
+                            },
+                        );
+                        if revert {
+                            state.revert_property(key);
+                        }
+                        if changed {
+                            state.set_particles(particles);
+                        }
+                    }};
+                }
+                particle_float_row!(
+                    properties::PropertyKey::ParticleRate,
+                    "Per second",
+                    rate_per_second,
+                    1.0,
+                    0.0,
+                    10000.0
+                );
+                particle_float_row!(
+                    properties::PropertyKey::ParticleLifetime,
+                    "Lifetime (s)",
+                    lifetime_seconds,
+                    0.05,
+                    0.01,
+                    3600.0
+                );
+                particle_float_row!(
+                    properties::PropertyKey::ParticleSpeed,
+                    "Speed (m/s)",
+                    speed_mps,
+                    0.1,
+                    0.0,
+                    1000.0
+                );
+                particle_float_row!(
+                    properties::PropertyKey::ParticleSpread,
+                    "Spread",
+                    spread,
+                    0.01,
+                    0.0,
+                    1.0
+                );
+                particle_float_row!(
+                    properties::PropertyKey::ParticleGravity,
+                    "Gravity scale",
+                    gravity_scale,
+                    0.05,
+                    -4.0,
+                    8.0
+                );
+                particle_float_row!(
+                    properties::PropertyKey::ParticleSize,
+                    "Size (m)",
+                    size_m,
+                    0.005,
+                    0.001,
+                    100.0
+                );
+            },
+        );
     }
 
     ui.separator();
@@ -2572,6 +2718,37 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         return;
     }
     design::separator(ui);
+    // Beginner World Lab guide (§10.1): numbered section subtitles over
+    // the existing places (Terrain/Water/Scatter stay in their current
+    // homes until the §6.3 World-tab rebuild), and the preset picker
+    // moves first. Pro renders byte-for-byte as before this slice.
+    macro_rules! artistic_presets_block {
+        () => {{
+            ui.separator();
+            ui.label(RichText::new("Artistic presets").strong().small());
+            ui.horizontal_wrapped(|ui| {
+                for (name, preset) in vela_scene::artistic_presets() {
+                    let active = environment == preset;
+                    if design::pill_tab_button(ui, name, active) {
+                        environment = preset;
+                        discrete_changed = true;
+                    }
+                }
+            });
+        }};
+    }
+    if state.preferences.beginner_mode {
+        ui.label(RichText::new("Beginner guide").strong().small());
+        ui.label(
+            RichText::new(
+                "1 Terrain — select a terrain in the Scene tree · 2 Sky & Light — below · \
+                 3 Water — select a Water entity · 4 Scatter — Terrain actions in the Inspector Mesh section",
+            )
+            .weak()
+            .small(),
+        );
+        artistic_presets_block!();
+    }
     design::property_section(ui, "inspector-world-environment", "Environment", |ui| {
         ui.label("Sky");
         egui::ComboBox::from_id_salt("world-sky-mode")
@@ -2732,42 +2909,47 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         continuous_changed |= response.changed();
         gesture_started |= response.drag_started();
         gesture_stopped |= response.drag_stopped();
-        let response = ui.add(
-            egui::Slider::new(&mut environment.fog_sky_blend, 0.0..=1.0)
-                .suffix(" sky")
-                .show_value(true),
-        );
-        continuous_changed |= response.changed();
-        gesture_started |= response.drag_started();
-        gesture_stopped |= response.drag_stopped();
-        let response = ui.add(
-            egui::Slider::new(&mut environment.fog_height_falloff, 0.0..=0.2)
-                .suffix(" /m")
-                .show_value(true),
-        );
-        continuous_changed |= response.changed();
-        gesture_started |= response.drag_started();
-        gesture_stopped |= response.drag_stopped();
-        let response = ui.add(
-            egui::Slider::new(&mut environment.fog_base_height, -20.0..=200.0)
-                .suffix(" m")
-                .show_value(true),
-        );
-        continuous_changed |= response.changed();
-        gesture_started |= response.drag_started();
-        gesture_stopped |= response.drag_stopped();
-    });
-    ui.separator();
-    ui.label(RichText::new("Artistic presets").strong().small());
-    ui.horizontal_wrapped(|ui| {
-        for (name, preset) in vela_scene::artistic_presets() {
-            let active = environment == preset;
-            if design::pill_tab_button(ui, name, active) {
-                environment = preset;
-                discrete_changed = true;
-            }
+        // Beginner density (§10.1): advanced fog fields (sky-blend,
+        // falloff, base height) hide behind the filter search; Pro is
+        // unchanged.
+        if fog_advanced_visible(state.preferences.beginner_mode, &query) {
+            let response = ui.add(
+                egui::Slider::new(&mut environment.fog_sky_blend, 0.0..=1.0)
+                    .suffix(" sky")
+                    .show_value(true),
+            );
+            continuous_changed |= response.changed();
+            gesture_started |= response.drag_started();
+            gesture_stopped |= response.drag_stopped();
+            let response = ui.add(
+                egui::Slider::new(&mut environment.fog_height_falloff, 0.0..=0.2)
+                    .suffix(" /m")
+                    .show_value(true),
+            );
+            continuous_changed |= response.changed();
+            gesture_started |= response.drag_started();
+            gesture_stopped |= response.drag_stopped();
+            let response = ui.add(
+                egui::Slider::new(&mut environment.fog_base_height, -20.0..=200.0)
+                    .suffix(" m")
+                    .show_value(true),
+            );
+            continuous_changed |= response.changed();
+            gesture_started |= response.drag_started();
+            gesture_stopped |= response.drag_stopped();
+        } else {
+            ui.label(
+                RichText::new(
+                    "Advanced fog fields (sky blend, falloff, base height) are hidden in Beginner mode — search “fog” in the filter above to reveal them.",
+                )
+                .weak()
+                .small(),
+            );
         }
     });
+    if !state.preferences.beginner_mode {
+        artistic_presets_block!();
+    }
     if ui
         .button("Render landscape proof (CPU)")
         .on_hover_text(
@@ -5618,9 +5800,10 @@ fn interface_settings(
             }
             if setting_visible(query, &["beginner", "mode", "labels", "guidance"]) {
                 design::section(ui, "interface-beginner", "Beginner mode", |ui| {
-                    // TODO(density-slice): the pref is recorded here; rail
-                    // labels, inspector section defaults and tour copy
-                    // consume it in the density slice (UI_SPEC §10).
+                    // Density consumption (§10.1): the applied pref drives
+                    // the labelled tool rail, Beginner-collapsed inspector
+                    // sections, the World guide, the empty-state card and
+                    // the first-run tour copy — all live in ui.rs/state.rs.
                     ui.checkbox(&mut draft.beginner_mode, "Beginner mode")
                         .on_hover_text(
                             "Labelled tools and guided sections for a first-run friendly layout. \
@@ -6873,6 +7056,106 @@ fn command_palette(context: &Context, state: &mut EditorState) {
     }
 }
 
+/// The first-run tour card (UI_SPEC §10.1): a non-modal tier-3 card
+/// anchored bottom-left over the viewport (never a `Window`, never
+/// dimming or blocking editor input). Step titles/instructions are the
+/// spec table's copy; progress reads `Step n of 8`. Next is enabled
+/// only while the step's state predicate is true — it never advances
+/// on its own authority — and Back revisits the previous instruction
+/// parked against auto-advance. Esc (below every window/modal layer in
+/// the §1.6 stack), the ×, and `Skip tour` all dismiss without
+/// completing; Help → First-run tour restarts from step 1.
+fn tour_card(root: &mut Ui, state: &mut EditorState) {
+    if !state.tour.active {
+        return;
+    }
+    let context = root.ctx().clone();
+    let higher_open = window_above_simple_open(state)
+        || state.show_welcome
+        || state.show_templates
+        || state.show_help
+        || state.show_about;
+    if consume_escape(&context, state, higher_open) {
+        state.dismiss_tour();
+        return;
+    }
+    let step = state.tour.step;
+    let step_complete = state.current_tour_step_complete();
+    let can_back = step.previous().is_some();
+    // Bottom-left over the viewport rect (stale by one frame at most:
+    // the viewport panels ran earlier this frame and set it).
+    let viewport = state.viewport_rect;
+    let card_pos = Pos2::new(
+        viewport.min.x + 12.0,
+        (viewport.max.y - 200.0).max(viewport.min.y + 12.0),
+    );
+    let mut back = false;
+    let mut next = false;
+    let mut skip = false;
+    egui::Area::new(Id::unique("first-run-tour"))
+        .fixed_pos(card_pos)
+        .order(egui::Order::Middle)
+        .show(root, |ui| {
+            Frame::new()
+                .fill(ui.visuals().window_fill)
+                .stroke(ui.visuals().window_stroke())
+                .corner_radius(6.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.set_width(320.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(step.title()).strong());
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            if design::svg_icon_button(ui, "close", "Skip tour", false, true) {
+                                skip = true;
+                            }
+                        });
+                    });
+                    ui.add(egui::Label::new(step.instruction()).wrap());
+                    ui.label(
+                        RichText::new(format!("Step {} of 8", step.index() + 1))
+                            .weak()
+                            .small(),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(can_back, egui::Button::new("Back"))
+                            .on_hover_text("Previous step")
+                            .clicked()
+                        {
+                            back = true;
+                        }
+                        if design::primary_button(ui, "Next", step_complete) {
+                            next = true;
+                        }
+                        if ui
+                            .link("Skip tour")
+                            .on_hover_text("End the tour now; restart anytime from Help")
+                            .clicked()
+                        {
+                            skip = true;
+                        }
+                    });
+                    if !step_complete {
+                        ui.label(
+                            RichText::new(
+                                "Do this step in the editor — the card never blocks input, and Next unlocks when it is done.",
+                            )
+                            .weak()
+                            .small(),
+                        );
+                    }
+                });
+        });
+    if skip {
+        state.dismiss_tour();
+    } else if back {
+        state.tour_back();
+    } else if next {
+        state.advance_tour_step();
+    }
+}
+
 /// Persistence key for the Welcome window's saved geometry
 /// (UI_SPEC §1.3 `windowGeometry.welcome`).
 const WELCOME_GEOMETRY_KEY: &str = "welcome";
@@ -6939,8 +7222,10 @@ fn welcome_window(context: &Context, state: &mut EditorState) {
                 state.show_templates = true;
             }
             if ui.button("Learn CUBES").clicked() {
+                // §10.1: Learn CUBES launches the first-run tour (it
+                // opened the Quick Start window before this slice).
                 state.dismiss_welcome();
-                commands::execute(CommandRequest::new(CommandId::QuickStart), state, ui.ctx());
+                state.start_tour();
             }
             ui.add_enabled(
                 false,
@@ -7828,6 +8113,46 @@ mod tests {
         assert!(workspace_pills_collapsed(899.0));
         assert!(!workspace_pills_collapsed(900.0));
         assert!(!workspace_pills_collapsed(1920.0));
+    }
+
+    #[test]
+    fn tool_rail_width_is_labelled_wide_in_beginner_only() {
+        // UI_SPEC §10.1: 72pt labelled rail in Beginner, 52pt in Pro.
+        assert_eq!(tool_rail_width_pt(true), 72.0);
+        assert_eq!(tool_rail_width_pt(false), 52.0);
+    }
+
+    #[test]
+    fn beginner_sections_collapse_until_a_search_reveals_them() {
+        // Pro: byte-for-byte the pre-density section (open, unforced),
+        // whether or not a search is active.
+        assert_eq!(beginner_section_open(false, false), (true, None));
+        assert_eq!(beginner_section_open(false, true), (true, None));
+        // Beginner: collapsed by default, force-opened by a search.
+        assert_eq!(beginner_section_open(true, false), (false, None));
+        assert_eq!(beginner_section_open(true, true), (true, Some(true)));
+        assert_eq!(beginner_section_title(false, true, "Physics"), "Physics");
+        assert_eq!(beginner_section_title(true, false, "Physics"), "Physics");
+        assert_eq!(
+            beginner_section_title(true, true, "Physics"),
+            "Physics · Advanced"
+        );
+    }
+
+    #[test]
+    fn advanced_fog_fields_show_in_pro_and_on_fog_search_in_beginner() {
+        assert!(fog_advanced_visible(false, ""));
+        assert!(fog_advanced_visible(false, "anything"));
+        assert!(!fog_advanced_visible(true, ""));
+        assert!(!fog_advanced_visible(true, "   "));
+        assert!(fog_advanced_visible(true, "fog"));
+        assert!(!fog_advanced_visible(true, "zzz-no-match"));
+    }
+
+    #[test]
+    fn empty_state_density_is_the_full_card_only_in_beginner() {
+        assert_eq!(empty_state_density(true), EmptyStateDensity::BeginnerCard);
+        assert_eq!(empty_state_density(false), EmptyStateDensity::ProQuietLine);
     }
 
     #[test]

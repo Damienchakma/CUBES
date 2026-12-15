@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 const PREFERENCES_FILE: &str = "editor-preferences.json";
 /// Schema 3 adds `windowGeometry` and `beginnerMode` (UI_SPEC §1.3, §4);
 /// both carry serde defaults so schema-2 files load unchanged. The
-/// `expandedByProject` outliner field (UI_SPEC §1.3/§5.3) also carries a
-/// serde default, so schema-3 files written before it load unchanged and
+/// `expandedByProject` outliner field (UI_SPEC §1.3/§5.3) and the
+/// `tourCompleted` first-run-tour field (UI_SPEC §10.1) also carry serde
+/// defaults, so schema-3 files written before them load unchanged and
 /// no schema bump is needed.
 const CURRENT_SCHEMA_VERSION: u32 = 3;
 /// Bounds for the persisted outliner expansion map (UI_SPEC §5.3: at most
@@ -265,6 +266,11 @@ pub struct EditorPreferences {
     /// sections when true. Defaults to true on first run; older preference
     /// files gain the default above from `Default`, so they load unchanged.
     pub beginner_mode: bool,
+    /// Whether the first-run tour (UI_SPEC §10.1) has ever been completed
+    /// to the end. Tour *progress* is session-only editor state; only this
+    /// completion flag persists. Dismissing the tour leaves it false so
+    /// Help can restart the tour from step 1.
+    pub tour_completed: bool,
     /// Floating-window geometry by window id (`"editorSettings"`, …),
     /// UI_SPEC §1.3. Empty for windows the user has never moved or resized.
     pub window_geometry: BTreeMap<String, WindowGeometry>,
@@ -303,6 +309,7 @@ impl Default for EditorPreferences {
             invert_look_y: false,
             layout: FixedDockLayout::default(),
             beginner_mode: true,
+            tour_completed: false,
             window_geometry: BTreeMap::new(),
             expanded_by_project: BTreeMap::new(),
             recent_projects: Vec::new(),
@@ -942,5 +949,30 @@ mod tests {
             deduped.len(),
             "ids must be unique after validate"
         );
+    }
+
+    #[test]
+    fn tour_completed_round_trips_and_legacy_files_default_to_not_completed() {
+        let path = temp_path("tour-completed.json");
+        let mut preferences = EditorPreferences::default();
+        preferences.tour_completed = true;
+        preferences.save_to(&path).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert!(loaded.tour_completed);
+        let value = serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["tourCompleted"], serde_json::json!(true));
+        assert_eq!(value["schemaVersion"], CURRENT_SCHEMA_VERSION);
+        fs::remove_file(path).unwrap();
+
+        // A schema-3 file written before the field existed loads with
+        // the tour not completed (serde default on the struct), not an
+        // error, and save/load is stable afterwards.
+        let legacy = temp_path("tour-legacy.json");
+        fs::write(&legacy, br#"{"schemaVersion": 3, "darkTheme": false}"#).unwrap();
+        let (preferences, migrated) = EditorPreferences::load_from_with_migration(&legacy).unwrap();
+        assert!(!migrated);
+        assert!(!preferences.tour_completed);
+        fs::remove_file(legacy).unwrap();
     }
 }

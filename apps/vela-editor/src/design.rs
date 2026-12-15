@@ -618,9 +618,27 @@ pub fn separator(ui: &mut Ui) {
 
 /// Collapsible property group with a stable id, so egui remembers its open state.
 pub fn property_section(ui: &mut Ui, id: &str, title: &str, content: impl FnOnce(&mut Ui)) {
+    property_section_with_default(ui, id, title, true, None, content);
+}
+
+/// [`property_section`] with an explicit default state and optional
+/// per-frame force (UI_SPEC §10.1 Beginner density): Beginner mode
+/// starts Physics/Particles collapsed, but a property-filter search
+/// that matches the section forces it open that frame so the searched
+/// control is never hidden behind the Beginner default. Pro callers
+/// pass `(true, None)` and render byte-for-byte as `property_section`.
+pub fn property_section_with_default(
+    ui: &mut Ui,
+    id: &str,
+    title: &str,
+    default_open: bool,
+    force_open: Option<bool>,
+    content: impl FnOnce(&mut Ui),
+) {
     egui::CollapsingHeader::new(RichText::new(title).strong())
         .id_salt(id)
-        .default_open(true)
+        .default_open(default_open)
+        .open(force_open)
         .show(ui, content);
 }
 

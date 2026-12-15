@@ -406,3 +406,22 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Lead re-ran tools/check_world_templates.py: all 3 PASS. Visual
   verification (load/render/composition) owed — python-only this
   slice, no cargo/GPU touched.
+
+## 2026-12-16 — first-run tour + beginner consumption (1.13)
+
+- 8-step predicate-gated tour card (non-modal, bottom-left):
+  starter present → camera moved → selection → entity moved →
+  terrain exists → Emerald preset applied → Play seen+returned →
+  saved. Next never advances without a true predicate; poll runs
+  per frame in Edit and Play; completion persists
+  (`tour_completed`, serde default, no schema bump) and logs the
+  spec line. Welcome "Learn CUBES" + Help→First-run tour launch it
+  (Help entry deviates from §3's inventory — flagged for lead).
+- Beginner rows landed: 72pt labelled tool rail, Physics/Particles
+  collapsed with explainers (filter search reveals + "· Advanced"
+  chip), advanced fog hidden unless searching fog, World numbered
+  guide + presets first, Pro quiet empty-state line.
+- Suites: editor 188 (+10), core 27, clippy clean (CPU only). Lead
+  spot-ran tour tests (6) green. Deferred honestly: outliner
+  one-level expansion, Settings "Advanced" marking, global tooltip
+  density, preset cards (await §6.3). Visual check owed.
