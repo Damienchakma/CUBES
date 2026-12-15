@@ -203,19 +203,19 @@
           "properties": {
             "translation": [
               -3.033451,
-              27.70729,
+              27.677218,
               168.0
             ],
             "rotation": [
-              0.027254,
-              0.131955,
-              0.003629,
-              -0.990874
+              0.038461,
+              0.132749,
+              0.005155,
+              -0.99039
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -267,20 +267,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.97568,
-              27.464839,
-              150.0
+              -0.537571,
+              27.252984,
+              159.0
             ],
             "rotation": [
-              -0.010939,
-              0.133758,
-              -0.001477,
-              -0.990953
+              0.008167,
+              0.135808,
+              0.00112,
+              -0.990701
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -332,20 +332,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              6.731517,
-              28.361971,
-              132.0
+              1.97568,
+              27.368669,
+              150.0
             ],
             "rotation": [
-              -0.033092,
-              0.119092,
-              -0.003972,
-              -0.992324
+              -0.020892,
+              0.134591,
+              -0.002838,
+              -0.990677
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -397,20 +397,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              10.62433,
-              30.347097,
-              114.0
+              4.425091,
+              27.638639,
+              141.0
             ],
             "rotation": [
-              -0.084564,
-              0.089029,
-              -0.007586,
-              -0.992404
+              -0.008823,
+              0.129289,
+              -0.00115,
+              -0.991567
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -462,20 +462,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              13.155037,
-              32.266722,
-              96.0
+              6.731517,
+              27.931238,
+              132.0
             ],
             "rotation": [
-              -0.021229,
-              0.047345,
-              -0.001006,
-              -0.998652
+              -0.023422,
+              0.119895,
+              -0.002829,
+              -0.992506
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -527,20 +527,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              13.999184,
-              33.56251,
-              78.0
+              8.820429,
+              28.865376,
+              123.0
             ],
             "rotation": [
-              0.044844,
-              0.001498,
-              -6.7e-05,
-              0.998993
+              -0.078967,
+              0.106373,
+              -0.008475,
+              -0.991149
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -592,20 +592,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              13.048547,
-              35.413816,
-              60.0
+              10.62433,
+              30.497217,
+              114.0
             ],
             "rotation": [
-              0.060307,
-              0.05004,
-              -0.003027,
-              0.99692
+              -0.099219,
+              0.089493,
+              -0.00896,
+              -0.990993
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -657,20 +657,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              10.425004,
-              38.880814,
-              42.0
+              12.084931,
+              31.900586,
+              105.0
             ],
             "rotation": [
-              0.125473,
-              0.090795,
-              -0.011532,
-              0.987866
+              -0.054416,
+              0.069958,
+              -0.003822,
+              -0.996057
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -722,20 +722,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              6.464908,
-              41.304195,
-              24.0
+              13.155037,
+              32.464472,
+              96.0
             ],
             "rotation": [
-              0.038878,
-              0.120389,
-              -0.004718,
-              0.991954
+              -0.007849,
+              0.047672,
+              -0.000375,
+              -0.998832
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -787,20 +787,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.675971,
-              40.589909,
-              6.0
+              13.800069,
+              32.705665,
+              87.0
             ],
             "rotation": [
-              -0.036097,
-              0.134037,
-              0.004886,
-              0.990307
+              -0.018925,
+              0.02352,
+              -0.000445,
+              -0.999544
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -852,20 +852,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -3.327837,
-              41.050701,
-              -12.0
+              13.999184,
+              33.321409,
+              78.0
             ],
             "rotation": [
-              0.060187,
-              0.131133,
-              -0.007976,
-              0.989504
+              0.049295,
+              0.001508,
+              -7.4e-05,
+              0.998783
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -917,20 +917,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -7.904995,
-              42.04925,
-              -30.0
+              13.745949,
+              34.306182,
+              69.0
             ],
             "rotation": [
-              0.008579,
-              0.112428,
-              -0.000971,
-              0.993622
+              0.059602,
+              0.026439,
+              -0.001579,
+              0.997871
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -982,20 +982,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -11.468682,
-              42.749827,
-              -48.0
+              13.048547,
+              35.294916,
+              60.0
             ],
             "rotation": [
-              0.016183,
-              0.078891,
-              -0.001281,
-              0.996751
+              0.049667,
+              0.050405,
+              -0.00251,
+              0.99749
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1047,20 +1047,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -13.562011,
-              43.382878,
-              -66.0
+              11.929512,
+              36.482405,
+              51.0
             ],
             "rotation": [
-              0.033756,
-              0.034384,
-              -0.001162,
-              0.998838
+              0.080999,
+              0.072353,
+              -0.005896,
+              0.994067
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1112,20 +1112,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -13.916605,
-              44.569299,
-              -84.0
+              10.425004,
+              38.432803,
+              42.0
             ],
             "rotation": [
-              -0.027792,
-              0.015124,
-              -0.000421,
-              -0.999499
+              0.130624,
+              0.09133,
+              -0.012085,
+              0.987142
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1177,20 +1177,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -12.487001,
-              43.654201,
-              -102.0
+              8.583636,
+              40.974194,
+              33.0
             ],
             "rotation": [
-              0.070357,
-              0.062272,
-              0.004401,
-              -0.995567
+              0.142272,
+              0.107373,
+              -0.015527,
+              0.983864
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1242,20 +1242,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.456485,
-              40.09345,
-              -120.0
+              6.464908,
+              41.823122,
+              24.0
             ],
             "rotation": [
-              0.125009,
-              0.100037,
-              0.01267,
-              -0.987018
+              -0.05275,
+              0.121088,
+              0.006444,
+              0.991218
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1307,20 +1307,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -5.213587,
-              35.813094,
-              -138.0
+              4.137283,
+              41.72818,
+              15.0
             ],
             "rotation": [
-              0.119984,
-              0.124881,
-              0.015215,
-              -0.984773
+              0.042339,
+              0.13003,
+              -0.005558,
+              0.99059
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1372,20 +1372,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.302274,
-              32.103402,
-              -156.0
+              1.675971,
+              41.039061,
+              6.0
             ],
             "rotation": [
-              0.081203,
-              0.134561,
-              0.011065,
-              -0.987511
+              -0.115855,
+              0.134057,
+              0.015783,
+              0.984051
             ],
             "scale": [
               4.5,
               1.0,
-              11.0
+              4.5
             ]
           }
         },
@@ -1428,6 +1428,1241 @@
     },
     "24": {
       "id": 24,
+      "name": "River Segment 20",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.839496,
+              40.001113,
+              -3.0
+            ],
+            "rotation": [
+              0.004023,
+              0.135675,
+              -0.000551,
+              0.990745
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "25": {
+      "id": 25,
+      "name": "River Segment 21",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -3.327837,
+              40.754577,
+              -12.0
+            ],
+            "rotation": [
+              0.078219,
+              0.131804,
+              -0.010433,
+              0.98813
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "26": {
+      "id": 26,
+      "name": "River Segment 22",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -5.708646,
+              41.984939,
+              -21.0
+            ],
+            "rotation": [
+              0.05633,
+              0.124463,
+              -0.007078,
+              0.990599
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "27": {
+      "id": 27,
+      "name": "River Segment 23",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -7.904995,
+              42.501037,
+              -30.0
+            ],
+            "rotation": [
+              0.000293,
+              0.113163,
+              -3.3e-05,
+              0.993576
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "28": {
+      "id": 28,
+      "name": "River Segment 24",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -9.845912,
+              42.334335,
+              -39.0
+            ],
+            "rotation": [
+              -0.018717,
+              0.09794,
+              0.001842,
+              0.995015
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "29": {
+      "id": 29,
+      "name": "River Segment 25",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -11.468682,
+              42.247972,
+              -48.0
+            ],
+            "rotation": [
+              0.009191,
+              0.07942,
+              -0.000732,
+              0.996799
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "30": {
+      "id": 30,
+      "name": "River Segment 26",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -12.720869,
+              42.862898,
+              -57.0
+            ],
+            "rotation": [
+              0.058697,
+              0.057988,
+              -0.003415,
+              0.996584
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "31": {
+      "id": 31,
+      "name": "River Segment 27",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -13.562011,
+              43.647936,
+              -66.0
+            ],
+            "rotation": [
+              0.028073,
+              0.034622,
+              -0.000973,
+              0.999006
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "32": {
+      "id": 32,
+      "name": "River Segment 28",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -13.96493,
+              44.122405,
+              -75.0
+            ],
+            "rotation": [
+              0.024572,
+              0.009885,
+              -0.000243,
+              0.999649
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "33": {
+      "id": 33,
+      "name": "River Segment 29",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -13.916605,
+              44.729769,
+              -84.0
+            ],
+            "rotation": [
+              -0.042766,
+              0.015218,
+              -0.000652,
+              -0.998969
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "34": {
+      "id": 34,
+      "name": "River Segment 30",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -13.418598,
+              45.05595,
+              -93.0
+            ],
+            "rotation": [
+              0.006641,
+              0.039777,
+              0.000264,
+              -0.999186
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "35": {
+      "id": 35,
+      "name": "River Segment 31",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -12.487001,
+              44.23485,
+              -102.0
+            ],
+            "rotation": [
+              0.08353,
+              0.062624,
+              0.00526,
+              -0.994522
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "36": {
+      "id": 36,
+      "name": "River Segment 32",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -11.151917,
+              42.532888,
+              -111.0
+            ],
+            "rotation": [
+              0.102494,
+              0.08319,
+              0.008602,
+              -0.991212
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "37": {
+      "id": 37,
+      "name": "River Segment 33",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -9.456485,
+              40.464015,
+              -120.0
+            ],
+            "rotation": [
+              0.121882,
+              0.100731,
+              0.012435,
+              -0.987342
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "38": {
+      "id": 38,
+      "name": "River Segment 34",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -7.455489,
+              37.894222,
+              -129.0
+            ],
+            "rotation": [
+              0.153352,
+              0.114548,
+              0.0179,
+              -0.981347
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "39": {
+      "id": 39,
+      "name": "River Segment 35",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -5.213587,
+              35.422922,
+              -138.0
+            ],
+            "rotation": [
+              0.111334,
+              0.125814,
+              0.014211,
+              -0.985684
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "40": {
+      "id": 40,
+      "name": "River Segment 36",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -2.80322,
+              33.466843,
+              -147.0
+            ],
+            "rotation": [
+              0.100434,
+              0.132615,
+              0.013509,
+              -0.985973
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "41": {
+      "id": 41,
+      "name": "River Segment 37",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.302274,
+              31.648005,
+              -156.0
+            ],
+            "rotation": [
+              0.096829,
+              0.135227,
+              0.01328,
+              -0.985983
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "42": {
+      "id": 42,
+      "name": "River Segment 38",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.20844,
+              30.530656,
+              -165.0
+            ],
+            "rotation": [
+              0.024739,
+              0.134255,
+              0.003353,
+              -0.990632
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              4.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.06,
+              0.28,
+              0.3,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "43": {
+      "id": 43,
       "name": "Mesas",
       "parent": null,
       "visible": true,
@@ -1456,10 +2691,10 @@
         }
       }
     },
-    "25": {
-      "id": 25,
+    "44": {
+      "id": 44,
       "name": "Butte 1",
-      "parent": 24,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -1486,10 +2721,10 @@
         }
       }
     },
-    "26": {
-      "id": 26,
+    "45": {
+      "id": 45,
       "name": "Butte 1 Band 1",
-      "parent": 25,
+      "parent": 44,
       "visible": true,
       "locked": false,
       "components": {
@@ -1551,10 +2786,10 @@
         }
       }
     },
-    "27": {
-      "id": 27,
+    "46": {
+      "id": 46,
       "name": "Butte 1 Band 2",
-      "parent": 25,
+      "parent": 44,
       "visible": true,
       "locked": false,
       "components": {
@@ -1616,10 +2851,10 @@
         }
       }
     },
-    "28": {
-      "id": 28,
+    "47": {
+      "id": 47,
       "name": "Butte 1 Band 3",
-      "parent": 25,
+      "parent": 44,
       "visible": true,
       "locked": false,
       "components": {
@@ -1681,10 +2916,10 @@
         }
       }
     },
-    "29": {
-      "id": 29,
+    "48": {
+      "id": 48,
       "name": "Butte 1 Band 4",
-      "parent": 25,
+      "parent": 44,
       "visible": true,
       "locked": false,
       "components": {
@@ -1746,10 +2981,10 @@
         }
       }
     },
-    "30": {
-      "id": 30,
+    "49": {
+      "id": 49,
       "name": "Butte 1 Band 5",
-      "parent": 25,
+      "parent": 44,
       "visible": true,
       "locked": false,
       "components": {
@@ -1811,10 +3046,10 @@
         }
       }
     },
-    "31": {
-      "id": 31,
+    "50": {
+      "id": 50,
       "name": "Butte 2",
-      "parent": 24,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -1841,10 +3076,10 @@
         }
       }
     },
-    "32": {
-      "id": 32,
+    "51": {
+      "id": 51,
       "name": "Butte 2 Band 1",
-      "parent": 31,
+      "parent": 50,
       "visible": true,
       "locked": false,
       "components": {
@@ -1906,10 +3141,10 @@
         }
       }
     },
-    "33": {
-      "id": 33,
+    "52": {
+      "id": 52,
       "name": "Butte 2 Band 2",
-      "parent": 31,
+      "parent": 50,
       "visible": true,
       "locked": false,
       "components": {
@@ -1971,10 +3206,10 @@
         }
       }
     },
-    "34": {
-      "id": 34,
+    "53": {
+      "id": 53,
       "name": "Butte 2 Band 3",
-      "parent": 31,
+      "parent": 50,
       "visible": true,
       "locked": false,
       "components": {
@@ -2036,10 +3271,10 @@
         }
       }
     },
-    "35": {
-      "id": 35,
+    "54": {
+      "id": 54,
       "name": "Butte 2 Band 4",
-      "parent": 31,
+      "parent": 50,
       "visible": true,
       "locked": false,
       "components": {
@@ -2101,10 +3336,10 @@
         }
       }
     },
-    "36": {
-      "id": 36,
+    "55": {
+      "id": 55,
       "name": "Butte 2 Band 5",
-      "parent": 31,
+      "parent": 50,
       "visible": true,
       "locked": false,
       "components": {
@@ -2166,10 +3401,10 @@
         }
       }
     },
-    "37": {
-      "id": 37,
+    "56": {
+      "id": 56,
       "name": "Butte 3",
-      "parent": 24,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -2196,10 +3431,10 @@
         }
       }
     },
-    "38": {
-      "id": 38,
+    "57": {
+      "id": 57,
       "name": "Butte 3 Band 1",
-      "parent": 37,
+      "parent": 56,
       "visible": true,
       "locked": false,
       "components": {
@@ -2261,10 +3496,10 @@
         }
       }
     },
-    "39": {
-      "id": 39,
+    "58": {
+      "id": 58,
       "name": "Butte 3 Band 2",
-      "parent": 37,
+      "parent": 56,
       "visible": true,
       "locked": false,
       "components": {
@@ -2326,10 +3561,10 @@
         }
       }
     },
-    "40": {
-      "id": 40,
+    "59": {
+      "id": 59,
       "name": "Butte 3 Band 3",
-      "parent": 37,
+      "parent": 56,
       "visible": true,
       "locked": false,
       "components": {
@@ -2391,10 +3626,10 @@
         }
       }
     },
-    "41": {
-      "id": 41,
+    "60": {
+      "id": 60,
       "name": "Butte 3 Band 4",
-      "parent": 37,
+      "parent": 56,
       "visible": true,
       "locked": false,
       "components": {
@@ -2456,10 +3691,10 @@
         }
       }
     },
-    "42": {
-      "id": 42,
+    "61": {
+      "id": 61,
       "name": "Butte 3 Band 5",
-      "parent": 37,
+      "parent": 56,
       "visible": true,
       "locked": false,
       "components": {
@@ -2521,8 +3756,8 @@
         }
       }
     },
-    "43": {
-      "id": 43,
+    "62": {
+      "id": 62,
       "name": "Canyon Walls",
       "parent": null,
       "visible": true,
@@ -2551,10 +3786,10 @@
         }
       }
     },
-    "44": {
-      "id": 44,
+    "63": {
+      "id": 63,
       "name": "Canyon Wall West",
-      "parent": 43,
+      "parent": 62,
       "visible": true,
       "locked": false,
       "components": {
@@ -2581,10 +3816,10 @@
         }
       }
     },
-    "45": {
-      "id": 45,
+    "64": {
+      "id": 64,
       "name": "Canyon Wall West Band 1",
-      "parent": 44,
+      "parent": 63,
       "visible": true,
       "locked": false,
       "components": {
@@ -2646,10 +3881,10 @@
         }
       }
     },
-    "46": {
-      "id": 46,
+    "65": {
+      "id": 65,
       "name": "Canyon Wall West Band 2",
-      "parent": 44,
+      "parent": 63,
       "visible": true,
       "locked": false,
       "components": {
@@ -2711,10 +3946,10 @@
         }
       }
     },
-    "47": {
-      "id": 47,
+    "66": {
+      "id": 66,
       "name": "Canyon Wall West Band 3",
-      "parent": 44,
+      "parent": 63,
       "visible": true,
       "locked": false,
       "components": {
@@ -2776,10 +4011,10 @@
         }
       }
     },
-    "48": {
-      "id": 48,
+    "67": {
+      "id": 67,
       "name": "Canyon Wall West Band 4",
-      "parent": 44,
+      "parent": 63,
       "visible": true,
       "locked": false,
       "components": {
@@ -2841,10 +4076,10 @@
         }
       }
     },
-    "49": {
-      "id": 49,
+    "68": {
+      "id": 68,
       "name": "Canyon Wall East",
-      "parent": 43,
+      "parent": 62,
       "visible": true,
       "locked": false,
       "components": {
@@ -2871,10 +4106,10 @@
         }
       }
     },
-    "50": {
-      "id": 50,
+    "69": {
+      "id": 69,
       "name": "Canyon Wall East Band 1",
-      "parent": 49,
+      "parent": 68,
       "visible": true,
       "locked": false,
       "components": {
@@ -2936,10 +4171,10 @@
         }
       }
     },
-    "51": {
-      "id": 51,
+    "70": {
+      "id": 70,
       "name": "Canyon Wall East Band 2",
-      "parent": 49,
+      "parent": 68,
       "visible": true,
       "locked": false,
       "components": {
@@ -3001,10 +4236,10 @@
         }
       }
     },
-    "52": {
-      "id": 52,
+    "71": {
+      "id": 71,
       "name": "Canyon Wall East Band 3",
-      "parent": 49,
+      "parent": 68,
       "visible": true,
       "locked": false,
       "components": {
@@ -3066,10 +4301,10 @@
         }
       }
     },
-    "53": {
-      "id": 53,
+    "72": {
+      "id": 72,
       "name": "Canyon Wall East Band 4",
-      "parent": 49,
+      "parent": 68,
       "visible": true,
       "locked": false,
       "components": {
@@ -3131,8 +4366,8 @@
         }
       }
     },
-    "54": {
-      "id": 54,
+    "73": {
+      "id": 73,
       "name": "Strata Terraces",
       "parent": null,
       "visible": true,
@@ -3161,10 +4396,10 @@
         }
       }
     },
-    "55": {
-      "id": 55,
+    "74": {
+      "id": 74,
       "name": "Terrace 01",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3226,10 +4461,10 @@
         }
       }
     },
-    "56": {
-      "id": 56,
+    "75": {
+      "id": 75,
       "name": "Terrace 02",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3291,10 +4526,10 @@
         }
       }
     },
-    "57": {
-      "id": 57,
+    "76": {
+      "id": 76,
       "name": "Terrace 03",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3356,10 +4591,10 @@
         }
       }
     },
-    "58": {
-      "id": 58,
+    "77": {
+      "id": 77,
       "name": "Terrace 04",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3421,10 +4656,10 @@
         }
       }
     },
-    "59": {
-      "id": 59,
+    "78": {
+      "id": 78,
       "name": "Terrace 05",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3486,10 +4721,10 @@
         }
       }
     },
-    "60": {
-      "id": 60,
+    "79": {
+      "id": 79,
       "name": "Terrace 06",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3551,10 +4786,10 @@
         }
       }
     },
-    "61": {
-      "id": 61,
+    "80": {
+      "id": 80,
       "name": "Terrace 07",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3616,10 +4851,10 @@
         }
       }
     },
-    "62": {
-      "id": 62,
+    "81": {
+      "id": 81,
       "name": "Terrace 08",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3681,10 +4916,10 @@
         }
       }
     },
-    "63": {
-      "id": 63,
+    "82": {
+      "id": 82,
       "name": "Terrace 09",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3746,10 +4981,10 @@
         }
       }
     },
-    "64": {
-      "id": 64,
+    "83": {
+      "id": 83,
       "name": "Terrace 10",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3811,10 +5046,10 @@
         }
       }
     },
-    "65": {
-      "id": 65,
+    "84": {
+      "id": 84,
       "name": "Terrace 11",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3876,10 +5111,10 @@
         }
       }
     },
-    "66": {
-      "id": 66,
+    "85": {
+      "id": 85,
       "name": "Terrace 12",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -3941,10 +5176,10 @@
         }
       }
     },
-    "67": {
-      "id": 67,
+    "86": {
+      "id": 86,
       "name": "Terrace 13",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -4006,10 +5241,10 @@
         }
       }
     },
-    "68": {
-      "id": 68,
+    "87": {
+      "id": 87,
       "name": "Terrace 14",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -4071,10 +5306,10 @@
         }
       }
     },
-    "69": {
-      "id": 69,
+    "88": {
+      "id": 88,
       "name": "Terrace 15",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -4136,10 +5371,10 @@
         }
       }
     },
-    "70": {
-      "id": 70,
+    "89": {
+      "id": 89,
       "name": "Terrace 16",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -4201,10 +5436,10 @@
         }
       }
     },
-    "71": {
-      "id": 71,
+    "90": {
+      "id": 90,
       "name": "Terrace 17",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -4266,10 +5501,10 @@
         }
       }
     },
-    "72": {
-      "id": 72,
+    "91": {
+      "id": 91,
       "name": "Terrace 18",
-      "parent": 54,
+      "parent": 73,
       "visible": true,
       "locked": false,
       "components": {
@@ -4331,8 +5566,8 @@
         }
       }
     },
-    "73": {
-      "id": 73,
+    "92": {
+      "id": 92,
       "name": "Dead Trees",
       "parent": null,
       "visible": true,
@@ -4361,10 +5596,10 @@
         }
       }
     },
-    "74": {
-      "id": 74,
+    "93": {
+      "id": 93,
       "name": "Dead Tree 1",
-      "parent": 73,
+      "parent": 92,
       "visible": true,
       "locked": false,
       "components": {
@@ -4391,10 +5626,10 @@
         }
       }
     },
-    "75": {
-      "id": 75,
+    "94": {
+      "id": 94,
       "name": "Dead Tree 1 Trunk",
-      "parent": 74,
+      "parent": 93,
       "visible": true,
       "locked": false,
       "components": {
@@ -4456,10 +5691,10 @@
         }
       }
     },
-    "76": {
-      "id": 76,
+    "95": {
+      "id": 95,
       "name": "Dead Tree 1 Branch 1",
-      "parent": 74,
+      "parent": 93,
       "visible": true,
       "locked": false,
       "components": {
@@ -4521,10 +5756,10 @@
         }
       }
     },
-    "77": {
-      "id": 77,
+    "96": {
+      "id": 96,
       "name": "Dead Tree 1 Branch 2",
-      "parent": 74,
+      "parent": 93,
       "visible": true,
       "locked": false,
       "components": {
@@ -4586,10 +5821,10 @@
         }
       }
     },
-    "78": {
-      "id": 78,
+    "97": {
+      "id": 97,
       "name": "Dead Tree 2",
-      "parent": 73,
+      "parent": 92,
       "visible": true,
       "locked": false,
       "components": {
@@ -4616,10 +5851,10 @@
         }
       }
     },
-    "79": {
-      "id": 79,
+    "98": {
+      "id": 98,
       "name": "Dead Tree 2 Trunk",
-      "parent": 78,
+      "parent": 97,
       "visible": true,
       "locked": false,
       "components": {
@@ -4681,10 +5916,10 @@
         }
       }
     },
-    "80": {
-      "id": 80,
+    "99": {
+      "id": 99,
       "name": "Dead Tree 2 Branch 1",
-      "parent": 78,
+      "parent": 97,
       "visible": true,
       "locked": false,
       "components": {
@@ -4746,10 +5981,10 @@
         }
       }
     },
-    "81": {
-      "id": 81,
+    "100": {
+      "id": 100,
       "name": "Dead Tree 2 Branch 2",
-      "parent": 78,
+      "parent": 97,
       "visible": true,
       "locked": false,
       "components": {
@@ -4811,10 +6046,10 @@
         }
       }
     },
-    "82": {
-      "id": 82,
+    "101": {
+      "id": 101,
       "name": "Dead Tree 3",
-      "parent": 73,
+      "parent": 92,
       "visible": true,
       "locked": false,
       "components": {
@@ -4841,10 +6076,10 @@
         }
       }
     },
-    "83": {
-      "id": 83,
+    "102": {
+      "id": 102,
       "name": "Dead Tree 3 Trunk",
-      "parent": 82,
+      "parent": 101,
       "visible": true,
       "locked": false,
       "components": {
@@ -4906,10 +6141,10 @@
         }
       }
     },
-    "84": {
-      "id": 84,
+    "103": {
+      "id": 103,
       "name": "Dead Tree 3 Branch 1",
-      "parent": 82,
+      "parent": 101,
       "visible": true,
       "locked": false,
       "components": {
@@ -4971,10 +6206,10 @@
         }
       }
     },
-    "85": {
-      "id": 85,
+    "104": {
+      "id": 104,
       "name": "Dead Tree 3 Branch 2",
-      "parent": 82,
+      "parent": 101,
       "visible": true,
       "locked": false,
       "components": {
@@ -5036,10 +6271,10 @@
         }
       }
     },
-    "86": {
-      "id": 86,
+    "105": {
+      "id": 105,
       "name": "Dead Tree 4",
-      "parent": 73,
+      "parent": 92,
       "visible": true,
       "locked": false,
       "components": {
@@ -5066,10 +6301,10 @@
         }
       }
     },
-    "87": {
-      "id": 87,
+    "106": {
+      "id": 106,
       "name": "Dead Tree 4 Trunk",
-      "parent": 86,
+      "parent": 105,
       "visible": true,
       "locked": false,
       "components": {
@@ -5131,10 +6366,10 @@
         }
       }
     },
-    "88": {
-      "id": 88,
+    "107": {
+      "id": 107,
       "name": "Dead Tree 4 Branch 1",
-      "parent": 86,
+      "parent": 105,
       "visible": true,
       "locked": false,
       "components": {
@@ -5196,10 +6431,10 @@
         }
       }
     },
-    "89": {
-      "id": 89,
+    "108": {
+      "id": 108,
       "name": "Dead Tree 4 Branch 2",
-      "parent": 86,
+      "parent": 105,
       "visible": true,
       "locked": false,
       "components": {
@@ -5261,10 +6496,10 @@
         }
       }
     },
-    "90": {
-      "id": 90,
+    "109": {
+      "id": 109,
       "name": "Dead Tree 5",
-      "parent": 73,
+      "parent": 92,
       "visible": true,
       "locked": false,
       "components": {
@@ -5291,10 +6526,10 @@
         }
       }
     },
-    "91": {
-      "id": 91,
+    "110": {
+      "id": 110,
       "name": "Dead Tree 5 Trunk",
-      "parent": 90,
+      "parent": 109,
       "visible": true,
       "locked": false,
       "components": {
@@ -5356,10 +6591,10 @@
         }
       }
     },
-    "92": {
-      "id": 92,
+    "111": {
+      "id": 111,
       "name": "Dead Tree 5 Branch 1",
-      "parent": 90,
+      "parent": 109,
       "visible": true,
       "locked": false,
       "components": {
@@ -5421,10 +6656,10 @@
         }
       }
     },
-    "93": {
-      "id": 93,
+    "112": {
+      "id": 112,
       "name": "Dead Tree 5 Branch 2",
-      "parent": 90,
+      "parent": 109,
       "visible": true,
       "locked": false,
       "components": {
@@ -5486,8 +6721,8 @@
         }
       }
     },
-    "94": {
-      "id": 94,
+    "113": {
+      "id": 113,
       "name": "Rocks",
       "parent": null,
       "visible": true,
@@ -5516,10 +6751,10 @@
         }
       }
     },
-    "95": {
-      "id": 95,
+    "114": {
+      "id": 114,
       "name": "Rock 01",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5581,10 +6816,10 @@
         }
       }
     },
-    "96": {
-      "id": 96,
+    "115": {
+      "id": 115,
       "name": "Rock 02",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5646,10 +6881,10 @@
         }
       }
     },
-    "97": {
-      "id": 97,
+    "116": {
+      "id": 116,
       "name": "Rock 03",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5711,10 +6946,10 @@
         }
       }
     },
-    "98": {
-      "id": 98,
+    "117": {
+      "id": 117,
       "name": "Rock 04",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5776,10 +7011,10 @@
         }
       }
     },
-    "99": {
-      "id": 99,
+    "118": {
+      "id": 118,
       "name": "Rock 05",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5841,10 +7076,10 @@
         }
       }
     },
-    "100": {
-      "id": 100,
+    "119": {
+      "id": 119,
       "name": "Rock 06",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5906,10 +7141,10 @@
         }
       }
     },
-    "101": {
-      "id": 101,
+    "120": {
+      "id": 120,
       "name": "Rock 07",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -5971,10 +7206,10 @@
         }
       }
     },
-    "102": {
-      "id": 102,
+    "121": {
+      "id": 121,
       "name": "Rock 08",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6036,10 +7271,10 @@
         }
       }
     },
-    "103": {
-      "id": 103,
+    "122": {
+      "id": 122,
       "name": "Rock 09",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6101,10 +7336,10 @@
         }
       }
     },
-    "104": {
-      "id": 104,
+    "123": {
+      "id": 123,
       "name": "Rock 10",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6166,10 +7401,10 @@
         }
       }
     },
-    "105": {
-      "id": 105,
+    "124": {
+      "id": 124,
       "name": "Rock 11",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6231,10 +7466,10 @@
         }
       }
     },
-    "106": {
-      "id": 106,
+    "125": {
+      "id": 125,
       "name": "Rock 12",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6296,10 +7531,10 @@
         }
       }
     },
-    "107": {
-      "id": 107,
+    "126": {
+      "id": 126,
       "name": "Rock 13",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6361,10 +7596,10 @@
         }
       }
     },
-    "108": {
-      "id": 108,
+    "127": {
+      "id": 127,
       "name": "Rock 14",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6426,10 +7661,10 @@
         }
       }
     },
-    "109": {
-      "id": 109,
+    "128": {
+      "id": 128,
       "name": "Rock 15",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6491,10 +7726,10 @@
         }
       }
     },
-    "110": {
-      "id": 110,
+    "129": {
+      "id": 129,
       "name": "Rock 16",
-      "parent": 94,
+      "parent": 113,
       "visible": true,
       "locked": false,
       "components": {
@@ -6557,7 +7792,7 @@
       }
     }
   },
-  "nextEntityId": 111,
+  "nextEntityId": 130,
   "environment": {
     "sky": {
       "mode": "gradient",

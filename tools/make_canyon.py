@@ -28,21 +28,27 @@ Layout (camera looks north, toward -Z, up the river)
   ``terrainPaint`` (Emerald convention: rock tint on the steeps).
 * River: Emerald-style water encoding -- a flattened ``plane`` primitive
   (the horizontal primitive, mesh.rs ``plane()``) per segment with a
-  ``water: true`` material.  19 segments follow a gentle analytic bend
-  x(z) = 14*sin(z*0.02) from z=168 to z=-156; each segment's centre sits
-  on the chord between its two sampled bank heights and it is pitched
-  from those heights (rotation about the local X axis after yaw), so the
-  strip hugs the sampled terrain instead of spearing through it.  Each
+  ``water: true`` material.  38 segments follow a gentle analytic bend
+  x(z) = 14*sin(z*0.02) from z=168 to z=-165 at a 9 m step; each segment
+  is pitched from its OWN two end bank samples (the chord between the
+  sampled ground heights at zc +/- 4.5 m, rotation about the local X
+  axis after yaw), so the strip hugs the sampled terrain instead of
+  spearing through it.  Iteration 4 halved the span again (was 19
+  segments of 22 m at an 18 m step): a 9 m segment length equal to the
+  step, so neighbouring segments abut at a shared, anchored joint bank
+  sample instead of overlapping.  (An 11.5 m span at the same step was
+  audited first and rejected: signed deviations +0.35 / -0.81 m.)  Each
   segment is sunk a further RIVER_SINK_M (iteration 3) below the
   chord+lift line so pitched edges tuck into the banks instead of
   spearing over dips as visible ribbon spots; the ends still land
   RIVER_LIFT_M - RIVER_SINK_M (0.20 m) above their bank samples, so they
   stay anchored-looking with no hover gap.  The generator asserts the
-  plane stays within 2 m of the sampled ground (plus its nominal lift)
-  at quarter points along every segment, with the measured iteration-3
-  budget 1.41 m (iteration-2 max) + 0.15 m sink = 1.56 m -- the residual
-  is real terrain curvature over 22 m of fractal sheet, and a bump that
-  pokes through reads as a rapid, not a glitch.
+  signed deviation from sampled ground + nominal lift at quarter
+  points along every segment (the existing audit loop, signed):
+  iteration-4 measured above-ground max +0.13 m (< 0.15 m target) and
+  below-ground (poke-through) min -0.43 m, vs iteration-3 post-sink
+  +0.44 / -1.56 m (nominal-reference below-ground -1.41 m at the worst
+  segment, now -0.28 m).
 * Stratified rock, three ways, all flat boxes in canyon hues:
   3 buttes (stacks of 5 shrinking slabs, ~26 m tall, sunk 8 m into the
   sampled ground at their centres), 2 long canyon walls flanking the
@@ -55,11 +61,11 @@ Layout (camera looks north, toward -Z, up the river)
   banks.
 
 Counts (asserted; planned = actual by construction):
-110 entities = camera 1 + directional light 1 + terrain 1 + river 20
-(root + 19 segments) + mesas 19 (root + 3 x (root + 5 slabs)) + canyon
+129 entities = camera 1 + directional light 1 + terrain 1 + river 39
+(root + 38 segments) + mesas 19 (root + 3 x (root + 5 slabs)) + canyon
 walls 11 (root + 2 x (root + 4 bands)) + terraces 19 (root + 18) +
 dead trees 21 (root + 5 x (root + trunk + 2 branches)) + rocks 17
-(root + 16).  Water materials: 19 (river segments).  Sway: none (dead
+(root + 16).  Water materials: 38 (river segments).  Sway: none (dead
 trees carry no canopy).
 """
 
@@ -84,10 +90,10 @@ TERRAIN_Y_SCALE = 150.0
 TERRAIN_Y = -6.0
 RNG_SEED = 20770118
 
-RIVER_SEGMENTS = 19
+RIVER_SEGMENTS = 38
 RIVER_HALF_WIDTH_M = 4.5
-RIVER_STEP_M = 18.0
-RIVER_SEG_LEN_M = 22.0
+RIVER_STEP_M = 9.0
+RIVER_SEG_LEN_M = 9.0  # iteration 4: == step, segments abut at shared joint bank anchors (11.5 m span audited +0.35/-0.81 m, fails targets)
 RIVER_LIFT_M = 0.35        # nominal bank lift above sampled ground
 RIVER_SINK_M = 0.15        # iteration 3: extra sink below chord+lift (ends +0.20 m)
 BUTTE_COUNT = 3
@@ -197,6 +203,7 @@ def build_world():
     river_mat = wt.material_comp([0.06, 0.28, 0.30, 1.0], roughness=0.08, water=True)
     z_start = 168.0
     bank_checks = []
+    signed_checks = []
     for i in range(RIVER_SEGMENTS):
         zc = z_start - i * RIVER_STEP_M
         # Segment ends (south end at larger z): sample bank heights there.
@@ -230,12 +237,14 @@ def build_world():
         props = b.entities[str(seg)]["components"]["transform"]["properties"]
         props["scale"] = wt.r6((RIVER_HALF_WIDTH_M, 1.0, RIVER_SEG_LEN_M / 2.0))
         # Numeric check: pitched ends land on their sampled banks (xz), and
-        # quarter points stay within 2 m of the sampled ground + nominal
-        # lift (the residual is terrain curvature; ends are chord-anchored).
-        # Iteration-3 budget: iteration-2 max deviation was 1.41 m against
-        # ground+lift; the 0.15 m sink moves every sample 0.15 m further
-        # from that same reference on the below side, so the budget is
-        # 1.41 + 0.15 = 1.56 m (asserted with rounding headroom below).
+        # quarter points stay close to the sampled ground + nominal lift
+        # (the residual is terrain curvature; ends are chord-anchored).
+        # Iteration 4: the same audit loop, signed.  Iteration-3 (19 x
+        # 22 m) post-sink signed range was +0.44 / -1.56 m against
+        # ground+lift; a 38 x 11.5 m span still gave +0.35 / -0.81 m, so
+        # the span is 9 m (= step): measured +0.128 / -0.431 m.  Asserts
+        # after the loop use the iteration-4 targets (above < 0.15 m,
+        # poke-through <= 0.7 m) with the measured 0.43 m as budget.
         for local_z, (wx, wz) in ((RIVER_SEG_LEN_M / 2.0, (x_south, z_south)),
                                   (-RIVER_SEG_LEN_M / 2.0, (x_north, z_north))):
             end = wt.q_rotate(q, (0.0, 0.0, local_z))
@@ -246,11 +255,14 @@ def build_world():
             off = wt.q_rotate(q, (0.0, 0.0, t * RIVER_SEG_LEN_M))
             px, pz = centre[0] + off[0], centre[2] + off[2]
             py = centre[1] + off[1]
-            bank_checks.append(abs(py - (spec.world_height_at(px, pz) + RIVER_LIFT_M)))
+            signed = py - (spec.world_height_at(px, pz) + RIVER_LIFT_M)
+            bank_checks.append(abs(signed))
+            signed_checks.append(signed)
         stats["river_segments"] += 1
         stats["water"] += 1
-    assert max(bank_checks) < 2.0, max(bank_checks)
-    assert max(bank_checks) <= 1.41 + RIVER_SINK_M + 0.05, max(bank_checks)
+    assert max(signed_checks) < 0.15, max(signed_checks)       # above-ground spear
+    assert min(signed_checks) >= -0.7, min(signed_checks)      # below-ground poke-through
+    assert max(bank_checks) <= 0.45, max(bank_checks)
 
     # -- Buttes: shrunk stacks on the sampled ground. -------------------------
     mesas_root = b.add_group("Mesas", translation=(0.0, 0.0, 0.0))
@@ -377,7 +389,7 @@ def build_world():
     assert counts["sway_material"] == 0
     assert stats["buttes"] == BUTTE_COUNT and stats["walls"] == WALL_COUNT
     assert stats["dead_trees"] == DEAD_TREE_COUNT and stats["rocks"] == ROCK_COUNT
-    expected = 3 + 20 + 19 + 11 + 19 + 21 + 17
+    expected = 3 + 39 + 19 + 11 + 19 + 21 + 17
     assert len(scene["entities"]) == expected, (len(scene["entities"]), expected)
     forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
     wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
@@ -390,8 +402,9 @@ def build_world():
         f"{TERRAIN_WIDTH_M:.0f} m non-island, Y-scale {TERRAIN_Y_SCALE}, "
         f"peak {spec.peak_world_y:.2f} m, translation y {TERRAIN_Y}",
         f"river: {stats['river_segments']} pitched plane segments "
-        f"({RIVER_SEG_LEN_M:.0f} m each, step {RIVER_STEP_M:.0f} m), max deviation "
-        f"{max(bank_checks):.2f} m from sampled ground at quarter points",
+        f"({RIVER_SEG_LEN_M:.0f} m each, step {RIVER_STEP_M:.0f} m), signed deviation "
+        f"{min(signed_checks):.2f}..{max(signed_checks):.2f} m vs sampled ground+lift "
+        f"at quarter points (max abs {max(bank_checks):.2f} m)",
         f"content: buttes {stats['buttes']} x {BUTTE_SLABS} slabs, walls "
         f"{stats['walls']} x {WALL_BANDS} bands, terraces {stats['terraces']}, "
         f"dead trees {stats['dead_trees']}, rocks {stats['rocks']}",

@@ -826,3 +826,13 @@ docs/reports/. Levels: see EVIDENCE.md.
   while clamped, restored on widen). 203 editor tests + clippy clean.
 - Lead-verified at 1100×650 (editor-small-fixed.png): collapsed
   Workspace pill, no overlaps, all panels reachable.
+
+## 2026-12-16 — canyon river density (iteration 4)
+
+- 19→38 segments (9m step/length, abutting joints): signed audit
+  poke-through −1.56→−0.43m, spear +0.44→+0.13m (11.5m candidate
+  audited+rejected at +0.35/−0.81). 110→129 entities, deterministic,
+  non-river entities byte-identical, checker PASS.
+- Lead recapture: river foreground still shows dappled spots
+  (now likely water sparkle/segment seams, not poke-through) —
+  accepted as documented template limit; village remains hero.
