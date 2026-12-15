@@ -336,3 +336,20 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Suites: renderer 96 (incl. naga validation), editor 165, runtime
   18; clippy clean. Lead spot-ran SSR tests (3) green. Visual check
   owed: Emerald Horizons water with AO off (runtime + editor).
+
+## 2026-12-15 (late) — vegetation wind by material flag (2.5)
+
+- Additive `MaterialComponent.sway` (serde default false; legacy
+  scenes unchanged). `vegetation_wind_for(sway, asset)` truth table:
+  flagged ⇒ full tree wind (0.35) for any mesh incl. primitives;
+  unflagged ⇒ today's filename heuristic verbatim (no GLB regression).
+  Threaded through both hosts via `wind_from_material`; zero shader
+  changes (translucency gate follows instance wind, shadows share it).
+- Necessary companion fix: primitives had wind_height 0 (no bend);
+  `wind_height_for` falls back to unit-shape heights × Y scale for
+  asset-less meshes. Scatter canopies flagged `sway:true` in editor
+  and MCP (trunks still); showcase generators checked, untouched.
+- Suites: 390 tests across renderer/scene/editor/runtime/mcp,
+  clippy clean. Lead spot-ran wind tests (8) green. Visual check
+  owed: canopy bend anchor (sphere centre) + translucency on solid
+  spheres in motion. Inspector toggle for the flag is a later slice.

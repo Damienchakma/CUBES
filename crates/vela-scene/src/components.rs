@@ -229,6 +229,19 @@ pub struct MaterialComponent {
     /// Alpha discard threshold used when `alpha_cutout` is enabled.
     #[serde(default = "default_alpha_threshold")]
     pub alpha_threshold: f32,
+    /// Sway in the wind with full vegetation strength, regardless of the
+    /// mesh asset (or lack of one — primitive scatter canopies included).
+    /// A swaying surface is also what the scene shader treats as a leaf, so
+    /// sunlight passes through it (leaf translucency is gated on the wind
+    /// reaching the shader). `false` (the default, and every legacy scene
+    /// saved before this field existed) keeps the asset-filename heuristic
+    /// for imported vegetation and no wind at all for primitives.
+    ///
+    /// Named `sway` rather than `wind_sway` to sit with the other one-word
+    /// mode flags on this component (`water` above, `alpha_cutout`); the
+    /// amount in metres still lives on the render instance, not here.
+    #[serde(default)]
+    pub sway: bool,
     /// Terrain splatmap: R=layer1, G=layer2, B=layer3, implicit layer0 = 1 - sum.
     #[serde(default)]
     pub splat_texture: Option<String>,
@@ -256,6 +269,7 @@ impl Default for MaterialComponent {
             water: false,
             alpha_cutout: false,
             alpha_threshold: default_alpha_threshold(),
+            sway: false,
             splat_texture: None,
             layer1_texture: None,
             layer2_texture: None,
@@ -573,6 +587,29 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("castShadow");
         let restored: LightComponent = serde_json::from_value(legacy).unwrap();
         assert!(restored.cast_shadow);
+    }
+
+    #[test]
+    fn legacy_materials_without_sway_default_to_still() {
+        // A scene saved before `sway` existed carries no such key; it must
+        // load still (the filename heuristic then decides, as it always
+        // did), not suddenly sway.
+        let mut value = serde_json::to_value(MaterialComponent::default()).unwrap();
+        value.as_object_mut().unwrap().remove("sway");
+        let material: MaterialComponent = serde_json::from_value(value).unwrap();
+        assert!(!material.sway);
+    }
+
+    #[test]
+    fn sway_round_trips_through_serde() {
+        let material = MaterialComponent {
+            sway: true,
+            ..MaterialComponent::default()
+        };
+        let value = serde_json::to_value(material).unwrap();
+        assert_eq!(value["sway"], serde_json::Value::Bool(true));
+        let restored: MaterialComponent = serde_json::from_value(value).unwrap();
+        assert!(restored.sway);
     }
 
     #[test]

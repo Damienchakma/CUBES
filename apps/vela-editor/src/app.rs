@@ -1452,18 +1452,22 @@ impl EditorApp {
             .as_ref()
             .map(|project| project.manifest().render.effective_values().wind_strength)
             .unwrap_or(1.0);
-        let wind = mesh
-            .asset
-            .as_deref()
-            .map(vela_renderer::vegetation_wind)
-            .unwrap_or_default()
-            * wind_strength;
-        let wind_height = mesh
-            .asset
-            .as_deref()
-            .and_then(|asset| self.scene_renderer.mesh_local_height(asset))
-            .map(|height| height * model.y_axis.length())
-            .unwrap_or_default();
+        // The material's sway flag decides first (full wind on flagged
+        // primitive canopies too); unflagged materials keep the
+        // asset-filename heuristic. The sway reaching the shader is also
+        // the mark of a leaf for translucency. Primitives have no uploaded
+        // height to normalise the bend by, so `wind_height_for` falls back
+        // to the primitive shape's own height (asset meshes keep theirs).
+        let wind =
+            vela_renderer::wind_from_material(&material, mesh.asset.as_deref()) * wind_strength;
+        let wind_height = vela_renderer::wind_height_for(
+            mesh.asset.as_deref(),
+            mesh.asset
+                .as_deref()
+                .and_then(|asset| self.scene_renderer.mesh_local_height(asset)),
+            mesh.primitive,
+            model.y_axis.length(),
+        );
         Some(RenderInstance {
             primitive: mesh.primitive,
             terrain: (mesh.primitive == vela_scene::PrimitiveKind::Terrain)

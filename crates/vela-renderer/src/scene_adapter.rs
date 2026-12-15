@@ -2,7 +2,8 @@ use crate::camera::{Camera, CameraProjection};
 use glam::Vec3;
 use vela_core::EntityId;
 use vela_scene::{
-    CameraControllerMode, Component, ComponentKind, LightType, Projection, Scene, WorldEnvironment,
+    CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent, Projection,
+    Scene, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -258,6 +259,17 @@ pub fn point_light_from_entity(scene: &Scene, id: EntityId) -> Option<PointLight
         range: light.range,
         cast_shadow: light.cast_shadow,
     })
+}
+
+/// The wind sway, in world metres, of one mesh instance: its material's
+/// `sway` flag first (full strength on any mesh, primitive canopies
+/// included), then the legacy asset-filename heuristic for unflagged
+/// imported vegetation. Both hosts build their render instances through
+/// this so the editor viewport and the runtime sway the same surfaces —
+/// the sway reaching the shader is also the mark of a leaf for leaf
+/// translucency (`scene.wgsl`).
+pub fn wind_from_material(material: &MaterialComponent, asset: Option<&str>) -> f32 {
+    crate::wind::vegetation_wind_for(material.sway, asset)
 }
 
 #[cfg(test)]
@@ -607,6 +619,40 @@ mod tests {
         assert_eq!(point_light_attenuation(f32::NAN, 12.0), 0.0);
         assert_eq!(point_light_attenuation(1.0, f32::INFINITY), 0.0);
         assert_eq!(point_light_attenuation(-1.0, 12.0), 0.0);
+    }
+
+    #[test]
+    fn a_flagged_material_swings_any_mesh_with_full_wind() {
+        // The primitive scatter canopy: no asset, flagged material.
+        let flagged = MaterialComponent {
+            sway: true,
+            ..MaterialComponent::default()
+        };
+        assert_eq!(wind_from_material(&flagged, None), 0.35);
+        // The flag wins over a non-vegetation filename too.
+        assert_eq!(
+            wind_from_material(&flagged, Some("assets/models/rock1.glb")),
+            0.35
+        );
+    }
+
+    #[test]
+    fn an_unflagged_material_keeps_the_filename_heuristic() {
+        let plain = MaterialComponent::default();
+        assert!(!plain.sway);
+        assert_eq!(wind_from_material(&plain, None), 0.0);
+        assert_eq!(
+            wind_from_material(&plain, Some("assets/models/tree_tall_4.glb")),
+            0.35
+        );
+        assert_eq!(
+            wind_from_material(&plain, Some("assets/models/grass.glb")),
+            0.09
+        );
+        assert_eq!(
+            wind_from_material(&plain, Some("assets/models/rock1.glb")),
+            0.0
+        );
     }
 
     #[test]

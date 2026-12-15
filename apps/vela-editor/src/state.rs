@@ -2905,6 +2905,11 @@ impl EditorState {
                 Component::Material(MaterialComponent {
                     base_color: [shade * 0.55, shade * 1.15, shade * 0.5, 1.0],
                     roughness: 1.0,
+                    // The canopy is foliage: it sways in the wind and lets
+                    // sunlight through (leaf translucency keys off the
+                    // sway reaching the shader). The trunk above stays
+                    // still — its material keeps the default `sway: false`.
+                    sway: true,
                     ..MaterialComponent::default()
                 }),
             );
@@ -6903,6 +6908,24 @@ mod tests {
             )
             .collect();
         assert_eq!(canopies.len(), 6);
+        // Canopies are flagged foliage (sway drives the wind bend and the
+        // leaf translucency in the shader); trunks keep the default still.
+        let mut canopy_sway = 0;
+        let mut trunk_still = 0;
+        for entity in state.scene.entities.values() {
+            let Some(Component::Material(material)) =
+                entity.components.get(&ComponentKind::Material)
+            else {
+                continue;
+            };
+            match entity.name.as_str() {
+                "Tree Canopy" if material.sway => canopy_sway += 1,
+                "Tree Trunk" if !material.sway => trunk_still += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(canopy_sway, 6, "every canopy material sways");
+        assert_eq!(trunk_still, 6, "every trunk material stays still");
         for canopy in &canopies {
             assert!(
                 trunks.iter().any(|trunk| {

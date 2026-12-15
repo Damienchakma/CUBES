@@ -45,11 +45,11 @@ pub use renderer::{
 pub use scene_adapter::{
     DirectionalLight, MAX_POINT_LIGHTS, PointLight, SceneRenderContext, camera_from_entity,
     directional_light_from_entity, point_light_attenuation, point_light_from_entity, scene_camera,
-    scene_directional_light, scene_point_lights, select_point_lights,
+    scene_directional_light, scene_point_lights, select_point_lights, wind_from_material,
 };
 pub use shadow::{
     CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
     frustum_corners,
 };
 pub use timestamps::{GpuTimestamps, TIMESTAMP_COUNT, TimestampQueries};
-pub use wind::vegetation_wind;
+pub use wind::{vegetation_wind, vegetation_wind_for, wind_height_for};

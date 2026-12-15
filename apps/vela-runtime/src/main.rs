@@ -17,7 +17,7 @@ use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
     PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
     camera_from_entity, directional_light_from_entity, load_gltf_primitive,
-    point_light_from_entity, split_asset_key, vegetation_wind, write_rgba_png,
+    point_light_from_entity, split_asset_key, wind_from_material, wind_height_for, write_rgba_png,
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
@@ -1860,18 +1860,26 @@ impl RuntimeSession {
                         local_radius * world.x_axis.length(),
                     )
                 });
-            // The vegetation moves with the wind. The sway of the top of the mesh is a
-            // world distance, so it is not changed by the scale of the instance.
-            let wind = asset_key
-                .as_deref()
-                .map(vegetation_wind)
-                .unwrap_or_default()
-                * self.render.wind_strength;
-            let wind_height = asset_key
-                .as_deref()
-                .and_then(|asset| self.renderer.mesh_local_height(asset))
-                .map(|height| height * world.y_axis.length())
-                .unwrap_or_default();
+            // The vegetation moves with the wind. The material's sway flag
+            // decides first (full wind on flagged primitive canopies too);
+            // unflagged materials keep the asset-filename heuristic. The
+            // sway of the top of the mesh is a world distance, so it is not
+            // changed by the scale of the instance, and the sway reaching
+            // the shader is also the mark of a leaf for translucency.
+            // Primitives have no uploaded height to normalise the bend by,
+            // so `wind_height_for` falls back to the primitive shape's own
+            // height (asset meshes keep theirs, once uploaded — the cache
+            // is rebuilt after the meshes load).
+            let wind =
+                wind_from_material(&material, asset_key.as_deref()) * self.render.wind_strength;
+            let wind_height = wind_height_for(
+                asset_key.as_deref(),
+                asset_key
+                    .as_deref()
+                    .and_then(|asset| self.renderer.mesh_local_height(asset)),
+                mesh.primitive,
+                world.y_axis.length(),
+            );
             let slot = entity.id.raw() as usize;
             if slot >= self.instance_cache.len() {
                 self.instance_cache.resize(slot + 1, None);
