@@ -23,12 +23,12 @@ entry. (Owner: Lead. Updated whenever a dependency or asset is added.)
 - The user-supplied dark-fantasy reference image: mood study only, never
   committed, copied, or traced into assets.
 
-## Fonts (planned, Gate 1 — task 1.6)
+## Fonts (Gate 1 — task 1.6)
 
 | Font | Licence | Source | Status |
 |---|---|---|---|
-| Fira Sans (static TTFs) | SIL OFL 1.1 | google/fonts (verified 2026-12-15) | Add OFL.txt + TTFs when embedding |
-| Fira Mono (static TTFs) | SIL OFL 1.1 | google/fonts (verified 2026-12-15) | Add OFL.txt + TTFs when embedding |
+| Fira Sans (static TTFs) | SIL OFL 1.1 — `FiraSans-OFL.txt` as distributed with the files (“Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.”; “SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007”) | `https://github.com/google/fonts/tree/main/ofl/firasans` via `https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/` (downloaded 2026-12-15) | Present: `apps/vela-editor/assets/fonts/FiraSans-Regular.ttf`, `FiraSans-Bold.ttf`, `FiraSans-Italic.ttf`, `FiraSans-BoldItalic.ttf`, `FiraSans-OFL.txt`. Static verified 2026-12-15: TTF magic `00 01 00 00`, `glyf` present, no `fvar`/`gvar` table. Awaiting `include_bytes!` wiring in a later task. |
+| Fira Mono (static TTFs) | SIL OFL 1.1 — `FiraMono-OFL.txt` as distributed with the files (“Copyright (c) 2012-2013, The Mozilla Corporation and Telefonica S.A.”; “SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007”) | `https://github.com/google/fonts/tree/main/ofl/firamono` via `https://raw.githubusercontent.com/google/fonts/main/ofl/firamono/` (downloaded 2026-12-15) | Present: `apps/vela-editor/assets/fonts/FiraMono-Regular.ttf`, `FiraMono-Bold.ttf`, `FiraMono-OFL.txt`. Static verified 2026-12-15: TTF magic `00 01 00 00`, `glyf` present, no `fvar`/`gvar` table. Awaiting `include_bytes!` wiring in a later task. |
 
 ## Third-party code dependencies
 
