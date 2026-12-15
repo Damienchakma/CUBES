@@ -175,6 +175,7 @@ impl SceneScripts {
         delta: f32,
         elapsed: f32,
         inputs: &BTreeMap<String, f32>,
+        camera_position: Option<[f32; 3]>,
     ) -> Vec<ScriptEvent> {
         let mut events = Vec::new();
         for binding in &self.bindings {
@@ -191,6 +192,7 @@ impl SceneScripts {
                 delta,
                 elapsed,
                 inputs: inputs.clone(),
+                camera_position,
                 ..ScriptContext::default()
             };
             fill_context(&mut context, scene, binding.entity);
@@ -453,7 +455,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert!(events.is_empty(), "the script failed: {events:?}");
         let transform = scene
             .component(id, ComponentKind::Transform)
@@ -488,7 +490,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         let script = scripts.host().get("player.lua").unwrap();
         assert_eq!(script.global("x"), Some(mlua::Value::Number(1.0)));
         assert_eq!(script.global("y"), Some(mlua::Value::Number(2.0)));
@@ -515,7 +517,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         let script = scripts.host().get("player.lua").unwrap();
         assert_eq!(script.global("intensity"), Some(mlua::Value::Number(2.0)));
     }
@@ -544,7 +546,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         let component = scene.component(id, ComponentKind::Light).unwrap();
         let Component::Light(light) = component else {
             panic!("the component is not a light");
@@ -564,7 +566,7 @@ mod tests {
             .unwrap();
         scripts.bind(&scene);
         let inputs = BTreeMap::from([("move_forward".to_owned(), 0.5)]);
-        scripts.update(&mut scene, 0.016, 0.016, &inputs);
+        scripts.update(&mut scene, 0.016, 0.016, &inputs, None);
         let script = scripts.host().get("player.lua").unwrap();
         assert_eq!(script.global("speed"), Some(mlua::Value::Number(0.5)));
     }
@@ -577,7 +579,7 @@ mod tests {
             .add_script("player.lua", "function on_update() vela.log('hello') end")
             .unwrap();
         scripts.bind(&scene);
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(events, vec![ScriptEvent::Log("hello".to_owned())]);
     }
 
@@ -592,7 +594,7 @@ mod tests {
             .add_script("other.lua", "function on_update() end")
             .unwrap();
         scripts.bind(&scene);
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(events.len(), 1);
         let ScriptEvent::Diagnostic { diagnostic, .. } = &events[0] else {
             panic!("the event is not a diagnostic: {events:?}");
@@ -637,7 +639,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         let script = scripts.host().get("player.lua").unwrap();
         let Some(mlua::Value::Table(fields)) = script.global("fields") else {
             panic!("the script did not read the transform");
@@ -663,12 +665,40 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(events.len(), 1);
         let ScriptEvent::Diagnostic { diagnostic, .. } = &events[0] else {
             panic!("the event is not a diagnostic: {events:?}");
         };
         assert!(diagnostic.message.contains("light"));
+    }
+
+    #[test]
+    fn a_script_can_read_the_camera_position() {
+        let (mut scene, _id) = scene_with_script("player.lua", true);
+        let mut scripts = SceneScripts::new();
+        scripts
+            .add_script(
+                "player.lua",
+                "function on_update()\n\
+                 local cam = vela.camera_position()\n\
+                 _G.cam_x = cam and cam.x or -1\n\
+                 end",
+            )
+            .unwrap();
+        scripts.bind(&scene);
+        scripts.update(
+            &mut scene,
+            0.016,
+            0.016,
+            &BTreeMap::new(),
+            Some([7.0, 8.0, 9.0]),
+        );
+        let script = scripts.host().get("player.lua").unwrap();
+        assert_eq!(script.global("cam_x"), Some(mlua::Value::Number(7.0)));
+        // Without a camera feed the getter returns nil, not a zero vector.
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
+        assert_eq!(script.global("cam_x"), Some(mlua::Value::Number(-1.0)));
     }
 
     #[test]
@@ -682,7 +712,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert!(!scene.entity(id).unwrap().visible);
         assert!(scene.changed_entities.contains(&id));
     }
@@ -698,10 +728,10 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(events, vec![ScriptEvent::Log("once".to_owned())]);
         assert!(scene.entity(id).is_err(), "the entity must be gone");
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert!(
             events.is_empty(),
             "a destroyed entity's script must not rerun"
@@ -719,7 +749,7 @@ mod tests {
             )
             .unwrap();
         scripts.bind(&scene);
-        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new());
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(
             events,
             vec![ScriptEvent::PlaySound {

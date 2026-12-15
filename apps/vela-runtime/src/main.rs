@@ -1367,9 +1367,14 @@ impl RuntimeSession {
         }
         self.elapsed += delta;
         let inputs = self.script_inputs();
-        let events = self
-            .scripts
-            .update(&mut self.scene, delta, self.elapsed, &inputs);
+        let camera_position = self.camera().position.to_array();
+        let events = self.scripts.update(
+            &mut self.scene,
+            delta,
+            self.elapsed,
+            &inputs,
+            Some(camera_position),
+        );
         self.handle_script_events(events);
     }
 

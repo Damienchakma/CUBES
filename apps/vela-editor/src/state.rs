@@ -1694,10 +1694,17 @@ impl EditorState {
             return;
         }
         self.play_elapsed += delta.max(0.0);
+        let camera_position = self.editor_camera().position.to_array();
         let Some(scripts) = self.play_scripts.as_mut() else {
             return;
         };
-        let events = scripts.update(&mut self.scene, delta, self.play_elapsed, inputs);
+        let events = scripts.update(
+            &mut self.scene,
+            delta,
+            self.play_elapsed,
+            inputs,
+            Some(camera_position),
+        );
         self.handle_play_script_events(events);
     }
 

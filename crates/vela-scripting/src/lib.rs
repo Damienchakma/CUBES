@@ -39,6 +39,7 @@
 //! | `vela.set_visible(bool)` | shows or hides the entity |
 //! | `vela.destroy()` | removes the entity from the scene |
 //! | `vela.play_sound(clip, volume, spatial)` | plays a registered WAV clip once |
+//! | `vela.camera_position()` | the camera position as `{x, y, z}`, or nil |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -124,6 +125,8 @@ pub struct ScriptContext {
     pub components: BTreeMap<String, Json>,
     /// What the script asked the engine to do.
     pub commands: Vec<ScriptCommand>,
+    /// The camera position this frame, when the host provides one.
+    pub camera_position: Option<[f32; 3]>,
 }
 
 impl ScriptContext {
@@ -438,6 +441,29 @@ impl ScriptInstance {
                 }
             })
             .expect("the transform setter of the script"),
+        );
+
+        let _ = table.set(
+            "camera_position",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |lua, (): ()| {
+                    let context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    match context.camera_position {
+                        Some([x, y, z]) => {
+                            let result = lua.create_table()?;
+                            result.set("x", x as f64)?;
+                            result.set("y", y as f64)?;
+                            result.set("z", z as f64)?;
+                            Ok(Value::Table(result))
+                        }
+                        None => Ok(Value::Nil),
+                    }
+                }
+            })
+            .expect("the camera position getter of the script"),
         );
 
         let _ = table.set(
