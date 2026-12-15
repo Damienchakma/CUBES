@@ -21,10 +21,14 @@ beginner session is still owed before submission (PLAN G1).
    Transform (m/°/× units, revert icons), Camera controller,
    FOV slider+numeric (42.0° from scene), Near/Far sliders,
    Components footer (Transform cannot be removed). Works as spec'd.
-4. Tour card itself: NOT reached live (misclick above; tour state
-   machine is unit-tested, predicates poll per frame). Live tour
-   capture still owed — a human clicking "Learn CUBES" reaches it
-   directly; automation coordinates were off by one button row.
+4. Tour card LIVE (second attempt, corrected coordinates):
+   "Learn CUBES" → tour card bottom-left, Step 2 of 8 "Orbit the
+   camera" (Step 1 auto-completed: Main Camera exists in the loaded
+   project), Next disabled until predicate true. Right-drag orbit
+   + tree selection of Main Camera auto-advanced to Step 4
+   "Move the selection" (tour-card.png, tour-after-select.png).
+   Remaining steps (move via gizmo/W, terrain add, Emerald preset,
+   Play, Save) unit-tested but not driven live this pass.
 
 ## Verified live in this pass (real GUI)
 
@@ -51,4 +55,6 @@ beginner session is still owed before submission (PLAN G1).
 ## Time
 
 Launch→painted editor: ~15 s. Launch→selected object inspector:
-~35 s including load. Tour completion live: not yet timed (owed).
+~35 s including load. Tour: reached Step 4 of 8 live within ~40 s
+of launch (steps 5–8 not driven; gizmo drag + F6 + Ctrl+S by a
+human remains the owed segment).

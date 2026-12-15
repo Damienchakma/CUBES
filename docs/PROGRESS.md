@@ -757,3 +757,18 @@ docs/reports/. Levels: see EVIDENCE.md.
   previously blank under AutoNoVsync→Immediate).
 - Full objective-chain playthrough + audio audibility still owed
   (needs human-driven session; blind key automation can't mouse-look).
+
+## 2026-12-16 — editor matrix + tour verified live (Gate 1 evidence)
+
+- Fresh-profile maximized captures: default layout correct (scene
+  tree w/ type icons, Welcome floating, inspector summary, Assets
+  dock). Persisted user layout can hide outliner (Reset Layout path
+  exists). All four workspaces captured: World Lab (Beginner guide,
+  preset pills, Sky fields), Render Lab (camera/FOV/lens chips,
+  queue + honest terrain-only captions), Game Studio (Script dock),
+  Command Palette (Ctrl+K), Settings Appearance + AI & Automation
+  (trust/enable, env-name-only storage) — pilot spec met on screen.
+- Tour LIVE through Step 4/8: card auto-advanced Starter→Orbit→
+  Select→Move with Next correctly gated (tour-card.png);
+  steps 5–8 unit-tested only. Internal walkthrough recorded in
+  docs/evidence/BEGINNER_WALKTHROUGH.md (honestly labelled).
