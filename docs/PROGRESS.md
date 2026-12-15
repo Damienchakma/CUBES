@@ -74,3 +74,23 @@ docs/reports/. Levels: see EVIDENCE.md.
   constant — the earlier exposure-scaled version was weakest exactly on
   the dark night sky where banding showed. Renderer Phase 0 capture
   config (shadow 2048, emissive HDR) tracked as TASKS 1.5.
+
+## 2026-12-15 (late) — Phase 0 design specs APPROVED (Gate 0 complete)
+
+- `docs/design/ART_DIRECTION.md` (733 lines) + `UI_SPEC.md` (~1,096 lines)
+  + `tokens.json` (validated JSON) reviewed and approved by lead.
+  Tasks 0.5/0.6/0.7 DONE; interfaces frozen (COMMANDS table, tokens →
+  design.rs, render snapshot).
+- Key decisions: Fira Sans/Mono (OFL 1.1, static TTFs embedded);
+  single-author 120-icon SVG set rasterised at build time via resvg;
+  NO new UI framework — egui panels stay, floating windows gain
+  movable/resizable/closable + persisted geometry (Settings pilot
+  first; root cause of D5: Settings window has no `.open()` at all);
+  `egui_dock` deferred (0.37-compatible pin unverified); one 52pt app
+  bar; grouped outliner; inspector scene-summary empty state;
+  screenshot matrix (§13) binds the ≥4/5 rubric gate.
+- Phase 1 UI work re-scoped to the spec (TASKS 1.1/1.6/1.7); the spec's
+  unverified-claims registry becomes implementation probes.
+- Remaining Phase 0 item: 0.9 (user, Dec 16–19) Devpost/Discord G0.
+  Websearch remains down (HTTP 402); specs rest on fetched primary
+  sources (OFL texts, resvg, Mesa docs) + code, flagged in-file.
