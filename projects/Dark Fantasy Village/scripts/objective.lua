@@ -21,7 +21,7 @@ local DOOR_X = 5.0
 local DOOR_Z = -74.95
 local DOOR_RADIUS = 4.0
 local LANTERN_RADIUS = 3.0
-local LANTERN_LIGHT_INTENSITY = 14.0
+local LANTERN_LIGHT_INTENSITY = 20.0
 local LANTERN_EMISSIVE = { 6.0, 3.4, 1.0 }
 local EYE_EMISSIVE = { 4.8, 1.95, 10.2 }
 local BELL_CLIP = "assets/audio/bell_chime.wav"
@@ -33,7 +33,7 @@ local LANTERNS = {
     { orb = 191, light = 192 }
 }
 
-local EYES = { 199, 200, 203, 204 }
+local EYES = { 199, 200, 218, 219 }
 
 local stage = "square"
 local lit_count = 0

@@ -14,14 +14,14 @@
           "properties": {
             "translation": [
               0.0,
-              2.3,
-              56.0
+              3.0,
+              44.0
             ],
             "rotation": [
-              0.061028,
-              -0.026128,
-              0.001598,
-              0.997793
+              0.036085,
+              -0.02893,
+              0.001045,
+              0.998929
             ],
             "scale": [
               1.0,
@@ -85,7 +85,7 @@
               0.55,
               0.95
             ],
-            "intensity": 0.7,
+            "intensity": 0.875,
             "range": 20.0,
             "castShadow": true
           }
@@ -1823,9 +1823,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.163946,
-              -2.60553,
-              0.074407
+              -0.051801,
+              -0.823261,
+              0.02351
             ],
             "rotation": [
               -0.014267,
@@ -1835,7 +1835,7 @@
             ],
             "scale": [
               2.967028,
-              0.95,
+              0.921982,
               3.011614
             ]
           }
@@ -1889,7 +1889,7 @@
               "parameters": {
                 "halfExtents": [
                   2.967028,
-                  0.95,
+                  0.921982,
                   3.011614
                 ]
               }
@@ -2851,7 +2851,7 @@
               0.58,
               0.22
             ],
-            "intensity": 8.0,
+            "intensity": 11.0,
             "range": 10.0,
             "castShadow": false
           }
@@ -2899,9 +2899,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.096406,
-              -2.370787,
-              0.069993
+              0.022467,
+              -0.552501,
+              0.016311
             ],
             "rotation": [
               -0.014754,
@@ -2911,7 +2911,7 @@
             ],
             "scale": [
               2.677216,
-              0.95,
+              0.919028,
               2.829103
             ]
           }
@@ -2965,7 +2965,7 @@
               "parameters": {
                 "halfExtents": [
                   2.677216,
-                  0.95,
+                  0.919028,
                   2.829103
                 ]
               }
@@ -3927,9 +3927,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.217641,
-              -3.015559,
-              -0.080085
+              0.091007,
+              -1.260955,
+              -0.033488
             ],
             "rotation": [
               0.013267,
@@ -3939,7 +3939,7 @@
             ],
             "scale": [
               2.644765,
-              0.95,
+              0.922582,
               2.628615
             ]
           }
@@ -3993,7 +3993,7 @@
               "parameters": {
                 "halfExtents": [
                   2.644765,
-                  0.95,
+                  0.922582,
                   2.628615
                 ]
               }
@@ -4825,9 +4825,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.205995,
-              -2.998204,
-              -0.050706
+              -0.078045,
+              -1.135926,
+              -0.019211
             ],
             "rotation": [
               0.00845,
@@ -4837,7 +4837,7 @@
             ],
             "scale": [
               3.45329,
-              0.95,
+              0.920069,
               3.454085
             ]
           }
@@ -4891,7 +4891,7 @@
               "parameters": {
                 "halfExtents": [
                   3.45329,
-                  0.95,
+                  0.920069,
                   3.454085
                 ]
               }
@@ -5719,9 +5719,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.186839,
-              -2.207353,
-              0.073878
+              -0.037715,
+              -0.445573,
+              0.014913
             ],
             "rotation": [
               -0.016713,
@@ -5731,7 +5731,7 @@
             ],
             "scale": [
               3.105508,
-              0.95,
+              0.959804,
               3.216966
             ]
           }
@@ -5785,7 +5785,7 @@
               "parameters": {
                 "halfExtents": [
                   3.105508,
-                  0.95,
+                  0.959804,
                   3.216966
                 ]
               }
@@ -6881,7 +6881,7 @@
               0.58,
               0.22
             ],
-            "intensity": 8.0,
+            "intensity": 11.0,
             "range": 10.0,
             "castShadow": false
           }
@@ -6929,9 +6929,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.107637,
-              -2.829733,
-              -0.068949
+              0.039341,
+              -1.034266,
+              -0.025201
             ],
             "rotation": [
               0.012178,
@@ -6941,7 +6941,7 @@
             ],
             "scale": [
               3.615391,
-              0.95,
+              0.935969,
               2.99076
             ]
           }
@@ -6995,7 +6995,7 @@
               "parameters": {
                 "halfExtents": [
                   3.615391,
-                  0.95,
+                  0.935969,
                   2.99076
                 ]
               }
@@ -7823,9 +7823,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.100155,
-              -2.704585,
-              -0.033507
+              0.034285,
+              -0.925847,
+              -0.01147
             ],
             "rotation": [
               0.006193,
@@ -7835,7 +7835,7 @@
             ],
             "scale": [
               2.968897,
-              0.95,
+              0.9325,
               2.851668
             ]
           }
@@ -7889,7 +7889,7 @@
               "parameters": {
                 "halfExtents": [
                   2.968897,
-                  0.95,
+                  0.9325,
                   2.851668
                 ]
               }
@@ -8721,9 +8721,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.200274,
-              -2.298548,
-              0.059237
+              0.057602,
+              -0.661094,
+              0.017037
             ],
             "rotation": [
               -0.01287,
@@ -8733,7 +8733,7 @@
             ],
             "scale": [
               3.397156,
-              0.95,
+              0.955207,
               2.667786
             ]
           }
@@ -8787,7 +8787,7 @@
               "parameters": {
                 "halfExtents": [
                   3.397156,
-                  0.95,
+                  0.955207,
                   2.667786
                 ]
               }
@@ -9749,9 +9749,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.231697,
-              -2.806097,
-              0.052759
+              -0.104903,
+              -1.27049,
+              0.023887
             ],
             "rotation": [
               -0.009392,
@@ -9761,7 +9761,7 @@
             ],
             "scale": [
               2.755367,
-              0.95,
+              0.958936,
               2.883838
             ]
           }
@@ -9815,7 +9815,7 @@
               "parameters": {
                 "halfExtents": [
                   2.755367,
-                  0.95,
+                  0.958936,
                   2.883838
                 ]
               }
@@ -10777,7 +10777,7 @@
               0.58,
               0.22
             ],
-            "intensity": 8.0,
+            "intensity": 11.0,
             "range": 10.0,
             "castShadow": false
           }
@@ -10825,9 +10825,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.205992,
-              -2.688975,
-              -0.07456
+              0.102241,
+              -1.334629,
+              -0.037007
             ],
             "rotation": [
               0.01385,
@@ -10837,7 +10837,7 @@
             ],
             "scale": [
               2.601162,
-              0.95,
+              0.92816,
               2.812768
             ]
           }
@@ -10891,7 +10891,7 @@
               "parameters": {
                 "halfExtents": [
                   2.601162,
-                  0.95,
+                  0.92816,
                   2.812768
                 ]
               }
@@ -12005,7 +12005,7 @@
               0.62,
               0.24
             ],
-            "intensity": 14.0,
+            "intensity": 20.0,
             "range": 12.0,
             "castShadow": false
           }
@@ -12274,7 +12274,7 @@
               0.62,
               0.24
             ],
-            "intensity": 14.0,
+            "intensity": 20.0,
             "range": 12.0,
             "castShadow": false
           }
@@ -13350,7 +13350,7 @@
               0.62,
               0.24
             ],
-            "intensity": 14.0,
+            "intensity": 20.0,
             "range": 12.0,
             "castShadow": false
           }
@@ -13503,8 +13503,8 @@
           "properties": {
             "translation": [
               -68.56,
-              43.2,
-              -168.379241
+              44.24,
+              -165.451487
             ],
             "rotation": [
               0.0,
@@ -13513,9 +13513,9 @@
               1.0
             ],
             "scale": [
-              5.06,
-              5.06,
-              5.06
+              6.9,
+              6.9,
+              6.9
             ]
           }
         },
@@ -13568,8 +13568,8 @@
           "properties": {
             "translation": [
               -35.44,
-              46.32,
-              -168.712747
+              44.24,
+              -165.451487
             ],
             "rotation": [
               0.0,
@@ -13578,9 +13578,9 @@
               1.0
             ],
             "scale": [
-              5.06,
-              5.06,
-              5.06
+              6.9,
+              6.9,
+              6.9
             ]
           }
         },
@@ -13623,7 +13623,7 @@
     },
     "201": {
       "id": 201,
-      "name": "Presence Head West Halo",
+      "name": "Presence Head West Halo Segment 01",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -13632,20 +13632,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -52.0,
-              80.64,
-              -209.2
+              6.028136,
+              44.24,
+              -225.518326
             ],
             "rotation": [
-              0.586353,
-              -0.056434,
-              0.041002,
-              0.807046
+              0.07266,
+              0.07266,
+              0.703364,
+              0.703364
             ],
             "scale": [
-              23.92,
-              0.55,
-              23.92
+              13.646646,
+              1.7784,
+              1.7784
             ]
           }
         },
@@ -13653,7 +13653,7 @@
           "type": "mesh",
           "properties": {
             "asset": null,
-            "primitive": "cylinder",
+            "primitive": "cube",
             "visible": true,
             "castShadow": false
           }
@@ -13688,6 +13688,981 @@
     },
     "202": {
       "id": 202,
+      "name": "Presence Head West Halo Segment 02",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.611007,
+              66.925474,
+              -224.595873
+            ],
+            "rotation": [
+              0.085439,
+              0.057088,
+              0.827068,
+              0.552629
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "203": {
+      "id": 203,
+      "name": "Presence Head West Halo Segment 03",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -10.967911,
+              86.15729,
+              -221.96895
+            ],
+            "rotation": [
+              0.094935,
+              0.039323,
+              0.918989,
+              0.380658
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "204": {
+      "id": 204,
+      "name": "Presence Head West Halo Segment 04",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -29.793594,
+              99.007579,
+              -218.037482
+            ],
+            "rotation": [
+              0.100782,
+              0.020047,
+              0.975594,
+              0.194058
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "205": {
+      "id": 205,
+      "name": "Presence Head West Halo Segment 05",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -52.0,
+              103.52,
+              -213.4
+            ],
+            "rotation": [
+              0.102757,
+              0.0,
+              0.994707,
+              0.0
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "206": {
+      "id": 206,
+      "name": "Presence Head West Halo Segment 06",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -74.206406,
+              99.007579,
+              -208.762518
+            ],
+            "rotation": [
+              0.100782,
+              -0.020047,
+              0.975594,
+              -0.194058
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "207": {
+      "id": 207,
+      "name": "Presence Head West Halo Segment 07",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -93.032089,
+              86.15729,
+              -204.83105
+            ],
+            "rotation": [
+              0.094935,
+              -0.039323,
+              0.918989,
+              -0.380658
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "208": {
+      "id": 208,
+      "name": "Presence Head West Halo Segment 08",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -105.611007,
+              66.925474,
+              -202.204127
+            ],
+            "rotation": [
+              0.085439,
+              -0.057088,
+              0.827068,
+              -0.552629
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "209": {
+      "id": 209,
+      "name": "Presence Head West Halo Segment 09",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -110.028136,
+              44.24,
+              -201.281674
+            ],
+            "rotation": [
+              0.07266,
+              -0.07266,
+              0.703364,
+              -0.703364
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "210": {
+      "id": 210,
+      "name": "Presence Head West Halo Segment 10",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -105.611007,
+              21.554526,
+              -202.204127
+            ],
+            "rotation": [
+              0.057088,
+              -0.085439,
+              0.552629,
+              -0.827068
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "211": {
+      "id": 211,
+      "name": "Presence Head West Halo Segment 11",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -93.032089,
+              2.32271,
+              -204.83105
+            ],
+            "rotation": [
+              0.039323,
+              -0.094935,
+              0.380658,
+              -0.918989
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "212": {
+      "id": 212,
+      "name": "Presence Head West Halo Segment 12",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -74.206406,
+              -10.527579,
+              -208.762518
+            ],
+            "rotation": [
+              0.020047,
+              -0.100782,
+              0.194058,
+              -0.975594
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "213": {
+      "id": 213,
+      "name": "Presence Head West Halo Segment 13",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -52.0,
+              -15.04,
+              -213.4
+            ],
+            "rotation": [
+              0.0,
+              -0.102757,
+              0.0,
+              -0.994707
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "214": {
+      "id": 214,
+      "name": "Presence Head West Halo Segment 14",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -29.793594,
+              -10.527579,
+              -218.037482
+            ],
+            "rotation": [
+              -0.020047,
+              -0.100782,
+              -0.194058,
+              -0.975594
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "215": {
+      "id": 215,
+      "name": "Presence Head West Halo Segment 15",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -10.967911,
+              2.32271,
+              -221.96895
+            ],
+            "rotation": [
+              -0.039323,
+              -0.094935,
+              -0.380658,
+              -0.918989
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "216": {
+      "id": 216,
+      "name": "Presence Head West Halo Segment 16",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.611007,
+              21.554526,
+              -224.595873
+            ],
+            "rotation": [
+              -0.057088,
+              -0.085439,
+              -0.552629,
+              -0.827068
+            ],
+            "scale": [
+              13.646646,
+              1.7784,
+              1.7784
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "217": {
+      "id": 217,
       "name": "Presence Head East",
       "parent": null,
       "visible": true,
@@ -13751,8 +14726,8 @@
         }
       }
     },
-    "203": {
-      "id": 203,
+    "218": {
+      "id": 218,
       "name": "Presence Head East Eye West",
       "parent": null,
       "visible": true,
@@ -13763,8 +14738,8 @@
           "properties": {
             "translation": [
               53.76,
-              36.08,
-              -150.352569
+              34.56,
+              -147.883514
             ],
             "rotation": [
               0.0,
@@ -13773,9 +14748,9 @@
               1.0
             ],
             "scale": [
-              3.74,
-              3.74,
-              3.74
+              5.1,
+              5.1,
+              5.1
             ]
           }
         },
@@ -13816,8 +14791,8 @@
         }
       }
     },
-    "204": {
-      "id": 204,
+    "219": {
+      "id": 219,
       "name": "Presence Head East Eye East",
       "parent": null,
       "visible": true,
@@ -13828,8 +14803,8 @@
           "properties": {
             "translation": [
               78.24,
-              30.76,
-              -149.943244
+              34.56,
+              -147.883514
             ],
             "rotation": [
               0.0,
@@ -13838,9 +14813,9 @@
               1.0
             ],
             "scale": [
-              3.74,
-              3.74,
-              3.74
+              5.1,
+              5.1,
+              5.1
             ]
           }
         },
@@ -13881,9 +14856,9 @@
         }
       }
     },
-    "205": {
-      "id": 205,
-      "name": "Presence Head East Halo",
+    "220": {
+      "id": 220,
+      "name": "Presence Head East Halo Segment 01",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -13892,20 +14867,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              66.0,
-              61.16,
-              -181.2
+              107.523795,
+              34.56,
+              -172.055088
             ],
             "rotation": [
-              0.58698,
-              0.042341,
-              -0.030762,
-              0.807908
+              -0.101813,
+              -0.101813,
+              0.699739,
+              0.699739
             ],
             "scale": [
-              17.68,
-              0.55,
-              17.68
+              9.972549,
+              1.2996,
+              1.2996
             ]
           }
         },
@@ -13913,7 +14888,7 @@
           "type": "mesh",
           "properties": {
             "asset": null,
-            "primitive": "cylinder",
+            "primitive": "cube",
             "visible": true,
             "castShadow": false
           }
@@ -13946,8 +14921,983 @@
         }
       }
     },
-    "206": {
-      "id": 206,
+    "221": {
+      "id": 221,
+      "name": "Presence Head East Halo Segment 02",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              104.362984,
+              51.137846,
+              -172.994788
+            ],
+            "rotation": [
+              -0.11972,
+              -0.079994,
+              0.822806,
+              0.549781
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "222": {
+      "id": 222,
+      "name": "Presence Head East Halo Segment 03",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              95.361757,
+              65.191866,
+              -175.670829
+            ],
+            "rotation": [
+              -0.133025,
+              -0.055101,
+              0.914253,
+              0.378696
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "223": {
+      "id": 223,
+      "name": "Presence Head East Halo Segment 04",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              81.890468,
+              74.582461,
+              -179.675807
+            ],
+            "rotation": [
+              -0.141219,
+              -0.02809,
+              0.970565,
+              0.193057
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "224": {
+      "id": 224,
+      "name": "Presence Head East Halo Segment 05",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              66.0,
+              77.88,
+              -184.4
+            ],
+            "rotation": [
+              -0.143985,
+              0.0,
+              0.98958,
+              0.0
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "225": {
+      "id": 225,
+      "name": "Presence Head East Halo Segment 06",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              50.109532,
+              74.582461,
+              -189.124193
+            ],
+            "rotation": [
+              -0.141219,
+              0.02809,
+              0.970565,
+              -0.193057
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "226": {
+      "id": 226,
+      "name": "Presence Head East Halo Segment 07",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              36.638243,
+              65.191866,
+              -193.129171
+            ],
+            "rotation": [
+              -0.133025,
+              0.055101,
+              0.914253,
+              -0.378696
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "227": {
+      "id": 227,
+      "name": "Presence Head East Halo Segment 08",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              27.637016,
+              51.137846,
+              -195.805212
+            ],
+            "rotation": [
+              -0.11972,
+              0.079994,
+              0.822806,
+              -0.549781
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "228": {
+      "id": 228,
+      "name": "Presence Head East Halo Segment 09",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              24.476205,
+              34.56,
+              -196.744912
+            ],
+            "rotation": [
+              -0.101813,
+              0.101813,
+              0.699739,
+              -0.699739
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "229": {
+      "id": 229,
+      "name": "Presence Head East Halo Segment 10",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              27.637016,
+              17.982154,
+              -195.805212
+            ],
+            "rotation": [
+              -0.079994,
+              0.11972,
+              0.549781,
+              -0.822806
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "230": {
+      "id": 230,
+      "name": "Presence Head East Halo Segment 11",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              36.638243,
+              3.928134,
+              -193.129171
+            ],
+            "rotation": [
+              -0.055101,
+              0.133025,
+              0.378696,
+              -0.914253
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "231": {
+      "id": 231,
+      "name": "Presence Head East Halo Segment 12",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              50.109532,
+              -5.462461,
+              -189.124193
+            ],
+            "rotation": [
+              -0.02809,
+              0.141219,
+              0.193057,
+              -0.970565
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "232": {
+      "id": 232,
+      "name": "Presence Head East Halo Segment 13",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              66.0,
+              -8.76,
+              -184.4
+            ],
+            "rotation": [
+              0.0,
+              0.143985,
+              0.0,
+              -0.98958
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "233": {
+      "id": 233,
+      "name": "Presence Head East Halo Segment 14",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              81.890468,
+              -5.462461,
+              -179.675807
+            ],
+            "rotation": [
+              0.02809,
+              0.141219,
+              -0.193057,
+              -0.970565
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "234": {
+      "id": 234,
+      "name": "Presence Head East Halo Segment 15",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              95.361757,
+              3.928134,
+              -175.670829
+            ],
+            "rotation": [
+              0.055101,
+              0.133025,
+              -0.378696,
+              -0.914253
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "235": {
+      "id": 235,
+      "name": "Presence Head East Halo Segment 16",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              104.362984,
+              17.982154,
+              -172.994788
+            ],
+            "rotation": [
+              0.079994,
+              0.11972,
+              -0.549781,
+              -0.822806
+            ],
+            "scale": [
+              9.972549,
+              1.2996,
+              1.2996
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.2,
+              0.95,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.6,
+              1.6,
+              7.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "236": {
+      "id": 236,
       "name": "Tower Violet Motes",
       "parent": null,
       "visible": true,
@@ -14000,8 +15950,8 @@
         }
       }
     },
-    "207": {
-      "id": 207,
+    "237": {
+      "id": 237,
       "name": "Street Amber Dust",
       "parent": null,
       "visible": true,
@@ -14047,8 +15997,8 @@
         }
       }
     },
-    "208": {
-      "id": 208,
+    "238": {
+      "id": 238,
       "name": "Entrance Stone West",
       "parent": null,
       "visible": true,
@@ -14138,8 +16088,8 @@
         }
       }
     },
-    "209": {
-      "id": 209,
+    "239": {
+      "id": 239,
       "name": "Entrance Stone East",
       "parent": null,
       "visible": true,
@@ -14229,8 +16179,8 @@
         }
       }
     },
-    "210": {
-      "id": 210,
+    "240": {
+      "id": 240,
       "name": "Rock 01",
       "parent": null,
       "visible": true,
@@ -14298,8 +16248,8 @@
         }
       }
     },
-    "211": {
-      "id": 211,
+    "241": {
+      "id": 241,
       "name": "Rock 02",
       "parent": null,
       "visible": true,
@@ -14367,8 +16317,8 @@
         }
       }
     },
-    "212": {
-      "id": 212,
+    "242": {
+      "id": 242,
       "name": "Rock 03",
       "parent": null,
       "visible": true,
@@ -14436,8 +16386,8 @@
         }
       }
     },
-    "213": {
-      "id": 213,
+    "243": {
+      "id": 243,
       "name": "Rock 04",
       "parent": null,
       "visible": true,
@@ -14505,8 +16455,8 @@
         }
       }
     },
-    "214": {
-      "id": 214,
+    "244": {
+      "id": 244,
       "name": "Rock 05",
       "parent": null,
       "visible": true,
@@ -14574,8 +16524,8 @@
         }
       }
     },
-    "215": {
-      "id": 215,
+    "245": {
+      "id": 245,
       "name": "Rock 06",
       "parent": null,
       "visible": true,
@@ -14643,8 +16593,8 @@
         }
       }
     },
-    "216": {
-      "id": 216,
+    "246": {
+      "id": 246,
       "name": "Rock 07",
       "parent": null,
       "visible": true,
@@ -14712,8 +16662,8 @@
         }
       }
     },
-    "217": {
-      "id": 217,
+    "247": {
+      "id": 247,
       "name": "Rock 08",
       "parent": null,
       "visible": true,
@@ -14781,8 +16731,8 @@
         }
       }
     },
-    "218": {
-      "id": 218,
+    "248": {
+      "id": 248,
       "name": "Rock 09",
       "parent": null,
       "visible": true,
@@ -14850,8 +16800,8 @@
         }
       }
     },
-    "219": {
-      "id": 219,
+    "249": {
+      "id": 249,
       "name": "Rock 10",
       "parent": null,
       "visible": true,
@@ -14919,8 +16869,8 @@
         }
       }
     },
-    "220": {
-      "id": 220,
+    "250": {
+      "id": 250,
       "name": "Rock 11",
       "parent": null,
       "visible": true,
@@ -14988,8 +16938,8 @@
         }
       }
     },
-    "221": {
-      "id": 221,
+    "251": {
+      "id": 251,
       "name": "Rock 12",
       "parent": null,
       "visible": true,
@@ -15057,8 +17007,8 @@
         }
       }
     },
-    "222": {
-      "id": 222,
+    "252": {
+      "id": 252,
       "name": "Rock 13",
       "parent": null,
       "visible": true,
@@ -15126,8 +17076,8 @@
         }
       }
     },
-    "223": {
-      "id": 223,
+    "253": {
+      "id": 253,
       "name": "Rock 14",
       "parent": null,
       "visible": true,
@@ -15195,8 +17145,8 @@
         }
       }
     },
-    "224": {
-      "id": 224,
+    "254": {
+      "id": 254,
       "name": "Rock 15",
       "parent": null,
       "visible": true,
@@ -15264,8 +17214,8 @@
         }
       }
     },
-    "225": {
-      "id": 225,
+    "255": {
+      "id": 255,
       "name": "Rock 16",
       "parent": null,
       "visible": true,
@@ -15333,8 +17283,8 @@
         }
       }
     },
-    "226": {
-      "id": 226,
+    "256": {
+      "id": 256,
       "name": "Rock 17",
       "parent": null,
       "visible": true,
@@ -15402,8 +17352,8 @@
         }
       }
     },
-    "227": {
-      "id": 227,
+    "257": {
+      "id": 257,
       "name": "Rock 18",
       "parent": null,
       "visible": true,
@@ -15471,8 +17421,8 @@
         }
       }
     },
-    "228": {
-      "id": 228,
+    "258": {
+      "id": 258,
       "name": "Rock 19",
       "parent": null,
       "visible": true,
@@ -15540,8 +17490,8 @@
         }
       }
     },
-    "229": {
-      "id": 229,
+    "259": {
+      "id": 259,
       "name": "Rock 20",
       "parent": null,
       "visible": true,
@@ -15609,8 +17559,8 @@
         }
       }
     },
-    "230": {
-      "id": 230,
+    "260": {
+      "id": 260,
       "name": "Rock 21",
       "parent": null,
       "visible": true,
@@ -15678,8 +17628,8 @@
         }
       }
     },
-    "231": {
-      "id": 231,
+    "261": {
+      "id": 261,
       "name": "Rock 22",
       "parent": null,
       "visible": true,
@@ -15747,8 +17697,8 @@
         }
       }
     },
-    "232": {
-      "id": 232,
+    "262": {
+      "id": 262,
       "name": "Rock 23",
       "parent": null,
       "visible": true,
@@ -15816,8 +17766,8 @@
         }
       }
     },
-    "233": {
-      "id": 233,
+    "263": {
+      "id": 263,
       "name": "Rock 24",
       "parent": null,
       "visible": true,
@@ -15885,8 +17835,8 @@
         }
       }
     },
-    "234": {
-      "id": 234,
+    "264": {
+      "id": 264,
       "name": "Rock 25",
       "parent": null,
       "visible": true,
@@ -15954,8 +17904,8 @@
         }
       }
     },
-    "235": {
-      "id": 235,
+    "265": {
+      "id": 265,
       "name": "Rock 26",
       "parent": null,
       "visible": true,
@@ -16023,8 +17973,8 @@
         }
       }
     },
-    "236": {
-      "id": 236,
+    "266": {
+      "id": 266,
       "name": "Dead Tree 1 Trunk",
       "parent": null,
       "visible": true,
@@ -16092,8 +18042,8 @@
         }
       }
     },
-    "237": {
-      "id": 237,
+    "267": {
+      "id": 267,
       "name": "Dead Tree 1 Branch 1",
       "parent": null,
       "visible": true,
@@ -16161,8 +18111,8 @@
         }
       }
     },
-    "238": {
-      "id": 238,
+    "268": {
+      "id": 268,
       "name": "Dead Tree 1 Branch 2",
       "parent": null,
       "visible": true,
@@ -16230,8 +18180,8 @@
         }
       }
     },
-    "239": {
-      "id": 239,
+    "269": {
+      "id": 269,
       "name": "Dead Tree 2 Trunk",
       "parent": null,
       "visible": true,
@@ -16299,8 +18249,8 @@
         }
       }
     },
-    "240": {
-      "id": 240,
+    "270": {
+      "id": 270,
       "name": "Dead Tree 2 Branch 1",
       "parent": null,
       "visible": true,
@@ -16368,8 +18318,8 @@
         }
       }
     },
-    "241": {
-      "id": 241,
+    "271": {
+      "id": 271,
       "name": "Dead Tree 2 Branch 2",
       "parent": null,
       "visible": true,
@@ -16437,8 +18387,8 @@
         }
       }
     },
-    "242": {
-      "id": 242,
+    "272": {
+      "id": 272,
       "name": "Dead Tree 3 Trunk",
       "parent": null,
       "visible": true,
@@ -16506,8 +18456,8 @@
         }
       }
     },
-    "243": {
-      "id": 243,
+    "273": {
+      "id": 273,
       "name": "Dead Tree 3 Branch 1",
       "parent": null,
       "visible": true,
@@ -16575,8 +18525,8 @@
         }
       }
     },
-    "244": {
-      "id": 244,
+    "274": {
+      "id": 274,
       "name": "Dead Tree 3 Branch 2",
       "parent": null,
       "visible": true,
@@ -16644,8 +18594,8 @@
         }
       }
     },
-    "245": {
-      "id": 245,
+    "275": {
+      "id": 275,
       "name": "Dead Tree 4 Trunk",
       "parent": null,
       "visible": true,
@@ -16713,8 +18663,8 @@
         }
       }
     },
-    "246": {
-      "id": 246,
+    "276": {
+      "id": 276,
       "name": "Dead Tree 4 Branch 1",
       "parent": null,
       "visible": true,
@@ -16782,8 +18732,8 @@
         }
       }
     },
-    "247": {
-      "id": 247,
+    "277": {
+      "id": 277,
       "name": "Dead Tree 4 Branch 2",
       "parent": null,
       "visible": true,
@@ -16851,8 +18801,8 @@
         }
       }
     },
-    "248": {
-      "id": 248,
+    "278": {
+      "id": 278,
       "name": "Dead Tree 5 Trunk",
       "parent": null,
       "visible": true,
@@ -16920,8 +18870,8 @@
         }
       }
     },
-    "249": {
-      "id": 249,
+    "279": {
+      "id": 279,
       "name": "Dead Tree 5 Branch 1",
       "parent": null,
       "visible": true,
@@ -16989,8 +18939,8 @@
         }
       }
     },
-    "250": {
-      "id": 250,
+    "280": {
+      "id": 280,
       "name": "Dead Tree 5 Branch 2",
       "parent": null,
       "visible": true,
@@ -17058,8 +19008,8 @@
         }
       }
     },
-    "251": {
-      "id": 251,
+    "281": {
+      "id": 281,
       "name": "Objective Director",
       "parent": null,
       "visible": true,
@@ -17104,8 +19054,8 @@
         }
       }
     },
-    "252": {
-      "id": 252,
+    "282": {
+      "id": 282,
       "name": "Fence 1 Post 1",
       "parent": null,
       "visible": true,
@@ -17173,8 +19123,8 @@
         }
       }
     },
-    "253": {
-      "id": 253,
+    "283": {
+      "id": 283,
       "name": "Fence 1 Post 2",
       "parent": null,
       "visible": true,
@@ -17242,8 +19192,8 @@
         }
       }
     },
-    "254": {
-      "id": 254,
+    "284": {
+      "id": 284,
       "name": "Fence 1 Post 3",
       "parent": null,
       "visible": true,
@@ -17311,8 +19261,8 @@
         }
       }
     },
-    "255": {
-      "id": 255,
+    "285": {
+      "id": 285,
       "name": "Fence 1 Rail 1",
       "parent": null,
       "visible": true,
@@ -17402,8 +19352,8 @@
         }
       }
     },
-    "256": {
-      "id": 256,
+    "286": {
+      "id": 286,
       "name": "Fence 1 Rail 2",
       "parent": null,
       "visible": true,
@@ -17493,8 +19443,8 @@
         }
       }
     },
-    "257": {
-      "id": 257,
+    "287": {
+      "id": 287,
       "name": "Fence 2 Post 1",
       "parent": null,
       "visible": true,
@@ -17562,8 +19512,8 @@
         }
       }
     },
-    "258": {
-      "id": 258,
+    "288": {
+      "id": 288,
       "name": "Fence 2 Post 2",
       "parent": null,
       "visible": true,
@@ -17631,8 +19581,8 @@
         }
       }
     },
-    "259": {
-      "id": 259,
+    "289": {
+      "id": 289,
       "name": "Fence 2 Post 3",
       "parent": null,
       "visible": true,
@@ -17700,8 +19650,8 @@
         }
       }
     },
-    "260": {
-      "id": 260,
+    "290": {
+      "id": 290,
       "name": "Fence 2 Rail 1",
       "parent": null,
       "visible": true,
@@ -17791,8 +19741,8 @@
         }
       }
     },
-    "261": {
-      "id": 261,
+    "291": {
+      "id": 291,
       "name": "Fence 2 Rail 2",
       "parent": null,
       "visible": true,
@@ -17882,8 +19832,8 @@
         }
       }
     },
-    "262": {
-      "id": 262,
+    "292": {
+      "id": 292,
       "name": "Fence 3 Post 1",
       "parent": null,
       "visible": true,
@@ -17951,8 +19901,8 @@
         }
       }
     },
-    "263": {
-      "id": 263,
+    "293": {
+      "id": 293,
       "name": "Fence 3 Post 2",
       "parent": null,
       "visible": true,
@@ -18020,8 +19970,8 @@
         }
       }
     },
-    "264": {
-      "id": 264,
+    "294": {
+      "id": 294,
       "name": "Fence 3 Post 3",
       "parent": null,
       "visible": true,
@@ -18089,8 +20039,8 @@
         }
       }
     },
-    "265": {
-      "id": 265,
+    "295": {
+      "id": 295,
       "name": "Fence 3 Rail 1",
       "parent": null,
       "visible": true,
@@ -18180,8 +20130,8 @@
         }
       }
     },
-    "266": {
-      "id": 266,
+    "296": {
+      "id": 296,
       "name": "Fence 3 Rail 2",
       "parent": null,
       "visible": true,
@@ -18271,8 +20221,8 @@
         }
       }
     },
-    "267": {
-      "id": 267,
+    "297": {
+      "id": 297,
       "name": "Village Well Base",
       "parent": null,
       "visible": true,
@@ -18362,8 +20312,8 @@
         }
       }
     },
-    "268": {
-      "id": 268,
+    "298": {
+      "id": 298,
       "name": "Village Well Water",
       "parent": null,
       "visible": true,
@@ -18427,8 +20377,8 @@
         }
       }
     },
-    "269": {
-      "id": 269,
+    "299": {
+      "id": 299,
       "name": "Village Well Post Left",
       "parent": null,
       "visible": true,
@@ -18496,8 +20446,8 @@
         }
       }
     },
-    "270": {
-      "id": 270,
+    "300": {
+      "id": 300,
       "name": "Village Well Post Right",
       "parent": null,
       "visible": true,
@@ -18565,8 +20515,8 @@
         }
       }
     },
-    "271": {
-      "id": 271,
+    "301": {
+      "id": 301,
       "name": "Village Well Crossbar",
       "parent": null,
       "visible": true,
@@ -18634,8 +20584,8 @@
         }
       }
     },
-    "272": {
-      "id": 272,
+    "302": {
+      "id": 302,
       "name": "Village Well Rope",
       "parent": null,
       "visible": true,
@@ -18703,8 +20653,8 @@
         }
       }
     },
-    "273": {
-      "id": 273,
+    "303": {
+      "id": 303,
       "name": "Village Well Bucket",
       "parent": null,
       "visible": true,
@@ -18772,8 +20722,8 @@
         }
       }
     },
-    "274": {
-      "id": 274,
+    "304": {
+      "id": 304,
       "name": "Village Well Roof Front",
       "parent": null,
       "visible": true,
@@ -18841,8 +20791,8 @@
         }
       }
     },
-    "275": {
-      "id": 275,
+    "305": {
+      "id": 305,
       "name": "Village Well Roof Back",
       "parent": null,
       "visible": true,
@@ -18910,8 +20860,8 @@
         }
       }
     },
-    "276": {
-      "id": 276,
+    "306": {
+      "id": 306,
       "name": "House 02 Market Crate 1",
       "parent": 43,
       "visible": true,
@@ -18979,8 +20929,8 @@
         }
       }
     },
-    "277": {
-      "id": 277,
+    "307": {
+      "id": 307,
       "name": "House 02 Market Crate 2",
       "parent": 43,
       "visible": true,
@@ -19048,8 +20998,8 @@
         }
       }
     },
-    "278": {
-      "id": 278,
+    "308": {
+      "id": 308,
       "name": "House 02 Market Barrel",
       "parent": 43,
       "visible": true,
@@ -19117,8 +21067,8 @@
         }
       }
     },
-    "279": {
-      "id": 279,
+    "309": {
+      "id": 309,
       "name": "House 05 Market Crate 1",
       "parent": 84,
       "visible": true,
@@ -19186,8 +21136,8 @@
         }
       }
     },
-    "280": {
-      "id": 280,
+    "310": {
+      "id": 310,
       "name": "House 05 Market Crate 2",
       "parent": 84,
       "visible": true,
@@ -19255,8 +21205,8 @@
         }
       }
     },
-    "281": {
-      "id": 281,
+    "311": {
+      "id": 311,
       "name": "House 05 Market Barrel",
       "parent": 84,
       "visible": true,
@@ -19324,8 +21274,8 @@
         }
       }
     },
-    "282": {
-      "id": 282,
+    "312": {
+      "id": 312,
       "name": "House 08 Market Crate 1",
       "parent": 128,
       "visible": true,
@@ -19393,8 +21343,8 @@
         }
       }
     },
-    "283": {
-      "id": 283,
+    "313": {
+      "id": 313,
       "name": "House 08 Market Crate 2",
       "parent": 128,
       "visible": true,
@@ -19462,8 +21412,8 @@
         }
       }
     },
-    "284": {
-      "id": 284,
+    "314": {
+      "id": 314,
       "name": "House 08 Market Barrel",
       "parent": 128,
       "visible": true,
@@ -19531,8 +21481,8 @@
         }
       }
     },
-    "285": {
-      "id": 285,
+    "315": {
+      "id": 315,
       "name": "Rock 27",
       "parent": null,
       "visible": true,
@@ -19600,8 +21550,8 @@
         }
       }
     },
-    "286": {
-      "id": 286,
+    "316": {
+      "id": 316,
       "name": "Rock 28",
       "parent": null,
       "visible": true,
@@ -19669,8 +21619,8 @@
         }
       }
     },
-    "287": {
-      "id": 287,
+    "317": {
+      "id": 317,
       "name": "Rock 29",
       "parent": null,
       "visible": true,
@@ -19738,8 +21688,8 @@
         }
       }
     },
-    "288": {
-      "id": 288,
+    "318": {
+      "id": 318,
       "name": "Rock 30",
       "parent": null,
       "visible": true,
@@ -19807,8 +21757,8 @@
         }
       }
     },
-    "289": {
-      "id": 289,
+    "319": {
+      "id": 319,
       "name": "Rock 31",
       "parent": null,
       "visible": true,
@@ -19876,8 +21826,8 @@
         }
       }
     },
-    "290": {
-      "id": 290,
+    "320": {
+      "id": 320,
       "name": "Rock 32",
       "parent": null,
       "visible": true,
@@ -19945,8 +21895,8 @@
         }
       }
     },
-    "291": {
-      "id": 291,
+    "321": {
+      "id": 321,
       "name": "Grass Tuft 01",
       "parent": null,
       "visible": true,
@@ -20011,8 +21961,8 @@
         }
       }
     },
-    "292": {
-      "id": 292,
+    "322": {
+      "id": 322,
       "name": "Grass Tuft 02",
       "parent": null,
       "visible": true,
@@ -20077,8 +22027,8 @@
         }
       }
     },
-    "293": {
-      "id": 293,
+    "323": {
+      "id": 323,
       "name": "Grass Tuft 03",
       "parent": null,
       "visible": true,
@@ -20143,8 +22093,8 @@
         }
       }
     },
-    "294": {
-      "id": 294,
+    "324": {
+      "id": 324,
       "name": "Grass Tuft 04",
       "parent": null,
       "visible": true,
@@ -20209,8 +22159,8 @@
         }
       }
     },
-    "295": {
-      "id": 295,
+    "325": {
+      "id": 325,
       "name": "Grass Tuft 05",
       "parent": null,
       "visible": true,
@@ -20275,8 +22225,8 @@
         }
       }
     },
-    "296": {
-      "id": 296,
+    "326": {
+      "id": 326,
       "name": "Grass Tuft 06",
       "parent": null,
       "visible": true,
@@ -20341,8 +22291,8 @@
         }
       }
     },
-    "297": {
-      "id": 297,
+    "327": {
+      "id": 327,
       "name": "Grass Tuft 07",
       "parent": null,
       "visible": true,
@@ -20407,8 +22357,8 @@
         }
       }
     },
-    "298": {
-      "id": 298,
+    "328": {
+      "id": 328,
       "name": "Grass Tuft 08",
       "parent": null,
       "visible": true,
@@ -20474,7 +22424,7 @@
       }
     }
   },
-  "nextEntityId": 299,
+  "nextEntityId": 329,
   "environment": {
     "sky": {
       "mode": "gradient",
@@ -20510,7 +22460,7 @@
       0.16,
       0.32
     ],
-    "ambientIntensity": 0.35,
+    "ambientIntensity": 0.42,
     "exposure": 0.9,
     "toneMapping": "aces",
     "fogColor": [

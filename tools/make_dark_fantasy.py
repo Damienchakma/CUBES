@@ -16,10 +16,12 @@ section 6.4) and multiply the authored base colours below.
 
 Mood / composition (camera looks north, toward -Z)
 ---------------------------------------------------
-* Entrance: the first-person ``Main Camera`` sits on the street at the
-  south end of the village (~2 m above the nominal ground), aimed slightly
-  up the winding street toward the tower. Two crooked standing stones
-  flank the opening frame.
+* Entrance: the first-person ``Main Camera`` sits at street level at the
+  south end of the village (0, 3, 44), aimed up the winding street toward
+  the tower (target ~(4, 8, -25); GPU-pass hero framing -- the old pose
+  stood inside House 01's footprint and cropped its roof across the
+  frame bottom). Two crooked standing stones flank the old entrance
+  behind the spawn.
 * Street: a Catmull-Rom curve from (0, 64) to (3, -60) snakes through the
   village. Ten crooked houses alternate along it, sunk into the moor,
   yawed to face the street with a few degrees of roll/pitch lean. Each
@@ -51,8 +53,12 @@ Mood / composition (camera looks north, toward -Z)
 * The Presence: two enormous ellipsoid "head" silhouettes (roughly
   92x104 m and 68x76 m) loom behind the village on the skyline, sunk
   below the terrain plane so the moor cuts across their lower faces.
-  Each carries two glowing violet sphere eyes and a flattened-cylinder
-  halo disc. They deliberately dwarf the 41 m tower.
+  Each carries two glowing violet sphere eyes seated symmetrically on
+  the front (+Z, village-facing) surface at one height, and a segmented
+  ring halo (16 tangent boxes on a circle behind/around the head,
+  facing the entrance camera) -- the GPU pass showed the old offset
+  dot eyes and slicing disc halo cap as the worst defect. They
+  deliberately dwarf the 41 m tower.
 * Particles: violet energy motes rise from the tower top (the emitter
   entity carries ``scripts/ritual.lua``, which bobs it and logs), and
   amber dust drifts at street level near the entrance.
@@ -64,15 +70,20 @@ The engine terrain sheet is 2 m across locally with heights in
 [300, 4.5, 300] renders a 600x600 m sheet with world heights in
 [-0.8, 1.09] m under a -0.8 m Y translation. That is a flat-ish rolling
 moor: the village area never rises or falls more than ~1 m, which is
-what makes simple placement robust without sampling the real
-heightfield. ``NOMINAL_GROUND_Y = 0.0`` approximates the typical height
+what makes simple placement robust. House foundation skirts are the
+one exception: since the GPU pass they are sized from a Python port
+of the Rust heightfield sampler (``terrain_world_height`` below,
+seed 7717 / resolution 96, mirrored from ``terrain.rs`` -- double vs
+the engine's f32 arithmetic differs by <1e-3 m here, absorbed by the
+1.2 m burial margin), sampled at each footprint corner.
+``NOMINAL_GROUND_Y = 0.0`` approximates the typical height
 (the height formula averages near its middle). Every village object is
 sunk 1.0-1.8 m below nominal ground, so:
 
 * nothing can float, even over a local trough (min height -0.8 m);
 * walls and windows stay proud even over a local peak (max 1.09 m) --
   windows sit in the upper half of each wall for extra margin;
-* the camera at y=2.3 is above the highest possible terrain everywhere
+* the camera at y=3.0 is above the highest possible terrain everywhere
   and roughly 2 m above nominal ground at the entrance.
 
 Scale convention: engine primitives span [-1, 1], so a mesh's world size
@@ -544,6 +555,118 @@ def street_frame(t):
     return here, tangent, normal
 
 
+# ---------------------------------------------------------------------------
+# Terrain height sampler (Python port of crates/vela-scene/src/terrain.rs).
+#
+# The engine sheet is the canonical 2 m local sheet (terrain_params:
+# size_m=2.0, mountain_height_m=0.42) with this project's seed/resolution/
+# island=False, scaled by (300, TERRAIN_SCALE_Y, 300) and translated
+# -0.8 in Y (see section 3). ``terrain_world_height(x, z)`` reproduces
+# the world height at a village XZ so foundation skirts can be sized
+# from the real surface instead of NOMINAL_GROUND_Y. The Rust code
+# mixes f32 (value_noise) with u64 wrapping integer hashing
+# (lattice_value); the port keeps the integer hash bit-exact (masking
+# to 64 bits) and evaluates the noise in double -- the difference is
+# <1e-3 m at village scale, far inside the skirts' 1.2 m burial margin.
+# ---------------------------------------------------------------------------
+
+_TERRAIN_RESOLUTION = 96
+_TERRAIN_HEIGHTFIELD = None  # lazy cache: (resolution+1)^2 local heights
+
+
+def _lattice_value(seed, x, z, octave):
+    """One seeded noise lattice value in [0, 1) -- integer hash as in Rust."""
+    mask = (1 << 64) - 1
+    value = (
+        (seed & mask)
+        ^ (((x & mask) * 0x9E3779B97F4A7C15) & mask)
+        ^ (((z & mask) * 0xC2B2AE3D27D4EB4F) & mask)
+        ^ (((octave & mask) * 0x165667B19E3779F9) & mask)
+    )
+    value ^= value >> 30
+    value = (value * 0xBF58476D1CE4E5B9) & mask
+    value ^= value >> 27
+    value = (value * 0x94D049BB133111EB) & mask
+    value ^= value >> 31
+    return (value >> 11) / float(1 << 53)
+
+
+def _value_noise(seed, x, z, octave):
+    """Cosine-interpolated value noise at a fractional lattice position."""
+    ix = math.floor(x)
+    iz = math.floor(z)
+    sx = 0.5 - 0.5 * math.cos(math.pi * (x - ix))
+    sz = 0.5 - 0.5 * math.cos(math.pi * (z - iz))
+    a = _lattice_value(seed, ix, iz, octave)
+    b = _lattice_value(seed, ix + 1, iz, octave)
+    c = _lattice_value(seed, ix, iz + 1, octave)
+    d = _lattice_value(seed, ix + 1, iz + 1, octave)
+    return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz
+
+
+def _fractal_noise(seed, u, v):
+    """Four octaves of value noise in [0, 1], as in terrain.rs."""
+    total = 0.0
+    amplitude = 1.0
+    acc = 0.0
+    for octave in range(4):
+        frequency = 3.0 * (1 << octave)
+        acc += _value_noise(seed, u * frequency, v * frequency, octave) * amplitude
+        total += amplitude
+        amplitude *= 0.5
+    return max(0.0, min(1.0, acc / total))
+
+
+def _terrain_heightfield():
+    """The (resolution+1)^2 local heights for this project's sheet.
+
+    Row-major from -size/2 to +size/2 on both axes (rows are v/z,
+    columns u/x), island=False so no edge falloff applies. Cached --
+    generation is pure and deterministic.
+    """
+    global _TERRAIN_HEIGHTFIELD
+    if _TERRAIN_HEIGHTFIELD is None:
+        side = _TERRAIN_RESOLUTION + 1
+        heights = []
+        for row in range(side):
+            v = row / _TERRAIN_RESOLUTION
+            for column in range(side):
+                u = column / _TERRAIN_RESOLUTION
+                rolling = _fractal_noise(TERRAIN_SEED, u, v)
+                ridge_source = _fractal_noise(TERRAIN_SEED ^ 0x5EED, u, v)
+                ridge = 1.0 - abs(2.0 * ridge_source - 1.0)
+                height = rolling * 0.62 + ridge * ridge * 0.38
+                heights.append(max(0.0, min(1.0, height)) * 0.42)
+        _TERRAIN_HEIGHTFIELD = heights
+    return _TERRAIN_HEIGHTFIELD
+
+
+def terrain_world_height(x, z):
+    """World Y of the terrain sheet at world XZ (bilinear, clamped edges).
+
+    Mirrors ``sample_heightfield``: the local sheet coordinate is
+    world/300 (entity scale in section 3) against the canonical 2 m
+    params size, then local height * TERRAIN_SCALE_Y + translation.
+    """
+    heights = _terrain_heightfield()
+    res = _TERRAIN_RESOLUTION
+    side = res + 1
+    u = max(0.0, min(float(res), (x / 300.0 / 2.0 + 0.5) * res))
+    v = max(0.0, min(float(res), (z / 300.0 / 2.0 + 0.5) * res))
+    ix = math.floor(u)
+    iz = math.floor(v)
+    fx = u - ix
+    fz = v - iz
+
+    def at(column, row):
+        return heights[min(row, res) * side + min(column, res)]
+
+    x0, x1 = at(ix, iz), at(ix + 1, iz)
+    z0, z1 = at(ix, iz + 1), at(ix + 1, iz + 1)
+    local = x0 + (x1 - x0) * fx + (z0 - x0) * fz + (x0 - x1 - z0 + z1) * fx * fz
+    return local * TERRAIN_SCALE_Y + TERRAIN_TRANSLATION_Y
+
+
 TOWER_XZ = (5.0, -80.0)
 
 
@@ -562,6 +685,7 @@ def build_scene():
         "presence_heads": 0,
         "presence_eyes": 0,
         "presence_halos": 0,
+        "presence_halo_segments": 0,
         "lanterns": 0,
         "point_lights": 0,
         "rocks": 0,
@@ -581,8 +705,31 @@ def build_scene():
     street_samples = [street_point(i / 80.0) for i in range(81)]
 
     # -- 1. Main Camera (the player spawn: first-person controller). -------
-    camera_pos = (0.0, NOMINAL_GROUND_Y + 2.3, 56.0)
-    camera_rot = q_euler(yaw_deg=-3.0, pitch_deg=7.0)  # into the street, slightly up to the tower
+    # GPU-pass hero framing: street level at (0, 3, 44) looking at
+    # (4, 8, -25). The runtime derives the player feet XZ directly from
+    # this eye position minus FIRST_PERSON_EYE_HEIGHT in Y only
+    # (vela-runtime main.rs:911), so XZ spawn = (0, 44) -- 40.8 m from
+    # the square anchor (4.813, 3.52), well outside its 6 m radius.
+    # x=0 (not the street centreline x~7.4 at z=44) is deliberate: the
+    # centreline point is only 5.5 m from House 02's centre (nearest
+    # corner 4.3 m at ~38 deg off-axis) and would re-crop a roof across
+    # the frame; (0, 44) sits in the open gap south of Houses 01/03.
+    camera_pos = (0.0, 3.0, 44.0)
+    camera_target = (4.0, 8.0, -25.0)
+    _fwd = v_sub(camera_target, camera_pos)
+    _flen = math.sqrt(sum(c * c for c in _fwd))
+    _fwd = tuple(c / _flen for c in _fwd)
+    # q_euler(yaw, pitch) forward is (-sin(yaw)cos(pitch), sin(pitch),
+    # -cos(yaw)cos(pitch)), hence pitch = asin(fy), yaw = atan2(-fx, -fz).
+    camera_rot = q_euler(
+        yaw_deg=math.degrees(math.atan2(-_fwd[0], -_fwd[2])),
+        pitch_deg=math.degrees(math.asin(_fwd[1])),
+    )
+    # Rock scatter (section 10) rejects candidates within 5 m of the
+    # OLD entrance eye (0, 56). The anchor stays there (not camera_pos)
+    # so the rejection sequence -- and every downstream RNG placement --
+    # is byte-identical to the 298-entity baseline.
+    rock_exclusion_xz = (0.0, 56.0)
     b.add("Main Camera", {
         "transform": transform(camera_pos, rotation=camera_rot),
         "camera": {
@@ -605,7 +752,9 @@ def build_scene():
     assert forward[1] < -0.5, "moonlight must travel downward"
     b.add("Moonlight", {
         "transform": transform((0.0, 0.0, 0.0), rotation=moon_rot),
-        "light": light_comp([0.42, 0.55, 0.95], intensity=0.7),
+        # GPU pass: +25% on the authored 0.7 (lantern pools read faint
+        # against it; night hues unchanged).
+        "light": light_comp([0.42, 0.55, 0.95], intensity=0.875),
     })
 
     # -- 3. Terrain: one large flat-ish moorland sheet. --------------------
@@ -738,14 +887,43 @@ def build_scene():
             "front": front, "width": width, "depth": depth, "height": height,
         })
 
-        # Stone foundation skirt: proud 0.275 m all round, top 0.6 m up the
-        # wall base, bottom sunk to ~-2.5 m nominal so it grounds the house
-        # even over the lowest terrain trough (-0.8 m). Its own collider
+        # Stone foundation skirt: proud 0.275 m all round, sized from the
+        # SAMPLED terrain at the four footprint corners (GPU pass defect
+        # 2: the old fixed skirt's top sat at wall-base+0.6 = -0.6 m
+        # nominal, i.e. BELOW the sampled terrain at every house
+        # (corners +0.09..+0.64 m), so it was buried invisible and the
+        # houses read floaty). Now: bottom = min corner height - 1.2 m
+        # (buried at the lowest corner even after the lean tilt moves
+        # the bottom face by <~0.4 m), top = max corner height + 0.6 m
+        # (a stone band standing proud of the ground all round, ~the
+        # old 1.9 m height: 1.8 m + corner spread). No flat contact
+        # disc under the house: corner heights spread 0.04-0.11 m
+        # across a footprint, so a level disc at centre+0.03 would
+        # still bury uphill and float downhill at its edges -- the
+        # proud skirt band grounds the house instead. Its own collider
         # keeps the capsule off the proud skirt face (the wall collider
         # alone would let it clip 0.275 m into the stone).
-        foundation_h = 1.9
+        fw = (width + 0.55) / 2.0
+        fd = (depth + 0.55) / 2.0
+        corner_heights = []
+        for corner_x in (-fw, fw):
+            for corner_z in (-fd, fd):
+                off = q_rotate(house_q, (corner_x, 0.0, corner_z))
+                corner_heights.append(
+                    terrain_world_height(centre[0] + off[0],
+                                         centre[2] + off[2]))
+        # World Y of a house-local Y offset is centre_y + Ryy * local_y
+        # (Ryy = rotated unit-Y's y component; yaw does not change it),
+        # so solve the local top/bottom that land on the targets.
+        ryy = q_rotate(house_q, (0.0, 1.0, 0.0))[1]
+        # NB: named foundation_* -- ``top_local_y`` above (height/2) is
+        # reused by the roof code below and must not be clobbered here.
+        foundation_top_local_y = (max(corner_heights) + 0.6 - centre[1]) / ryy
+        foundation_bottom_local_y = (min(corner_heights) - 1.2 - centre[1]) / ryy
+        foundation_h = foundation_top_local_y - foundation_bottom_local_y
         house_solid(f"House {number:02d} Foundation",
-                    at((0.0, -height / 2.0 - 0.35, 0.0)),
+                    at((0.0, (foundation_top_local_y
+                              + foundation_bottom_local_y) / 2.0, 0.0)),
                     (width + 0.55, foundation_h, depth + 0.55),
                     ROCK_STONE, rotation=house_q,
                     physics=((width + 0.55) / 2.0, foundation_h / 2.0,
@@ -870,7 +1048,7 @@ def build_scene():
             b.add(f"House {number:02d} Window Light", {
                 "transform": transform(light_t, rotation=light_r),
                 "light": light_comp(
-                    [1.0, 0.58, 0.22], intensity=8.0, light_type="point",
+                    [1.0, 0.58, 0.22], intensity=11.0, light_type="point",
                     range_m=10.0, cast_shadow=False),
             }, parent=group_id)
             stats["point_lights"] += 1
@@ -906,13 +1084,15 @@ def build_scene():
             primitive="sphere", cast_shadow=False)
         # The orb's real light: a warm point with no shadow (v1), so the
         # street and the near walls take a pool of light under each lantern.
-        # Intensity 14 with the renderer's 1/(1+d^2) falloff is ~1.8
-        # radiance at the ground 2.6 m below, against the moon's ~0.3-0.7.
-        # Playable lanterns start at 0; the objective script raises them.
+        # GPU pass: intensity 14 -> 20 (pools read as faint pinpricks at
+        # the authored exposure); with the renderer's 1/(1+d^2) falloff
+        # 20 is ~2.6 radiance at the ground 2.6 m below, against the
+        # moon's ~0.4-0.9. Playable lanterns start at 0; the objective
+        # script raises them (to the same 20, see OBJECTIVE_LUA_TEMPLATE).
         light_id = b.add(f"Lantern {index + 1} Light", {
             "transform": transform(orb_centre),
             "light": light_comp(
-                [1.0, 0.62, 0.24], intensity=0.0 if playable else 14.0,
+                [1.0, 0.62, 0.24], intensity=0.0 if playable else 20.0,
                 light_type="point", range_m=12.0, cast_shadow=False),
         })
         lantern_records.append((orb_id, light_id))
@@ -924,34 +1104,78 @@ def build_scene():
         stats["lanterns"] += 1
 
     # -- 7. The Presence: two enormous looming head silhouettes. ------------
+    # GPU pass defect 1 (worst): the old eyes were asymmetric-height
+    # spheres sunk 0.94x into the surface (only a small cap chord showed
+    # -- offset pink dots) and the halo was a solid cylinder disc tilted
+    # to slice through the sphere like a cap. Redesign, all derived from
+    # the head centre/radii (no RNG draws, so downstream placements and
+    # the objective eye records keep their derivation):
+    #   * Eyes: two spheres at symmetric offsets (+-0.36*rx, +0.12*ry)
+    #     -- SAME height and mirror X about the head centreline -- with
+    #     centres just proud (+0.10*eye_r) of the front (+Z, village-
+    #     facing) ellipsoid surface, so the full eye disc reads. Eye
+    #     radius 0.15*rx: diameters 13.8 m (West, ~256 m from the hero
+    #     camera, ~3.1 deg) and 10.2 m (East, ~229 m, ~2.5 deg) -- legible
+    #     eyes at 150-250 m without becoming discs on the face.
+    #   * Halo: a RING, not a disc. No torus primitive exists (kinds are
+    #     cube/sphere/plane/cylinder/terrain), so the ring is 16 tangent
+    #     boxes (like the tower's 8-cube battlement ring, doubled for
+    #     roundness) on a circle of radius 1.14*max(rx, ry) centred on
+    #     the eye line, in a plane yawed to face the entrance camera and
+    #     set rz*0.20 behind the head centre. Radius > max(rx, ry) puts
+    #     every ring point outside the head ellipse in projection, so
+    #     nothing slices the sphere; tube width 0.06*R (3.6 m / 2.6 m).
+    #     Segment length is the chord * 1.18 so neighbours overlap with
+    #     no gaps. VIOLET_HALO emissive is kept: per-pixel HDR luminance
+    #     (~1.09, 1.37x the 0.8 bloom threshold) is unchanged, and the
+    #     ring's far smaller area than the old solid disc bounds the
+    #     bloom -- no retune needed. Eye emissives likewise kept.
     eye_records = []  # entity ids of the four eyes, for the objective script
     heads = [
-        # name, centre, radii (x, y, z), material, halo yaw, eye height asymmetry
-        ("Presence Head West", (-52.0, 38.0, -205.0), (46.0, 52.0, 42.0), PRESENCE_A, -8.0, (0.10, 0.16)),
-        ("Presence Head East", (66.0, 30.0, -178.0), (34.0, 38.0, 32.0), PRESENCE_B, 6.0, (0.16, 0.02)),
+        # name, centre, radii (x, y, z), material
+        ("Presence Head West", (-52.0, 38.0, -205.0), (46.0, 52.0, 42.0), PRESENCE_A),
+        ("Presence Head East", (66.0, 30.0, -178.0), (34.0, 38.0, 32.0), PRESENCE_B),
     ]
-    for name, centre, radii, mat, halo_yaw, eye_dy in heads:
+    halo_segments = 16
+    for name, centre, radii, mat in heads:
         rx, ry, rz = radii
         b.add_solid(name, centre, (rx * 2.0, ry * 2.0, rz * 2.0), mat,
                     primitive="sphere", cast_shadow=False)
         stats["presence_heads"] += 1
-        for eye_index, side_sign in enumerate((-1.0, 1.0)):
-            dx = side_sign * rx * 0.36
-            dy = ry * eye_dy[eye_index]
-            under = max(1.0 - (dx / rx) ** 2 - (dy / ry) ** 2, 0.05)
-            dz = rz * math.sqrt(under) * 0.94
-            eye_r = rx * 0.11
-            eye_pos = (centre[0] + dx, centre[1] + dy, centre[2] + dz)
+        eye_dx = rx * 0.36
+        eye_dy = ry * 0.12
+        under = max(1.0 - (eye_dx / rx) ** 2 - (eye_dy / ry) ** 2, 0.05)
+        surface_dz = rz * math.sqrt(under)
+        eye_r = rx * 0.15
+        for side_sign in (-1.0, 1.0):
+            eye_pos = (centre[0] + side_sign * eye_dx,
+                       centre[1] + eye_dy,
+                       centre[2] + surface_dz + eye_r * 0.10)
             eye_id = b.add_solid(f"{name} Eye {'West' if side_sign < 0 else 'East'}",
                                  eye_pos, (eye_r * 2.0, eye_r * 2.0, eye_r * 2.0),
                                  VIOLET_EYE_DIM, primitive="sphere", cast_shadow=False)
             eye_records.append(eye_id)
             stats["presence_eyes"] += 1
-        halo_pos = (centre[0], centre[1] + ry * 0.82, centre[2] - rz * 0.10)
-        halo_q = q_mul(q_axis((0.0, 1.0, 0.0), halo_yaw), q_axis((1.0, 0.0, 0.0), 72.0))
-        b.add_solid(f"{name} Halo", halo_pos, (rx * 1.04, 1.1, rx * 1.04),
-                    VIOLET_HALO, rotation=halo_q, primitive="cylinder",
-                    cast_shadow=False)
+        halo_radius = max(rx, ry) * 1.14
+        halo_centre = (centre[0], centre[1] + eye_dy, centre[2] - rz * 0.20)
+        halo_yaw_q = q_euler(yaw_deg=math.degrees(math.atan2(
+            camera_pos[0] - centre[0], camera_pos[2] - centre[2])))
+        tube = halo_radius * 0.06
+        segment_len = 2.0 * halo_radius * math.sin(
+            math.pi / halo_segments) * 1.18
+        for segment in range(halo_segments):
+            theta = 2.0 * math.pi * segment / halo_segments
+            offset = q_rotate(halo_yaw_q, (halo_radius * math.cos(theta),
+                                           halo_radius * math.sin(theta), 0.0))
+            segment_rot = q_mul(
+                halo_yaw_q,
+                q_axis((0.0, 0.0, 1.0), math.degrees(theta) + 90.0))
+            b.add_solid(f"{name} Halo Segment {segment + 1:02d}",
+                        v_add(halo_centre, offset),
+                        (segment_len, tube, tube),
+                        VIOLET_HALO, rotation=segment_rot,
+                        primitive="cube", cast_shadow=False)
+            stats["presence_halo_segments"] += 1
         stats["presence_halos"] += 1
 
     # -- 8. Particle emitters. ----------------------------------------------
@@ -996,7 +1220,7 @@ def build_scene():
         rz = rng.uniform(-130.0, 85.0)
         if math.hypot(rx - TOWER_XZ[0], rz - TOWER_XZ[1]) < 10.0:
             continue
-        if math.hypot(rx - camera_pos[0], rz - camera_pos[2]) < 5.0:
+        if math.hypot(rx - rock_exclusion_xz[0], rz - rock_exclusion_xz[1]) < 5.0:
             continue
         if any(math.hypot(rx - px, rz - pz) < 5.5 for px, pz in street_samples):
             continue
@@ -1261,7 +1485,9 @@ def build_scene():
                 "iblIntensity": 0.25,
             },
             "ambientColor": [0.18, 0.16, 0.32],
-            "ambientIntensity": 0.35,
+            # GPU pass: +20% relative on the authored 0.35 (hues/exposure
+            # unchanged; lifts the near-black ground the houses sat in).
+            "ambientIntensity": 0.42,
             "exposure": 0.9,
             "toneMapping": "aces",
             "fogColor": [0.13, 0.10, 0.24],
@@ -1502,7 +1728,7 @@ local DOOR_X = __DOOR_X__
 local DOOR_Z = __DOOR_Z__
 local DOOR_RADIUS = 4.0
 local LANTERN_RADIUS = 3.0
-local LANTERN_LIGHT_INTENSITY = 14.0
+local LANTERN_LIGHT_INTENSITY = 20.0
 local LANTERN_EMISSIVE = { 6.0, 3.4, 1.0 }
 local EYE_EMISSIVE = { 4.8, 1.95, 10.2 }
 local BELL_CLIP = "assets/audio/bell_chime.wav"
@@ -1808,6 +2034,23 @@ def self_check(scene, stats):
     assert stats["presence_heads"] == 2
     assert stats["presence_eyes"] == 4
     assert stats["presence_halos"] == 2
+    # GPU-pass ring halos: 16 tangent segments per head (no torus
+    # primitive exists), replacing the 2 slicing disc entities.
+    assert stats["presence_halo_segments"] == 32
+    # Eyes are symmetric about each head centreline at one height:
+    # same Y/Z, X offsets mirror within rounding (scene values are
+    # r6-rounded, so compare with a small tolerance).
+    by_name = {e["name"]: e for e in entities.values()}
+    assert sum(1 for n in by_name if " Halo Segment " in n) == 32
+    assert not any(n.endswith(" Halo") for n in by_name), "old halo disc remains"
+    for head_name in ("Presence Head West", "Presence Head East"):
+        head_t = by_name[head_name]["components"]["transform"]["properties"]["translation"]
+        eye_ts = [
+            by_name[f"{head_name} Eye {side}"]["components"]["transform"]["properties"]["translation"]
+            for side in ("West", "East")
+        ]
+        assert eye_ts[0][1] == eye_ts[1][1] and eye_ts[0][2] == eye_ts[1][2], head_name
+        assert abs((eye_ts[0][0] - head_t[0]) + (eye_ts[1][0] - head_t[0])) < 1e-5, head_name
     assert stats["lanterns"] == 6
     # v2 scatter: 26 v1 moor rocks + 6 house-side rocks (section 13).
     assert stats["rocks"] == 32
@@ -1827,8 +2070,9 @@ def self_check(scene, stats):
     assert stats["well_parts"] == 9
     assert stats["market_props"] == 9
     assert stats["grass_tufts"] == 8
-    # 288 pre-grouping entities + 10 house groups (TASKS 3.6).
-    assert len(entities) == 298, len(entities)
+    # 288 pre-grouping entities + 10 house groups (TASKS 3.6) + 30
+    # net GPU-pass halo segments (32 ring segments replace 2 discs).
+    assert len(entities) == 328, len(entities)
     # Structural cross-check from the scene itself (not just stats):
     # every kit part exists by name, and the sway flag is confined to
     # the 8 grass tufts.
@@ -1910,9 +2154,22 @@ def self_check(scene, stats):
         if e["name"].startswith("Lantern ") and e["name"].endswith(" Light"):
             lantern_lights[e["name"]] = e["components"]["light"]["properties"]["intensity"]
     assert lantern_lights == {
-        "Lantern 1 Light": 14.0, "Lantern 2 Light": 14.0, "Lantern 3 Light": 0.0,
-        "Lantern 4 Light": 0.0, "Lantern 5 Light": 0.0, "Lantern 6 Light": 14.0,
+        "Lantern 1 Light": 20.0, "Lantern 2 Light": 20.0, "Lantern 3 Light": 0.0,
+        "Lantern 4 Light": 0.0, "Lantern 5 Light": 0.0, "Lantern 6 Light": 20.0,
     }, lantern_lights
+    # GPU-pass light lifts: moon +25% (0.7 -> 0.875), window clusters
+    # 8 -> 11, ambient +20% relative (0.35 -> 0.42); hues unchanged.
+    assert by_name["Moonlight"]["components"]["light"]["properties"]["intensity"] == 0.875
+    window_light_intensities = sorted(
+        e["components"]["light"]["properties"]["intensity"]
+        for e in entities.values() if e["name"].endswith(" Window Light"))
+    assert window_light_intensities == [11.0, 11.0, 11.0], window_light_intensities
+    assert scene["environment"]["ambientIntensity"] == 0.42
+    # Hero camera pose (and the objective script's lit value moving
+    # with the lantern rig: 14 -> 20 in LANTERN_LIGHT_INTENSITY).
+    cam_t = by_name["Main Camera"]["components"]["transform"]["properties"]["translation"]
+    assert cam_t == [0.0, 3.0, 44.0], cam_t
+    assert "local LANTERN_LIGHT_INTENSITY = 20.0" in objective_lua
     # The wind loop rides on the objective director as a looping source.
     director = next(e for e in entities.values() if e["name"] == "Objective Director")
     wind = director["components"]["audioSource"]["properties"]

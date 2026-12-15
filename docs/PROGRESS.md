@@ -625,3 +625,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   written (emerald-hidden.png, same size as visible capture), GPU
   41 °C after. Runtime tests 25 (incl. predicate truth table via
   real flag parsing), clippy clean.
+
+## 2026-12-16 — village art iteration 1 + editor --project hang found
+
+- Art iteration from first captures (generator only, 298→328):
+  Presence eyes symmetric/proud on front surface, halo discs →
+  16-segment rings clear of silhouettes; foundations sized from
+  sampled terrain corners (old tops were buried at every house);
+  lanterns 14→20 (objective value too), window points 8→11, moon
+  +25%, ambient +20% rel.; Main Camera street-level (0,3,44)→
+  (4,8,−25), spawn→square 40.8 m. 274 baseline entities byte-identical.
+  Recapture owed to verify rings/pools/grounding.
+- P0 BUG: editor `--project <path>` hangs blank-white before first
+  frame (Vulkan ok, then idle creep; starter scene without
+  --project renders fine). Reproduced on Emerald + Village.
+  Diagnosis worker launched with launch/terminate-own-process
+  authorization. Blocks all editor visual verification until fixed.
