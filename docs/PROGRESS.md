@@ -36,3 +36,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   tokens). Lead: OWNERS/TASKS/EVIDENCE/PROGRESS scaffolding.
 - Deadline clock: InnovArt 2027, Jan 2 2027 noon EST; internal freeze
   Dec 30; submission-ready Jan 1 Dhaka evening. See TASKS.md gates.
+
+## 2026-12-15 (late) — competition rules verified (official site)
+
+- `docs/competition/RULES.md` + `PLAN.md` written from innovart-hack.com
+  (fetched 2026-12-15). Deadline Jan 2 noon EST = 23:00 Dhaka confirmed.
+- Award eligibility requires ALL THREE: Devpost submission + Google Form
+  registration (both by Jan 2 noon EST) + live presentation Jan 3
+  (tentative 10:00 EST / 21:00 Dhaka, 10 min incl. ~3 min Q&A). The
+  Google Form must link to public evidence of a working outcome.
+- Devpost returns 403 to scrapers: submission fields, video requirement,
+  team-size, and any Devpost-side AI/third-party rules are UNVERIFIED.
+  Human browser check + organizer questions are PLAN gate G0 (Dec 16–19,
+  user steps), disclosure decision locked Dec 22 (G2). Nothing on the
+  fetched official pages mentions AI-assisted development or disclosure.
+- Judging 2027: Impact, Creativity & innovation, Execution, Presentation.
+  No money prizes listed; certificates + categories.

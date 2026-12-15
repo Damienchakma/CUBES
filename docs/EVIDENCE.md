@@ -35,6 +35,8 @@ against the live editor code paths.
 | IBL maps correct | `docs/reports/ibl-recheck-2026-12-15.bin` vs `tools/compare_ibl.py` (worst 0.61%/0.84%) |
 | AO regression-free | AO Test capture SHA-256 `6f391d0a…8bf512` identical across 2026-12-04/15 runs |
 | Nature Forest removed | `docs/reports/nature-forest-removal-2026-12-15.txt`; git ls-files scan clean |
+| InnovArt deadline Jan 2 noon EST; 3 mandatory deliverables; Jan 3 live presentation | `docs/competition/RULES.md` (official site fetched 2026-12-15, URLs + access dates; Devpost fields explicitly unverified) |
+| Submission gates G0–G7, organizer questions, disclosure draft | `docs/competition/PLAN.md` |
 
 ## Verification levels used in this repo
 

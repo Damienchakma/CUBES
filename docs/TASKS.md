@@ -1,14 +1,17 @@
 # Task board
 
 Status: TODO / DOING / REVIEW / DONE. Acceptance checks are evidence-based
-(see docs/EVIDENCE.md). Gates: G0 Dec 17, G1 Dec 22, G2 Dec 27, FREEZE Dec 30,
-submission-ready Jan 1 (Dhaka evening). Deadline Jan 2, 12:00 EST.
+(see docs/EVIDENCE.md). Gates per docs/competition/PLAN.md: G0 unknowns
+Dec 16–19, G1 visual verification Dec 16–29, G2 AI/third-party decision
+Dec 22, FREEZE Dec 30, clean rehearsal Dec 31, submission-ready Jan 1
+20:00 Dhaka, internal hard-submit Jan 2 20:00 Dhaka. Official deadline
+Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 
 ## Phase 0 — audit & specifications (Gate 0)
 
 | # | Task | Owner | Acceptance | Status |
 |---|---|---|---|---|
-| 0.1 | Verify InnovArt rules online, write RULES.md + PLAN.md | AI/MCP agent | URLs + access dates; verified vs unverified separated | DOING |
+| 0.1 | Verify InnovArt rules online, write RULES.md + PLAN.md | AI/MCP agent | URLs + access dates; verified vs unverified separated | REVIEW (docs written 2026-12-15; Devpost 403-blocked, human check owed — see 0.9) |
 | 0.2 | CODEBASE.md audit incl. Claims vs Reality | Audit worker | file:line evidence per claim | DOING |
 | 0.3 | RENDERER.md audit + plan | Audit worker | architecture, artefacts, phased plan | DOING |
 | 0.4 | HARDWARE.md audit (3060 Ti / i3-M370 / Pi) | Audit worker | measured vs assumed separated; no false support claims | DOING |
@@ -16,6 +19,8 @@ submission-ready Jan 1 (Dhaka evening). Deadline Jan 2, 12:00 EST.
 | 0.6 | UI_SPEC.md (windowing, DPI, outliner, inspector, workspaces) | Design Director | implementable by UI agent without reinterpretation | DOING |
 | 0.7 | Lead approves 0.5 + 0.6; freeze interfaces (command API, render snapshot, ui-kit API) | Lead | approval recorded here | TODO |
 | 0.8 | Nature Forest removal verified (grep + tracked files + launch) | Lead | removal report + clean launch log | DONE (2026-12-15, `8b8dd32`; re-grep at audit) |
+| 0.9 | HUMAN G0 (user, Dec 16–19): open innovart2027.devpost.com in a browser and capture every submission field + rules page; join InnovArt Discord and capture the Google Form link; send organizer questions (AI assistance/disclosure, third-party assets, team size, video requirement, eligibility, pre-existing project) via Discord/email | User + Lead | screenshots saved to docs/competition/; answers recorded verbatim in RULES.md | TODO (user-only steps: Devpost account, Discord) |
+| 0.10 | G2 decision (Dec 22): lock AI-assistance/third-party disclosure text from organizer answer, or voluntary factual disclosure if unanswered | Lead + AI | decision recorded in RULES.md + PLAN.md | TODO |
 
 ## Phase 1 — core foundations
 
@@ -57,7 +62,8 @@ submission-ready Jan 1 (Dhaka evening). Deadline Jan 2, 12:00 EST.
 |---|---|---|---|---|
 | 5.1 | AI benchmark: 10 tasks, pass rates published | AI/MCP agent | docs/ai-benchmark/RESULTS.md honest rates | TODO |
 | 5.2 | Beginner test: launch→world→render <10 min, recorded | QA agent | recording + notes in evidence | TODO |
-| 5.3 | Submission package: build zip, demo video, README, Devpost text | Lead | Gate 4 checklist in PLAN.md | TODO |
+| 5.3 | Submission package: build zip (RUN-FIRST, checksums, THIRD_PARTY_NOTICES), demo video, README, Devpost text, Google Form answers | Lead | PLAN.md gates G4–G6; hard-submit Jan 2 20:00 Dhaka | TODO |
+| 5.4 | Jan 3 live presentation (mandatory for awards): 7-min talk + live demo with video/slides fallback, rehearsed Dec 31; 3-min Q&A prep incl. AI-use question | Lead + QA | rehearsal recording; fallback rehearsed once | TODO |
 
 ## Standing
 
