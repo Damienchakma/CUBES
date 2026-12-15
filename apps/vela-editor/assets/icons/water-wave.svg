@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES water-wave: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M3 9 C6 6 9 12 12 9 C15 6 18 12 21 9"/>
+    <path d="M3 15.5 C6 12.5 9 18.5 12 15.5 C15 12.5 18 18.5 21 15.5"/>
+  </g>
+</svg>

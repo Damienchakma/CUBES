@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES entity-sphere: original single-author icon (ART_DIRECTION 4.1/4.2 entity group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <circle cx="12" cy="12" r="8"/>
+    <path d="M4.6 10.6 C7.2 12.8 16.8 12.8 19.4 10.6"/>
+  </g>
+</svg>

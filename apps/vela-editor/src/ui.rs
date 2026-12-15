@@ -3,8 +3,8 @@ use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
 use crate::hierarchy::HierarchyIndex;
 use crate::properties;
 use crate::state::{
-    EditorModal, EditorState, GizmoAxis, GizmoDrag, LogEntry, LogLevel, PlayMode, SettingsTab,
-    TransformSnapshot, TransformTool,
+    EditorModal, EditorState, EntityKindPriority, GizmoAxis, GizmoDrag, GroupingRule, LogEntry,
+    LogLevel, PlayMode, SettingsTab, TransformSnapshot, TransformTool, entity_is_group_like,
 };
 use egui::{
     Align, Align2, Color32, Context, Frame, Id, Key, Modifiers, PointerButton, Pos2, Rect,
@@ -666,16 +666,57 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
         .frame(design::panel_frame())
         .show(root, |ui| {
             design::panel_heading(ui, "Scene", Some("scene tree"));
-            design::search_field(ui, &mut state.hierarchy_search, "Filter nodes...");
-            ui.label(
-                RichText::new(format!(
-                    "{} nodes · {} selected",
-                    state.scene.entities.len(),
-                    state.selected_count()
-                ))
-                .weak()
-                .small(),
+            // Search with a clear button (UI_SPEC §5.3); the match count
+            // rides in the counts line below and hides at zero.
+            let mut search_focused = false;
+            ui.horizontal(|ui| {
+                let query_active = !state.hierarchy_search.trim().is_empty();
+                let clear_width = if query_active { 30.0 } else { 0.0 };
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut state.hierarchy_search)
+                        .hint_text("Filter nodes...")
+                        .desired_width((ui.available_width() - clear_width).max(48.0)),
+                );
+                search_focused = response.has_focus();
+                if query_active && design::svg_icon_button(ui, "close", "Clear filter", false, true)
+                {
+                    state.hierarchy_search.clear();
+                }
+            });
+
+            // Rows are collected once, before the scroll area, so the
+            // counts line and the Ctrl+A handler share this frame's list
+            // instead of rebuilding the (cached) index walk per widget.
+            let (rows, total, matches) = hierarchy_rows(state);
+            let mut counts = format!(
+                "{} nodes · {} selected",
+                state.scene.entities.len(),
+                state.selected_count()
             );
+            if matches > 0 {
+                counts.push_str(&format!(" · {matches} matches"));
+            }
+            ui.label(RichText::new(counts).weak().small());
+
+            // Ctrl+A selects the visible rows while the pointer is over
+            // this panel and no text field owns the keyboard (UI_SPEC
+            // §5.3). The search field and inline rename keep native
+            // select-all-text behaviour.
+            let pointer_over_panel = ui
+                .ctx()
+                .pointer_hover_pos()
+                .is_some_and(|pos| ui.available_rect_before_wrap().contains(pos));
+            if !search_focused
+                && state.rename_target.is_none()
+                && pointer_over_panel
+                && ui.input(|input| {
+                    (input.modifiers.ctrl || input.modifiers.command)
+                        && input.key_pressed(egui::Key::A)
+                })
+            {
+                let visible: Vec<vela_core::EntityId> = rows.iter().map(|row| row.id).collect();
+                state.select_all_visible(&visible);
+            }
             design::separator(ui);
 
             ui.horizontal(|ui| {
@@ -684,7 +725,8 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                     .selected_text("Object")
                     .show_ui(ui, |ui| {
                         for (label, command) in [
-                            ("Empty object", CommandId::AddEmpty),
+                            // The manual group creator (UI_SPEC §5.1).
+                            ("Group (empty parent)", CommandId::AddEmpty),
                             ("Mesh cube", CommandId::AddCube),
                             ("Mesh plane", CommandId::AddPlane),
                             ("Camera", CommandId::AddCamera),
@@ -697,6 +739,7 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                         }
                     });
                 command_button(ui, state, CommandId::MakePrefab, "Make prefab");
+                outliner_group_menu(ui, state);
                 ui.label(
                     RichText::new("Drag nodes onto a parent to reparent")
                         .weak()
@@ -715,12 +758,11 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                 }
                 design::separator(ui);
 
-                let (rows, total) = hierarchy_rows(state);
                 if rows.is_empty() {
                     design::empty_state(ui, "No nodes found", "Add a node or clear the filter.");
                 }
-                for row in rows {
-                    hierarchy_row(ui, state, &row);
+                for row in &rows {
+                    hierarchy_row(ui, state, row);
                 }
                 if total > HIERARCHY_VISIBLE_ROWS {
                     ui.label(
@@ -733,14 +775,9 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
                     );
                 }
             });
-
-            design::separator(ui);
-            ui.horizontal(|ui| {
-                command_button(ui, state, CommandId::RenameSelected, "Rename");
-                command_button(ui, state, CommandId::DuplicateSelected, "Duplicate");
-                command_button(ui, state, CommandId::DeleteSelected, "Delete");
-                command_button(ui, state, CommandId::FocusSelected, "Focus");
-            });
+            // The old Rename/Duplicate/Delete/Focus footer row is deleted
+            // (UI_SPEC §5.3): those actions live in the row context menu,
+            // the Edit menu and shortcuts; the reclaimed height goes to rows.
         });
     let width = response.response.rect.width();
     if width >= FixedDockLayout::MIN_PANEL_WIDTH {
@@ -755,39 +792,63 @@ struct HierarchyRow {
     visible: bool,
     locked: bool,
     has_children: bool,
+    /// Direct children count, shown on the count chip (UI_SPEC §5.2).
+    child_count: usize,
+    /// Group-like parent (only a Transform, with children; §5.1).
+    is_group: bool,
+    /// Effective expansion for the chevron: the stored expansion, or —
+    /// while searching — kept ancestors of matches, which expand
+    /// temporarily without mutating the stored set (§5.3).
+    expanded_effective: bool,
 }
 
 /// Maximum rows drawn in one frame; large imported scenes must not lock the UI.
 const HIERARCHY_VISIBLE_ROWS: usize = 200;
 
-fn hierarchy_rows(state: &mut EditorState) -> (Vec<HierarchyRow>, usize) {
+/// The visible rows, the total node count behind them, and the number of
+/// name matches for the current filter (0 when not searching).
+fn hierarchy_rows(state: &mut EditorState) -> (Vec<HierarchyRow>, usize, usize) {
     let query = state.hierarchy_search.trim().to_ascii_lowercase();
     // The index of the tree is kept in the state and rebuilt only when the
     // hierarchy changes. The forest scene has 113,703 entities, and walking them
     // every frame cost more than the rest of the editor put together.
     let index = state.hierarchy_index();
     let mut keep = BTreeSet::new();
-    if !query.is_empty() {
-        mark_matching_branches(state, &index, None, &query, &mut keep);
+    let mut matches = 0;
+    let searching = !query.is_empty();
+    if searching {
+        mark_matching_branches(state, &index, None, &query, &mut keep, &mut matches);
     }
     let mut rows = Vec::new();
     let mut total = 0;
-    collect_hierarchy(state, &index, None, 0, &keep, &mut rows, &mut total);
-    (rows, total)
+    let mut collect = HierarchyCollect {
+        keep: &keep,
+        searching,
+        output: &mut rows,
+        total: &mut total,
+    };
+    collect_hierarchy(state, &index, None, 0, &mut collect);
+    (rows, total, matches)
 }
 
-/// Keeps matching nodes and their ancestors, so filtering never shows orphaned rows.
+/// Keeps matching nodes and their ancestors, so filtering never shows orphaned
+/// rows, and counts the name matches for the header ("N matches").
 fn mark_matching_branches(
     state: &EditorState,
     index: &HierarchyIndex,
     parent: Option<vela_core::EntityId>,
     query: &str,
     keep: &mut BTreeSet<vela_core::EntityId>,
+    matches: &mut usize,
 ) -> bool {
     let mut any = false;
     for id in index.children(parent) {
-        let children_match = mark_matching_branches(state, index, Some(*id), query, keep);
-        let matches = children_match || index.name(*id).contains(query);
+        let children_match = mark_matching_branches(state, index, Some(*id), query, keep, matches);
+        let name_matches = index.name(*id).contains(query);
+        if name_matches {
+            *matches += 1;
+        }
+        let matches = children_match || name_matches;
         if matches {
             keep.insert(*id);
             any = true;
@@ -797,23 +858,33 @@ fn mark_matching_branches(
     any
 }
 
+/// Accumulators for [`collect_hierarchy`] (bundled so the recursive
+/// collector stays under the argument-count lint).
+struct HierarchyCollect<'a> {
+    keep: &'a BTreeSet<vela_core::EntityId>,
+    searching: bool,
+    output: &'a mut Vec<HierarchyRow>,
+    total: &'a mut usize,
+}
+
 fn collect_hierarchy(
     state: &EditorState,
     index: &HierarchyIndex,
     parent: Option<vela_core::EntityId>,
     depth: usize,
-    keep: &BTreeSet<vela_core::EntityId>,
-    output: &mut Vec<HierarchyRow>,
-    total: &mut usize,
+    collect: &mut HierarchyCollect<'_>,
 ) {
     for id in index.children(parent) {
-        if !keep.is_empty() && !keep.contains(id) {
+        if collect.searching && !collect.keep.contains(id) {
             continue;
         }
-        *total += 1;
-        if output.len() < HIERARCHY_VISIBLE_ROWS {
+        *collect.total += 1;
+        let expanded_effective = state.expanded_entities.contains(id)
+            || (collect.searching && collect.keep.contains(id));
+        if collect.output.len() < HIERARCHY_VISIBLE_ROWS {
             let entity = state.scene.entity(*id);
-            output.push(HierarchyRow {
+            let has_children = index.has_children(*id);
+            collect.output.push(HierarchyRow {
                 id: *id,
                 name: entity
                     .as_ref()
@@ -825,31 +896,105 @@ fn collect_hierarchy(
                     .map(|entity| entity.visible)
                     .unwrap_or(false),
                 locked: entity.as_ref().map(|entity| entity.locked).unwrap_or(false),
-                has_children: index.has_children(*id),
+                has_children,
+                child_count: index.children(Some(*id)).len(),
+                is_group: has_children
+                    && entity
+                        .as_ref()
+                        .is_ok_and(|entity| entity_is_group_like(entity)),
+                expanded_effective,
             });
         }
-        if state.expanded_entities.contains(id) {
-            collect_hierarchy(state, index, Some(*id), depth + 1, keep, output, total);
+        // Searching temporarily expands kept ancestors (their matches must
+        // be reachable) without touching the stored expansion set; clearing
+        // the search restores the stored state by itself.
+        if expanded_effective {
+            collect_hierarchy(state, index, Some(*id), depth + 1, collect);
         }
     }
 }
 
+/// The Group-by / expand / collapse operations (UI_SPEC §5.1, §5.3),
+/// shared by the panel-header menu and the row context menu. These are
+/// menu actions over the state grouping operations (one undo checkpoint
+/// each, logged), not `CommandId`s: the command registry is a separate
+/// slice's file, and these two call sites are the complete surface.
+fn outliner_group_items(ui: &mut Ui, state: &mut EditorState) {
+    if ui
+        .button("Group by prefix")
+        .on_hover_text("Group the selection (or all roots if none) by name prefix")
+        .clicked()
+    {
+        state.group_selected(GroupingRule::Prefix);
+        ui.close();
+    }
+    if ui
+        .button("Group by type")
+        .on_hover_text("Group the selection (or all roots if none) by component kind")
+        .clicked()
+    {
+        state.group_selected(GroupingRule::Type);
+        ui.close();
+    }
+    if ui
+        .button("Ungroup")
+        .on_hover_text("Lift a selected group's children to its parent and delete the group")
+        .clicked()
+    {
+        state.ungroup_selected();
+        ui.close();
+    }
+    ui.separator();
+    if ui.button("Expand all").clicked() {
+        state.expand_all_outliner();
+        ui.close();
+    }
+    if ui.button("Collapse all").clicked() {
+        state.collapse_all_outliner();
+        ui.close();
+    }
+}
+
+/// The panel-header overflow menu (`more`): Group by…, Ungroup, expand
+/// and collapse everything.
+fn outliner_group_menu(ui: &mut Ui, state: &mut EditorState) {
+    ui.menu_button("Group", |ui| {
+        outliner_group_items(ui, state);
+    });
+}
+
+/// Row anatomy (UI_SPEC §5.2, 24pt): `[indent 16/depth] [chevron 16]
+/// [type icon 16] [name] [count chip] … [eye 20][lock 20]`. The eye/lock
+/// gutter is fixed, but glyphs paint only on hover/selected/hidden/
+/// locked, so the always-on buttons that ate a quarter of every row are
+/// gone; hovering the invisible gutter paints the glyph in the same
+/// frame because the allocation's hover state is read before painting.
 fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
     let desired_id = ui.scope_id().with(("hierarchy-row", row.id.raw()));
     ui.horizontal(|ui| {
-        ui.add_space(row.depth as f32 * 14.0);
+        ui.add_space(row.depth as f32 * 16.0);
         if row.has_children {
-            let expanded = state.expanded_entities.contains(&row.id);
-            let glyph = if expanded { "v" } else { ">" };
-            if ui.small_button(glyph).clicked() {
-                if expanded {
-                    state.expanded_entities.remove(&row.id);
+            let (rect, response) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::click());
+            design::draw_svg_icon_at(
+                ui,
+                rect,
+                if row.expanded_effective {
+                    "chevron-down"
                 } else {
-                    state.expanded_entities.insert(row.id);
-                }
+                    "chevron-right"
+                },
+                ui.visuals().text_color(),
+            );
+            let response = response.on_hover_text(if row.expanded_effective {
+                "Collapse"
+            } else {
+                "Expand"
+            });
+            if response.clicked() {
+                state.set_outliner_expanded(row.id, !state.expanded_entities.contains(&row.id));
             }
         } else {
-            ui.add_space(14.0);
+            ui.add_space(16.0);
         }
 
         if state.rename_target == Some(row.id) {
@@ -857,7 +1002,7 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             let response = ui.add(
                 egui::TextEdit::singleline(&mut text)
                     .id(desired_id)
-                    .desired_width(140.0),
+                    .desired_width(160.0),
             );
             response.request_focus();
             state.rename_buffer = text;
@@ -871,29 +1016,31 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             return;
         }
 
-        let type_icon = match entity_type_label(&state.scene, row.id) {
-            "Camera" => design::Icon::Camera,
-            "Light" => design::Icon::Light,
-            "Mesh" => design::Icon::Cube,
-            _ => design::Icon::Node,
-        };
-        if design::icon_button(
+        let kind = entity_row_kind(state, row);
+        let kind_label = kind.label();
+        let (icon_rect, icon_response) =
+            ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
+        design::draw_svg_icon_at(
             ui,
-            type_icon,
-            entity_type_label(&state.scene, row.id),
-            false,
-            true,
-        ) {
-            state.select_only(row.id);
-        }
+            icon_rect,
+            entity_row_icon_id(state, row),
+            ui.visuals().weak_text_color(),
+        );
+        icon_response.on_hover_text(format!("{kind_label} · #{}", row.id));
+
         let selected = state.selected_ids.contains(&row.id);
+        let mut name = RichText::new(&row.name);
+        if !row.visible {
+            // Hidden = muted + italic; locked = muted (UI_SPEC §5.2).
+            name = name
+                .color(ui.visuals().weak_text_color())
+                .font(design::fira_italic(design::FONT_BODY));
+        } else if row.locked {
+            name = name.color(ui.visuals().weak_text_color());
+        }
         let response = ui
-            .selectable_label(selected, &row.name)
-            .on_hover_text(format!(
-                "{} · #{}",
-                entity_type_label(&state.scene, row.id),
-                row.id
-            ));
+            .selectable_label(selected, name)
+            .on_hover_text(format!("{kind_label} · #{} · {}", row.id, row.name));
         if response.clicked() {
             let modifiers = ui.input(|input| input.modifiers);
             let ordered: Vec<vela_core::EntityId> = hierarchy_rows(state)
@@ -914,6 +1061,18 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             state.rename_buffer = row.name.clone();
         }
         response.dnd_set_drag_payload(state.selection_ids());
+        // Drag-over parent tint (UI_SPEC §5.2): the row under the payload
+        // is the actual drop target (drop on row = reparent under).
+        if response
+            .dnd_hover_payload::<Vec<vela_core::EntityId>>()
+            .is_some()
+        {
+            ui.painter().rect_filled(
+                response.rect.shrink(1.0),
+                design::RADIUS_INSET as f32,
+                Color32::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), 46),
+            );
+        }
         if let Some(payload) = response.dnd_release_payload::<Vec<vela_core::EntityId>>()
             && !payload.contains(&row.id)
         {
@@ -931,6 +1090,14 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
                     ui.ctx(),
                 );
             }
+            ui.menu_button("Group", |ui| {
+                // Group operations act on the selection; a context menu on an
+                // unselected row selects that row first (§5.1 selection rule).
+                if !state.selected_ids.contains(&row.id) {
+                    state.select_only(row.id);
+                }
+                outliner_group_items(ui, state);
+            });
             if ui.button("Move to root").clicked() {
                 reparent_payload(state, None);
             }
@@ -943,48 +1110,130 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             }
         });
 
-        if design::icon_button(
-            ui,
-            if row.visible {
-                design::Icon::Eye
-            } else {
-                design::Icon::EyeOff
-            },
-            if row.visible { "Visible" } else { "Hidden" },
-            false,
-            true,
-        ) {
-            state.set_selection_flags(!row.visible, row.locked);
+        if row.is_group || (row.has_children && !row.expanded_effective) {
+            ui.label(RichText::new(row.child_count.to_string()).weak().small());
         }
-        if design::icon_button(
-            ui,
-            if row.locked {
-                design::Icon::Lock
+        // Fixed right gutter: the eye/lock boxes always occupy their 20pt
+        // slots, glyphs paint per the hover/selected/hidden/locked rule.
+        ui.add_space((ui.available_width() - 40.0).max(0.0));
+        let (eye_rect, eye_response) =
+            ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
+        let (lock_rect, lock_response) =
+            ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
+        let text_color = ui.visuals().text_color();
+        let weak_color = ui.visuals().weak_text_color();
+        let row_hovered = response.hovered();
+        if row_hovered || selected || eye_response.hovered() || !row.visible {
+            if row.visible {
+                design::draw_svg_icon_at(ui, eye_rect, "eye", text_color);
             } else {
-                design::Icon::Unlock
-            },
-            if row.locked { "Locked" } else { "Unlocked" },
-            false,
-            true,
-        ) {
-            state.set_selection_flags(row.visible, !row.locked);
+                design::draw_svg_icon_at(ui, eye_rect, "eye-off", weak_color);
+            }
+        }
+        if row_hovered || selected || lock_response.hovered() || row.locked {
+            // A locked entity's lock paints at 60% always: a safety signal.
+            let (icon, color) = if row.locked {
+                (
+                    "lock",
+                    Color32::from_rgba_unmultiplied(
+                        text_color.r(),
+                        text_color.g(),
+                        text_color.b(),
+                        153,
+                    ),
+                )
+            } else {
+                ("unlock", text_color)
+            };
+            design::draw_svg_icon_at(ui, lock_rect, icon, color);
+        }
+        // Spec §5.2: selection-wide when the clicked row is in the
+        // selection, single-entity otherwise — the tooltip says which.
+        let eye_scope = if selected {
+            "applies to the selection"
+        } else {
+            "this entity only"
+        };
+        let eye_response = eye_response.on_hover_text(format!(
+            "{} ({eye_scope})",
+            if row.visible { "Hide" } else { "Show" }
+        ));
+        let lock_response = lock_response.on_hover_text(format!(
+            "{} ({eye_scope})",
+            if row.locked { "Unlock" } else { "Lock" }
+        ));
+        if eye_response.clicked() {
+            if selected {
+                state.set_selection_flags(!row.visible, row.locked);
+            } else {
+                state.set_entity_flags_for(row.id, !row.visible, row.locked);
+            }
+        }
+        if lock_response.clicked() {
+            if selected {
+                state.set_selection_flags(row.visible, !row.locked);
+            } else {
+                state.set_entity_flags_for(row.id, row.visible, !row.locked);
+            }
         }
     });
 }
 
-fn entity_type_label(scene: &vela_scene::Scene, id: vela_core::EntityId) -> &'static str {
+/// The §5.2 priority kind of a row's entity (group-ness from the row).
+fn entity_row_kind(state: &EditorState, row: &HierarchyRow) -> EntityKindPriority {
+    match state.scene.entity(row.id) {
+        Ok(entity) => crate::state::entity_kind_priority(entity, row.is_group),
+        Err(_) => EntityKindPriority::Empty,
+    }
+}
+
+/// The per-component-kind type icon of a row (UI_SPEC §5.2): priority
+/// kind first, then the mesh primitive glyph for plain meshes.
+fn entity_row_icon_id(state: &EditorState, row: &HierarchyRow) -> &'static str {
+    match entity_row_kind(state, row) {
+        EntityKindPriority::Camera => "entity-camera",
+        EntityKindPriority::Light => "entity-light",
+        EntityKindPriority::Audio => "entity-audio",
+        EntityKindPriority::Water => "water-wave",
+        EntityKindPriority::Animation => "transport-loop",
+        EntityKindPriority::Particles => "entity-particles",
+        EntityKindPriority::Script => "entity-script",
+        EntityKindPriority::Physics => "entity-physics",
+        EntityKindPriority::Material => "material-layers",
+        EntityKindPriority::Terrain => "entity-terrain",
+        EntityKindPriority::Group => "entity-group",
+        EntityKindPriority::Empty => "entity-empty",
+        EntityKindPriority::Mesh => {
+            let primitive = state.scene.entity(row.id).ok().and_then(|entity| {
+                entity
+                    .components
+                    .get(&ComponentKind::Mesh)
+                    .and_then(|component| match component {
+                        vela_scene::Component::Mesh(mesh) => Some(mesh.primitive),
+                        _ => None,
+                    })
+            });
+            match primitive {
+                Some(PrimitiveKind::Sphere) => "entity-sphere",
+                Some(PrimitiveKind::Plane) => "entity-plane",
+                Some(PrimitiveKind::Cylinder) => "entity-cylinder",
+                Some(PrimitiveKind::Terrain) => "entity-terrain",
+                _ => "entity-cube",
+            }
+        }
+    }
+}
+
+fn entity_type_label(
+    scene: &vela_scene::Scene,
+    id: vela_core::EntityId,
+    has_children: bool,
+) -> &'static str {
     let Ok(entity) = scene.entity(id) else {
         return "Object";
     };
-    if entity.components.contains_key(&ComponentKind::Camera) {
-        "Camera"
-    } else if entity.components.contains_key(&ComponentKind::Light) {
-        "Light"
-    } else if entity.components.contains_key(&ComponentKind::Mesh) {
-        "Mesh"
-    } else {
-        "Node"
-    }
+    let is_group = has_children && entity_is_group_like(entity);
+    crate::state::entity_kind_priority(entity, is_group).label()
 }
 
 fn reparent_payload(state: &mut EditorState, parent: Option<vela_core::EntityId>) {
@@ -1040,21 +1289,140 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState) {
     }
 }
 
+/// An icon+label quick-action button for the empty-state card (UI_SPEC
+/// §6.2): existing commands only, disabled via `commands::is_enabled`,
+/// text-only fallback when the icon texture is unavailable.
+fn quick_action_button(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    command: CommandId,
+    label: &str,
+    icon: &'static str,
+) -> bool {
+    let enabled = commands::is_enabled(command, state);
+    let tint = if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let button = match design::icon_image(ui.ctx(), icon, 16.0, tint) {
+        Some(image) => egui::Button::image_and_text(image, label),
+        None => egui::Button::new(label),
+    };
+    let clicked = ui.add_enabled(enabled, button).clicked();
+    if clicked {
+        commands::execute(CommandRequest::new(command), state, ui.ctx());
+    }
+    clicked
+}
+
+/// The empty-state scene-summary card (UI_SPEC §6.2, kills D4): scene
+/// name, entity counts by kind from the real scene, the environment
+/// preset line with a jump to the World tab, and quick actions mapped to
+/// existing commands only. Shown when nothing is selected (Object tab);
+/// the World-tab lead-in reuse is part of the later §6.3 rebuild.
+fn inspector_empty_state(ui: &mut Ui, state: &mut EditorState) {
+    let summary = state.scene_summary();
+    let frame = egui::Frame::new()
+        .fill(ui.visuals().widgets.noninteractive.bg_fill)
+        .stroke(Stroke::new(
+            design::HAIRLINE_PT,
+            ui.visuals().widgets.noninteractive.bg_stroke.color,
+        ))
+        .corner_radius(design::SURFACE_RADIUS as f32)
+        .inner_margin(egui::Margin::same(design::SPACING_MD as i8));
+    frame.show(ui, |ui| {
+        ui.label(
+            RichText::new("Nothing selected")
+                .strong()
+                .font(design::fira_bold(design::FONT_BODY)),
+        );
+        ui.label(
+            RichText::new("Choose an object in the scene hierarchy.")
+                .weak()
+                .small(),
+        );
+        ui.add_space(design::SPACING_SM);
+        ui.label(RichText::new(&summary.name).strong());
+        ui.add_space(design::SPACING_XS);
+        egui::Grid::new("scene-summary-counts")
+            .num_columns(2)
+            .spacing(vec2(18.0, 2.0))
+            .show(ui, |ui| {
+                for (label, value) in [
+                    ("Entities", summary.entities),
+                    ("Meshes", summary.meshes),
+                    ("Terrains", summary.terrains),
+                    ("Lights", summary.lights),
+                    ("Cameras", summary.cameras),
+                    ("Particles", summary.particles),
+                ] {
+                    ui.label(RichText::new(label).weak().small());
+                    ui.label(
+                        RichText::new(value.to_string())
+                            .font(design::fira_monospace(design::FONT_BODY)),
+                    );
+                    ui.end_row();
+                }
+            });
+        ui.add_space(design::SPACING_SM);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("Environment: {}", summary.environment_label))
+                    .weak()
+                    .small(),
+            );
+            if ui.link("Open World tab").clicked() {
+                commands::execute(
+                    CommandRequest::new(CommandId::InspectorWorld),
+                    state,
+                    ui.ctx(),
+                );
+            }
+        });
+        ui.add_space(design::SPACING_SM);
+        ui.label(RichText::new("Quick actions").strong().small());
+        ui.horizontal_wrapped(|ui| {
+            quick_action_button(
+                ui,
+                state,
+                CommandId::AddTerrain,
+                "Add Terrain Island",
+                "entity-terrain",
+            );
+            quick_action_button(
+                ui,
+                state,
+                CommandId::AddCamera,
+                "Add Camera",
+                "entity-camera",
+            );
+            quick_action_button(ui, state, CommandId::AddLight, "Add Light", "entity-light");
+            quick_action_button(ui, state, CommandId::AddCube, "Add Cube", "entity-cube");
+            let play_label = shortcut_hint(ui.ctx(), CommandId::PlayStart, "Play");
+            quick_action_button(
+                ui,
+                state,
+                CommandId::PlayStart,
+                &play_label,
+                "transport-play",
+            );
+        });
+    });
+}
+
 fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
     let Some(mut snapshot) = state.inspector_snapshot() else {
-        design::empty_state(
-            ui,
-            "Nothing selected",
-            "Choose an object in the scene hierarchy.",
-        );
+        inspector_empty_state(ui, state);
         return;
     };
 
     let mixed = state.mixed_properties();
+    let has_children = state.hierarchy_index().has_children(snapshot.id);
     design::panel_heading(
         ui,
         &snapshot.name.clone(),
-        Some(entity_type_label(&state.scene, snapshot.id)),
+        Some(entity_type_label(&state.scene, snapshot.id, has_children)),
     );
     if state.selected_count() > 1 {
         ui.label(
@@ -5935,6 +6303,231 @@ mod tests {
         assert!(next > initial);
         let palette = commands::palette_commands("");
         assert!((palette[next].is_enabled)(&state));
+    }
+
+    #[test]
+    fn outliner_row_icons_follow_the_component_priority() {
+        use vela_scene::Component;
+
+        let mut state = EditorState::default();
+        state.set_scene(vela_scene::Scene::default());
+        let row_for = |state: &EditorState, id: vela_core::EntityId, is_group: bool| HierarchyRow {
+            id,
+            name: state
+                .scene
+                .entity(id)
+                .map(|entity| entity.name.clone())
+                .unwrap_or_default(),
+            depth: 0,
+            visible: true,
+            locked: false,
+            has_children: is_group,
+            child_count: 0,
+            is_group,
+            expanded_effective: false,
+        };
+        let entity_with = |state: &mut EditorState,
+                           name: &str,
+                           components: Vec<Component>|
+         -> vela_core::EntityId {
+            let id = state.scene.create_entity(name);
+            for component in components {
+                state.scene.add_component(id, component).expect("component");
+            }
+            id
+        };
+
+        // (components, is_group row, expected icon id, expected label)
+        let cases: Vec<(Vec<Component>, bool, &str, &str)> = vec![
+            (
+                vec![Component::Camera(vela_scene::CameraComponent::default())],
+                false,
+                "entity-camera",
+                "Camera",
+            ),
+            (
+                vec![Component::Light(vela_scene::LightComponent::default())],
+                false,
+                "entity-light",
+                "Light",
+            ),
+            (
+                vec![Component::AudioSource(
+                    vela_scene::AudioSourceComponent::default(),
+                )],
+                false,
+                "entity-audio",
+                "AudioSource",
+            ),
+            (
+                vec![Component::WaterVolume(
+                    vela_scene::WaterVolumeComponent::default(),
+                )],
+                false,
+                "water-wave",
+                "Water",
+            ),
+            (
+                vec![Component::Animation(
+                    vela_scene::AnimationComponent::default(),
+                )],
+                false,
+                "transport-loop",
+                "Animation",
+            ),
+            (
+                vec![Component::Particles(
+                    vela_scene::ParticleEmitterComponent::default(),
+                )],
+                false,
+                "entity-particles",
+                "Particles",
+            ),
+            (
+                vec![Component::Script(vela_scene::ScriptComponent {
+                    path: "player.lua".to_owned(),
+                    enabled: true,
+                })],
+                false,
+                "entity-script",
+                "Script",
+            ),
+            (
+                vec![Component::Physics(vela_scene::PhysicsComponent::default())],
+                false,
+                "entity-physics",
+                "Physics",
+            ),
+            (
+                vec![Component::Material(vela_scene::MaterialComponent::default())],
+                false,
+                "material-layers",
+                "Material",
+            ),
+            (
+                vec![Component::Mesh(vela_scene::MeshComponent {
+                    primitive: PrimitiveKind::Terrain,
+                    ..vela_scene::MeshComponent::default()
+                })],
+                false,
+                "entity-terrain",
+                "Terrain",
+            ),
+            (
+                vec![Component::Mesh(vela_scene::MeshComponent::default())],
+                false,
+                "entity-cube",
+                "Mesh",
+            ),
+            (
+                vec![Component::Mesh(vela_scene::MeshComponent {
+                    primitive: PrimitiveKind::Sphere,
+                    ..vela_scene::MeshComponent::default()
+                })],
+                false,
+                "entity-sphere",
+                "Mesh",
+            ),
+            (
+                vec![Component::Mesh(vela_scene::MeshComponent {
+                    primitive: PrimitiveKind::Plane,
+                    ..vela_scene::MeshComponent::default()
+                })],
+                false,
+                "entity-plane",
+                "Mesh",
+            ),
+            (
+                vec![Component::Mesh(vela_scene::MeshComponent {
+                    primitive: PrimitiveKind::Cylinder,
+                    ..vela_scene::MeshComponent::default()
+                })],
+                false,
+                "entity-cylinder",
+                "Mesh",
+            ),
+            // Mesh + Material: Material-only does not win over Mesh.
+            (
+                vec![
+                    Component::Mesh(vela_scene::MeshComponent::default()),
+                    Component::Material(vela_scene::MaterialComponent::default()),
+                ],
+                false,
+                "entity-cube",
+                "Mesh",
+            ),
+            // First priority match wins: Camera over Light.
+            (
+                vec![
+                    Component::Camera(vela_scene::CameraComponent::default()),
+                    Component::Light(vela_scene::LightComponent::default()),
+                ],
+                false,
+                "entity-camera",
+                "Camera",
+            ),
+            // Group-like parent (Transform only, with children set by caller).
+            (vec![], true, "entity-group", "Group"),
+            (vec![], false, "entity-empty", "Node"),
+        ];
+
+        for (index, (components, is_group, expected_icon, expected_label)) in
+            cases.into_iter().enumerate()
+        {
+            let id = entity_with(&mut state, &format!("Case {index}"), components);
+            let row = row_for(&state, id, is_group);
+            assert_eq!(
+                entity_row_icon_id(&state, &row),
+                expected_icon,
+                "case {index}"
+            );
+            assert_eq!(
+                entity_row_kind(&state, &row).label(),
+                expected_label,
+                "case {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn outliner_search_expands_ancestors_temporarily_and_empty_means_empty() {
+        let mut state = EditorState::default();
+        state.set_scene(vela_scene::Scene::default());
+        let village = state.scene.create_entity("Village");
+        state
+            .scene
+            .create_entity_with_parent("Rock_1", village)
+            .expect("child");
+        state.scene.create_entity("Other");
+        // Village starts collapsed (the default expanded set is empty).
+        assert!(state.expanded_entities.is_empty());
+
+        state.hierarchy_search = "rock".to_owned();
+        let (rows, total, matches) = hierarchy_rows(&mut state);
+        assert_eq!(matches, 1);
+        assert_eq!(total, 2, "the match plus its temporarily expanded ancestor");
+        assert!(
+            rows.iter()
+                .any(|row| row.id == village && row.expanded_effective)
+        );
+        assert!(
+            state.expanded_entities.is_empty(),
+            "searching must not mutate the stored expansion"
+        );
+
+        state.hierarchy_search = "zzz-no-match".to_owned();
+        let (rows, total, matches) = hierarchy_rows(&mut state);
+        assert_eq!(matches, 0);
+        assert_eq!(
+            total, 0,
+            "a search with no matches shows no rows, not everything"
+        );
+        assert!(rows.is_empty());
+
+        state.hierarchy_search.clear();
+        let (rows, total, _) = hierarchy_rows(&mut state);
+        assert_eq!(total, 2, "clearing the search restores the roots");
+        assert_eq!(rows.len(), 2);
     }
 
     #[test]

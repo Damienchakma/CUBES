@@ -2,7 +2,7 @@ use crate::hierarchy::HierarchyIndex;
 use crate::properties::PropertyKey;
 use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,9 +16,9 @@ use vela_physics::ScenePhysics;
 use vela_renderer::{Camera, CameraProjection};
 use vela_scene::{
     AnimationComponent, AnimationProperty, CameraComponent, CameraControllerMode, CharacterInput,
-    CharacterState, CharacterTuning, Component, ComponentKind, Interpolation, LightComponent,
-    MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene, SceneError,
-    Transform, WaterVolumeComponent, WorldEnvironment, apply_brush, apply_smooth,
+    CharacterState, CharacterTuning, Component, ComponentKind, EntityRecord, Interpolation,
+    LightComponent, MaterialComponent, MeshComponent, PhysicsComponent, PrimitiveKind, Scene,
+    SceneError, Transform, WaterVolumeComponent, WorldEnvironment, apply_brush, apply_smooth,
     effective_heightfield, eye_position, sample_animation, sample_heightfield, step_character,
 };
 use vela_scripting::ScriptDiagnostic;
@@ -399,6 +399,217 @@ pub enum EditorModal {
     OpenProject,
 }
 
+/// Scene totals for the inspector empty-state summary card (UI_SPEC §6.2),
+/// computed from the scene's component kinds. `meshes` counts entities
+/// with a Mesh component whose primitive is not Terrain; `terrains`
+/// counts the Terrain-primitive subset, so meshes + terrains is the full
+/// Mesh-kind population.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneSummary {
+    pub name: String,
+    pub entities: usize,
+    pub meshes: usize,
+    pub terrains: usize,
+    pub lights: usize,
+    pub cameras: usize,
+    pub particles: usize,
+    /// Active artistic preset name when the environment matches one
+    /// exactly, else `"Custom sky"` (UI_SPEC §6.2).
+    pub environment_label: String,
+}
+
+/// Computes the empty-state summary for a scene. Pure, so the counts are
+/// unit-testable on a fixture scene without an editor.
+pub fn summarize_scene(scene: &Scene) -> SceneSummary {
+    let mut summary = SceneSummary {
+        name: scene.name.clone(),
+        entities: scene.entities.len(),
+        meshes: 0,
+        terrains: 0,
+        lights: 0,
+        cameras: 0,
+        particles: 0,
+        environment_label: "Custom sky".to_owned(),
+    };
+    for entity in scene.entities.values() {
+        match entity.components.get(&ComponentKind::Mesh) {
+            Some(Component::Mesh(mesh)) if mesh.primitive == PrimitiveKind::Terrain => {
+                summary.terrains += 1;
+            }
+            Some(Component::Mesh(_)) => summary.meshes += 1,
+            _ => {}
+        }
+        if entity.components.contains_key(&ComponentKind::Light) {
+            summary.lights += 1;
+        }
+        if entity.components.contains_key(&ComponentKind::Camera) {
+            summary.cameras += 1;
+        }
+        if entity.components.contains_key(&ComponentKind::Particles) {
+            summary.particles += 1;
+        }
+    }
+    let environment = scene.effective_environment();
+    if let Some((name, _)) = vela_scene::artistic_presets()
+        .iter()
+        .find(|(_, preset)| *preset == environment)
+    {
+        summary.environment_label = (*name).to_owned();
+    }
+    summary
+}
+
+/// The group key from a name prefix (UI_SPEC §5.1): the token before the
+/// first `_`, `-`, `/` or space (`Rock_03` -> `Rock`, `Tree-Pine` ->
+/// `Tree`). Names without a separator, or starting with one, return
+/// `None` and fall back to the type rule.
+pub fn name_prefix_token(name: &str) -> Option<String> {
+    let end = name.find(['_', '-', '/', ' '])?;
+    let token = name[..end].trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_owned())
+    }
+}
+
+/// Whether an entity is group-like in the UI sense (UI_SPEC §5.1): it
+/// carries no renderable or special components — only a Transform (older
+/// scenes may carry none at all). Callers also require >= 1 child before
+/// treating it as a group.
+pub fn entity_is_group_like(entity: &EntityRecord) -> bool {
+    entity
+        .components
+        .keys()
+        .all(|kind| *kind == ComponentKind::Transform)
+}
+
+/// The dominant component-kind priority of an entity (UI_SPEC §5.2 type
+/// icon priority, first match wins): Camera > Light > AudioSource >
+/// WaterVolume > Animation > Particles > Script > Physics > Mesh
+/// (Terrain split out for its own glyph) > Material-only > group-like >
+/// empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntityKindPriority {
+    Camera,
+    Light,
+    Audio,
+    Water,
+    Animation,
+    Particles,
+    Script,
+    Physics,
+    Material,
+    Terrain,
+    Mesh,
+    Group,
+    Empty,
+}
+
+impl EntityKindPriority {
+    /// Singular label for tooltips and inspector subtitles.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Camera => "Camera",
+            Self::Light => "Light",
+            Self::Audio => "AudioSource",
+            Self::Water => "Water",
+            Self::Animation => "Animation",
+            Self::Particles => "Particles",
+            Self::Script => "Script",
+            Self::Physics => "Physics",
+            Self::Material => "Material",
+            Self::Terrain => "Terrain",
+            Self::Mesh => "Mesh",
+            Self::Group => "Group",
+            Self::Empty => "Node",
+        }
+    }
+
+    /// Plural label used as the group name by the Group-by-type rule.
+    pub fn group_label(self) -> &'static str {
+        match self {
+            Self::Camera => "Cameras",
+            Self::Light => "Lights",
+            Self::Audio => "Audio",
+            Self::Water => "Water",
+            Self::Animation => "Animations",
+            Self::Particles => "Particles",
+            Self::Script => "Scripts",
+            Self::Physics => "Physics",
+            Self::Material => "Materials",
+            Self::Terrain => "Terrains",
+            Self::Mesh => "Meshes",
+            Self::Group => "Groups",
+            Self::Empty => "Nodes",
+        }
+    }
+}
+
+/// The §5.2 priority kind of one entity; `is_group` must already fold in
+/// the >= 1 child condition (group-like *and* a parent).
+pub fn entity_kind_priority(entity: &EntityRecord, is_group: bool) -> EntityKindPriority {
+    let has = |kind: ComponentKind| entity.components.contains_key(&kind);
+    if has(ComponentKind::Camera) {
+        EntityKindPriority::Camera
+    } else if has(ComponentKind::Light) {
+        EntityKindPriority::Light
+    } else if has(ComponentKind::AudioSource) {
+        EntityKindPriority::Audio
+    } else if has(ComponentKind::WaterVolume) {
+        EntityKindPriority::Water
+    } else if has(ComponentKind::Animation) {
+        EntityKindPriority::Animation
+    } else if has(ComponentKind::Particles) {
+        EntityKindPriority::Particles
+    } else if has(ComponentKind::Script) {
+        EntityKindPriority::Script
+    } else if has(ComponentKind::Physics) {
+        EntityKindPriority::Physics
+    } else if has(ComponentKind::Mesh) {
+        match entity.components.get(&ComponentKind::Mesh) {
+            Some(Component::Mesh(mesh)) if mesh.primitive == PrimitiveKind::Terrain => {
+                EntityKindPriority::Terrain
+            }
+            _ => EntityKindPriority::Mesh,
+        }
+    } else if has(ComponentKind::Material) {
+        EntityKindPriority::Material
+    } else if is_group {
+        EntityKindPriority::Group
+    } else {
+        EntityKindPriority::Empty
+    }
+}
+
+/// Which rule a Group-by operation applies (UI_SPEC §5.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupingRule {
+    /// Split names on the first separator; no separator falls back to type.
+    Prefix,
+    /// Dominant component kind by the §5.2 priority.
+    Type,
+}
+
+impl GroupingRule {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Prefix => "prefix",
+            Self::Type => "type",
+        }
+    }
+}
+
+/// The `expandedByProject` persistence key for a scene file (UI_SPEC
+/// §1.3): the joined root + main-scene path with forward slashes and any
+/// Windows verbatim (`\\?\`) prefix stripped, so the key is stable across
+/// sessions on the same machine.
+pub fn outliner_key(root: &Path, main_scene: &Path) -> String {
+    let joined = root.join(main_scene);
+    let text = joined.to_string_lossy().replace('\\', "/");
+    text.strip_prefix("//?/").unwrap_or(&text).to_owned()
+}
+
 pub struct EditorState {
     pub scene: Scene,
     /// The index of the hierarchy of the scene.
@@ -419,7 +630,15 @@ pub struct EditorState {
     pub selected: Option<EntityId>,
     pub selected_ids: BTreeSet<EntityId>,
     pub selection_anchor: Option<EntityId>,
+    /// Expanded outliner parents; absence means collapsed. Persisted per
+    /// scene file in `preferences.expanded_by_project` (UI_SPEC §5.3).
     pub expanded_entities: BTreeSet<EntityId>,
+    /// Cached empty-state scene summary, keyed by scene identity plus its
+    /// content/hierarchy revisions, so the counts are not recomputed by
+    /// walking every entity on every frame (UI_SPEC §6.2). `scene_epoch`
+    /// alone is not enough: in-place edits keep the epoch but bump the
+    /// scene revisions.
+    scene_summary_cache: Option<((u64, u64, u64, usize), SceneSummary)>,
     pub rename_target: Option<EntityId>,
     pub rename_buffer: String,
     pub camera: EditorCamera,
@@ -592,6 +811,7 @@ impl Default for EditorState {
             selected_ids: selected.into_iter().collect(),
             selection_anchor: selected,
             expanded_entities: BTreeSet::new(),
+            scene_summary_cache: None,
             rename_target: None,
             rename_buffer: String::new(),
             camera: EditorCamera::Orbit {
@@ -2073,6 +2293,7 @@ impl EditorState {
         self.set_scene(scene);
         self.load_terrain_heightmap();
         self.clear_selection();
+        self.restore_outliner_expansion();
         // The debug-only CUBES_SELECT preselection must survive loading the startup project.
         if let Some(id) = std::env::var("CUBES_SELECT")
             .ok()
@@ -2114,6 +2335,7 @@ impl EditorState {
         self.project = Some(project);
         self.set_scene(Scene::starter_scene());
         self.clear_selection();
+        self.restore_outliner_expansion();
         self.dirty = false;
         self.modal = EditorModal::None;
         self.undo_stack.clear();
@@ -3281,6 +3503,389 @@ impl EditorState {
         Ok(())
     }
 
+    /// The empty-state scene summary (UI_SPEC §6.2), cached against the
+    /// scene identity and revisions so a 100k-entity scene is walked only
+    /// when its contents actually changed.
+    pub fn scene_summary(&mut self) -> SceneSummary {
+        let key = (
+            self.scene_epoch,
+            self.scene.content_revision,
+            self.scene.hierarchy_revision,
+            self.scene.entities.len(),
+        );
+        if let Some((cached_key, summary)) = &self.scene_summary_cache
+            && *cached_key == key
+        {
+            return summary.clone();
+        }
+        let summary = summarize_scene(&self.scene);
+        self.scene_summary_cache = Some((key, summary.clone()));
+        summary
+    }
+
+    /// Ctrl+A in the outliner (UI_SPEC §5.3): selects exactly the given
+    /// visible rows. The first row becomes the primary selection/anchor.
+    pub fn select_all_visible(&mut self, ids: &[EntityId]) {
+        self.selected_ids = ids
+            .iter()
+            .copied()
+            .filter(|id| self.scene.entities.contains_key(id))
+            .collect();
+        self.selected = ids.first().copied();
+        self.selection_anchor = self.selected;
+    }
+
+    /// The persistence key of the open scene file, or `None` without a
+    /// project (expansion then lives in memory only).
+    fn outliner_persistence_key(&self) -> Option<String> {
+        let project = self.project.as_ref()?;
+        Some(outliner_key(
+            project.paths().root(),
+            &project.manifest().main_scene,
+        ))
+    }
+
+    /// Writes the current expansion set to preferences (pruning ids that
+    /// left the scene), following the layout-save pattern: mark dirty so
+    /// `save_preferences_if_dirty` persists it, and mirror into an open
+    /// Settings draft so Apply cannot resurrect the older map.
+    fn record_expanded_entities(&mut self) {
+        self.expanded_entities
+            .retain(|id| self.scene.entities.contains_key(id));
+        let Some(key) = self.outliner_persistence_key() else {
+            return;
+        };
+        let mut ids: Vec<u64> = self.expanded_entities.iter().map(|id| id.raw()).collect();
+        ids.sort_unstable();
+        self.preferences.expanded_by_project.insert(key, ids);
+        if let Some(draft) = self.settings_draft.as_mut() {
+            draft.expanded_by_project = self.preferences.expanded_by_project.clone();
+        }
+        self.preferences_dirty = true;
+    }
+
+    /// Restores the persisted expansion for the just-opened scene,
+    /// pruning ids that no longer exist in it (UI_SPEC §5.3). Called by
+    /// project open/create, next to `set_scene`.
+    fn restore_outliner_expansion(&mut self) {
+        let Some(key) = self.outliner_persistence_key() else {
+            self.expanded_entities.clear();
+            return;
+        };
+        let ids = self
+            .preferences
+            .expanded_by_project
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
+        self.expanded_entities = ids
+            .into_iter()
+            .map(EntityId)
+            .filter(|id| self.scene.entities.contains_key(id))
+            .collect();
+        // Persist the pruned set back so dead ids do not round-trip forever.
+        self.record_expanded_entities();
+    }
+
+    /// Expands or collapses one outliner parent and persists the set.
+    pub fn set_outliner_expanded(&mut self, id: EntityId, expanded: bool) {
+        if expanded {
+            self.expanded_entities.insert(id);
+        } else {
+            self.expanded_entities.remove(&id);
+        }
+        self.record_expanded_entities();
+    }
+
+    /// Expands every parent in the scene (view-only: no scene mutation,
+    /// no undo checkpoint, UI_SPEC §5.3).
+    pub fn expand_all_outliner(&mut self) {
+        self.expanded_entities = self
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| entity.parent)
+            .collect();
+        self.record_expanded_entities();
+    }
+
+    /// Collapses every parent in the scene (view-only, like expand-all).
+    pub fn collapse_all_outliner(&mut self) {
+        self.expanded_entities.clear();
+        self.record_expanded_entities();
+    }
+
+    /// Groups the selection (or every root entity when nothing is
+    /// selected) under freshly created group parents, in one undo
+    /// checkpoint (UI_SPEC §5.1). Groups are created under the members'
+    /// existing parent, so world transforms are preserved. Only groups
+    /// of two or more members are created: a one-child wrapper hides
+    /// nothing and adds a node, so singletons stay where they are and
+    /// stay reachable. Returns the number of groups created.
+    pub fn group_selected(&mut self, rule: GroupingRule) -> usize {
+        let mut child_counts: HashMap<EntityId, usize> = HashMap::new();
+        for entity in self.scene.entities.values() {
+            if let Some(parent) = entity.parent {
+                *child_counts.entry(parent).or_default() += 1;
+            }
+        }
+        let type_pair = |entity: &EntityRecord| {
+            let is_group = entity_is_group_like(entity)
+                && child_counts.get(&entity.id).copied().unwrap_or(0) > 0;
+            let label = entity_kind_priority(entity, is_group).group_label();
+            (label.to_ascii_lowercase(), label.to_owned())
+        };
+
+        let selected = self.selection_ids();
+        let mut candidates: Vec<EntityId> = if selected.is_empty() {
+            self.scene
+                .entities
+                .values()
+                .filter(|entity| entity.parent.is_none())
+                .map(|entity| entity.id)
+                .collect()
+        } else {
+            selected
+        };
+        candidates.retain(|id| self.scene.entities.contains_key(id));
+        candidates.sort_unstable_by_key(|id| id.raw());
+        candidates.dedup();
+        // Only topmost candidates: grouping an ancestor and its descendant
+        // into different new groups would invert their relationship.
+        let candidate_set: HashSet<EntityId> = candidates.iter().copied().collect();
+        candidates.retain(|id| {
+            let mut current = self.scene.entity(*id).ok().and_then(|entity| entity.parent);
+            while let Some(parent) = current {
+                if candidate_set.contains(&parent) {
+                    return false;
+                }
+                current = self
+                    .scene
+                    .entity(parent)
+                    .ok()
+                    .and_then(|entity| entity.parent);
+            }
+            true
+        });
+        if candidates.is_empty() {
+            self.log(
+                LogLevel::Warning,
+                format!(
+                    "Group by {}: nothing selected and no root entities to group",
+                    rule.as_str()
+                ),
+            );
+            return 0;
+        }
+
+        struct PlannedGroup {
+            display: String,
+            parent: Option<EntityId>,
+            members: Vec<EntityId>,
+        }
+        let mut planned: BTreeMap<(Option<EntityId>, String), PlannedGroup> = BTreeMap::new();
+        for id in &candidates {
+            let Ok(entity) = self.scene.entity(*id) else {
+                continue;
+            };
+            let (key, display) = match rule {
+                GroupingRule::Prefix => match name_prefix_token(&entity.name) {
+                    Some(token) => (token.to_ascii_lowercase(), token),
+                    None => type_pair(entity),
+                },
+                GroupingRule::Type => type_pair(entity),
+            };
+            planned
+                .entry((entity.parent, key))
+                .or_insert_with(|| PlannedGroup {
+                    display: display.clone(),
+                    parent: entity.parent,
+                    members: Vec::new(),
+                })
+                .members
+                .push(*id);
+        }
+        let planned: Vec<PlannedGroup> = planned
+            .into_values()
+            .filter(|group| group.members.len() >= 2)
+            .collect();
+        if planned.is_empty() {
+            self.log(
+                LogLevel::Warning,
+                format!(
+                    "Group by {}: no shared {} groups of two or more under the same parent; entities left in place",
+                    rule.as_str(),
+                    match rule {
+                        GroupingRule::Prefix => "prefix",
+                        GroupingRule::Type => "type",
+                    }
+                ),
+            );
+            return 0;
+        }
+        // Every planned parent is some candidate's current parent; a
+        // dangling parent in loaded data must fail before any checkpoint.
+        if planned.iter().any(|group| {
+            group
+                .parent
+                .is_some_and(|parent| !self.scene.entities.contains_key(&parent))
+        }) {
+            self.log(
+                LogLevel::Error,
+                format!(
+                    "Group by {} rejected: a member's parent no longer exists",
+                    rule.as_str()
+                ),
+            );
+            return 0;
+        }
+
+        self.checkpoint();
+        let mut group_ids = Vec::new();
+        let mut changes: Vec<(EntityId, Option<EntityId>)> = Vec::new();
+        for group in &planned {
+            let group_id = match group.parent {
+                Some(parent) => self
+                    .scene
+                    .create_entity_with_parent(group.display.clone(), parent),
+                None => Ok(self.scene.create_entity(group.display.clone())),
+            };
+            match group_id {
+                Ok(group_id) => {
+                    group_ids.push(group_id);
+                    changes.extend(group.members.iter().map(|member| (*member, Some(group_id))));
+                }
+                Err(error) => {
+                    self.undo_stack.pop();
+                    for created in &group_ids {
+                        let _ = self.scene.delete_entity(*created);
+                    }
+                    self.log(
+                        LogLevel::Error,
+                        format!("Group by {} rejected: {error}", rule.as_str()),
+                    );
+                    return 0;
+                }
+            }
+        }
+        if let Err(error) = self.scene.can_reparent_many(&changes) {
+            self.undo_stack.pop();
+            for created in &group_ids {
+                let _ = self.scene.delete_entity(*created);
+            }
+            self.log(
+                LogLevel::Error,
+                format!("Group by {} rejected: {error}", rule.as_str()),
+            );
+            return 0;
+        }
+        let moved: usize = planned.iter().map(|group| group.members.len()).sum();
+        let _ = self.scene.reparent_many(&changes);
+        self.dirty = true;
+        // The new groups stay collapsed (fresh ids are not expanded), so a
+        // flat scene reads as a handful of group rows; the groups become
+        // the selection so the result is immediately visible/actionable.
+        self.selected_ids = group_ids.iter().copied().collect();
+        self.selected = group_ids.first().copied();
+        self.selection_anchor = self.selected;
+        let created = group_ids.len();
+        self.log(
+            LogLevel::Info,
+            format!(
+                "Grouped {moved} entities into {created} groups by {}",
+                rule.as_str()
+            ),
+        );
+        created
+    }
+
+    /// Lifts the children of every selected group to the group's parent
+    /// (skipping any other selected groups being ungrouped) and deletes
+    /// the emptied groups, in one undo checkpoint (UI_SPEC §5.1). Returns
+    /// the number of groups ungrouped.
+    pub fn ungroup_selected(&mut self) -> usize {
+        let mut child_map: HashMap<EntityId, Vec<EntityId>> = HashMap::new();
+        for entity in self.scene.entities.values() {
+            if let Some(parent) = entity.parent {
+                child_map.entry(parent).or_default().push(entity.id);
+            }
+        }
+        let targets: Vec<EntityId> = self
+            .selection_ids()
+            .into_iter()
+            .filter(|id| {
+                self.scene.entity(*id).is_ok_and(entity_is_group_like)
+                    && child_map
+                        .get(id)
+                        .is_some_and(|children| !children.is_empty())
+            })
+            .collect();
+        if targets.is_empty() {
+            self.log(
+                LogLevel::Warning,
+                "Ungroup: select a group (a parent carrying only a Transform) first",
+            );
+            return 0;
+        }
+        let target_set: HashSet<EntityId> = targets.iter().copied().collect();
+        let mut destinations: HashMap<EntityId, Option<EntityId>> = HashMap::new();
+        for target in &targets {
+            let mut current = self
+                .scene
+                .entity(*target)
+                .ok()
+                .and_then(|entity| entity.parent);
+            while current.is_some_and(|parent| target_set.contains(&parent)) {
+                current = current
+                    .and_then(|parent| self.scene.entity(parent).ok())
+                    .and_then(|entity| entity.parent);
+            }
+            destinations.insert(*target, current);
+        }
+        let mut changes: Vec<(EntityId, Option<EntityId>)> = Vec::new();
+        let mut lifted: BTreeSet<EntityId> = BTreeSet::new();
+        for target in &targets {
+            if let Some(children) = child_map.get(target) {
+                for child in children {
+                    changes.push((*child, destinations[target]));
+                    lifted.insert(*child);
+                }
+            }
+        }
+        if let Err(error) = self.scene.can_reparent_many(&changes) {
+            self.log(LogLevel::Error, format!("Ungroup rejected: {error}"));
+            return 0;
+        }
+        self.checkpoint();
+        if let Err(error) = self.scene.reparent_many(&changes) {
+            self.undo_stack.pop();
+            self.log(LogLevel::Error, format!("Ungroup rejected: {error}"));
+            return 0;
+        }
+        // Every target is childless now (its children were lifted past any
+        // other ungrouped target), so recursive delete cannot take lifted
+        // entities with it.
+        for target in &targets {
+            let _ = self.scene.delete_entity(*target);
+            self.expanded_entities.remove(target);
+        }
+        for destination in destinations.values().flatten() {
+            self.expanded_entities.insert(*destination);
+        }
+        let lifted_count = lifted.len();
+        self.selected_ids = lifted;
+        self.selected = self.selected_ids.first().copied();
+        self.selection_anchor = self.selected;
+        self.dirty = true;
+        self.record_expanded_entities();
+        let ungrouped = targets.len();
+        self.log(
+            LogLevel::Info,
+            format!("Ungrouped {ungrouped} groups ({lifted_count} entities lifted)"),
+        );
+        ungrouped
+    }
+
     /// Applies a visibility/lock change to the whole selection with one undo checkpoint.
     pub fn set_selection_flags(&mut self, visible: bool, locked: bool) {
         let ids: Vec<EntityId> = self
@@ -3307,6 +3912,24 @@ impl EditorState {
 
     pub fn set_entity_flags(&mut self, visible: bool, locked: bool) {
         self.set_selection_flags(visible, locked);
+    }
+
+    /// Applies a visibility/lock change to exactly one entity with one
+    /// undo checkpoint (outliner eye/lock when the clicked row is not in
+    /// the selection, UI_SPEC §5.2). No-op when nothing would change.
+    pub fn set_entity_flags_for(&mut self, id: EntityId, visible: bool, locked: bool) {
+        let Ok(entity) = self.scene.entity(id) else {
+            return;
+        };
+        if entity.visible == visible && entity.locked == locked {
+            return;
+        }
+        self.checkpoint();
+        if let Ok(entity) = self.scene.entity_mut(id) {
+            entity.visible = visible;
+            entity.locked = locked;
+        }
+        self.dirty = true;
     }
 
     pub fn set_mesh(&mut self, mesh: MeshComponent) {
@@ -4949,6 +5572,378 @@ mod tests {
         assert_eq!(state.scene.entity(child).unwrap().parent, Some(parent));
         assert!(state.undo());
         assert_eq!(state.scene.entity(child).unwrap().parent, None);
+    }
+
+    fn state_with_roots(names: &[&str]) -> (EditorState, Vec<EntityId>) {
+        let mut state = EditorState {
+            scene: Scene::default(),
+            ..EditorState::default()
+        };
+        let ids = names
+            .iter()
+            .map(|name| state.scene.create_entity(*name))
+            .collect();
+        (state, ids)
+    }
+
+    fn add_mesh(state: &mut EditorState, id: EntityId, primitive: PrimitiveKind) {
+        state
+            .scene
+            .add_component(
+                id,
+                Component::Mesh(MeshComponent {
+                    primitive,
+                    ..MeshComponent::default()
+                }),
+            )
+            .expect("mesh component");
+    }
+
+    #[test]
+    fn name_prefix_token_splits_on_the_first_separator() {
+        assert_eq!(name_prefix_token("Rock_03").as_deref(), Some("Rock"));
+        assert_eq!(name_prefix_token("Rock-03").as_deref(), Some("Rock"));
+        assert_eq!(name_prefix_token("Rock/03").as_deref(), Some("Rock"));
+        assert_eq!(name_prefix_token("Rock 03").as_deref(), Some("Rock"));
+        assert_eq!(name_prefix_token("Tree_Pine_2").as_deref(), Some("Tree"));
+        assert_eq!(name_prefix_token("A_B").as_deref(), Some("A"));
+        // No separator (or a leading one) falls back to the type rule.
+        assert_eq!(name_prefix_token("Rock"), None);
+        assert_eq!(name_prefix_token("_Rock"), None);
+        assert_eq!(name_prefix_token(""), None);
+    }
+
+    #[test]
+    fn group_by_prefix_groups_roots_deterministically_without_losing_entities() {
+        let (mut state, ids) = state_with_roots(&[
+            "Rock_01",
+            "Rock_02",
+            "Rock_03",
+            "Tree_Pine_1",
+            "Tree_Pine_2",
+            "Solo",
+        ]);
+        for id in &ids[..5] {
+            add_mesh(&mut state, *id, PrimitiveKind::Cube);
+        }
+        state
+            .scene
+            .add_component(ids[5], Component::Camera(CameraComponent::default()))
+            .expect("camera component");
+        let before = state.undo_stack.len();
+
+        // Nothing selected: all roots are candidates.
+        assert_eq!(state.group_selected(GroupingRule::Prefix), 2);
+        assert_eq!(state.undo_stack.len(), before + 1, "one checkpoint");
+        assert_eq!(
+            state.scene.entities.len(),
+            8,
+            "6 members + 2 groups, none lost"
+        );
+
+        let parent_name = |state: &EditorState, id: EntityId| {
+            state
+                .scene
+                .entity(id)
+                .unwrap()
+                .parent
+                .map(|parent| state.scene.entity(parent).unwrap().name.clone())
+        };
+        for id in &ids[..3] {
+            assert_eq!(parent_name(&state, *id).as_deref(), Some("Rock"));
+        }
+        for id in &ids[3..5] {
+            assert_eq!(parent_name(&state, *id).as_deref(), Some("Tree"));
+        }
+        // Singletons (Solo has no separator and shares no type with
+        // another root) stay put and stay reachable.
+        assert_eq!(parent_name(&state, ids[5]), None);
+        let groups: Vec<EntityId> = state.selected_ids.iter().copied().collect();
+        assert_eq!(groups.len(), 2, "the new groups become the selection");
+        for group in &groups {
+            assert!(entity_is_group_like(state.scene.entity(*group).unwrap()));
+        }
+
+        assert!(state.undo());
+        assert_eq!(state.scene.entities.len(), 6);
+        for id in &ids {
+            assert_eq!(
+                parent_name(&state, *id),
+                None,
+                "undo restores the flat roots"
+            );
+        }
+    }
+
+    #[test]
+    fn group_by_prefix_only_groups_the_selection() {
+        let (mut state, ids) = state_with_roots(&["Rock_1", "Rock_2", "Rock_3"]);
+        for id in &ids {
+            add_mesh(&mut state, *id, PrimitiveKind::Cube);
+        }
+        state.selected_ids = ids[..2].iter().copied().collect();
+        state.selected = Some(ids[0]);
+
+        assert_eq!(state.group_selected(GroupingRule::Prefix), 1);
+        assert_eq!(state.scene.entity(ids[0]).unwrap().parent, state.selected);
+        assert_eq!(
+            state.scene.entity(ids[2]).unwrap().parent,
+            None,
+            "unselected roots are not candidates"
+        );
+    }
+
+    #[test]
+    fn group_by_prefix_with_only_singletons_takes_no_checkpoint() {
+        let (mut state, ids) = state_with_roots(&["Alpha_1", "Beta_2"]);
+        let before = state.undo_stack.len();
+
+        assert_eq!(state.group_selected(GroupingRule::Prefix), 0);
+        assert_eq!(state.undo_stack.len(), before);
+        for id in &ids {
+            assert_eq!(state.scene.entity(*id).unwrap().parent, None);
+        }
+    }
+
+    #[test]
+    fn group_by_type_uses_the_priority_kinds() {
+        let (mut state, ids) = state_with_roots(&["A", "B", "Sun", "Moon", "Cam"]);
+        add_mesh(&mut state, ids[0], PrimitiveKind::Cube);
+        add_mesh(&mut state, ids[1], PrimitiveKind::Sphere);
+        for id in &ids[2..4] {
+            state
+                .scene
+                .add_component(*id, Component::Light(LightComponent::default()))
+                .expect("light component");
+        }
+        state
+            .scene
+            .add_component(ids[4], Component::Camera(CameraComponent::default()))
+            .expect("camera component");
+
+        assert_eq!(state.group_selected(GroupingRule::Type), 2);
+        let parent_name = |state: &EditorState, id: EntityId| {
+            state
+                .scene
+                .entity(id)
+                .unwrap()
+                .parent
+                .map(|parent| state.scene.entity(parent).unwrap().name.clone())
+        };
+        assert_eq!(parent_name(&state, ids[0]).as_deref(), Some("Meshes"));
+        assert_eq!(parent_name(&state, ids[1]).as_deref(), Some("Meshes"));
+        assert_eq!(parent_name(&state, ids[2]).as_deref(), Some("Lights"));
+        assert_eq!(parent_name(&state, ids[3]).as_deref(), Some("Lights"));
+        assert_eq!(
+            parent_name(&state, ids[4]),
+            None,
+            "a lone camera stays a root"
+        );
+    }
+
+    #[test]
+    fn ungroup_lifts_children_deletes_the_group_and_undoes_as_one_step() {
+        let mut state = EditorState {
+            scene: Scene::default(),
+            ..EditorState::default()
+        };
+        let group = state.scene.create_entity("Rock");
+        let child_a = state
+            .scene
+            .create_entity_with_parent("Rock_01", group)
+            .expect("child");
+        let child_b = state
+            .scene
+            .create_entity_with_parent("Rock_02", group)
+            .expect("child");
+        add_mesh(&mut state, child_a, PrimitiveKind::Cube);
+        add_mesh(&mut state, child_b, PrimitiveKind::Cube);
+        state.select_only(group);
+        let before = state.undo_stack.len();
+
+        assert_eq!(state.ungroup_selected(), 1);
+        assert_eq!(state.undo_stack.len(), before + 1);
+        assert_eq!(state.scene.entities.len(), 2);
+        assert!(state.scene.entity(group).is_err());
+        assert_eq!(state.scene.entity(child_a).unwrap().parent, None);
+        assert_eq!(state.scene.entity(child_b).unwrap().parent, None);
+
+        assert!(state.undo());
+        assert_eq!(state.scene.entities.len(), 3);
+        assert_eq!(state.scene.entity(child_a).unwrap().parent, Some(group));
+    }
+
+    #[test]
+    fn ungroup_without_a_selected_group_is_a_no_op() {
+        let (mut state, ids) = state_with_roots(&["Meshy"]);
+        add_mesh(&mut state, ids[0], PrimitiveKind::Cube);
+        state.select_only(ids[0]);
+        let before = state.undo_stack.len();
+
+        assert_eq!(state.ungroup_selected(), 0);
+        assert_eq!(state.undo_stack.len(), before);
+        assert_eq!(state.scene.entities.len(), 1);
+    }
+
+    #[test]
+    fn outliner_expansion_persists_pruned_and_round_trips() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-outliner-persist-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = Project::create(&root, "Persist").expect("project");
+        let key = outliner_key(project.paths().root(), &project.manifest().main_scene);
+
+        let mut state = EditorState {
+            scene: Scene::default(),
+            ..EditorState::default()
+        };
+        let parent = state.scene.create_entity("Parent");
+        let child = state
+            .scene
+            .create_entity_with_parent("Child", parent)
+            .expect("child");
+        state.project = Some(project);
+        // A stale id from a previous life of the scene rides along.
+        state
+            .preferences
+            .expanded_by_project
+            .insert(key.clone(), vec![parent.raw(), 999_999, child.raw()]);
+
+        state.restore_outliner_expansion();
+        assert_eq!(state.expanded_entities, BTreeSet::from([parent, child]));
+        assert_eq!(
+            state.preferences.expanded_by_project.get(&key),
+            Some(&vec![parent.raw(), child.raw()]),
+            "restore prunes the stored map"
+        );
+
+        state.set_outliner_expanded(child, false);
+        assert_eq!(
+            state.preferences.expanded_by_project.get(&key),
+            Some(&vec![parent.raw()])
+        );
+
+        let path = root.join("prefs.json");
+        state.preferences.save_to(&path).unwrap();
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(
+            loaded.expanded_by_project.get(&key),
+            Some(&vec![parent.raw()]),
+            "expansion survives a preferences round trip"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scene_summary_counts_a_fixture_scene_by_kind() {
+        let mut scene = Scene {
+            name: "Fixture".to_owned(),
+            ..Scene::default()
+        };
+        let cube = scene.create_entity("Cube");
+        scene
+            .add_component(
+                cube,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Cube,
+                    ..MeshComponent::default()
+                }),
+            )
+            .expect("mesh");
+        let terrain = scene.create_entity("Island");
+        scene
+            .add_component(
+                terrain,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Terrain,
+                    ..MeshComponent::default()
+                }),
+            )
+            .expect("terrain");
+        let light = scene.create_entity("Sun");
+        scene
+            .add_component(light, Component::Light(LightComponent::default()))
+            .expect("light");
+        let camera = scene.create_entity("Cam");
+        scene
+            .add_component(camera, Component::Camera(CameraComponent::default()))
+            .expect("camera");
+        let particles = scene.create_entity("Motes");
+        scene
+            .add_component(
+                particles,
+                Component::Particles(vela_scene::ParticleEmitterComponent::default()),
+            )
+            .expect("particles");
+        scene.create_entity("Empty");
+
+        let mut custom = vela_scene::artistic_presets()[0].1;
+        custom.fog_density = 0.123;
+        scene.environment = Some(custom);
+        let summary = summarize_scene(&scene);
+        assert_eq!(summary.name, "Fixture");
+        assert_eq!(summary.entities, 6);
+        assert_eq!(summary.meshes, 1);
+        assert_eq!(summary.terrains, 1);
+        assert_eq!(summary.lights, 1);
+        assert_eq!(summary.cameras, 1);
+        assert_eq!(summary.particles, 1);
+        assert_eq!(summary.environment_label, "Custom sky");
+
+        scene.environment = Some(vela_scene::artistic_presets()[1].1);
+        assert_eq!(
+            summarize_scene(&scene).environment_label,
+            vela_scene::artistic_presets()[1].0
+        );
+    }
+
+    #[test]
+    fn scene_summary_cache_reflects_in_place_edits() {
+        let mut state = EditorState {
+            scene: Scene::default(),
+            ..EditorState::default()
+        };
+        state.scene.create_entity("Only");
+        assert_eq!(state.scene_summary().entities, 1);
+        assert_eq!(state.scene_summary().cameras, 0);
+
+        let id = state.scene.entities.keys().next().copied().unwrap();
+        state
+            .scene
+            .add_component(id, Component::Camera(CameraComponent::default()))
+            .expect("camera");
+        assert_eq!(
+            state.scene_summary().cameras,
+            1,
+            "content edits bust the cache"
+        );
+    }
+
+    #[test]
+    fn single_entity_flags_leave_the_rest_of_the_selection_alone() {
+        let (mut state, ids) = state_with_roots(&["A", "B"]);
+        state.selected_ids = ids.iter().copied().collect();
+        state.selected = Some(ids[0]);
+        let before = state.undo_stack.len();
+
+        state.set_entity_flags_for(ids[1], false, true);
+        assert_eq!(state.undo_stack.len(), before + 1);
+        assert!(state.scene.entity(ids[0]).unwrap().visible);
+        assert!(!state.scene.entity(ids[0]).unwrap().locked);
+        assert!(!state.scene.entity(ids[1]).unwrap().visible);
+        assert!(state.scene.entity(ids[1]).unwrap().locked);
+
+        state.set_entity_flags_for(ids[1], false, true);
+        assert_eq!(
+            state.undo_stack.len(),
+            before + 1,
+            "no change, no checkpoint"
+        );
     }
 
     #[test]

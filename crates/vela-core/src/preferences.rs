@@ -12,8 +12,15 @@ use std::path::{Path, PathBuf};
 
 const PREFERENCES_FILE: &str = "editor-preferences.json";
 /// Schema 3 adds `windowGeometry` and `beginnerMode` (UI_SPEC §1.3, §4);
-/// both carry serde defaults so schema-2 files load unchanged.
+/// both carry serde defaults so schema-2 files load unchanged. The
+/// `expandedByProject` outliner field (UI_SPEC §1.3/§5.3) also carries a
+/// serde default, so schema-3 files written before it load unchanged and
+/// no schema bump is needed.
 const CURRENT_SCHEMA_VERSION: u32 = 3;
+/// Bounds for the persisted outliner expansion map (UI_SPEC §5.3: at most
+/// 4096 expanded ids per scene file, at most 64 scene files).
+const MAX_EXPANDED_SCENES: usize = 64;
+const MAX_EXPANDED_IDS_PER_SCENE: usize = 4096;
 const FIXED_DOCK_SCHEMA_VERSION: u32 = 1;
 const MAX_RECENT_PROJECTS: usize = 12;
 const MIN_UI_SCALE: f32 = 0.5;
@@ -261,6 +268,11 @@ pub struct EditorPreferences {
     /// Floating-window geometry by window id (`"editorSettings"`, …),
     /// UI_SPEC §1.3. Empty for windows the user has never moved or resized.
     pub window_geometry: BTreeMap<String, WindowGeometry>,
+    /// Outliner expansion persisted per scene file (UI_SPEC §1.3
+    /// `expandedByProject`, §5.3): scene file path -> expanded entity ids
+    /// in that scene. Ids that no longer exist in the scene are pruned by
+    /// the editor when the scene is opened; the caps above bound the map.
+    pub expanded_by_project: BTreeMap<String, Vec<u64>>,
     pub recent_projects: Vec<String>,
     pub mcp_servers: Vec<McpServerConfig>,
 }
@@ -292,6 +304,7 @@ impl Default for EditorPreferences {
             layout: FixedDockLayout::default(),
             beginner_mode: true,
             window_geometry: BTreeMap::new(),
+            expanded_by_project: BTreeMap::new(),
             recent_projects: Vec::new(),
             mcp_servers: Vec::new(),
         }
@@ -391,6 +404,33 @@ impl EditorPreferences {
                     .iter()
                     .all(|value| value.is_finite() && *value > 0.0)
         });
+        // Outliner expansion (UI_SPEC §5.3 caps): drop blank keys, dedupe
+        // and bound each id list, and keep at most MAX_EXPANDED_SCENES
+        // scenes (the map is keyed by path, so truncation is deterministic
+        // path order). A hand-edited file can never grow this map without
+        // bound; the editor prunes ids that left the scene on load.
+        self.expanded_by_project.retain(|key, _| !key.is_empty());
+        for ids in self.expanded_by_project.values_mut() {
+            let mut seen = Vec::with_capacity(ids.len());
+            ids.retain(|id| {
+                if seen.contains(id) {
+                    false
+                } else {
+                    seen.push(*id);
+                    true
+                }
+            });
+            ids.truncate(MAX_EXPANDED_IDS_PER_SCENE);
+        }
+        while self.expanded_by_project.len() > MAX_EXPANDED_SCENES {
+            let first = self
+                .expanded_by_project
+                .keys()
+                .next()
+                .expect("map is over the cap")
+                .clone();
+            self.expanded_by_project.remove(&first);
+        }
         let mut seen = Vec::new();
         self.recent_projects.retain(|path| {
             if path.is_empty() || seen.contains(path) {
@@ -833,5 +873,74 @@ mod tests {
             })
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn outliner_expansion_round_trips_and_legacy_files_gain_an_empty_map() {
+        let path = temp_path("expanded-round-trip.json");
+        let mut preferences = EditorPreferences::default();
+        preferences.expanded_by_project.insert(
+            "C:/projects/demo/scenes/main.velascene".to_owned(),
+            vec![101, 102, 118],
+        );
+        preferences.save_to(&path).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(
+            loaded
+                .expanded_by_project
+                .get("C:/projects/demo/scenes/main.velascene"),
+            Some(&vec![101, 102, 118])
+        );
+        let value = serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            value["expandedByProject"]["C:/projects/demo/scenes/main.velascene"],
+            serde_json::json!([101, 102, 118])
+        );
+        fs::remove_file(path).unwrap();
+
+        // A schema-3 file written before the field existed loads with an
+        // empty map (serde default on the struct), not an error.
+        let legacy = temp_path("expanded-legacy.json");
+        fs::write(&legacy, br#"{"schemaVersion": 3, "darkTheme": false}"#).unwrap();
+        let (preferences, migrated) = EditorPreferences::load_from_with_migration(&legacy).unwrap();
+        assert!(!migrated);
+        assert!(preferences.expanded_by_project.is_empty());
+        fs::remove_file(legacy).unwrap();
+    }
+
+    #[test]
+    fn outliner_expansion_is_deduped_and_capped_on_validate() {
+        let mut preferences = EditorPreferences::default();
+        // The zzz- prefix sorts after every p… key below, so this entry is
+        // the one the path-order cap keeps.
+        preferences.expanded_by_project.insert(
+            "C:/projects/zzz-demo/main.velascene".to_owned(),
+            (0..5000_u64).chain([7, 7]).collect(),
+        );
+        preferences
+            .expanded_by_project
+            .insert(String::new(), vec![1]);
+        for index in 0..80_u64 {
+            preferences
+                .expanded_by_project
+                .insert(format!("C:/projects/p{index}/main.velascene"), vec![1]);
+        }
+        preferences.validate();
+
+        assert!(!preferences.expanded_by_project.contains_key(""));
+        assert_eq!(preferences.expanded_by_project.len(), MAX_EXPANDED_SCENES);
+        let ids = preferences
+            .expanded_by_project
+            .get("C:/projects/zzz-demo/main.velascene")
+            .expect("the demo scene survives the path-order cap");
+        assert_eq!(ids.len(), MAX_EXPANDED_IDS_PER_SCENE);
+        let mut deduped = ids.clone();
+        deduped.dedup();
+        assert_eq!(
+            ids.len(),
+            deduped.len(),
+            "ids must be unique after validate"
+        );
     }
 }

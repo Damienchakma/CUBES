@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES lock: original single-author icon (ART_DIRECTION 4.1/4.2 status group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 11 V7.5 a5 5 0 0 1 10 0 V11"/>
+    <rect x="5" y="11" width="14" height="9" rx="2"/>
+  </g>
+  <circle cx="12" cy="15" r="1.6" fill="#fff"/>
+  <path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M12 15.4 V17.6"/>
+</svg>

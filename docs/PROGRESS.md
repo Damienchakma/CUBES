@@ -237,3 +237,24 @@ docs/reports/. Levels: see EVIDENCE.md.
   143 editor tests + clippy clean (CPU build only); lead spot-ran
   icon tests green. Remaining ~95 icons = Gate 2 (outliner first).
   Visual legibility check owed.
+
+## 2026-12-15 (late) — outliner grouping + inspector summary (1.9)
+
+- Outliner (§5): Group by prefix/type + Ungroup as one-checkpoint
+  state ops that reparent under the members' existing parent with
+  identity transforms (world transforms preserved; validated before
+  checkpoint kept; singleton groups skipped, nothing ever dropped).
+  16pt indents, SVG chevrons, per-kind 16pt row icons (18 new SVGs,
+  43 total), hover-only eye/lock gutter, child-count chips, search
+  temp-expands without mutating stored expansion (zero-match bug
+  fixed: no longer shows everything), footer Add row deleted.
+  Expansion persisted per project (`expandedByProject`, schema-3
+  compatible, pruned to live ids, capped).
+- Inspector empty state (§6.2): scene-summary card — real counts
+  by kind, environment preset name, quick actions bound only to
+  existing commands with enabled gating. Full §6.3 rebuild deferred.
+- 156 editor + 26 core tests, clippy clean (CPU only); lead
+  spot-ran grouping tests (6) green. Deferred honestly: generator
+  named groups (editor/MCP twins would diverge), CommandId
+  registration for Group actions, drop-between line. Visual
+  verification owed.

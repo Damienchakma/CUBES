@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES entity-physics: original single-author icon (ART_DIRECTION 4.1/4.2 entity group). White alpha mask; a falling body over a ground line. -->
+  <circle cx="14" cy="5.5" r="2.6" fill="#fff"/>
+  <path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.4" d="M14 9.5 V16"/>
+  <path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M4 19.5 H20"/>
+</svg>

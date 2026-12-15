@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES entity-camera: original single-author icon (ART_DIRECTION 4.1/4.2 entity group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round">
+    <rect x="3" y="7.5" width="18" height="12" rx="2.5"/>
+    <circle cx="12" cy="13.5" r="3.4"/>
+  </g>
+  <circle cx="17.8" cy="10.6" r="1.3" fill="#fff"/>
+</svg>

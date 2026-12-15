@@ -666,6 +666,9 @@ pub enum Icon {
     Light,
     Node,
     Folder,
+    /// Outliner group glyph (ART_DIRECTION §4.2 structural glyphs: stacked
+    /// squares, drawn rather than authored as SVG).
+    Group,
 }
 
 /// A 26×26 clickable icon with a glossy aqua ground and a tooltip.
@@ -938,6 +941,27 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
             painter.add(line(point(7.0, 6.0), point(-7.0, 6.0)));
             painter.add(line(point(-7.0, 6.0), point(-7.0, -5.0)));
         }
+        Icon::Group => {
+            // Stacked squares: a back square offset up-left, a filled front
+            // square down-right (ART_DIRECTION §4.2 structural group glyph).
+            painter.add(Shape::rect_stroke(
+                Rect::from_min_max(point(-7.0, -7.0), point(3.0, 3.0)),
+                1.5,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+            painter.add(Shape::rect_filled(
+                Rect::from_min_max(point(-3.0, -3.0), point(7.0, 7.0)),
+                1.5,
+                Color32::from_rgba_unmultiplied(strong.r(), strong.g(), strong.b(), 110),
+            ));
+            painter.add(Shape::rect_stroke(
+                Rect::from_min_max(point(-3.0, -3.0), point(7.0, 7.0)),
+                1.5,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+        }
         Icon::AiPlug => {
             // A two-prong plug: prongs, body and a short cord stub.
             painter.add(line(point(-3.0, -7.0), point(-3.0, -3.0)));
@@ -1131,6 +1155,15 @@ fn fallback_icon(id: &str) -> Option<Icon> {
         "sky-sun" | "settings-display" => Icon::Theme,
         "ai-plug" => Icon::AiPlug,
         "entity-cube" => Icon::Cube,
+        "entity-camera" => Icon::Camera,
+        "entity-light" => Icon::Light,
+        "entity-empty" => Icon::Node,
+        // Structural group glyph (ART_DIRECTION §4.2): painter-only, no SVG.
+        "entity-group" => Icon::Group,
+        "eye" => Icon::Eye,
+        "eye-off" => Icon::EyeOff,
+        "lock" => Icon::Lock,
+        "unlock" => Icon::Unlock,
         _ => return None,
     })
 }
@@ -1152,6 +1185,20 @@ pub fn draw_svg_icon(
         paint_icon_shape(&ui.painter_at(rect), rect, fallback, color);
     }
     response
+}
+
+/// Paints the SVG icon `id` centred inside an already-allocated `rect`
+/// (outliner rows allocate their chevron/icon/mini-button rects themselves
+/// so hover state can decide what paints). Falls back to the painter glyph
+/// for the same ID when the texture is unavailable.
+pub fn draw_svg_icon_at(ui: &mut Ui, rect: Rect, id: &'static str, color: Color32) {
+    let glyph = rect.width().min(rect.height());
+    if let Some(image) = icon_image(ui.ctx(), id, glyph, color) {
+        let glyph_rect = Rect::from_center_size(rect.center(), vec2(glyph, glyph));
+        ui.put(glyph_rect, image);
+    } else if let Some(fallback) = fallback_icon(id) {
+        paint_icon_shape(&ui.painter_at(rect), rect, fallback, color);
+    }
 }
 
 /// The 26pt glyph size inside an icon button (ART_DIRECTION 4.1: 26pt box,
@@ -1331,17 +1378,35 @@ mod tests {
         assert_eq!(SETTINGS_MIN_SIZE, [640.0, 420.0]);
     }
 
-    /// The pilot icon set (TASKS 1.7): tool rail, app bar and Settings nav
-    /// surfaces. Gate 2 grows this list; keep it in sync with
+    /// The registered icon set: the pilot surfaces (tool rail, app bar,
+    /// Settings nav) plus the outliner entity/status set (UI_SPEC §5.2,
+    /// ART_DIRECTION §4.2 entity + status groups). Keep it in sync with
     /// `assets/icons/` (build.rs fails the build on a malformed SVG, and
-    /// this test fails on a missing one).
-    const PILOT_ICON_IDS: [&str; 25] = [
+    /// this test fails on a missing one). `entity-group` is deliberately
+    /// absent: it is a painter structural glyph with no SVG (see
+    /// `fallback_icon`), so the generated table must not contain it.
+    const REGISTERED_ICON_IDS: [&str; 43] = [
         "ai-plug",
         "camera-focus",
         "chevron-down",
         "chevron-right",
         "close",
+        "entity-audio",
+        "entity-camera",
         "entity-cube",
+        "entity-cylinder",
+        "entity-empty",
+        "entity-light",
+        "entity-particles",
+        "entity-physics",
+        "entity-plane",
+        "entity-script",
+        "entity-sphere",
+        "entity-terrain",
+        "eye",
+        "eye-off",
+        "lock",
+        "material-layers",
         "redo",
         "render-quality",
         "search",
@@ -1357,16 +1422,19 @@ mod tests {
         "tool-scale",
         "tool-sculpt",
         "tool-select",
+        "transport-loop",
         "transport-pause",
         "transport-play",
         "transport-stop",
         "undo",
+        "unlock",
+        "water-wave",
     ];
 
     #[test]
-    fn icon_registry_knows_the_pilot_set() {
-        assert_eq!(icon_ids().count(), PILOT_ICON_IDS.len());
-        for id in PILOT_ICON_IDS {
+    fn icon_registry_knows_the_registered_set() {
+        assert_eq!(icon_ids().count(), REGISTERED_ICON_IDS.len());
+        for id in REGISTERED_ICON_IDS {
             assert!(known_icon_id(id), "{id} missing from the generated table");
             for px in ICON_LADDER_PX {
                 let bytes =
@@ -1382,6 +1450,9 @@ mod tests {
         }
         assert!(!known_icon_id("no-such-icon"));
         assert!(icon_bytes("no-such-icon", 48).is_none());
+        // The group glyph is painter-drawn (structural, ART_DIRECTION §4.2),
+        // so it resolves through the fallback path, never the SVG table.
+        assert!(!known_icon_id("entity-group"));
     }
 
     #[test]
@@ -1450,6 +1521,14 @@ mod tests {
             ("settings-display", Icon::Theme),
             ("ai-plug", Icon::AiPlug),
             ("entity-cube", Icon::Cube),
+            ("entity-camera", Icon::Camera),
+            ("entity-light", Icon::Light),
+            ("entity-empty", Icon::Node),
+            ("entity-group", Icon::Group),
+            ("eye", Icon::Eye),
+            ("eye-off", Icon::EyeOff),
+            ("lock", Icon::Lock),
+            ("unlock", Icon::Unlock),
         ] {
             assert_eq!(fallback_icon(id), Some(fallback), "{id} fallback");
         }
