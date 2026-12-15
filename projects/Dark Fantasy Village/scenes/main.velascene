@@ -227,6 +227,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  5.0,
+                  6.5,
+                  5.0
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -296,6 +318,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  4.3,
+                  6.0,
+                  4.3
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -364,6 +408,28 @@
             "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  3.6,
+                  6.0,
+                  3.6
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -1782,6 +1848,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.692028,
+                  2.261743,
+                  2.736614
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -2439,6 +2527,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.402216,
+                  2.023778,
+                  2.554103
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -2979,6 +3089,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.369765,
+                  2.674463,
+                  2.353615
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -3458,6 +3590,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  3.17829,
+                  2.6557,
+                  3.179085
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -3863,6 +4017,28 @@
             "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.830508,
+                  1.866478,
+                  2.941966
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -4655,6 +4831,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  3.340391,
+                  2.482618,
+                  2.71576
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -5060,6 +5258,28 @@
             "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.693897,
+                  2.356646,
+                  2.576668
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -5539,6 +5759,28 @@
             "normalTexture": "assets/textures/dark_fantasy/plaster_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  3.122156,
+                  1.958017,
+                  2.392786
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -6079,6 +6321,28 @@
             "normalTexture": "assets/textures/dark_fantasy/plaster_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.480367,
+                  2.466141,
+                  2.608838
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -6737,6 +7001,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  2.326162,
+                  2.347884,
+                  2.537768
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -7277,6 +7563,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.09,
+                  1.8,
+                  0.09
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -7523,6 +7831,28 @@
             "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.09,
+                  1.8,
+                  0.09
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -7771,6 +8101,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.09,
+                  1.8,
+                  0.09
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -7815,17 +8167,17 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              0.66,
-              0.22,
+              0.16,
+              0.13,
+              0.1,
               1.0
             ],
             "metallic": 0.0,
-            "roughness": 0.35,
+            "roughness": 0.6,
             "emissive": [
-              6.0,
-              3.4,
-              1.0
+              0.22,
+              0.12,
+              0.04
             ],
             "emissiveFactor": [
               0.0,
@@ -7876,7 +8228,7 @@
               0.62,
               0.24
             ],
-            "intensity": 14.0,
+            "intensity": 0.0,
             "range": 12.0,
             "castShadow": false
           }
@@ -8018,6 +8370,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.09,
+                  1.8,
+                  0.09
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -8062,17 +8436,17 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              0.66,
-              0.22,
+              0.16,
+              0.13,
+              0.1,
               1.0
             ],
             "metallic": 0.0,
-            "roughness": 0.35,
+            "roughness": 0.6,
             "emissive": [
-              6.0,
-              3.4,
-              1.0
+              0.22,
+              0.12,
+              0.04
             ],
             "emissiveFactor": [
               0.0,
@@ -8123,7 +8497,7 @@
               0.62,
               0.24
             ],
-            "intensity": 14.0,
+            "intensity": 0.0,
             "range": 12.0,
             "castShadow": false
           }
@@ -8265,6 +8639,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.09,
+                  1.8,
+                  0.09
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -8309,17 +8705,17 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              0.66,
-              0.22,
+              0.16,
+              0.13,
+              0.1,
               1.0
             ],
             "metallic": 0.0,
-            "roughness": 0.35,
+            "roughness": 0.6,
             "emissive": [
-              6.0,
-              3.4,
-              1.0
+              0.22,
+              0.12,
+              0.04
             ],
             "emissiveFactor": [
               0.0,
@@ -8370,7 +8766,7 @@
               0.62,
               0.24
             ],
-            "intensity": 14.0,
+            "intensity": 0.0,
             "range": 12.0,
             "castShadow": false
           }
@@ -8511,6 +8907,28 @@
             "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.09,
+                  1.8,
+                  0.09
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -8807,9 +9225,9 @@
             "metallic": 0.0,
             "roughness": 0.3,
             "emissive": [
-              4.8,
-              1.95,
-              10.2
+              1.6,
+              0.65,
+              3.4
             ],
             "emissiveFactor": [
               0.0,
@@ -8872,9 +9290,9 @@
             "metallic": 0.0,
             "roughness": 0.3,
             "emissive": [
-              4.8,
-              1.95,
-              10.2
+              1.6,
+              0.65,
+              3.4
             ],
             "emissiveFactor": [
               0.0,
@@ -9067,9 +9485,9 @@
             "metallic": 0.0,
             "roughness": 0.3,
             "emissive": [
-              4.8,
-              1.95,
-              10.2
+              1.6,
+              0.65,
+              3.4
             ],
             "emissiveFactor": [
               0.0,
@@ -9132,9 +9550,9 @@
             "metallic": 0.0,
             "roughness": 0.3,
             "emissive": [
-              4.8,
-              1.95,
-              10.2
+              1.6,
+              0.65,
+              3.4
             ],
             "emissiveFactor": [
               0.0,
@@ -9380,6 +9798,28 @@
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.5,
+                  1.9,
+                  0.275
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
+          }
         }
       }
     },
@@ -9448,6 +9888,28 @@
             "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
             "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
             "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
+          }
+        },
+        "physics": {
+          "type": "physics",
+          "properties": {
+            "bodyType": "static",
+            "mass": 0.0,
+            "collider": {
+              "shape": "box",
+              "parameters": {
+                "halfExtents": [
+                  0.5,
+                  1.9,
+                  0.275
+                ]
+              }
+            },
+            "friction": 0.8,
+            "restitution": 0.0,
+            "isTrigger": false,
+            "layer": 1,
+            "mask": 255
           }
         }
       }
@@ -12280,9 +12742,55 @@
           }
         }
       }
+    },
+    "186": {
+      "id": 186,
+      "name": "Objective Director",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              4.813184,
+              2.0,
+              3.52
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "script": {
+          "type": "script",
+          "properties": {
+            "path": "scripts/objective.lua",
+            "enabled": true
+          }
+        },
+        "audioSource": {
+          "type": "audioSource",
+          "properties": {
+            "asset": "assets/audio/wind_loop.wav",
+            "volume": 0.35,
+            "spatial": false,
+            "looping": true
+          }
+        }
+      }
     }
   },
-  "nextEntityId": 186,
+  "nextEntityId": 187,
   "environment": {
     "sky": {
       "mode": "gradient",

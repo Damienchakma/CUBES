@@ -4344,6 +4344,8 @@ name = "vela-runtime"
 version = "0.1.0-dev"
 dependencies = [
  "anyhow",
+ "egui",
+ "egui-wgpu",
  "env_logger",
  "gilrs",
  "glam",

@@ -40,6 +40,13 @@
 //! | `vela.destroy()` | removes the entity from the scene |
 //! | `vela.play_sound(clip, volume, spatial)` | plays a registered WAV clip once |
 //! | `vela.camera_position()` | the camera position as `{x, y, z}`, or nil |
+//! | `vela.player_position()` | the player feet position as `{x, y, z}`, or nil |
+//! | `vela.entity_position(entity)` | another entity's world position as `{x, y, z}`, or nil |
+//! | `vela.key_pressed(action)` | true when the host reports the action pressed this frame |
+//! | `vela.set_objective_text(text)` | sets the runtime HUD objective line |
+//! | `vela.set_hint_text(text)` | sets the runtime HUD hint line |
+//! | `vela.set_light_intensity(entity, value)` | sets a light's intensity |
+//! | `vela.set_emissive(entity, r, g, b)` | sets a material's emissive colour |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -108,6 +115,17 @@ pub enum ScriptCommand {
         volume: f32,
         spatial: bool,
     },
+    /// Set the runtime HUD objective line (top-centre overlay).
+    SetObjectiveText { text: String },
+    /// Set the runtime HUD hint line (shown under the objective).
+    SetHintText { text: String },
+    /// Set the intensity of a light on another entity.
+    SetLightIntensity { entity: EntityId, value: f32 },
+    /// Set the emissive colour of the material on another entity.
+    SetEmissive {
+        entity: EntityId,
+        emissive: [f32; 3],
+    },
 }
 
 /// What a script can see during one call.
@@ -127,6 +145,15 @@ pub struct ScriptContext {
     pub commands: Vec<ScriptCommand>,
     /// The camera position this frame, when the host provides one.
     pub camera_position: Option<[f32; 3]>,
+    /// The player position (feet) this frame, when the host provides one.
+    /// Hosts that have no separate player feed leave this `None` and
+    /// `player_position()` falls back to the camera position.
+    pub player_position: Option<[f32; 3]>,
+    /// World positions of every entity in the scene, keyed by raw entity
+    /// id, for `vela.entity_position`. Filled by the scene bridge once per
+    /// dispatch; hosts driving a `ScriptInstance` directly may fill it by
+    /// hand (an absent id reads as nil in Lua).
+    pub positions: BTreeMap<u64, [f32; 3]>,
 }
 
 impl ScriptContext {
@@ -156,6 +183,29 @@ impl ScriptContext {
     /// The value of an input action.
     pub fn input(&self, action: &str) -> f32 {
         self.inputs.get(action).copied().unwrap_or(0.0)
+    }
+
+    /// Whether the host reports the action pressed this frame.
+    ///
+    /// The hosts feed buttons through the same map as `input`, and the
+    /// runtime populates button actions edge-triggered (1.0 only on the
+    /// press frame), so this is the press edge the gameplay code wants.
+    /// A host that feeds held state instead reports `true` for the whole
+    /// hold; the contract is the host's population of the map.
+    pub fn key_pressed(&self, action: &str) -> bool {
+        self.input(action) > 0.5
+    }
+
+    /// The player position for this call: the host's feet position when it
+    /// provides one, else the camera position.
+    pub fn player_position(&self) -> Option<[f32; 3]> {
+        self.player_position.or(self.camera_position)
+    }
+
+    /// The world position of an entity from the dispatch snapshot, when
+    /// the host filled one.
+    pub fn entity_position(&self, entity: EntityId) -> Option<[f32; 3]> {
+        self.positions.get(&entity.raw()).copied()
     }
 
     /// Records a change of one of the components of the entity.
@@ -333,6 +383,8 @@ impl ScriptInstance {
             shared.inputs = context.inputs.clone();
             shared.components = context.components.clone();
             shared.camera_position = context.camera_position;
+            shared.player_position = context.player_position;
+            shared.positions = context.positions.clone();
             shared.commands.clear();
         }
         self.budget.store(INSTRUCTION_BUDGET, Ordering::Relaxed);
@@ -574,6 +626,149 @@ impl ScriptInstance {
             .expect("the sound player of the script"),
         );
 
+        let _ = table.set(
+            "player_position",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |lua, (): ()| {
+                    let context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    match context.player_position() {
+                        Some([x, y, z]) => {
+                            let result = lua.create_table()?;
+                            result.set("x", x as f64)?;
+                            result.set("y", y as f64)?;
+                            result.set("z", z as f64)?;
+                            Ok(Value::Table(result))
+                        }
+                        None => Ok(Value::Nil),
+                    }
+                }
+            })
+            .expect("the player position getter of the script"),
+        );
+
+        let _ = table.set(
+            "entity_position",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |lua, (entity,): (f64,)| {
+                    let context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let id = if entity.is_finite() && entity >= 0.0 {
+                        EntityId(entity as u64)
+                    } else {
+                        EntityId(0)
+                    };
+                    match context.entity_position(id) {
+                        Some([x, y, z]) => {
+                            let result = lua.create_table()?;
+                            result.set("x", x as f64)?;
+                            result.set("y", y as f64)?;
+                            result.set("z", z as f64)?;
+                            Ok(Value::Table(result))
+                        }
+                        None => Ok(Value::Nil),
+                    }
+                }
+            })
+            .expect("the entity position getter of the script"),
+        );
+
+        let _ = table.set(
+            "key_pressed",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (action,): (String,)| {
+                    let context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    Ok(context.key_pressed(&action))
+                }
+            })
+            .expect("the key pressed getter of the script"),
+        );
+
+        let _ = table.set(
+            "set_objective_text",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (text,): (String,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context
+                        .commands
+                        .push(ScriptCommand::SetObjectiveText { text });
+                    Ok(())
+                }
+            })
+            .expect("the objective text setter of the script"),
+        );
+
+        let _ = table.set(
+            "set_hint_text",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (text,): (String,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context.commands.push(ScriptCommand::SetHintText { text });
+                    Ok(())
+                }
+            })
+            .expect("the hint text setter of the script"),
+        );
+
+        let _ = table.set(
+            "set_light_intensity",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (entity, value): (f64, f64)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = if entity.is_finite() && entity >= 0.0 {
+                        EntityId(entity as u64)
+                    } else {
+                        EntityId(0)
+                    };
+                    context.commands.push(ScriptCommand::SetLightIntensity {
+                        entity,
+                        value: value as f32,
+                    });
+                    Ok(())
+                }
+            })
+            .expect("the light intensity setter of the script"),
+        );
+
+        let _ = table.set(
+            "set_emissive",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (entity, r, g, b): (f64, f64, f64, f64)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = if entity.is_finite() && entity >= 0.0 {
+                        EntityId(entity as u64)
+                    } else {
+                        EntityId(0)
+                    };
+                    context.commands.push(ScriptCommand::SetEmissive {
+                        entity,
+                        emissive: [r as f32, g as f32, b as f32],
+                    });
+                    Ok(())
+                }
+            })
+            .expect("the emissive setter of the script"),
+        );
+
         let _ = lua.globals().set("vela", table);
     }
 }
@@ -772,6 +967,8 @@ mod tests {
             )]),
             commands: Vec::new(),
             camera_position: None,
+            player_position: Some([4.0, 5.0, 6.0]),
+            positions: BTreeMap::from([(9_u64, [7.0, 8.0, 9.0])]),
         }
     }
 
@@ -1039,5 +1236,99 @@ mod tests {
         assert_eq!(fields["intensity"], 3.0);
         // The fields that the script did not touch have to survive.
         assert_eq!(fields["color"]["r"], 1.0);
+    }
+
+    #[test]
+    fn a_script_reads_the_player_and_other_entity_positions() {
+        let mut script = ScriptInstance::new("pos.lua");
+        script
+            .execute(
+                "function on_update()\n\
+                 local p = vela.player_position()\n\
+                 _G.px = p.x\n\
+                 local other = vela.entity_position(9)\n\
+                 _G.ox = other.x\n\
+                 _G.missing = vela.entity_position(12345) == nil\n\
+                 end",
+            )
+            .unwrap();
+        let mut context = context();
+        script.call_update(&mut context).unwrap();
+        assert_eq!(script.global("px"), Some(mlua::Value::Number(4.0)));
+        assert_eq!(script.global("ox"), Some(mlua::Value::Number(7.0)));
+        assert_eq!(script.global("missing"), Some(mlua::Value::Boolean(true)));
+    }
+
+    #[test]
+    fn player_position_falls_back_to_the_camera_without_a_player_feed() {
+        let mut script = ScriptInstance::new("pos.lua");
+        script
+            .execute("function on_update() _G.x = vela.player_position().x end")
+            .unwrap();
+        let mut context = context();
+        context.player_position = None;
+        context.camera_position = Some([11.0, 12.0, 13.0]);
+        script.call_update(&mut context).unwrap();
+        assert_eq!(script.global("x"), Some(mlua::Value::Number(11.0)));
+        context.camera_position = None;
+        script
+            .execute("function on_update() _G.none = vela.player_position() == nil end")
+            .unwrap();
+        script.call_update(&mut context).unwrap();
+        assert_eq!(script.global("none"), Some(mlua::Value::Boolean(true)));
+    }
+
+    #[test]
+    fn key_pressed_reads_the_edge_fed_action_map() {
+        let mut script = ScriptInstance::new("keys.lua");
+        script
+            .execute(
+                "function on_update()\n\
+                 _G.pressed = vela.key_pressed('interact')\n\
+                 _G.jump = vela.key_pressed('jump')\n\
+                 end",
+            )
+            .unwrap();
+        let mut context = context();
+        context.inputs.insert("interact".to_owned(), 1.0);
+        script.call_update(&mut context).unwrap();
+        assert_eq!(script.global("pressed"), Some(mlua::Value::Boolean(true)));
+        assert_eq!(script.global("jump"), Some(mlua::Value::Boolean(false)));
+    }
+
+    #[test]
+    fn hud_and_cross_entity_setters_record_commands() {
+        let mut script = ScriptInstance::new("hud.lua");
+        script
+            .execute(
+                "function on_update()\n\
+                 vela.set_objective_text('Walk to the square')\n\
+                 vela.set_hint_text('Press E')\n\
+                 vela.set_light_intensity(41, 14.0)\n\
+                 vela.set_emissive(42, 6.0, 3.4, 1.0)\n\
+                 end",
+            )
+            .unwrap();
+        let mut context = context();
+        script.call_update(&mut context).unwrap();
+        assert_eq!(
+            context.commands,
+            vec![
+                ScriptCommand::SetObjectiveText {
+                    text: "Walk to the square".to_owned()
+                },
+                ScriptCommand::SetHintText {
+                    text: "Press E".to_owned()
+                },
+                ScriptCommand::SetLightIntensity {
+                    entity: EntityId(41),
+                    value: 14.0
+                },
+                ScriptCommand::SetEmissive {
+                    entity: EntityId(42),
+                    emissive: [6.0, 3.4, 1.0]
+                },
+            ]
+        );
     }
 }

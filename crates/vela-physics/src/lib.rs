@@ -677,6 +677,102 @@ impl PhysicsWorld {
         best
     }
 
+    /// Pushes a vertical capsule (a character) horizontally out of the static
+    /// bodies: wall push-out for a kinematic character controller.
+    ///
+    /// `feet` is the bottom tip of the capsule; `height` is its total height
+    /// from feet to crown, so the capsule is the scene shape
+    /// `Capsule { radius, half_height: height / 2 - radius }` centred at
+    /// `feet + (0, height / 2, 0)`. The capsule is decomposed into the same
+    /// cores the solver uses ([`cores`]), so this shares the narrow phase
+    /// with the rigid-body world instead of growing a second one.
+    ///
+    /// Only the horizontal part of each contact is resolved: a floor contact
+    /// (a mostly-vertical normal) never shoves the character sideways, and a
+    /// wall contact slides the character along the wall. Vertical grounding
+    /// stays the caller's job (the character stepper samples its own ground
+    /// height), which is also why there is no capsule *sweep*: fast motion
+    /// can tunnel through a thin wall between two calls. The caller is
+    /// expected to call this after every fixed substep with a step small
+    /// enough that the capsule cannot cross a wall in one step; the runtime
+    /// character controller subdivides its frame delta to 1/60 s for exactly
+    /// this reason.
+    ///
+    /// Returns the corrected feet position and, when a contact was resolved,
+    /// the horizontal unit normal pointing from the wall toward the capsule
+    /// (the direction the capsule was pushed). Triggers and non-static
+    /// bodies are ignored. Layer/mask are not consulted: the capsule is
+    /// not a body, so every static solid body counts.
+    pub fn resolve_capsule_horizontal(
+        &self,
+        feet: Vec3,
+        radius: f32,
+        height: f32,
+    ) -> (Vec3, Option<Vec3>) {
+        let radius = radius.max(0.0);
+        let half_height = (height * 0.5 - radius).max(0.0);
+        let centre = feet + Vec3::new(0.0, radius + half_height, 0.0);
+        let capsule_cores = cores(&Shape::Capsule {
+            radius,
+            half_height,
+        });
+        let mut corrected = feet;
+        let mut push_normal: Option<Vec3> = None;
+        // A few passes settle corners, where pushing out of one wall can
+        // push into the next.
+        for _ in 0..3 {
+            let mut pushed = false;
+            for body in self.bodies() {
+                if body.body_type != BodyType::Static || body.is_trigger {
+                    continue;
+                }
+                for core in &cores(&body.shape) {
+                    let body_centre = body.position + body.rotation * core.local_centre();
+                    for capsule_core in &capsule_cores {
+                        // Recomputed per link, so the links above a push
+                        // that already separated the capsule do not push
+                        // the same depth again.
+                        let capsule_centre = corrected + (centre - feet);
+                        let link = capsule_centre + capsule_core.local_centre();
+                        let Some((normal, depth)) = capsule_box_contact(
+                            capsule_core,
+                            link,
+                            core,
+                            body_centre,
+                            body.rotation,
+                        ) else {
+                            continue;
+                        };
+                        let contact = Contact {
+                            normal,
+                            depth,
+                            point: link,
+                        };
+                        // The normal points from the capsule to the body, so
+                        // the capsule moves the other way. Vertical contacts
+                        // (floors, ceilings) are the ground sampler's job.
+                        let horizontal = Vec3::new(contact.normal.x, 0.0, contact.normal.z);
+                        let horizontal_len = horizontal.length();
+                        if horizontal_len < 0.5 {
+                            continue;
+                        }
+                        let direction = horizontal / horizontal_len;
+                        // Move along the horizontal direction far enough to
+                        // gain `depth` of separation along the true normal.
+                        let travel = contact.depth / horizontal_len;
+                        corrected -= direction * travel;
+                        push_normal = Some(-direction);
+                        pushed = true;
+                    }
+                }
+            }
+            if !pushed {
+                break;
+            }
+        }
+        (corrected, push_normal)
+    }
+
     /// The bodies that touch a point, in the order of their distance.
     pub fn overlaps(&self, point: Vec3, radius: f32, layer: u8, mask: u8) -> Vec<BodyId> {
         let mut hits = Vec::new();
@@ -695,6 +791,58 @@ impl PhysicsWorld {
         }
         hits
     }
+}
+
+/// The (normal, depth) of a capsule link against a body core, for
+/// [`PhysicsWorld::resolve_capsule_horizontal`].
+///
+/// A link whose centre is *inside* a box is pushed out through the nearest
+/// face: the travel is the distance to that face plus the link radius, and
+/// the normal points from the link into the box (the convention
+/// [`collide_cores`] uses). The solver's own inside-a-box branch picks a
+/// different face, which would shove a character along the wrong axis when
+/// a step ends with a link centre inside a wall, so the character path
+/// resolves it here and leaves the solver untouched.
+fn capsule_box_contact(
+    capsule_core: &Core,
+    link: Vec3,
+    core: &Core,
+    body_centre: Vec3,
+    body_rotation: Quat,
+) -> Option<(Vec3, f32)> {
+    let Core::Point { radius, .. } = capsule_core else {
+        return None;
+    };
+    if let Core::Box { half_extents } = core {
+        let local = body_rotation.inverse() * (link - body_centre);
+        if local.x.abs() <= half_extents.x
+            && local.y.abs() <= half_extents.y
+            && local.z.abs() <= half_extents.z
+        {
+            let mut axis = 0_usize;
+            let mut nearest = f32::MAX;
+            for index in 0..3 {
+                let to_face = half_extents[index] - local[index].abs();
+                if to_face < nearest {
+                    nearest = to_face;
+                    axis = index;
+                }
+            }
+            let mut outward = Vec3::ZERO;
+            outward[axis] = if local[axis] >= 0.0 { 1.0 } else { -1.0 };
+            let outward_world = body_rotation * outward;
+            return Some((-outward_world, radius + nearest));
+        }
+    }
+    collide::collide_cores(
+        capsule_core,
+        link,
+        Quat::IDENTITY,
+        core,
+        body_centre,
+        body_rotation,
+    )
+    .map(|contact| (contact.normal, contact.depth))
 }
 
 /// How much a body resists an impulse in a direction.
@@ -969,6 +1117,83 @@ mod tests {
         }
         let body = world.body(id).expect("the body is in the world");
         assert!(body.sleeping, "the body is still awake");
+    }
+
+    fn wall(world: &mut PhysicsWorld) -> BodyId {
+        // A wall slab centred at x = 2, two metres thick in x, spanning
+        // y in [-1, 3] and z in [-2, 2].
+        let mut body = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::new(1.0, 2.0, 2.0),
+            },
+        );
+        body.body_type = BodyType::Static;
+        body.position = Vec3::new(2.0, 1.0, 0.0);
+        world.add(body)
+    }
+
+    #[test]
+    fn a_capsule_pushed_into_a_wall_comes_back_out_horizontally() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        wall(&mut world);
+        // Feet inside the wall's x range; the capsule radius is 0.35, so its
+        // side reaches x = 1.1 + 0.35 = 1.45, inside the wall face at x = 1.
+        let (feet, normal) = world.resolve_capsule_horizontal(Vec3::new(1.1, 0.0, 0.0), 0.35, 1.8);
+        let normal = normal.expect("the wall contact resolves");
+        assert!((feet.x - 0.65).abs() < 1e-3, "feet at {}", feet.x);
+        assert_eq!(feet.y, 0.0, "the push-out never moves the feet vertically");
+        assert_eq!(feet.z, 0.0, "the push-out keeps the capsule on its lane");
+        assert!(
+            normal.x < -0.99,
+            "normal points back at the player: {normal:?}"
+        );
+    }
+
+    #[test]
+    fn a_capsule_beside_a_wall_slides_without_sticking() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        wall(&mut world);
+        // Exactly touching the face is not a contact.
+        let (feet, normal) = world.resolve_capsule_horizontal(Vec3::new(0.65, 0.0, 0.0), 0.35, 1.8);
+        assert_eq!(feet, Vec3::new(0.65, 0.0, 0.0));
+        assert!(normal.is_none());
+        // Overlapping in x but offset in z beyond the wall end is free.
+        let (feet, normal) = world.resolve_capsule_horizontal(Vec3::new(1.1, 0.0, 3.0), 0.35, 1.8);
+        assert_eq!(feet, Vec3::new(1.1, 0.0, 3.0));
+        assert!(normal.is_none());
+    }
+
+    #[test]
+    fn a_floor_contact_does_not_push_the_capsule_sideways() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        ground(&mut world);
+        // Standing on the floor slab (top at y = 0): the capsule bottom link
+        // overlaps the floor, but the contact normal is vertical.
+        let (feet, normal) = world.resolve_capsule_horizontal(Vec3::new(0.0, -0.1, 0.0), 0.35, 1.8);
+        assert_eq!(feet, Vec3::new(0.0, -0.1, 0.0));
+        assert!(
+            normal.is_none(),
+            "a floor must not shove the capsule: {normal:?}"
+        );
+    }
+
+    #[test]
+    fn a_trigger_wall_does_not_block_a_capsule() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut trigger = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::new(1.0, 2.0, 2.0),
+            },
+        );
+        trigger.body_type = BodyType::Static;
+        trigger.is_trigger = true;
+        trigger.position = Vec3::new(2.0, 1.0, 0.0);
+        world.add(trigger);
+        let (feet, normal) = world.resolve_capsule_horizontal(Vec3::new(1.1, 0.0, 0.0), 0.35, 1.8);
+        assert_eq!(feet, Vec3::new(1.1, 0.0, 0.0));
+        assert!(normal.is_none());
     }
 
     #[test]

@@ -444,3 +444,23 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Suites: scene 111 (+19 new), cli 8; clippy clean. Lead spot-ran
   BVH tests green. Stage 2 owed: texture sampling, GI bounce,
   camera override for establishing proofs. Visual parity owed.
+
+## 2026-12-16 — playable slice core implemented headlessly (4.1–4.3)
+
+- Runtime character controller: terrain grounding now samples the
+  effective heightfield (generated+sculpt deltas) instead of falling
+  forever without the legacy PNG; fixed ≤1/60 substeps; capsule
+  horizontal push-out vs authored static colliders (no sweep —
+  tunnelling/step-up limits documented). Village ships the full
+  default input map (player previously could not move at all).
+- Lua: entity_position/player_position/key_pressed/set_objective+
+  hint text/set_light_intensity/set_emissive (additive sandbox
+  pattern). Runtime egui HUD draws objective+hint after post.
+- Village objective chain (186 entities): square → light 3 lanterns
+  with E (intensity+emissive+bell) → Presence eyes brighten →
+  tower door ending. Original generated audio: 38s looping wind
+  (AudioSource path) + bell chime (play_sound); deterministic.
+- Suites: runtime 24, scripting 49, physics 28, audio 8, scene 111;
+  clippy clean; generator double-run hashes identical. Lead
+  spot-ran HUD + objective tests green. Recorded GPU playthrough,
+  HUD legibility, wall feel, and audio audibility all owed.

@@ -22,8 +22,9 @@ use vela_renderer::{
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
-    ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene, WaterVolumeComponent,
-    advance_animation, eye_position, step_character,
+    ComponentKind, FIRST_PERSON_EYE_HEIGHT, LightType, PrimitiveKind, Scene, TerrainParams,
+    WaterVolumeComponent, advance_animation, effective_heightfield, eye_position,
+    sample_heightfield, step_character,
 };
 use vela_scripting::{SceneScripts, ScriptEvent};
 use winit::application::ApplicationHandler;
@@ -196,6 +197,72 @@ impl ApplicationHandler for RuntimeApplication {
     }
 }
 
+/// Radius of the player capsule, in metres.
+const PLAYER_RADIUS: f32 = 0.35;
+/// Total height of the player capsule (feet to crown), in metres.
+const PLAYER_HEIGHT: f32 = 1.8;
+/// The fixed substep of the character integration, matching the physics
+/// world's [`vela_physics::FIXED_DELTA`]: frame time is chopped into steps
+/// of at most this length, and the capsule push-out runs after each one, so
+/// a frame hitch cannot tunnel the player through a thin wall.
+const CHARACTER_STEP: f32 = vela_physics::FIXED_DELTA;
+
+/// One terrain entity as a ground surface: its effective heightfield (the
+/// generated heights plus sculpt deltas, exactly what the renderer draws)
+/// and its world transform, so a world position can be sampled back to a
+/// surface height.
+struct TerrainSurface {
+    params: TerrainParams,
+    heights: Vec<f32>,
+    world: glam::Mat4,
+    inverse: glam::Mat4,
+}
+
+impl TerrainSurface {
+    fn from_entity(scene: &Scene, id: EntityId) -> Option<Self> {
+        let entity = scene.entity(id).ok()?;
+        let Component::Mesh(mesh) = entity.components.get(&ComponentKind::Mesh)? else {
+            return None;
+        };
+        if mesh.primitive != PrimitiveKind::Terrain {
+            return None;
+        }
+        let world = scene.world_transform(id).ok()?;
+        let inverse = world.inverse();
+        if !inverse.is_finite() {
+            return None;
+        }
+        let params = mesh.terrain_params();
+        let heights = effective_heightfield(&params, &mesh.terrain_deltas);
+        Some(Self {
+            params,
+            heights,
+            world,
+            inverse,
+        })
+    }
+
+    /// The surface height at a world position, or `None` outside the sheet.
+    ///
+    /// The sheet is two metres across in local space (see
+    /// `MeshComponent::terrain_params`); the world transform carries it to
+    /// landscape size, heights included.
+    fn ground_height(&self, x: f32, z: f32) -> Option<f32> {
+        if !x.is_finite() || !z.is_finite() {
+            return None;
+        }
+        let local = self.inverse.transform_point3(Vec3::new(x, 0.0, z));
+        if local.x.abs() > 1.0 || local.z.abs() > 1.0 {
+            return None;
+        }
+        let height = sample_heightfield(&self.params, &self.heights, local.x, local.z);
+        let surface = self
+            .world
+            .transform_point3(Vec3::new(local.x, height, local.z));
+        surface.y.is_finite().then_some(surface.y)
+    }
+}
+
 struct RuntimeSession {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
@@ -225,6 +292,13 @@ struct RuntimeSession {
     authored_textures_loaded: bool,
     /// Original Unity heightmap (16-bit samples) used for first-person terrain collision.
     terrain_heights: Option<(usize, usize, Vec<u16>)>,
+    /// Terrain entities as ground surfaces, sampled from their effective
+    /// heightfields. Preferred over the legacy PNG heightmap above.
+    terrain_surfaces: Vec<TerrainSurface>,
+    /// The display-only egui context of the HUD overlay (objective text).
+    egui_ctx: egui::Context,
+    /// The egui wgpu renderer for the HUD pass over the swapchain.
+    egui_renderer: egui_wgpu::Renderer,
     /// Water bodies declared by `WaterVolume` components, used for swimming.
     water_volumes: Vec<WaterVolumeComponent>,
     /// Entities that carry an animation component; they are updated every frame.
@@ -509,8 +583,23 @@ impl RuntimeSession {
         }
         let frame_interval = frame_interval(render.target_fps);
         let post = PostProcessor::new(&gpu.device, format);
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &gpu.device,
+            format,
+            egui_wgpu::RendererOptions {
+                msaa_samples: 1,
+                depth_stencil_format: None,
+                ..Default::default()
+            },
+        );
         // The world has to be built before the scene moves into the session.
         let physics = ScenePhysics::bind(&scene);
+        let terrain_surfaces: Vec<TerrainSurface> = scene
+            .entities
+            .keys()
+            .copied()
+            .filter_map(|id| TerrainSurface::from_entity(&scene, id))
+            .collect();
         let mut session = Self {
             window,
             surface,
@@ -534,6 +623,9 @@ impl RuntimeSession {
             camera_entity: None,
             authored_textures_loaded: false,
             terrain_heights: None,
+            terrain_surfaces,
+            egui_ctx: egui::Context::default(),
+            egui_renderer,
             water_volumes: Vec::new(),
             animated_entities: Vec::new(),
             mesh_grid: HashMap::new(),
@@ -719,8 +811,24 @@ impl RuntimeSession {
         }
     }
 
-    /// Ground height at a world position, sampled from the imported Unity heightmap.
+    /// Ground height at a world position.
+    ///
+    /// Terrain entities win: their effective heightfields (generated
+    /// heights plus sculpt deltas, transformed like the rendered mesh) are
+    /// sampled under the player, so the character stands on what is drawn.
+    /// The imported Unity heightmap is the fallback for scenes that carry
+    /// one and no terrain entity, and `None` (the character keeps falling)
+    /// when neither covers the position.
     fn ground_height(&self, x: f32, z: f32) -> Option<f32> {
+        let mut best: Option<f32> = None;
+        for surface in &self.terrain_surfaces {
+            if let Some(height) = surface.ground_height(x, z) {
+                best = Some(best.map_or(height, |current| current.max(height)));
+            }
+        }
+        if best.is_some() {
+            return best;
+        }
         let (width, height, samples) = self.terrain_heights.as_ref()?;
         let u = (x / 1000.0 + 0.5).clamp(0.0, 1.0);
         let v = (z / 1000.0 + 0.5).clamp(0.0, 1.0);
@@ -804,24 +912,42 @@ impl RuntimeSession {
         let jump = self.input.action_pressed(&self.input_map, "jump");
 
         // The shared controller owns acceleration, friction, air control, jump buffering,
-        // coyote time, ground snapping, the landing dip and swimming.
+        // coyote time, ground snapping, the landing dip and swimming. The frame is
+        // integrated in fixed substeps of at most 1/60 s (the physics world's step), and
+        // after each substep the player capsule is pushed horizontally out of the static
+        // physics bodies: walls block, floors stay the ground sampler's job. The jump
+        // edge is fed to every substep of the frame; the buffer consumes it once.
         let ground = |x: f32, z: f32| self.ground_height(x, z);
         let (water_surface, water_depth) =
             self.water_at(character.position.x, character.position.z);
-        step_character(
-            &mut character,
-            &self.character_tuning,
-            delta,
-            CharacterInput {
-                move_direction: controller.movement_direction(movement),
-                yaw: controller.yaw(),
-                jump_pressed: jump,
-                sprint: sprinting,
-                water_surface,
-                water_depth,
-            },
-            &ground,
-        );
+        let mut remaining = delta.max(0.0);
+        while remaining > 0.0 {
+            let step = remaining.min(CHARACTER_STEP);
+            remaining -= step;
+            step_character(
+                &mut character,
+                &self.character_tuning,
+                step,
+                CharacterInput {
+                    move_direction: controller.movement_direction(movement),
+                    yaw: controller.yaw(),
+                    jump_pressed: jump,
+                    sprint: sprinting,
+                    water_surface,
+                    water_depth,
+                },
+                &ground,
+            );
+            let (resolved, normal) = self.physics.world().resolve_capsule_horizontal(
+                character.position,
+                PLAYER_RADIUS,
+                PLAYER_HEIGHT,
+            );
+            if let Some(normal) = normal {
+                character.position = resolved;
+                character.velocity = cancel_velocity_into_wall(character.velocity, normal);
+            }
+        }
 
         let world_translation = eye_position(&character);
         let world_rotation = controller.rotation();
@@ -1039,6 +1165,9 @@ impl RuntimeSession {
             );
             self.post.render(&mut pass, target);
         }
+        // The HUD overlay (objective/hint text from scripts) draws last, over
+        // the finished frame, straight into the swapchain view.
+        self.render_hud(&mut encoder, &view);
         self.post_ms = post_start.elapsed().as_secs_f32() * 1_000.0;
         // The GPU timestamps of the scene pass are resolved after the pass has ended. The
         // value belongs to an earlier frame, because the copy of the current frame is
@@ -1418,6 +1547,12 @@ impl RuntimeSession {
         self.elapsed += delta;
         let inputs = self.script_inputs();
         let camera_position = self.camera().position.to_array();
+        // Scripts get the character's feet as the player position; without a
+        // first-person character they fall back to the camera position.
+        self.scripts.set_player_position(
+            self.character
+                .map(|character| character.position.to_array()),
+        );
         let events = self.scripts.update(
             &mut self.scene,
             delta,
@@ -1460,11 +1595,157 @@ impl RuntimeSession {
             position: camera.position.to_array(),
             forward: (camera.target - camera.position).to_array(),
         };
+        // Clips an AudioSource registered are already known; a script-only
+        // clip (a bell the level plays on an event) is loaded from the
+        // project on first use, so it needs no dummy audio entity.
+        if !self.audio.has_clip(clip) {
+            self.load_project_clip(clip);
+        }
         if !self
             .audio
             .play_sound(clip, volume, spatial, position, &listener)
         {
             log::warn!("the script of {entity} asked for unknown audio clip '{clip}'");
+        }
+    }
+
+    /// Loads one WAV clip from inside the project and registers it under
+    /// the key scripts use. Paths escaping the project are refused, like
+    /// the script loader's.
+    fn load_project_clip(&self, clip: &str) {
+        let root = self.project.paths().root();
+        let path = root.join(clip);
+        let Ok(canonical) = path.canonicalize() else {
+            return;
+        };
+        if !canonical.starts_with(root) {
+            log::warn!("the script clip '{clip}' is outside the project");
+            return;
+        }
+        match std::fs::read(&canonical) {
+            Ok(bytes) => match vela_audio::decode_wav(&bytes) {
+                Ok(decoded) => {
+                    log::info!(
+                        "audio clip '{clip}': {:.2}s at {} Hz",
+                        decoded.duration_seconds(),
+                        decoded.sample_rate
+                    );
+                    self.audio.register_clip(clip, decoded);
+                }
+                Err(error) => {
+                    log::warn!("audio clip '{clip}' could not be decoded: {error}");
+                }
+            },
+            Err(error) => {
+                log::warn!("audio clip '{clip}' could not be read: {error}");
+            }
+        }
+    }
+
+    /// Draws the script HUD — objective text top-centre, hint text under
+    /// it — over the finished frame. Nothing is drawn (and no egui pass is
+    /// run) until a script sets objective text, so a scene without an
+    /// objective keeps the exact frame it had before.
+    ///
+    /// The runtime has no other overlay mechanism, so this is a small
+    /// display-only egui pass: the context is fed a synthetic input (the
+    /// surface rect, pixels per point, elapsed time) and no events, because
+    /// the cursor is grabbed for mouse-look and there is nothing to click.
+    fn render_hud(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
+        let objective = self.scripts.objective_text().to_owned();
+        if objective.is_empty() {
+            return;
+        }
+        let hint = self.scripts.hint_text().to_owned();
+        let width = self.surface_config.width.max(1);
+        let height = self.surface_config.height.max(1);
+        let pixels_per_point =
+            hud_pixels_per_point(self.window.scale_factor() as f32, self.render.ui_scale);
+        if (self.egui_ctx.pixels_per_point() - pixels_per_point).abs() > f32::EPSILON {
+            self.egui_ctx.set_pixels_per_point(pixels_per_point);
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(
+                    width as f32 / pixels_per_point,
+                    height as f32 / pixels_per_point,
+                ),
+            )),
+            time: Some(self.elapsed as f64),
+            ..Default::default()
+        };
+        let output = self.egui_ctx.run_ui(input, |ui| {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                ui.add_space(14.0);
+                egui::Frame::new()
+                    .fill(egui::Color32::from_black_alpha(165))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(&objective)
+                                .color(egui::Color32::WHITE)
+                                .strong()
+                                .size(20.0),
+                        );
+                        if !hint.is_empty() {
+                            ui.label(
+                                egui::RichText::new(&hint)
+                                    .color(egui::Color32::from_white_alpha(200))
+                                    .size(14.0),
+                            );
+                        }
+                    });
+            });
+        });
+        let clipped_primitives = self
+            .egui_ctx
+            .tessellate(output.shapes, output.pixels_per_point);
+        let screen_descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [width, height],
+            pixels_per_point,
+        };
+        let mut textures_delta = output.textures_delta;
+        for (id, image_delta) in textures_delta.set.drain() {
+            for image_delta in image_delta {
+                self.egui_renderer.update_texture(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    id,
+                    &image_delta,
+                );
+            }
+        }
+        self.egui_renderer.update_buffers(
+            &self.gpu.device,
+            &self.gpu.queue,
+            encoder,
+            &clipped_primitives,
+            &screen_descriptor,
+        );
+        {
+            let ui_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-runtime-hud"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.egui_renderer.render(
+                &mut ui_pass.forget_lifetime(),
+                &clipped_primitives,
+                &screen_descriptor,
+            );
         }
     }
 
@@ -1607,6 +1888,34 @@ impl RuntimeSession {
         let old_center = cached.center;
         let old_radius = cached.radius;
         cached.visible = visible;
+        // A script that changed the material (an emissive swap included)
+        // must reach the screen: the cache copies the material fields at
+        // build time, so follow the live component here.
+        if let Some(Component::Material(material)) = entity.components.get(&ComponentKind::Material)
+        {
+            cached.texture = material.base_color_texture.clone();
+            cached.base_color = material.base_color;
+            cached.metallic = material.metallic;
+            cached.roughness = material.roughness;
+            cached.emissive_color = material.emissive;
+            cached.emissive_factor = material.emissive_factor;
+            cached.maps = MaterialTextures {
+                base_color: material.base_color_texture.clone(),
+                normal: material.normal_texture.clone(),
+                metallic_roughness: material.metallic_roughness_texture.clone(),
+                occlusion: material.occlusion_texture.clone(),
+                emissive: material.emissive_texture.clone(),
+                splat: material.splat_texture.clone(),
+                layer1: material.layer1_texture.clone(),
+                layer2: material.layer2_texture.clone(),
+                layer3: material.layer3_texture.clone(),
+            };
+            cached.splat_blend = material.splat_texture.is_some();
+            cached.water = material.water;
+            cached.alpha_cutout = material.alpha_cutout;
+            cached.alpha_threshold = material.alpha_threshold;
+            cached.terrain_paint = terrain_paint_from_material(material);
+        }
         if let Some(world) = world {
             cached.model = world;
             cached.center = world.transform_point3(cached.local_center);
@@ -2582,6 +2891,34 @@ fn grid_cell_radius(reach: f32) -> i32 {
     ((reach / GRID_CELL_SIZE).ceil() as i32) + 1
 }
 
+/// Removes the velocity component that points into a wall the capsule was
+/// pushed out of, keeping the tangential (sliding) component. `normal` is
+/// the horizontal unit normal from the wall toward the capsule, exactly as
+/// [`vela_physics::PhysicsWorld::resolve_capsule_horizontal`] returns it.
+fn cancel_velocity_into_wall(velocity: Vec3, normal: Vec3) -> Vec3 {
+    let horizontal = Vec3::new(normal.x, 0.0, normal.z);
+    let into = velocity.x * horizontal.x + velocity.z * horizontal.z;
+    if into >= 0.0 {
+        return velocity;
+    }
+    Vec3::new(
+        velocity.x - horizontal.x * into,
+        velocity.y,
+        velocity.z - horizontal.z * into,
+    )
+}
+
+/// Pixels per point for the HUD overlay: the window scale factor times the
+/// project's UI scale, clamped like the editor's, NaN-safe.
+fn hud_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
+    let combined = scale_factor * ui_scale;
+    if combined.is_finite() && combined > 0.0 {
+        combined.clamp(0.5, 3.0)
+    } else {
+        1.0
+    }
+}
+
 /// Writes what the scripts did to the log of the engine.
 fn report_script_events(events: Vec<ScriptEvent>) {
     for event in events {
@@ -3208,5 +3545,172 @@ mod tests {
             assert!(bound_names.contains(name));
         }
         assert_eq!(bound_names.len(), expected.len());
+    }
+
+    /// A hand-built terrain surface: a 3x3 sheet rising towards +Z, scaled
+    /// 20 m across with heights multiplied by 2, sitting 1 m up.
+    fn slope_fixture() -> TerrainSurface {
+        let world = glam::Mat4::from_scale_rotation_translation(
+            Vec3::new(10.0, 2.0, 10.0),
+            glam::Quat::IDENTITY,
+            Vec3::new(0.0, 1.0, 0.0),
+        );
+        TerrainSurface {
+            params: TerrainParams {
+                seed: 1,
+                resolution: 2,
+                size_m: 2.0,
+                mountain_height_m: 8.0,
+                island: false,
+            },
+            heights: vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+            world,
+            inverse: world.inverse(),
+        }
+    }
+
+    #[test]
+    fn terrain_grounding_samples_the_slope_under_the_player() {
+        let surface = slope_fixture();
+        // Centre of the sheet: middle grid value 4, scaled by 2, plus the
+        // 1 m translation.
+        let centre = surface.ground_height(0.0, 0.0).expect("over the sheet");
+        assert!((centre - 9.0).abs() < 1e-4, "centre height {centre}");
+        // The -Z edge reads the first row, the +Z edge the last row.
+        let low = surface.ground_height(0.0, -10.0).expect("over the sheet");
+        let high = surface.ground_height(0.0, 10.0).expect("over the sheet");
+        assert!((low - 3.0).abs() < 1e-4, "low edge height {low}");
+        assert!((high - 15.0).abs() < 1e-4, "high edge height {high}");
+        // Outside the sheet there is no ground, and the character falls.
+        assert!(surface.ground_height(11.0, 0.0).is_none());
+        assert!(surface.ground_height(0.0, -11.0).is_none());
+    }
+
+    #[test]
+    fn a_character_stays_grounded_on_a_sloped_terrain_surface() {
+        let surface = slope_fixture();
+        let tuning = CharacterTuning::default();
+        let mut state = CharacterState {
+            position: Vec3::new(0.0, 9.0, -5.0),
+            grounded: true,
+            ..CharacterState::default()
+        };
+        let ground = |x: f32, z: f32| surface.ground_height(x, z);
+        assert!(ground(0.0, -5.0).is_some());
+        for _ in 0..120 {
+            step_character(
+                &mut state,
+                &tuning,
+                1.0 / 60.0,
+                CharacterInput {
+                    move_direction: Vec3::new(0.0, 0.0, 1.0),
+                    ..CharacterInput::default()
+                },
+                &ground,
+            );
+        }
+        assert!(state.grounded, "walking up the slope stays grounded");
+        let expected = surface
+            .ground_height(state.position.x, state.position.z)
+            .unwrap();
+        assert!(
+            (state.position.y - expected).abs() < 0.05,
+            "feet at {}, surface at {expected}",
+            state.position.y
+        );
+        assert!(state.position.z > 0.0, "the character moved up the sheet");
+    }
+
+    #[test]
+    fn walking_into_a_static_wall_stops_at_the_capsule_radius() {
+        use vela_physics::{Body, PhysicsWorld, Shape};
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut wall = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::new(0.5, 2.0, 5.0),
+            },
+        );
+        wall.body_type = vela_scene::BodyType::Static;
+        wall.position = Vec3::new(3.0, 1.0, 0.0);
+        world.add(wall);
+
+        let tuning = CharacterTuning::default();
+        let mut state = CharacterState {
+            position: Vec3::new(0.0, 0.0, 0.0),
+            grounded: true,
+            ..CharacterState::default()
+        };
+        let ground = |_x: f32, _z: f32| Some(0.0);
+        for _ in 0..240 {
+            step_character(
+                &mut state,
+                &tuning,
+                CHARACTER_STEP,
+                CharacterInput {
+                    move_direction: Vec3::new(1.0, 0.0, 0.0),
+                    ..CharacterInput::default()
+                },
+                &ground,
+            );
+            let (resolved, normal) =
+                world.resolve_capsule_horizontal(state.position, PLAYER_RADIUS, PLAYER_HEIGHT);
+            if let Some(normal) = normal {
+                state.position = resolved;
+                state.velocity = cancel_velocity_into_wall(state.velocity, normal);
+            }
+        }
+        // The wall face is at x = 2.5; the capsule centre stops a radius out.
+        assert!(
+            (state.position.x - (2.5 - PLAYER_RADIUS)).abs() < 0.02,
+            "feet at x = {}",
+            state.position.x
+        );
+        assert!(state.velocity.x.abs() < 0.01, "into-wall velocity is gone");
+        assert!(state.grounded);
+    }
+
+    #[test]
+    fn cancelling_into_wall_velocity_keeps_the_slide() {
+        let velocity = Vec3::new(3.0, -1.0, 4.0);
+        let cancelled = cancel_velocity_into_wall(velocity, Vec3::new(-1.0, 0.0, 0.0));
+        assert_eq!(cancelled, Vec3::new(0.0, -1.0, 4.0));
+        // Moving away from the wall is untouched.
+        let away = cancel_velocity_into_wall(velocity, Vec3::new(1.0, 0.0, 0.0));
+        assert_eq!(away, velocity);
+    }
+
+    #[test]
+    fn hud_pixels_per_point_clamps_and_tolerates_garbage() {
+        assert!((hud_pixels_per_point(1.0, 1.0) - 1.0).abs() < 1e-6);
+        assert!((hud_pixels_per_point(2.0, 1.5) - 3.0).abs() < 1e-6);
+        assert!((hud_pixels_per_point(0.1, 1.0) - 0.5).abs() < 1e-6);
+        assert_eq!(hud_pixels_per_point(f32::NAN, 1.0), 1.0);
+        assert_eq!(hud_pixels_per_point(1.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn the_village_manifest_carries_the_playable_input_actions() {
+        // The generated showcase project must ship the default action map:
+        // an empty map means the runtime's WASD/look/jump reads are all zero
+        // and the player cannot move at all.
+        let root =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../projects/Dark Fantasy Village");
+        let project = Project::open(&root).expect("the village project opens");
+        let map = &project.manifest().input_map;
+        for action in ["move", "look", "mouse_look", "jump", "sprint", "interact"] {
+            assert!(
+                map.action(action).is_some(),
+                "the village input map has no '{action}' action"
+            );
+        }
+        let interact = map.action("interact").unwrap();
+        let binds_e = interact.bindings.iter().any(|binding| {
+            matches!(
+                binding,
+                Binding::Button(ButtonBinding::Keyboard(key)) if key.as_str() == "KeyE"
+            )
+        });
+        assert!(binds_e, "interact must be bound to E");
     }
 }

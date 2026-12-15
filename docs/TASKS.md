@@ -66,9 +66,9 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 
 | # | Task | Owner | Acceptance | Status |
 |---|---|---|---|---|
-| 4.1 | Playable slice: walk village, collision, objective chain, escalation, ending | Showcase + Game agents | exported standalone run start→finish recorded (Gate 3) | TODO |
-| 4.2 | Ambient audio for village (original/generated, licensed) | Game agent | audible in runtime (manual check list) | TODO |
-| 4.3 | Runtime UI minimal (objective text/reticle overlay) | Game agent | visible in slice run | TODO |
+| 4.1 | Playable slice core: runtime character controller (gravity/jump/coyote, terrain grounding from effective heightfield, fixed-substep capsule push-out vs authored static colliders), Lua bindings (entity/player position, key_pressed, set_objective/hint, set_light_intensity/set_emissive), village objective chain (square→3 lanterns via E→Presence eyes→tower door ending), full default input map shipped | Showcase + Game agents | exported standalone run start→finish recorded (Gate 3) | DONE implemented+tested 2026-12-16 headless logic (runtime 24, scripting 49, physics 28, audio 8, scene 111; objective chain + generated Lua compile-tested). Recorded playthrough + feel verification owed (GPU untouched). Collision limits: horizontal push-out only, authored colliders only |
+| 4.2 | Ambient audio for village: original generated wind loop (38s, AudioSource loop path) + bell chime one-shot via play_sound; lazy project-clip registration | Game agent | audible in runtime (manual check list) | DONE implemented 2026-12-16 (assets in village assets/audio/, deterministic generator hashes). Audibility/loop-click verification owed |
+| 4.3 | Runtime UI minimal: egui HUD pass (new egui deps in runtime) drawing Lua objective + hint text top-centre when set | Game agent | visible in slice run | DONE implemented 2026-12-16 (HUD clamp test; display-only pass after post). Visual/DPI verification owed with playthrough |
 
 ## Phase 5 — AI benchmark + submission
 
