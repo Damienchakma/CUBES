@@ -746,3 +746,14 @@ docs/reports/. Levels: see EVIDENCE.md.
   Layout restores); editor viewport has no bloom/post (2.6 owed);
   status bar clips at maximized bottom edge under taskbar.
   Screenshots in docs/evidence/gpu-pass-2026-12-16/.
+
+## 2026-12-16 — gameplay verified live (spawn HUD + walk)
+
+- Windowed runtime with CreateNoWindow launch: HUD banner "Walk
+  to the village square" renders from Lua objective text; W-key
+  walk (scancode injection) advances the player toward the tower
+  with terrain grounding; Lua motes script fires in logs at 60 FPS.
+- Runtime present-mode twin fix verified live (window paints;
+  previously blank under AutoNoVsync→Immediate).
+- Full objective-chain playthrough + audio audibility still owed
+  (needs human-driven session; blind key automation can't mouse-look).

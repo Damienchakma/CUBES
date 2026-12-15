@@ -92,6 +92,16 @@ don't hide the window during benchmarks/screenshots.
 - Editor viewport grade differs from runtime (no bloom/post in
   editor — known task 2.6); village windows read dim in editor.
 
+## Gameplay (windowed runtime, .NET CreateNoWindow launch)
+- Spawn view: HUD banner "Walk to the village square" (Lua
+  objective text), stone house + Presence + tower motes particles.
+- Walk (W 6s, scancode-injected): view advances toward tower,
+  dead tree foreground — movement + grounding work live.
+- Runtime windowed now paints (present-mode fix verified live);
+  console-window launches obscure the view (use CreateNoWindow).
+- Full chain (square → E lanterns → ending) not yet driven by
+  automation; needs a human/recorded playthrough with mouse-look.
+
 ## Next captures owed
 - Emerald establishing shot (elevated camera override).
 - Village street-level + rooftop + close-up material shots after
