@@ -485,3 +485,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   Findings kept honest: village visual quality unverified (F1),
   export needs sibling release runtime (F2). Lead verified the
   10/10 headline in RESULTS.md; no source edits were made.
+
+## 2026-12-16 — physics bridge speaks world transforms (3.5)
+
+- Root cause was three sites in scene_bridge.rs (bind used local
+  translation/rotation; step pull-in teleported bodies to local
+  coords every frame; write-back stamped world values into local
+  fields). All three now use Scene::world_transform; write-back
+  converts through the parent inverse (mirrors runtime controller),
+  authored scale preserved. Bodies are oriented (rotation exact,
+  no AABB approximation); scaled parents deliberately do not
+  resize colliders (world-metre authoring convention, pinned test).
+- 8 new tests: parented/nested/rotated/pitched placement, stepping
+  stability, dynamic fall under yawed group, capsule blocked at
+  world face. Suites: physics 36, runtime 24, scene 111; clippy
+  clean. Lead spot-ran parent tests (7) green. Verdict: grouped
+  parenting safe for scale-free groups; adoption tracked as 3.6.
