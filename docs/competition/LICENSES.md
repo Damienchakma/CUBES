@@ -40,8 +40,13 @@ MIT/Apache-2.0/BSD family). Before submission (PLAN gate G5):
       in the repo root and a copy inside the submission zip.
 - [ ] Confirm no copyleft-incompatible or no-redistribution dependency is
       linked into shipped binaries; flag any GPL/AGPL hit to the lead.
-- [ ] Build-time rasteriser (resvg/usvg, MIT/Apache-2.0 — verified
-      2026-12-15) is build-only; still list it in notices if it ships.
+- [x] Build-time rasteriser (resvg/usvg 0.47, MIT/Apache-2.0 — verified
+      2026-12-15) added as editor build-dependencies for icon
+      rasterisation (build-only, does not link into shipped binaries);
+      include in THIRD_PARTY_NOTICES inventory regardless.
+- Icons: 25 original single-author SVGs in
+      `apps/vela-editor/assets/icons/` (CUBES-authored, Gate 1 pilot);
+      remaining ~95 per ART_DIRECTION §4.2 by Gate 2.
 
 Known direct dependencies at audit time: wgpu, egui (0.37.0), serde,
 mlua/Lua, cpal, image, rmcp — licences to be confirmed per crate in the

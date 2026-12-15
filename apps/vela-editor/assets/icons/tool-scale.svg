@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES tool-scale: original single-author icon (ART_DIRECTION 4.1). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M15 9 L20 4 M16.2 4 H20 V7.8"/>
+    <path d="M9 15 L4 20 M4 16.2 V20 H7.8"/>
+  </g>
+  <path fill="#fff" fill-rule="evenodd" d="M9 9 H15 V15 H9 Z M10.8 10.8 H13.2 V13.2 H10.8 Z"/>
+</svg>

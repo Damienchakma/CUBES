@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES render-quality: original single-author icon (ART_DIRECTION 4.1). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" d="M12 3.5 C12.8 8.2 15.8 11.2 20.5 12 C15.8 12.8 12.8 15.8 12 20.5 C11.2 15.8 8.2 12.8 3.5 12 C8.2 11.2 11.2 8.2 12 3.5 Z"/>
+  <circle cx="18.2" cy="5.2" r="1.5" fill="#fff"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES entity-cube: original single-author icon (ART_DIRECTION 4.1). White alpha mask; faces at stepped fill-opacity so the cube reads in one channel. -->
+  <g stroke="#fff" stroke-width="1.6" stroke-linejoin="round">
+    <polygon points="12,3.2 19.8,7.7 12,12.2 4.2,7.7" fill="#fff" fill-opacity="0.55"/>
+    <polygon points="4.2,7.7 12,12.2 12,20.8 4.2,16.3" fill="#fff" fill-opacity="0.8"/>
+    <polygon points="12,12.2 19.8,7.7 19.8,16.3 12,20.8" fill="#fff"/>
+  </g>
+</svg>

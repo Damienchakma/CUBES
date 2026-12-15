@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES camera-focus: original single-author icon (ART_DIRECTION 4.1, frame selected). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 9 V5.5 A1.5 1.5 0 0 1 5.5 4 H9"/>
+    <path d="M15 4 H18.5 A1.5 1.5 0 0 1 20 5.5 V9"/>
+    <path d="M20 15 V18.5 A1.5 1.5 0 0 1 18.5 20 H15"/>
+    <path d="M9 20 H5.5 A1.5 1.5 0 0 1 4 18.5 V15"/>
+  </g>
+  <circle cx="12" cy="12" r="2" fill="#fff"/>
+</svg>

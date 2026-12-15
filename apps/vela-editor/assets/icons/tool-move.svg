@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES tool-move: original single-author icon (ART_DIRECTION 4.1). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3.5 V20.5 M3.5 12 H20.5"/>
+    <path d="M8.8 6.2 L12 3.5 L15.2 6.2"/>
+    <path d="M8.8 17.8 L12 20.5 L15.2 17.8"/>
+    <path d="M6.2 8.8 L3.5 12 L6.2 15.2"/>
+    <path d="M17.8 8.8 L20.5 12 L17.8 15.2"/>
+  </g>
+  <circle cx="12" cy="12" r="2.2" fill="#fff"/>
+</svg>

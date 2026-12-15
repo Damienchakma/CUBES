@@ -8,7 +8,8 @@ use egui::{
     Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame,
     Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, TextStyle, Theme, Ui, vec2,
 };
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 pub const SPACING_XS: f32 = 4.0;
 pub const SPACING_SM: f32 = 8.0;
@@ -674,7 +675,9 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, selected: bool, enabl
 }
 
 /// [`icon_button`] with a small status dot painted at the top-right corner
-/// (the app-bar AI/MCP indicator, UI_SPEC §3 item 6).
+/// (the app-bar AI/MCP indicator, UI_SPEC §3 item 6). The app bar now uses
+/// the SVG variant; the painter form stays as the documented fallback API.
+#[allow(dead_code)]
 pub fn icon_button_with_status_dot(
     ui: &mut Ui,
     icon: Icon,
@@ -684,6 +687,32 @@ pub fn icon_button_with_status_dot(
     dot: Option<Color32>,
 ) -> bool {
     icon_button_inner(ui, icon, tooltip, selected, enabled, dot)
+}
+
+/// The shared ground of a 26pt icon button: accent tint when selected,
+/// raised fill on hover. Used by both the painter icons and the SVG icons
+/// so the two paths can never drift visually.
+fn paint_icon_button_ground(
+    painter: &Painter,
+    rect: Rect,
+    hovered: bool,
+    selected: bool,
+    enabled: bool,
+    ui: &Ui,
+) {
+    if selected {
+        painter.rect_filled(
+            rect.shrink(1.0),
+            CornerRadius::same(CONTROL_RADIUS),
+            Color32::from_rgba_unmultiplied(18, 158, 190, 90),
+        );
+    } else if hovered && enabled {
+        painter.rect_filled(
+            rect.shrink(1.0),
+            CornerRadius::same(CONTROL_RADIUS),
+            ui.visuals().widgets.hovered.bg_fill,
+        );
+    }
 }
 
 fn icon_button_inner(
@@ -703,19 +732,7 @@ fn icon_button_inner(
         ui.visuals().weak_text_color()
     };
     let painter = ui.painter_at(rect);
-    if selected {
-        painter.rect_filled(
-            rect.shrink(1.0),
-            CornerRadius::same(CONTROL_RADIUS),
-            Color32::from_rgba_unmultiplied(18, 158, 190, 90),
-        );
-    } else if response.hovered() && enabled {
-        painter.rect_filled(
-            rect.shrink(1.0),
-            CornerRadius::same(CONTROL_RADIUS),
-            ui.visuals().widgets.hovered.bg_fill,
-        );
-    }
+    paint_icon_button_ground(&painter, rect, response.hovered(), selected, enabled, ui);
     paint_icon_shape(&painter, rect, icon, strong);
     if let Some(dot) = status_dot {
         painter.circle_filled(Pos2::new(rect.max.x - 4.5, rect.min.y + 4.5), 3.0, dot);
@@ -943,6 +960,291 @@ pub fn draw_icon(ui: &mut Ui, icon: Icon, color: Color32) {
     paint_icon_shape(&ui.painter_at(rect), rect, icon, color);
 }
 
+// ---------------------------------------------------------------------------
+// SVG icon pipeline (ART_DIRECTION 4.3 path B).
+//
+// Source of truth: `assets/icons/<stable-id>.svg` (24x24 viewBox, white
+// alpha-mask art). `build.rs` rasterises each SVG at the ladder sizes below
+// into `$OUT_DIR/icons/` and generates the byte table included here.
+// Textures upload lazily on first use (per icon, per raster size) and are
+// cached in `ICON_REGISTRY` for the life of the process; the masks are
+// colourless, so no cache invalidation is needed on theme change. Tinting
+// is per-state via `egui::Image::tint` (verified present on egui 0.37.0,
+// ART_DIRECTION Appendix B) — no colour-keyed fallback cache is required.
+//
+// The hand-painter `Icon` glyphs above remain the fallback for icons whose
+// texture cannot be produced, and for every not-yet-migrated surface
+// (outliner, inspector, bottom dock — later slices).
+// ---------------------------------------------------------------------------
+
+include!(concat!(env!("OUT_DIR"), "/icons_generated.rs"));
+
+/// Raster ladder in pixels (tokens.json `icons.renderLadderPx`; build.rs
+/// renders exactly these sizes).
+pub const ICON_LADDER_PX: [u32; 3] = [24, 48, 96];
+
+/// The PNG bytes for `id` at raster size `px`, or `None` when the ID is
+/// unknown or `px` is not on the ladder. Pure table lookup (no decoding).
+pub fn icon_bytes(id: &str, raster_px: u32) -> Option<&'static [u8]> {
+    let index = ICON_LADDER_PX.iter().position(|&px| px == raster_px)?;
+    GENERATED_ICONS
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, ladder)| ladder[index])
+}
+
+/// Every stable icon ID in the generated table (build.rs sorts them, so
+/// this is deterministic and matches the `assets/icons/` file stems).
+/// Exercised by the registry tests; the palette slice consumes it later.
+#[allow(dead_code)]
+pub fn icon_ids() -> impl Iterator<Item = &'static str> {
+    GENERATED_ICONS.iter().map(|(id, _)| *id)
+}
+
+/// Whether `id` names a generated icon.
+#[allow(dead_code)]
+pub fn known_icon_id(id: &str) -> bool {
+    GENERATED_ICONS.iter().any(|(known, _)| *known == id)
+}
+
+/// Picks the raster size for a request of `requested_pt` points at the
+/// given `pixels_per_point`: the smallest ladder size covering
+/// `requested_pt * pixels_per_point` device pixels, clamped to the largest
+/// rung. Pure arithmetic so the ladder choice is unit-testable without a
+/// `Context`.
+///
+/// Ladder in practice (20pt button glyph): 24px at 100% scale, 48px at any
+/// scale up to 200% (requested <= 24pt needs 48px at ppp <= 2), 96px above
+/// that. A 16pt row glyph likewise lands on 48px at 200%.
+pub fn icon_raster_size(requested_pt: f32, pixels_per_point: f32) -> u32 {
+    let needed = (requested_pt.max(0.0) * pixels_per_point.max(0.01)).ceil() as u32;
+    ICON_LADDER_PX
+        .iter()
+        .copied()
+        .find(|&px| px >= needed)
+        .unwrap_or(*ICON_LADDER_PX.last().expect("ladder is non-empty"))
+}
+
+/// Lazy egui texture cache for SVG icons: one decoded+uploaded texture per
+/// (icon ID, raster size), created on first use and kept thereafter.
+pub struct IconRegistry {
+    textures: Mutex<HashMap<(&'static str, u32), egui::TextureHandle>>,
+}
+
+impl IconRegistry {
+    pub fn new() -> Self {
+        Self {
+            textures: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Returns the cached texture for `id` at `raster_px`, decoding and
+    /// uploading it on first use. `None` for an unknown ID/size or a PNG
+    /// that fails to decode (callers fall back to the painter glyphs).
+    pub fn texture(
+        &self,
+        ctx: &Context,
+        id: &'static str,
+        raster_px: u32,
+    ) -> Option<egui::TextureHandle> {
+        if let Some(handle) = self
+            .textures
+            .lock()
+            .expect("icon registry lock poisoned")
+            .get(&(id, raster_px))
+        {
+            return Some(handle.clone());
+        }
+        let bytes = icon_bytes(id, raster_px)?;
+        let decoded = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?
+            .decode()
+            .ok()?;
+        let rgba = decoded.as_rgba8()?;
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [decoded.width() as usize, decoded.height() as usize],
+            rgba.as_raw(),
+        );
+        let handle = ctx.load_texture(
+            format!("icon/{id}@{raster_px}"),
+            color,
+            egui::TextureOptions::default(),
+        );
+        self.textures
+            .lock()
+            .expect("icon registry lock poisoned")
+            .insert((id, raster_px), handle.clone());
+        Some(handle)
+    }
+
+    /// Number of textures uploaded so far (tests/diagnostics).
+    #[allow(dead_code)]
+    pub fn cached_len(&self) -> usize {
+        self.textures
+            .lock()
+            .expect("icon registry lock poisoned")
+            .len()
+    }
+}
+
+impl Default for IconRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The process-wide icon texture cache.
+pub static ICON_REGISTRY: LazyLock<IconRegistry> = LazyLock::new(IconRegistry::new);
+
+/// An `egui::Image` for the SVG icon `id` at `size_pt` points, tinted with
+/// `tint`. Chooses the raster size via [`icon_raster_size`] using the
+/// context's current `pixels_per_point`, uploading lazily through
+/// [`ICON_REGISTRY`]. Returns `None` when the icon is unknown (or fails to
+/// decode); callers keep their painter-glyph fallback for that case.
+pub fn icon_image(
+    ctx: &Context,
+    id: &'static str,
+    size_pt: f32,
+    tint: Color32,
+) -> Option<egui::Image<'static>> {
+    let raster_px = icon_raster_size(size_pt, ctx.pixels_per_point());
+    let handle = ICON_REGISTRY.texture(ctx, id, raster_px)?;
+    Some(egui::Image::new((handle.id(), vec2(size_pt, size_pt))).tint(tint))
+}
+
+/// The painter glyph that stands in for an SVG icon when its texture is
+/// unavailable. `None` for icons with no painter equivalent (they paint
+/// nothing in the fallback path rather than a wrong glyph).
+fn fallback_icon(id: &str) -> Option<Icon> {
+    Some(match id {
+        "tool-move" => Icon::Move,
+        "tool-rotate" => Icon::Rotate,
+        "tool-scale" => Icon::Scale,
+        "tool-sculpt" => Icon::Sculpt,
+        "camera-focus" => Icon::Camera,
+        "undo" => Icon::Undo,
+        "redo" => Icon::Redo,
+        "transport-play" => Icon::Play,
+        "transport-pause" => Icon::Pause,
+        "transport-stop" => Icon::Stop,
+        "sky-sun" | "settings-display" => Icon::Theme,
+        "ai-plug" => Icon::AiPlug,
+        "entity-cube" => Icon::Cube,
+        _ => return None,
+    })
+}
+
+/// Draws the SVG icon `id` at `size_pt` points (non-interactive), tinted
+/// `color`. Falls back to the painter glyph when the texture is
+/// unavailable. Returns the response so callers can attach tooltips.
+pub fn draw_svg_icon(
+    ui: &mut Ui,
+    id: &'static str,
+    size_pt: f32,
+    color: Color32,
+) -> egui::Response {
+    if let Some(image) = icon_image(ui.ctx(), id, size_pt, color) {
+        return ui.add(image);
+    }
+    let (rect, response) = ui.allocate_exact_size(vec2(size_pt, size_pt), Sense::hover());
+    if let Some(fallback) = fallback_icon(id) {
+        paint_icon_shape(&ui.painter_at(rect), rect, fallback, color);
+    }
+    response
+}
+
+/// The 26pt glyph size inside an icon button (ART_DIRECTION 4.1: 26pt box,
+/// 20pt glyph).
+const ICON_BUTTON_GLYPH_PT: f32 = 20.0;
+
+/// A 26x26 clickable SVG icon button with the same ground, tooltip and
+/// enabled semantics as [`icon_button`]: selected = accent-tinted ground,
+/// hover = raised ground, disabled = weak tint and no click. Falls back to
+/// the painter glyph for the same ID when the texture is unavailable, so a
+/// broken raster can never make a command unreachable.
+pub fn svg_icon_button(
+    ui: &mut Ui,
+    id: &'static str,
+    tooltip: &str,
+    selected: bool,
+    enabled: bool,
+) -> bool {
+    svg_icon_button_inner(ui, id, tooltip, selected, enabled, None)
+}
+
+/// [`svg_icon_button`] with a status dot painted at the top-right corner
+/// (the app-bar AI/MCP indicator, UI_SPEC §3 item 6).
+pub fn svg_icon_button_with_status_dot(
+    ui: &mut Ui,
+    id: &'static str,
+    tooltip: &str,
+    selected: bool,
+    enabled: bool,
+    dot: Option<Color32>,
+) -> bool {
+    svg_icon_button_inner(ui, id, tooltip, selected, enabled, dot)
+}
+
+fn svg_icon_button_inner(
+    ui: &mut Ui,
+    id: &'static str,
+    tooltip: &str,
+    selected: bool,
+    enabled: bool,
+    status_dot: Option<Color32>,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+    let strong = if selected {
+        ACCENT
+    } else if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let painter = ui.painter_at(rect);
+    paint_icon_button_ground(&painter, rect, response.hovered(), selected, enabled, ui);
+    if let Some(image) = icon_image(ui.ctx(), id, ICON_BUTTON_GLYPH_PT, strong) {
+        let glyph_rect = Rect::from_center_size(
+            rect.center(),
+            vec2(ICON_BUTTON_GLYPH_PT, ICON_BUTTON_GLYPH_PT),
+        );
+        ui.put(glyph_rect, image);
+    } else if let Some(fallback) = fallback_icon(id) {
+        paint_icon_shape(&painter, rect, fallback, strong);
+    }
+    if let Some(dot) = status_dot {
+        painter.circle_filled(Pos2::new(rect.max.x - 4.5, rect.min.y + 4.5), 3.0, dot);
+    }
+    let response = response.on_hover_text(tooltip);
+    enabled && response.clicked()
+}
+
+/// The editor's one primary action ([`primary_button`]) with a leading SVG
+/// icon (the Beginner-mode Play button: icon + label, UI_SPEC §3 item 7).
+/// Falls back to the text-only primary button when the icon texture is
+/// unavailable; enabled semantics and fills match `primary_button` exactly.
+pub fn primary_icon_button(ui: &mut Ui, id: &'static str, label: &str, enabled: bool) -> bool {
+    let dark = ui.visuals().dark_mode;
+    let (fill, text_color) = if enabled {
+        (ACCENT, Color32::WHITE)
+    } else if dark {
+        (DARK_DISABLED_FILL, DARK_DISABLED_TEXT)
+    } else {
+        (LIGHT_DISABLED_FILL, LIGHT_DISABLED_TEXT)
+    };
+    let Some(image) = icon_image(ui.ctx(), id, 16.0, text_color) else {
+        return primary_button(ui, label, enabled);
+    };
+    ui.add_enabled(
+        enabled,
+        Button::image_and_text(image, RichText::new(label).strong().color(text_color))
+            .fill(fill)
+            .min_size(vec2(72.0, 28.0)),
+    )
+    .clicked()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1027,5 +1329,134 @@ mod tests {
         assert_eq!(SELECTION_ALPHA_REDUCED, 70);
         assert_eq!(SETTINGS_DEFAULT_SIZE, [880.0, 600.0]);
         assert_eq!(SETTINGS_MIN_SIZE, [640.0, 420.0]);
+    }
+
+    /// The pilot icon set (TASKS 1.7): tool rail, app bar and Settings nav
+    /// surfaces. Gate 2 grows this list; keep it in sync with
+    /// `assets/icons/` (build.rs fails the build on a malformed SVG, and
+    /// this test fails on a missing one).
+    const PILOT_ICON_IDS: [&str; 25] = [
+        "ai-plug",
+        "camera-focus",
+        "chevron-down",
+        "chevron-right",
+        "close",
+        "entity-cube",
+        "redo",
+        "render-quality",
+        "search",
+        "settings-display",
+        "settings-gear",
+        "settings-input",
+        "settings-layout",
+        "settings-reset-layout",
+        "sky-moon",
+        "sky-sun",
+        "tool-move",
+        "tool-rotate",
+        "tool-scale",
+        "tool-sculpt",
+        "tool-select",
+        "transport-pause",
+        "transport-play",
+        "transport-stop",
+        "undo",
+    ];
+
+    #[test]
+    fn icon_registry_knows_the_pilot_set() {
+        assert_eq!(icon_ids().count(), PILOT_ICON_IDS.len());
+        for id in PILOT_ICON_IDS {
+            assert!(known_icon_id(id), "{id} missing from the generated table");
+            for px in ICON_LADDER_PX {
+                let bytes =
+                    icon_bytes(id, px).unwrap_or_else(|| panic!("{id} has no {px}px raster"));
+                // Every ladder entry is a real PNG produced by build.rs.
+                assert!(
+                    bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                    "{id}@{px}px is not a PNG"
+                );
+                assert!(bytes.len() > 64, "{id}@{px}px PNG is suspiciously small");
+            }
+            assert!(icon_bytes(id, 123).is_none(), "{id}@123px must not resolve");
+        }
+        assert!(!known_icon_id("no-such-icon"));
+        assert!(icon_bytes("no-such-icon", 48).is_none());
+    }
+
+    #[test]
+    fn icon_ladder_selects_smallest_raster_covering_the_request() {
+        // 20pt button glyph: 24px at 100%, 48px up to 200% (and exactly at
+        // 240%), 96px beyond.
+        assert_eq!(icon_raster_size(20.0, 1.0), 24);
+        assert_eq!(icon_raster_size(20.0, 1.2), 24);
+        assert_eq!(icon_raster_size(20.0, 1.25), 48);
+        assert_eq!(icon_raster_size(20.0, 2.0), 48);
+        assert_eq!(icon_raster_size(20.0, 2.4), 48);
+        assert_eq!(icon_raster_size(20.0, 2.5), 96);
+        assert_eq!(icon_raster_size(20.0, 3.0), 96);
+        // 16pt row glyph at 200% needs 32px -> 48px rung.
+        assert_eq!(icon_raster_size(16.0, 2.0), 48);
+        // Requests past the top rung clamp to it instead of failing.
+        assert_eq!(icon_raster_size(24.0, 4.0), 96);
+        assert_eq!(icon_raster_size(24.0, 5.0), 96);
+        assert_eq!(icon_raster_size(0.0, 1.0), 24);
+    }
+
+    #[test]
+    fn icon_registry_uploads_lazily_once_per_id_and_size() {
+        // A bare Context is CPU-only egui state: load_texture registers the
+        // texture in memory; nothing reaches a GPU until a frame is painted
+        // through a renderer, which tests never do.
+        let ctx = Context::default();
+        let registry = IconRegistry::new();
+        assert_eq!(registry.cached_len(), 0);
+
+        let first = registry
+            .texture(&ctx, "undo", 48)
+            .expect("undo@48 rasterises from the generated table");
+        let again = registry
+            .texture(&ctx, "undo", 48)
+            .expect("undo@48 stays cached");
+        assert_eq!(first.id(), again.id(), "second use must reuse the texture");
+        assert_eq!(registry.cached_len(), 1);
+
+        let other_size = registry
+            .texture(&ctx, "undo", 24)
+            .expect("undo@24 rasterises from the generated table");
+        assert_ne!(first.id(), other_size.id());
+        assert_eq!(registry.cached_len(), 2);
+
+        assert!(registry.texture(&ctx, "no-such-icon", 48).is_none());
+        assert_eq!(registry.cached_len(), 2, "unknown IDs must not be cached");
+    }
+
+    #[test]
+    fn painter_fallback_covers_the_migrated_pilot_buttons() {
+        // Every migrated button keeps a painter stand-in so a failed
+        // texture can never make a command unreachable.
+        for (id, fallback) in [
+            ("tool-move", Icon::Move),
+            ("tool-rotate", Icon::Rotate),
+            ("tool-scale", Icon::Scale),
+            ("tool-sculpt", Icon::Sculpt),
+            ("camera-focus", Icon::Camera),
+            ("undo", Icon::Undo),
+            ("redo", Icon::Redo),
+            ("transport-play", Icon::Play),
+            ("transport-pause", Icon::Pause),
+            ("transport-stop", Icon::Stop),
+            ("sky-sun", Icon::Theme),
+            ("settings-display", Icon::Theme),
+            ("ai-plug", Icon::AiPlug),
+            ("entity-cube", Icon::Cube),
+        ] {
+            assert_eq!(fallback_icon(id), Some(fallback), "{id} fallback");
+        }
+        // Pilot icons without a painter equivalent (authored for later
+        // slices) correctly have none.
+        assert_eq!(fallback_icon("tool-select"), None);
+        assert_eq!(fallback_icon("sky-moon"), None);
+        assert_eq!(fallback_icon("settings-layout"), None);
     }
 }

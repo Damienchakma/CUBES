@@ -220,3 +220,20 @@ docs/reports/. Levels: see EVIDENCE.md.
   `editor_toolbar` gone and spot-ran pill tests green. Visual
   tuning owed: pill-centring estimates, narrow-width collapse,
   AiPlug glyph — screenshot pass when GUI verification resumes.
+
+## 2026-12-15 (late) — icon pipeline pilot landed (1.7 part 1)
+
+- 25 original single-author SVGs (24px grid, white alpha masks) in
+  `apps/vela-editor/assets/icons/`; `build.rs` rasterises via
+  resvg/usvg 0.47 (build-only deps) at 24/48/96 into OUT_DIR PNGs,
+  deterministic (byte-identical across rebuilds; malformed SVG
+  fails the build). Runtime `IconRegistry` lazily uploads textures
+  and tints via `egui::Image::tint`; painter glyphs remain fallback.
+- Migrated: tool rail, app bar (undo/redo/transport/theme/MCP/
+  identity), Settings nav + search + reset-layout glyph. Beginner
+  Play is now icon+label primary. `entity-cube` uses stepped
+  face opacity (documented §4.1 deviation, may be redone).
+- Cost: +100,352 B debug exe (+0.15%), negligible steady rebuild.
+  143 editor tests + clippy clean (CPU build only); lead spot-ran
+  icon tests green. Remaining ~95 icons = Gate 2 (outliner first).
+  Visual legibility check owed.

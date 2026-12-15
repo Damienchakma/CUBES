@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES settings-gear: original single-author icon (ART_DIRECTION 4.1). White alpha mask, tinted at draw time. -->
+  <g fill="#fff">
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(45 12 12)"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(90 12 12)"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(135 12 12)"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(180 12 12)"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(225 12 12)"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(270 12 12)"/>
+    <rect x="10.8" y="3.4" width="2.4" height="5" rx="1.1" transform="rotate(315 12 12)"/>
+  </g>
+  <path fill="#fff" fill-rule="evenodd" d="M12 5 A7 7 0 1 0 12 19 A7 7 0 1 0 12 5 Z M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9 Z"/>
+</svg>

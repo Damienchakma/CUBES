@@ -217,9 +217,16 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     transport_cluster(ui, state);
                     design::separator(ui);
-                    if design::icon_button(
+                    // The theme glyph names the mode being switched to:
+                    // a sun in the dark theme, a moon in the light one.
+                    let theme_icon = if state.dark_theme {
+                        "sky-sun"
+                    } else {
+                        "sky-moon"
+                    };
+                    if design::svg_icon_button(
                         ui,
-                        design::Icon::Theme,
+                        theme_icon,
                         "Toggle editor theme",
                         false,
                         commands::is_enabled(CommandId::ToggleDarkTheme, state),
@@ -238,9 +245,9 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                         McpIndicator::ConfiguredNotConnected => WARNING,
                         McpIndicator::None => ui.visuals().weak_text_color(),
                     };
-                    if design::icon_button_with_status_dot(
+                    if design::svg_icon_button_with_status_dot(
                         ui,
-                        design::Icon::AiPlug,
+                        "ai-plug",
                         indicator.tooltip(),
                         false,
                         commands::is_enabled(CommandId::OpenMcpSettings, state),
@@ -255,18 +262,18 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                     design::separator(ui);
                     let undo_hint = shortcut_hint(ui.ctx(), CommandId::Undo, "Undo");
                     let redo_hint = shortcut_hint(ui.ctx(), CommandId::Redo, "Redo");
-                    if design::icon_button(
+                    if design::svg_icon_button(
                         ui,
-                        design::Icon::Redo,
+                        "redo",
                         &redo_hint,
                         false,
                         commands::is_enabled(CommandId::Redo, state),
                     ) {
                         commands::execute(CommandRequest::new(CommandId::Redo), state, ui.ctx());
                     }
-                    if design::icon_button(
+                    if design::svg_icon_button(
                         ui,
-                        design::Icon::Undo,
+                        "undo",
                         &undo_hint,
                         false,
                         commands::is_enabled(CommandId::Undo, state),
@@ -310,7 +317,7 @@ fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
 
 /// `CUBES` wordmark + weak product descriptor, leading the app bar.
 fn app_identity(ui: &mut Ui) {
-    design::draw_icon(ui, design::Icon::Cube, ACCENT);
+    design::draw_svg_icon(ui, "entity-cube", 16.0, ACCENT);
     ui.label(
         RichText::new("CUBES")
             .strong()
@@ -329,18 +336,18 @@ fn app_identity(ui: &mut Ui) {
 fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
     match state.play_mode {
         PlayMode::Editing => {
-            if design::icon_button(
+            if design::svg_icon_button(
                 ui,
-                design::Icon::Stop,
+                "transport-stop",
                 &shortcut_hint(ui.ctx(), CommandId::PlayStop, "Stop play preview"),
                 false,
                 commands::is_enabled(CommandId::PlayStop, state),
             ) {
                 commands::execute(CommandRequest::new(CommandId::PlayStop), state, ui.ctx());
             }
-            if design::icon_button(
+            if design::svg_icon_button(
                 ui,
-                design::Icon::Pause,
+                "transport-pause",
                 "Pause preview",
                 false,
                 commands::is_enabled(CommandId::PlayPause, state),
@@ -349,12 +356,12 @@ fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
             }
             let play_enabled = commands::is_enabled(CommandId::PlayStart, state);
             if state.preferences.beginner_mode {
-                if design::primary_button(ui, "Play", play_enabled) {
+                if design::primary_icon_button(ui, "transport-play", "Play", play_enabled) {
                     commands::execute(CommandRequest::new(CommandId::PlayStart), state, ui.ctx());
                 }
-            } else if design::icon_button(
+            } else if design::svg_icon_button(
                 ui,
-                design::Icon::Play,
+                "transport-play",
                 &shortcut_hint(ui.ctx(), CommandId::PlayStart, "Play preview"),
                 false,
                 play_enabled,
@@ -368,11 +375,11 @@ fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
                 commands::execute(CommandRequest::new(CommandId::PlayStop), state, ui.ctx());
             }
             let (icon, command, tooltip) = if state.play_mode == PlayMode::Playing {
-                (design::Icon::Pause, CommandId::PlayPause, "Pause preview")
+                ("transport-pause", CommandId::PlayPause, "Pause preview")
             } else {
-                (design::Icon::Play, CommandId::PlayResume, "Resume preview")
+                ("transport-play", CommandId::PlayResume, "Resume preview")
             };
-            if design::icon_button(
+            if design::svg_icon_button(
                 ui,
                 icon,
                 tooltip,
@@ -595,31 +602,31 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                 ui.add_space(4.0);
                 for (icon, tool, command, tooltip) in [
                     (
-                        design::Icon::Move,
+                        "tool-move",
                         TransformTool::Translate,
                         CommandId::TransformMove,
                         "Move tool (W)",
                     ),
                     (
-                        design::Icon::Rotate,
+                        "tool-rotate",
                         TransformTool::Rotate,
                         CommandId::TransformRotate,
                         "Rotate tool (E)",
                     ),
                     (
-                        design::Icon::Scale,
+                        "tool-scale",
                         TransformTool::Scale,
                         CommandId::TransformScale,
                         "Scale tool (R)",
                     ),
                     (
-                        design::Icon::Sculpt,
+                        "tool-sculpt",
                         TransformTool::Sculpt,
                         CommandId::TransformSculpt,
                         "Sculpt terrain (drag on a terrain; Shift lowers)",
                     ),
                 ] {
-                    if design::icon_button(
+                    if design::svg_icon_button(
                         ui,
                         icon,
                         tooltip,
@@ -633,9 +640,9 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                 design::separator(ui);
                 // Focusing the selection belongs with the tools that move it:
                 // frame first, then adjust.
-                if design::icon_button(
+                if design::svg_icon_button(
                     ui,
-                    design::Icon::Camera,
+                    "camera-focus",
                     "Frame selected in viewport",
                     false,
                     commands::is_enabled(CommandId::FocusSelected, state),
@@ -4176,6 +4183,8 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                             .hint_text("Search settings...")
                             .desired_width(design::SETTINGS_SEARCH_WIDTH),
                     );
+                    design::draw_svg_icon(ui, "search", 16.0, ui.visuals().weak_text_color())
+                        .on_hover_text("Search settings");
                     if dirty {
                         ui.label(RichText::new("●").color(WARNING).size(design::FONT_CAPTION))
                             .on_hover_text("Discard with Cancel, keep with Apply");
@@ -4199,32 +4208,26 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                     egui::vec2(design::SETTINGS_SIDEBAR_WIDTH, body_height),
                     egui::Layout::top_down(Align::LEFT),
                     |ui| {
-                        // Filled nav rows (never underline tabs here).
-                        // Icons are interim existing glyphs only where one
-                        // maps cleanly.
-                        // TODO(icon-slice): settings-layout / render-quality /
-                        // settings-input / ai-plug glyphs for these rows,
-                        // plus the AI status dot on the last row (UI_SPEC §4).
+                        // Filled nav rows (never underline tabs here), each
+                        // led by its SVG icon (§4.2 IDs): Appearance
+                        // settings-display, Interface settings-layout,
+                        // Project render-quality, Input settings-input,
+                        // AI ai-plug (UI_SPEC §4 mapping). The AI status
+                        // dot from §4 lands with the MCP settings slice.
                         for (value, label, icon) in [
-                            (
-                                SettingsTab::Appearance,
-                                "Appearance",
-                                Some(design::Icon::Theme),
-                            ),
-                            (SettingsTab::Interface, "Interface", None),
-                            (SettingsTab::Project, "Project", None),
-                            (SettingsTab::Input, "Input Map", None),
-                            (SettingsTab::Mcp, "AI & Automation", None),
+                            (SettingsTab::Appearance, "Appearance", "settings-display"),
+                            (SettingsTab::Interface, "Interface", "settings-layout"),
+                            (SettingsTab::Project, "Project", "render-quality"),
+                            (SettingsTab::Input, "Input Map", "settings-input"),
+                            (SettingsTab::Mcp, "AI & Automation", "ai-plug"),
                         ] {
                             ui.horizontal(|ui| {
-                                if let Some(icon) = icon {
-                                    let color = if tab == value {
-                                        ACCENT
-                                    } else {
-                                        ui.visuals().text_color()
-                                    };
-                                    design::draw_icon(ui, icon, color);
-                                }
+                                let color = if tab == value {
+                                    ACCENT
+                                } else {
+                                    ui.visuals().text_color()
+                                };
+                                design::draw_svg_icon(ui, icon, 16.0, color);
                                 if design::nav_row_button(ui, label, tab == value) {
                                     tab = value;
                                 }
@@ -4515,15 +4518,23 @@ fn interface_settings(
             }
             if setting_visible(query, &["reset", "layout", "workspace"]) {
                 design::section(ui, "interface-layout", "Layout", |ui| {
-                    if ui
-                        .button("Reset Workspace Layout")
-                        .on_hover_text(
-                            "Restore the active workspace arrangement and clear saved window positions.",
-                        )
-                        .clicked()
-                    {
-                        *reset_layout = true;
-                    }
+                    ui.horizontal(|ui| {
+                        design::draw_svg_icon(
+                            ui,
+                            "settings-reset-layout",
+                            16.0,
+                            ui.visuals().text_color(),
+                        );
+                        if ui
+                            .button("Reset Workspace Layout")
+                            .on_hover_text(
+                                "Restore the active workspace arrangement and clear saved window positions.",
+                            )
+                            .clicked()
+                        {
+                            *reset_layout = true;
+                        }
+                    });
                     ui.label(
                         RichText::new(
                             "Restore the active workspace arrangement and clear saved window positions. Does not change theme, scale, projects, or MCP servers.",

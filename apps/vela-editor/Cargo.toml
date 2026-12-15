@@ -37,3 +37,10 @@ vela-scripting.workspace = true
 
 [build-dependencies]
 winresource = "0.1.34"
+# Build-time icon rasterisation only (ART_DIRECTION 4.3 path B): resvg/usvg
+# turn the authored SVGs in assets/icons/ into white alpha-mask PNGs in
+# OUT_DIR. They never link into the editor binary; egui 0.37 compat is a
+# runtime-side concern and does not constrain these versions.
+resvg = "0.47"
+usvg = "0.47"
+image.workspace = true
