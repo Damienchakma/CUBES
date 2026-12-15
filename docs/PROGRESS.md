@@ -693,3 +693,11 @@ docs/reports/. Levels: see EVIDENCE.md.
   resource, single-sourced via include_str; parity test scans
   server.rs tool names (16) + intent CLI ops so guide drift fails
   the build. Suites: cli 11, mcp lib 9/lifecycle 3/intent 1/stdio 1.
+- Panic hook (follow-up to crash forensics): editor+runtime main()
+  now persist payload/location/backtrace to
+  %LOCALAPPDATA%\CUBES\logs\<app>-panic.log (CUBES_LOG_DIR override)
+  before aborting, chaining the previous hook; IO failures swallowed.
+  14 new tests; editor 198 / runtime 32 green, clippy clean.
+  Live-fire verify owed at next release-build rehearsal. Editor
+  --project hang diagnosis continues in app.rs (presentation-mode
+  fix in flight by that worker, not yet integrated).
