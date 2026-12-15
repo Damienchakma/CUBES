@@ -79,14 +79,29 @@ struct Globals {
     /// x = the width in pixels, y = the height in pixels, z = one divided by
     /// the width, w = one divided by the height.
     screen_params: vec4<f32>,
-    /// How many point lights are packed below (x); the rest is padding. The
-    /// packed lights are the twelve nearest to the camera, chosen by the
-    /// renderer each frame, so a scene may hold more point lights than this.
+    /// How many point lights are packed below (x) and how many spot lights
+    /// are packed after them (y); the rest is padding. Points and spots
+    /// share one combined budget of the twelve nearest lights to the
+    /// camera, chosen by the renderer each frame, so a scene may hold
+    /// more lights than this.
     point_light_params: vec4<f32>,
     /// The packed point lights, two vectors per light: position in metres
     /// with range in w, then colour with intensity in w. Unused slots are
     /// zero. The array holds 24 vectors for the renderer's cap of 12 lights.
+    /// This block is unchanged by spot lights: point-only scenes pack and
+    /// shade bit-identically to before.
     point_lights: array<vec4<f32>, 24>,
+    /// The packed spot lights, four vectors per light: position in metres
+    /// with range in w, colour with intensity in w, direction with the
+    /// inner cone cosine in w, then the outer cone cosine in x. Unused
+    /// slots are zero. A spot needs thirteen scalars (position, range,
+    /// colour, intensity, direction, inner and outer cosines), one more
+    /// than three vectors hold, so the fourth vector carries the outer
+    /// cosine alone rather than bit-packing or octahedral-encoding the
+    /// direction. The array holds 48 vectors for the renderer's cap of
+    /// 12 spot slots (the combined twelve-light budget, worst case all
+    /// spots).
+    spot_lights: array<vec4<f32>, 48>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

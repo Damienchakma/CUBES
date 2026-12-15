@@ -24,8 +24,8 @@ pub use character::{
 pub use components::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, LightComponent, LightType, MaterialComponent, MeshComponent,
-    ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, Projection, ScriptComponent,
-    Transform, WaterVolumeComponent,
+    ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, Projection, SPOT_INNER_COS_DEFAULT,
+    SPOT_OUTER_COS_DEFAULT, ScriptComponent, Transform, WaterVolumeComponent,
 };
 pub use environment::{
     SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,
@@ -44,8 +44,9 @@ pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use snapshot::{
     Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,
     SnapshotImage, SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData,
-    SnapshotMeshProvider, SnapshotPointLight, SnapshotStats, SnapshotTextureRefs,
-    SnapshotTextureSet, SnapshotTriangle, SnapshotWaterVolume, snapshot_from_scene,
+    SnapshotMeshProvider, SnapshotPointLight, SnapshotSpotLight, SnapshotStats,
+    SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle, SnapshotWaterVolume,
+    snapshot_from_scene,
 };
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,

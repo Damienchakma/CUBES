@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::environment::ToneMappingMode;
 use crate::snapshot::{
-    SceneSnapshot, SnapshotEnvironment, select_snapshot_point_lights,
-    snapshot_point_light_attenuation,
+    SceneSnapshot, SnapshotEnvironment, SnapshotSpotLight, select_snapshot_dynamic_lights,
+    snapshot_point_light_attenuation, snapshot_spot_cone_factor,
 };
 use crate::terrain::{TerrainParams, effective_heightfield};
 
@@ -763,6 +763,7 @@ struct SceneRenderer<'a> {
     camera: &'a SceneCamera,
     settings: ValidatedSceneSettings,
     points: Vec<crate::snapshot::SnapshotPointLight>,
+    spots: Vec<SnapshotSpotLight>,
 }
 
 impl<'a> SceneRenderer<'a> {
@@ -1196,6 +1197,52 @@ impl<'a> SceneRenderer<'a> {
             }
         }
 
+        // Spot lights: the point term times the cone factor, mirroring the
+        // realtime spot loop in `scene.wgsl` — `cos_theta` is the cosine
+        // between the spot direction and the direction from the fragment
+        // to the light, negated (`dot(-L, direction)`). No shadows in v1.
+        for light in &self.spots {
+            let to_light = [
+                light.position[0] - point[0],
+                light.position[1] - point[1],
+                light.position[2] - point[2],
+            ];
+            let distance = dot3(to_light, to_light).sqrt();
+            let attenuation = snapshot_point_light_attenuation(distance, light.range);
+            if attenuation <= 0.0 || distance < 1e-6 {
+                continue;
+            }
+            let light_direction = scale3(to_light, 1.0 / distance);
+            let ndotl = dot3(normal, light_direction).max(0.0);
+            if ndotl <= 0.0 {
+                continue;
+            }
+            let cone = snapshot_spot_cone_factor(
+                -dot3(light_direction, light.direction),
+                light.spot_inner_cos,
+                light.spot_outer_cos,
+            );
+            if cone <= 0.0 {
+                continue;
+            }
+            let terms = cook_torrance_terms(
+                normal,
+                view_direction,
+                light_direction,
+                roughness,
+                metallic,
+                base_color,
+            );
+            for channel in 0..3 {
+                color[channel] += terms[channel]
+                    * light.color[channel]
+                    * light.intensity
+                    * attenuation
+                    * cone
+                    * ndotl;
+            }
+        }
+
         for channel in 0..3 {
             color[channel] += resolved.emissive[channel];
         }
@@ -1417,7 +1464,13 @@ pub fn render_scene(
     }
     let validated = ValidatedSceneSettings::new(settings);
     let bvh = crate::snapshot::Bvh::build(&snapshot.triangles);
-    let points = select_snapshot_point_lights(&snapshot.point_lights, camera.position);
+    // Points and spots share the one combined twelve-light budget, nearest
+    // to the camera first, exactly as the realtime renderer selects.
+    let (points, spots) = select_snapshot_dynamic_lights(
+        &snapshot.point_lights,
+        &snapshot.spot_lights,
+        camera.position,
+    );
     let forward = normalize(camera.forward, [0.0, 0.0, -1.0]);
     let right = normalize(cross(forward, [0.0, 1.0, 0.0]), [1.0, 0.0, 0.0]);
     let up = cross(right, forward);
@@ -1427,6 +1480,7 @@ pub fn render_scene(
         camera,
         settings: validated,
         points,
+        spots,
     };
     let width = renderer.settings.width;
     let height = renderer.settings.height;
@@ -1653,7 +1707,7 @@ mod tests {
 
     use crate::snapshot::{
         SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment, SnapshotMaterial,
-        SnapshotPointLight, SnapshotStats, SnapshotTriangle,
+        SnapshotPointLight, SnapshotSpotLight, SnapshotStats, SnapshotTriangle,
     };
 
     fn scene_test_material(base_color: [f32; 3], emissive: [f32; 3]) -> SnapshotMaterial {
@@ -1695,6 +1749,7 @@ mod tests {
             textures: Vec::new(),
             directional: None,
             point_lights: Vec::new(),
+            spot_lights: Vec::new(),
             environment,
             water_volume: None,
             stats: SnapshotStats::default(),
@@ -1976,6 +2031,58 @@ mod tests {
     }
 
     #[test]
+    fn spot_light_illuminates_only_inside_its_cone() {
+        let material = scene_test_material([0.5, 0.45, 0.4], [0.0; 3]);
+        let quad = scene_quad(
+            [
+                [-3.0, -3.0, -6.0],
+                [3.0, -3.0, -6.0],
+                [3.0, 3.0, -6.0],
+                [-3.0, 3.0, -6.0],
+            ],
+            [0.0, 0.0, 1.0],
+            material,
+        );
+        let mut env = scene_env();
+        env.ambient_intensity = 0.05;
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = scene_settings();
+        let spot = |direction: [f32; 3]| SnapshotSpotLight {
+            position: [0.5, 0.5, -2.0],
+            direction,
+            color: [1.0, 0.7, 0.4],
+            intensity: 20.0,
+            range: 15.0,
+            spot_inner_cos: crate::components::SPOT_INNER_COS_DEFAULT,
+            spot_outer_cos: crate::components::SPOT_OUTER_COS_DEFAULT,
+            cast_shadow: false,
+        };
+
+        let dark = scene_snapshot(quad.clone(), env);
+        let dark_centre = pixel(&render_test_scene(&dark, &camera, &settings), 64, 32, 18);
+
+        // Aimed at the quad (-Z, on axis from this position): the cone
+        // factor is 1 at the centre and the surface lights like a point.
+        let mut aimed = scene_snapshot(quad.clone(), env);
+        aimed.spot_lights = vec![spot([0.0, 0.0, -1.0])];
+        let aimed_centre = pixel(&render_test_scene(&aimed, &camera, &settings), 64, 32, 18);
+        assert!(
+            brightness(aimed_centre) > brightness(dark_centre) + 30,
+            "spot-lit {aimed_centre:?} should beat ambient-only {dark_centre:?}"
+        );
+
+        // Aimed back at the camera: every fragment is outside the cone, so
+        // the surface stays at the ambient-only level.
+        let mut away = scene_snapshot(quad, env);
+        away.spot_lights = vec![spot([0.0, 0.0, 1.0])];
+        let away_centre = pixel(&render_test_scene(&away, &camera, &settings), 64, 32, 18);
+        assert!(
+            brightness(away_centre) < brightness(dark_centre) + 10,
+            "cone-missed {away_centre:?} should stay near ambient-only {dark_centre:?}"
+        );
+    }
+
+    #[test]
     fn fog_blends_distant_ground_toward_the_fog_colour() {
         let material = scene_test_material([0.20, 0.50, 0.20], [0.0; 3]);
         let ground = scene_quad(
@@ -2205,6 +2312,7 @@ mod tests {
             camera: &camera,
             settings: ValidatedSceneSettings::new(&SceneRenderSettings::default()),
             points: Vec::new(),
+            spots: Vec::new(),
         };
         let resolved =
             renderer.resolve_surface(&triangles[0], 0.25, 0.25, [0.0, 0.0, -6.0], [0.0, 0.0, 1.0]);

@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine, PointLight,
-    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, camera_from_entity,
+    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, SpotLight, camera_from_entity,
     directional_light_from_entity, load_gltf_primitive, point_light_from_entity, split_asset_key,
-    write_rgba_png,
+    spot_light_from_entity, write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -200,6 +200,7 @@ struct SceneLookups {
     play_camera: Option<vela_core::EntityId>,
     directional_light: Option<vela_core::EntityId>,
     point_lights: Vec<vela_core::EntityId>,
+    spot_lights: Vec<vela_core::EntityId>,
 }
 
 /// What the cull of the editor needs to know about the camera.
@@ -678,6 +679,7 @@ impl EditorApp {
                     .directional_light()
                     .and_then(|id| directional_light_from_entity(&self.state.scene, id)),
                 point_lights: self.point_lights(),
+                spot_lights: self.spot_lights(),
                 show_grid: editing,
                 shadows_enabled: render_settings.shadows_enabled,
                 legacy_background: self.state.scene.environment.is_none(),
@@ -1203,6 +1205,19 @@ impl EditorApp {
             })
             .map(|entity| entity.id)
             .collect();
+        self.scene_lookups.spot_lights = self
+            .state
+            .scene
+            .entities
+            .values()
+            .filter(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Light),
+                    Some(Component::Light(light)) if light.light_type == LightType::Spot
+                )
+            })
+            .map(|entity| entity.id)
+            .collect();
         self.scene_lookups.epoch = epoch;
     }
 
@@ -1229,6 +1244,17 @@ impl EditorApp {
             .point_lights
             .iter()
             .filter_map(|id| point_light_from_entity(&self.state.scene, *id))
+            .collect()
+    }
+
+    /// The scene's spot lights, resolved from the cached ids exactly like
+    /// [`Self::point_lights`].
+    fn spot_lights(&mut self) -> Vec<SpotLight> {
+        self.refresh_scene_lookups();
+        self.scene_lookups
+            .spot_lights
+            .iter()
+            .filter_map(|id| spot_light_from_entity(&self.state.scene, *id))
             .collect()
     }
 

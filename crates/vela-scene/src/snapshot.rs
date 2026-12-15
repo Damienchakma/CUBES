@@ -31,6 +31,19 @@ use crate::scene::Scene;
 /// and the renderer applies this cap when it knows the camera.
 pub const MAX_SNAPSHOT_POINT_LIGHTS: usize = 12;
 
+/// The most spot lights the full-scene renderer shades per point. Mirrors
+/// `MAX_SPOT_LIGHTS` in `vela-renderer`; the snapshot keeps every valid
+/// spot and the renderer applies the combined budget (below) with the
+/// camera. The capacity equals the combined cap because every selected
+/// dynamic light may be a spot.
+pub const MAX_SNAPSHOT_SPOT_LIGHTS: usize = 12;
+
+/// The combined point-plus-spot budget the full-scene renderer shades per
+/// point, nearest to the camera first. Mirrors the combined twelve-light
+/// selection in `vela-renderer` (`MAX_DYNAMIC_LIGHTS`), so the CPU and
+/// realtime renderers drop the same lights when a scene overruns.
+pub const MAX_SNAPSHOT_DYNAMIC_LIGHTS: usize = 12;
+
 /// Deep-water body colour for the analytic water volume, matching the
 /// offline landscape renderer's default water colour (`offline.rs`).
 pub const SNAPSHOT_WATER_COLOR: [f32; 3] = [0.035, 0.10, 0.115];
@@ -288,6 +301,26 @@ pub struct SnapshotPointLight {
     pub cast_shadow: bool,
 }
 
+/// One spot light, uncapped in the snapshot (see
+/// [`MAX_SNAPSHOT_SPOT_LIGHTS`]). `direction` is the entity's world
+/// forward, unit length: the same `-Z` convention the camera and the
+/// directional collector use (world rotation applied to `Vec3::NEG_Z`).
+/// The cosines are the validated pair from
+/// `LightComponent::validated_spot_cosines`, so `spot_inner_cos >=
+/// spot_outer_cos` always. `cast_shadow` is carried for meaning but spot
+/// lights cast no shadows in v1, like point lights.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotSpotLight {
+    pub position: [f32; 3],
+    pub direction: [f32; 3],
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub range: f32,
+    pub spot_inner_cos: f32,
+    pub spot_outer_cos: f32,
+    pub cast_shadow: bool,
+}
+
 /// The scene environment, resolved to the numbers the CPU renderer needs.
 ///
 /// Sky modes collapse to a three-colour gradient in v1: `Solid` fills all
@@ -384,9 +417,14 @@ pub struct SnapshotStats {
     pub skipped_no_mesh: usize,
     /// Indexed triangles dropped for a non-finite vertex or bad index.
     pub skipped_degenerate: usize,
-    /// Spot light entities (no cone fields exist yet; skipped by both the
-    /// realtime collectors and this snapshot).
+    /// Spot light entities that could not be collected: non-finite or
+    /// non-positive intensity/range, a non-finite colour, a non-finite
+    /// world position, or a zero/non-finite world direction. Valid spots
+    /// are collected uncapped into [`SceneSnapshot::spot_lights`] and
+    /// counted in `collected_spot_lights` instead.
     pub skipped_spot_lights: usize,
+    /// Spot lights collected into [`SceneSnapshot::spot_lights`], uncapped.
+    pub collected_spot_lights: usize,
     /// Materials carrying texture paths (or glTF maps) none of which
     /// could be sampled — the texture was not supplied, or the mesh has
     /// no UVs — plus materials whose only textures are splat/layer maps,
@@ -411,6 +449,8 @@ pub struct SceneSnapshot {
     pub directional: Option<SnapshotDirectionalLight>,
     /// Every valid point light in entity-id order, uncapped.
     pub point_lights: Vec<SnapshotPointLight>,
+    /// Every valid spot light in entity-id order, uncapped.
+    pub spot_lights: Vec<SnapshotSpotLight>,
     pub environment: SnapshotEnvironment,
     pub water_volume: Option<SnapshotWaterVolume>,
     pub stats: SnapshotStats,
@@ -642,9 +682,10 @@ fn resolve_texture_slot<P: SnapshotMeshProvider>(
 /// Semantics mirror the realtime hosts (`scene_adapter.rs` and the
 /// editor/runtime instance builders): invisible entities and invisible
 /// meshes are skipped (ancestors are not consulted), the first
-/// directional light wins, point lights are collected uncapped in
-/// entity-id order with non-finite/non-positive ones skipped, spot
-/// lights are skipped, world transforms compose through parents, and a
+/// directional light wins, point and spot lights are collected uncapped
+/// in entity-id order with non-finite/non-positive ones skipped (spot
+/// cone cosines are validated, never a reason to skip), world transforms
+/// compose through parents, and a
 /// mesh's own glTF material factors override the authored material.
 /// `exposure_override` is forwarded to
 /// [`SnapshotEnvironment::from_world_environment`].
@@ -658,6 +699,7 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
     let mut pool = TexturePool::default();
     let mut directional: Option<SnapshotDirectionalLight> = None;
     let mut point_lights: Vec<SnapshotPointLight> = Vec::new();
+    let mut spot_lights: Vec<SnapshotSpotLight> = Vec::new();
     let mut water_volume: Option<SnapshotWaterVolume> = None;
 
     // `entities` is a BTreeMap: iteration is entity-id order, which is
@@ -726,7 +768,44 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
                     }
                 }
                 LightType::Spot => {
-                    stats.skipped_spot_lights += 1;
+                    // Mirror the point arm's validity, plus a usable world
+                    // direction: the entity forward is the world rotation
+                    // applied to -Z, the convention the camera
+                    // (`camera_from_entity`) and the directional collector
+                    // already use in this codebase. The cone cosines go
+                    // through `validated_spot_cosines`, so a non-finite or
+                    // swapped pair shades with defaults/swapped values
+                    // instead of skipping the light.
+                    let mut collected = false;
+                    if light.intensity.is_finite()
+                        && light.intensity > 0.0
+                        && light.range.is_finite()
+                        && light.range > 0.0
+                        && light.color.iter().all(|c| c.is_finite())
+                        && let Ok(world) = scene.world_transform(entity.id)
+                    {
+                        let (_, rotation, _) = world.to_scale_rotation_translation();
+                        let direction = (rotation * Vec3::NEG_Z).normalize_or_zero();
+                        let position = world.w_axis.truncate();
+                        if direction.is_finite() && direction != Vec3::ZERO && position.is_finite()
+                        {
+                            let (spot_inner_cos, spot_outer_cos) = light.validated_spot_cosines();
+                            spot_lights.push(SnapshotSpotLight {
+                                position: position.to_array(),
+                                direction: direction.to_array(),
+                                color: light.color,
+                                intensity: light.intensity,
+                                range: light.range,
+                                spot_inner_cos,
+                                spot_outer_cos,
+                                cast_shadow: light.cast_shadow,
+                            });
+                            collected = true;
+                        }
+                    }
+                    if !collected {
+                        stats.skipped_spot_lights += 1;
+                    }
                 }
             }
         }
@@ -893,11 +972,13 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
     }
 
     stats.triangles = triangles.len();
+    stats.collected_spot_lights = spot_lights.len();
     SceneSnapshot {
         triangles,
         textures: pool.images,
         directional,
         point_lights,
+        spot_lights,
         environment: SnapshotEnvironment::from_world_environment(
             &scene.effective_environment(),
             exposure_override,
@@ -1338,23 +1419,84 @@ pub(crate) fn snapshot_point_light_attenuation(distance: f32, range: f32) -> f32
     window * window / (1.0 + distance * distance)
 }
 
-/// The point lights nearest to `camera_position`, nearest first, capped
-/// at [`MAX_SNAPSHOT_POINT_LIGHTS`]. Equal distances keep snapshot order
-/// (entity-id order), mirroring `select_point_lights`.
-pub(crate) fn select_snapshot_point_lights(
-    lights: &[SnapshotPointLight],
+/// The spot cone factor for a fragment whose direction from the light
+/// makes cosine `cos_theta` with the spot direction
+/// (`dot(-L, spot direction)` in `scene.wgsl`): 1 inside the inner cone,
+/// 0 outside the outer cone, and a smoothstep penumbra between. This is
+/// the CPU mirror of `spot_cone_factor` in `scene.wgsl` /
+/// `spot_cone_factor` in `vela-renderer`'s `scene_adapter.rs`; keep the
+/// three in step. Equal cosines are a hard edge (`cos_theta >= inner`),
+/// because WGSL `smoothstep` is undefined for equal or reversed edges;
+/// a reversed pair is swapped first, as the validated authoring pair
+/// already guarantees. A non-finite `cos_theta` contributes nothing.
+pub(crate) fn snapshot_spot_cone_factor(cos_theta: f32, inner_cos: f32, outer_cos: f32) -> f32 {
+    if !cos_theta.is_finite() {
+        return 0.0;
+    }
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() {
+            value.clamp(-1.0, 1.0)
+        } else {
+            fallback
+        }
+    };
+    let mut inner = clean(inner_cos, crate::components::SPOT_INNER_COS_DEFAULT);
+    let mut outer = clean(outer_cos, crate::components::SPOT_OUTER_COS_DEFAULT);
+    if inner < outer {
+        std::mem::swap(&mut inner, &mut outer);
+    }
+    if inner <= outer {
+        return if cos_theta >= inner { 1.0 } else { 0.0 };
+    }
+    let t = ((cos_theta - outer) / (inner - outer)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The point and spot lights nearest to `camera_position` under the
+/// combined [`MAX_SNAPSHOT_DYNAMIC_LIGHTS`] budget, nearest first within
+/// each kind. Distance is compared squared; ties keep snapshot order
+/// within a kind, and a point beats a spot at the same distance (snapshot
+/// lights carry no entity id, so the combined entity-id tie-break the
+/// realtime selector uses cannot be reproduced exactly here — the rule
+/// stays deterministic for a given snapshot). Mirrors
+/// `select_dynamic_lights` in `vela-renderer`.
+pub(crate) fn select_snapshot_dynamic_lights(
+    points: &[SnapshotPointLight],
+    spots: &[SnapshotSpotLight],
     camera_position: [f32; 3],
-) -> Vec<SnapshotPointLight> {
+) -> (Vec<SnapshotPointLight>, Vec<SnapshotSpotLight>) {
     let camera = Vec3::from_array(camera_position);
-    let mut indexed: Vec<(usize, SnapshotPointLight)> =
-        lights.iter().copied().enumerate().collect();
-    indexed.sort_by(|(ai, a), (bi, b)| {
-        let da = Vec3::from_array(a.position).distance_squared(camera);
-        let db = Vec3::from_array(b.position).distance_squared(camera);
-        da.total_cmp(&db).then_with(|| ai.cmp(bi))
+    // (distance squared, kind rank: point 0 before spot 1, index within kind)
+    let mut entries: Vec<(f32, u8, usize)> = Vec::with_capacity(points.len() + spots.len());
+    for (index, light) in points.iter().enumerate() {
+        let distance = Vec3::from_array(light.position).distance_squared(camera);
+        entries.push((distance, 0, index));
+    }
+    for (index, light) in spots.iter().enumerate() {
+        let distance = Vec3::from_array(light.position).distance_squared(camera);
+        entries.push((distance, 1, index));
+    }
+    entries.sort_by(|a, b| {
+        a.0.total_cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
     });
-    indexed.truncate(MAX_SNAPSHOT_POINT_LIGHTS);
-    indexed.into_iter().map(|(_, light)| light).collect()
+    entries.truncate(MAX_SNAPSHOT_DYNAMIC_LIGHTS);
+    // Entries were nearest-first combined; each split keeps that order.
+    let mut selected_points = Vec::new();
+    let mut selected_spots = Vec::new();
+    for &(_, kind, index) in &entries {
+        if kind == 0 {
+            selected_points.push(points[index]);
+        } else {
+            selected_spots.push(spots[index]);
+        }
+    }
+    // Per-kind capacity guards, mirroring the renderer's packing guards:
+    // the combined budget already bounds each kind, so these never cut.
+    selected_points.truncate(MAX_SNAPSHOT_POINT_LIGHTS);
+    selected_spots.truncate(MAX_SNAPSHOT_SPOT_LIGHTS);
+    (selected_points, selected_spots)
 }
 
 #[cfg(test)]
@@ -1691,7 +1833,7 @@ mod tests {
             .unwrap();
         scene.entity_mut(hidden_entity).unwrap().visible = false;
 
-        // Directional (first wins), a point, and a spot that is skipped.
+        // Directional (first wins), a point, and a spot that is collected.
         let sun = scene.create_entity("Sun");
         scene
             .add_component(sun, Component::Light(LightComponent::default()))
@@ -1715,6 +1857,7 @@ mod tests {
                     intensity: 9.0,
                     range: 7.0,
                     cast_shadow: false,
+                    ..LightComponent::default()
                 }),
             )
             .unwrap();
@@ -1764,7 +1907,9 @@ mod tests {
         assert!((material.emissive[2] - 0.025).abs() < 1e-6);
         assert_eq!(snapshot.stats.skipped_invisible_meshes, 1);
         assert_eq!(snapshot.stats.skipped_invisible_entities, 1);
-        assert_eq!(snapshot.stats.skipped_spot_lights, 1);
+        // The spot is valid, so it is collected (and counted), not skipped.
+        assert_eq!(snapshot.stats.skipped_spot_lights, 0);
+        assert_eq!(snapshot.stats.collected_spot_lights, 1);
 
         let sun = snapshot.directional.expect("directional light");
         // Identity rotation: light travels along -Z, so toward-sun is +Z.
@@ -1772,6 +1917,19 @@ mod tests {
         assert_eq!(snapshot.point_lights.len(), 1);
         assert_eq!(snapshot.point_lights[0].position, [1.0, 2.0, 3.0]);
         assert_eq!(snapshot.point_lights[0].range, 7.0);
+        assert_eq!(snapshot.spot_lights.len(), 1);
+        // No transform component: identity rotation aims the cone along -Z
+        // at the origin, with the default 25/40-degree cosines.
+        assert_eq!(snapshot.spot_lights[0].position, [0.0, 0.0, 0.0]);
+        assert_eq!(snapshot.spot_lights[0].direction, [0.0, 0.0, -1.0]);
+        assert_eq!(
+            snapshot.spot_lights[0].spot_inner_cos,
+            crate::components::SPOT_INNER_COS_DEFAULT
+        );
+        assert_eq!(
+            snapshot.spot_lights[0].spot_outer_cos,
+            crate::components::SPOT_OUTER_COS_DEFAULT
+        );
 
         // Legacy environment: solid sky everywhere, Linear tonemap, and
         // the host exposure override wins over the environment's own.
@@ -1779,6 +1937,105 @@ mod tests {
         assert_eq!(snapshot.environment.sky_bottom, [0.1, 0.2, 0.3]);
         assert_eq!(snapshot.environment.tone_mapping, ToneMappingMode::Linear);
         assert_eq!(snapshot.environment.exposure, 1.7);
+    }
+
+    #[test]
+    fn unusable_spot_lights_are_counted_as_skipped_and_bad_cosines_validated() {
+        let mut scene = Scene::default();
+        let dead = scene.create_entity("DeadSpot");
+        scene
+            .add_component(
+                dead,
+                Component::Light(LightComponent {
+                    light_type: LightType::Spot,
+                    intensity: 0.0,
+                    ..LightComponent::default()
+                }),
+            )
+            .unwrap();
+        let nan_cone = scene.create_entity("NanConeSpot");
+        scene
+            .add_component(
+                nan_cone,
+                Component::Light(LightComponent {
+                    light_type: LightType::Spot,
+                    spot_inner_cos: f32::NAN,
+                    spot_outer_cos: 0.5,
+                    ..LightComponent::default()
+                }),
+            )
+            .unwrap();
+
+        let mut provider = |_: &MeshComponent| None;
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        // The dead spot is skipped and counted; the NaN cone is validated
+        // to the inner default and still collected (never a skip reason).
+        assert_eq!(snapshot.stats.skipped_spot_lights, 1);
+        assert_eq!(snapshot.stats.collected_spot_lights, 1);
+        assert_eq!(snapshot.spot_lights.len(), 1);
+        assert_eq!(
+            snapshot.spot_lights[0].spot_inner_cos,
+            crate::components::SPOT_INNER_COS_DEFAULT
+        );
+        assert_eq!(snapshot.spot_lights[0].spot_outer_cos, 0.5);
+    }
+
+    #[test]
+    fn spot_cone_factor_is_one_at_centre_half_in_the_band_and_zero_outside() {
+        let inner = crate::components::SPOT_INNER_COS_DEFAULT;
+        let outer = crate::components::SPOT_OUTER_COS_DEFAULT;
+        // On the cone axis the factor is full; at the outer edge and beyond
+        // (including behind the light) it is gone.
+        assert_eq!(snapshot_spot_cone_factor(1.0, inner, outer), 1.0);
+        assert_eq!(snapshot_spot_cone_factor(inner, inner, outer), 1.0);
+        assert_eq!(snapshot_spot_cone_factor(outer, inner, outer), 0.0);
+        assert_eq!(snapshot_spot_cone_factor(0.0, inner, outer), 0.0);
+        assert_eq!(snapshot_spot_cone_factor(-1.0, inner, outer), 0.0);
+        // Midway through the penumbra band the smoothstep is exactly half.
+        let midway = (inner + outer) * 0.5;
+        assert!((snapshot_spot_cone_factor(midway, inner, outer) - 0.5).abs() < 1e-6);
+        // Equal cosines are the documented hard edge, and reversed pairs
+        // swap instead of inverting the penumbra.
+        assert_eq!(snapshot_spot_cone_factor(0.8, 0.8, 0.8), 1.0);
+        assert_eq!(snapshot_spot_cone_factor(0.79, 0.8, 0.8), 0.0);
+        assert_eq!(snapshot_spot_cone_factor(1.0, outer, inner), 1.0);
+        assert_eq!(snapshot_spot_cone_factor(f32::NAN, inner, outer), 0.0);
+    }
+
+    #[test]
+    fn dynamic_selection_shares_one_budget_across_points_and_spots() {
+        let point = |x: f32| SnapshotPointLight {
+            position: [x, 0.0, 0.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 1.0,
+            range: 30.0,
+            cast_shadow: false,
+        };
+        let spot = |x: f32| SnapshotSpotLight {
+            position: [x, 0.0, 0.0],
+            direction: [0.0, 0.0, -1.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 1.0,
+            range: 30.0,
+            spot_inner_cos: crate::components::SPOT_INNER_COS_DEFAULT,
+            spot_outer_cos: crate::components::SPOT_OUTER_COS_DEFAULT,
+            cast_shadow: false,
+        };
+        // Eight of each at distances 1..=8 (points nearer on odd calls):
+        // the combined twelve nearest survive, whatever their kind.
+        let points: Vec<_> = (1..=8).map(|d| point(d as f32)).collect();
+        let spots: Vec<_> = (1..=8).map(|d| spot(d as f32)).collect();
+        let (sel_points, sel_spots) =
+            select_snapshot_dynamic_lights(&points, &spots, [0.0, 0.0, 0.0]);
+        assert_eq!(
+            sel_points.len() + sel_spots.len(),
+            MAX_SNAPSHOT_DYNAMIC_LIGHTS
+        );
+        // Distances 1..=6 of both kinds (12 lights); distance 7+ is dropped.
+        assert_eq!(sel_points.len(), 6);
+        assert_eq!(sel_spots.len(), 6);
+        assert!(sel_points.iter().all(|l| l.position[0] <= 6.0));
+        assert!(sel_spots.iter().all(|l| l.position[0] <= 6.0));
     }
 
     #[test]

@@ -547,3 +547,20 @@ docs/reports/. Levels: see EVIDENCE.md.
   aliases (both directions compatible). Suites: scene 121, cli 10,
   renderer 115; clippy clean. Lead spot-ran texture (6) + village
   CLI smoke (1) green. Visual parity verification owed.
+
+## 2026-12-16 — spot lights implemented (2.11)
+
+- Schema (lead-approved): spot_inner_cos/outer_cos serde-defaulted
+  (cos25°/cos40°), validated in collectors (finite fallback, clamp
+  [-1,1], inner<outer swap). Direction = world rotation × −Z (the
+  codebase forward convention). Combined nearest-12 budget with
+  points (one fragment bound); Globals grows 1056→1824B with a
+  separate spot array — point slots byte-identical (pack test).
+  Cone = smoothstep(outer,inner,cosθ) with equal-edge guard;
+  CPU mirrors in adapter + snapshot/offline (integration-tested).
+- Lead integration: editor app.rs SceneLookups/context gained the
+  spot cache mirroring points (worker flagged the exhaustive-literal
+  compile break); editor --no-run compile verified green. Inspector
+  sliders NOT registered (properties.rs is manual — next UI slice).
+- Suites: scene 127, renderer 119 (naga), runtime 24; clippy clean.
+  Visual cone/penumbra verification owed; no spot entities authored.

@@ -376,6 +376,22 @@ pub enum Projection {
     Orthographic,
 }
 
+/// Cosine of the spot inner cone half-angle (25 degrees) a legacy light
+/// component gets when the field is absent from the scene file.
+pub const SPOT_INNER_COS_DEFAULT: f32 = 0.906_307_8;
+
+/// Cosine of the spot outer cone half-angle (40 degrees) a legacy light
+/// component gets when the field is absent from the scene file.
+pub const SPOT_OUTER_COS_DEFAULT: f32 = 0.766_044_4;
+
+fn default_spot_inner_cos() -> f32 {
+    SPOT_INNER_COS_DEFAULT
+}
+
+fn default_spot_outer_cos() -> f32 {
+    SPOT_OUTER_COS_DEFAULT
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightComponent {
@@ -385,6 +401,16 @@ pub struct LightComponent {
     pub range: f32,
     #[serde(default = "default_true")]
     pub cast_shadow: bool,
+    /// Cosine of the spot cone's inner (full-intensity) half-angle. Only
+    /// meaningful for [`LightType::Spot`]; carried (and defaulted) on every
+    /// light so legacy files load unchanged. The inner cone is the narrower
+    /// one, so a usable pair always has `spot_inner_cos >= spot_outer_cos`.
+    #[serde(default = "default_spot_inner_cos")]
+    pub spot_inner_cos: f32,
+    /// Cosine of the spot cone's outer (zero-intensity) half-angle a
+    /// fragment reaches at full falloff. Only meaningful for spot lights.
+    #[serde(default = "default_spot_outer_cos")]
+    pub spot_outer_cos: f32,
 }
 
 impl Default for LightComponent {
@@ -395,7 +421,39 @@ impl Default for LightComponent {
             intensity: 3.0,
             range: 20.0,
             cast_shadow: true,
+            spot_inner_cos: SPOT_INNER_COS_DEFAULT,
+            spot_outer_cos: SPOT_OUTER_COS_DEFAULT,
         }
+    }
+}
+
+impl LightComponent {
+    /// The spot cone cosines the renderers shade with: `(inner, outer)`.
+    ///
+    /// This is the one place the authored pair is made usable, mirroring
+    /// `ParticleSpec::validated`'s finite-or-fallback style: a non-finite
+    /// value falls back to its serde default, finite values clamp to
+    /// `[-1, 1]`, and a pair authored the wrong way round
+    /// (`inner < outer`) is swapped so the invariant the shaders rely on —
+    /// inner cone narrower, hence larger cosine — always holds. Equal
+    /// cosines stay equal (a hard-edged cone). There is no scene-wide
+    /// `validate()` for lights today; the collectors in `vela-renderer`
+    /// (`scene_adapter`) and the snapshot call this, exactly where point
+    /// light validity (finite colour/intensity/range) is already enforced.
+    pub fn validated_spot_cosines(&self) -> (f32, f32) {
+        let clean = |value: f32, fallback: f32| {
+            if value.is_finite() {
+                value.clamp(-1.0, 1.0)
+            } else {
+                fallback
+            }
+        };
+        let mut inner = clean(self.spot_inner_cos, SPOT_INNER_COS_DEFAULT);
+        let mut outer = clean(self.spot_outer_cos, SPOT_OUTER_COS_DEFAULT);
+        if inner < outer {
+            std::mem::swap(&mut inner, &mut outer);
+        }
+        (inner, outer)
     }
 }
 
@@ -601,6 +659,8 @@ mod tests {
             intensity: 14.0,
             range: 12.0,
             cast_shadow: false,
+            spot_inner_cos: SPOT_INNER_COS_DEFAULT,
+            spot_outer_cos: SPOT_OUTER_COS_DEFAULT,
         };
         let value = serde_json::to_value(light).unwrap();
         assert_eq!(value["lightType"], "point");
@@ -619,6 +679,71 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("castShadow");
         let restored: LightComponent = serde_json::from_value(legacy).unwrap();
         assert!(restored.cast_shadow);
+    }
+
+    #[test]
+    fn spot_cone_cosines_default_on_legacy_files_and_round_trip() {
+        // Explicit values serialize camelCase like their sibling fields and
+        // come back unchanged.
+        let spot = LightComponent {
+            light_type: LightType::Spot,
+            color: [1.0, 0.8, 0.5],
+            intensity: 20.0,
+            range: 25.0,
+            cast_shadow: false,
+            // Binary-exact fractions, so the JSON round-trip compares equal.
+            spot_inner_cos: 0.875,
+            spot_outer_cos: 0.5,
+        };
+        let value = serde_json::to_value(spot).unwrap();
+        assert_eq!(value["lightType"], "spot");
+        assert_eq!(value["spotInnerCos"].as_f64(), Some(0.875));
+        assert_eq!(value["spotOuterCos"].as_f64(), Some(0.5));
+        let restored: LightComponent = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.light_type, LightType::Spot);
+        assert_eq!(restored.spot_inner_cos, 0.875);
+        assert_eq!(restored.spot_outer_cos, 0.5);
+
+        // A scene saved before the fields existed carries neither key; it
+        // loads with the 25/40-degree defaults, on any light type.
+        let mut legacy = serde_json::to_value(spot).unwrap();
+        let object = legacy.as_object_mut().unwrap();
+        object.remove("spotInnerCos");
+        object.remove("spotOuterCos");
+        let restored: LightComponent = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.spot_inner_cos, SPOT_INNER_COS_DEFAULT);
+        assert_eq!(restored.spot_outer_cos, SPOT_OUTER_COS_DEFAULT);
+        assert!((SPOT_INNER_COS_DEFAULT - 25_f32.to_radians().cos()).abs() < 1e-6);
+        assert!((SPOT_OUTER_COS_DEFAULT - 40_f32.to_radians().cos()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn validated_spot_cosines_fall_back_clamp_and_swap() {
+        let spot = |inner: f32, outer: f32| LightComponent {
+            spot_inner_cos: inner,
+            spot_outer_cos: outer,
+            ..LightComponent::default()
+        };
+        // Finite pairs pass through, clamped to the cosine domain.
+        assert_eq!(spot(2.0, -3.0).validated_spot_cosines(), (1.0, -1.0));
+        // A pair authored the wrong way round swaps, so the inner cone is
+        // never wider than the outer one.
+        assert_eq!(spot(0.5, 0.9).validated_spot_cosines(), (0.9, 0.5));
+        // Non-finite values fall back to their field's default, per side.
+        assert_eq!(
+            spot(f32::NAN, 0.5).validated_spot_cosines(),
+            (SPOT_INNER_COS_DEFAULT, 0.5)
+        );
+        assert_eq!(
+            spot(0.9, f32::INFINITY).validated_spot_cosines(),
+            (0.9, SPOT_OUTER_COS_DEFAULT)
+        );
+        assert_eq!(
+            spot(f32::NEG_INFINITY, f32::NAN).validated_spot_cosines(),
+            (SPOT_INNER_COS_DEFAULT, SPOT_OUTER_COS_DEFAULT)
+        );
+        // Equal cosines (a hard-edged cone) are left equal.
+        assert_eq!(spot(0.8, 0.8).validated_spot_cosines(), (0.8, 0.8));
     }
 
     #[test]

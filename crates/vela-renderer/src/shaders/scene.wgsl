@@ -204,6 +204,21 @@ fn point_light_attenuation(distance: f32, range: f32) -> f32 {
     return window * window / (1.0 + distance * distance);
 }
 
+/// How much of a spot's cone reaches a fragment whose direction from the
+/// light has cosine `cos_theta` with the spot direction: 1 inside the
+/// inner cone, 0 outside the outer cone, smoothstep penumbra between.
+/// WGSL `smoothstep` is undefined for equal or reversed edges, so equal
+/// (or reversed, which the CPU validation prevents) edges take the hard
+/// step instead. The CPU mirrors are `spot_cone_factor` in
+/// `scene_adapter.rs` and `snapshot_spot_cone_factor` in the snapshot;
+/// keep the three in step.
+fn spot_cone_factor(cos_theta: f32, inner_cos: f32, outer_cos: f32) -> f32 {
+    if (inner_cos <= outer_cos) {
+        return select(0.0, 1.0, cos_theta >= inner_cos);
+    }
+    return smoothstep(outer_cos, inner_cos, cos_theta);
+}
+
 /// The diffuse and specular terms of one light, without its colour, its
 /// attenuation or the cosine of the surface, which the caller multiplies.
 ///
@@ -994,6 +1009,51 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
         );
         let radiance = color_intensity.rgb * color_intensity.w;
         point_direct += terms * radiance * attenuation * point_normal_dot_light;
+    }
+
+    // The spot lights nearest to the camera, packed by the renderer (see
+    // `spot_lights` in globals.wgsl). Same Cook-Torrance terms and the
+    // same attenuation as points, times the cone factor: smoothstep over
+    // the penumbra between the outer and inner cosines, evaluated at the
+    // cosine between the spot direction and the direction from this
+    // fragment to the light (`-L`). No shadow term in v1, as for points.
+    let spot_count = u32(clamp(globals.point_light_params.y, 0.0, 12.0));
+    for (var spot_index = 0u; spot_index < spot_count; spot_index = spot_index + 1u) {
+        let base = spot_index * 4u;
+        let position_range = globals.spot_lights[base];
+        let color_intensity = globals.spot_lights[base + 1u];
+        let direction_inner = globals.spot_lights[base + 2u];
+        let outer_cos = globals.spot_lights[base + 3u].x;
+        let to_light = position_range.xyz - input.world_position;
+        let distance = length(to_light);
+        let attenuation = point_light_attenuation(distance, position_range.w);
+        if (attenuation <= 0.0) {
+            continue;
+        }
+        let spot_light_direction = to_light / max(distance, 0.0001);
+        let spot_normal_dot_light = max(dot(normal, spot_light_direction), 0.0);
+        if (spot_normal_dot_light <= 0.0) {
+            continue;
+        }
+        let cone = spot_cone_factor(
+            dot(-spot_light_direction, normalize(direction_inner.xyz)),
+            direction_inner.w,
+            outer_cos,
+        );
+        if (cone <= 0.0) {
+            continue;
+        }
+        let terms = cook_torrance_terms(
+            normal,
+            view_direction,
+            spot_light_direction,
+            roughness,
+            metallic,
+            base_color,
+            f0,
+        );
+        let radiance = color_intensity.rgb * color_intensity.w;
+        point_direct += terms * radiance * attenuation * cone * spot_normal_dot_light;
     }
 
     let ao = textureSample(occlusion_texture, base_color_sampler, uv).r;

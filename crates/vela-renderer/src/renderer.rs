@@ -1,7 +1,10 @@
 use crate::camera::Camera;
 use crate::mesh::{Mesh, MeshData, Vertex};
 use crate::post::HDR_FORMAT;
-use crate::scene_adapter::{MAX_POINT_LIGHTS, PointLight, SceneRenderContext, select_point_lights};
+use crate::scene_adapter::{
+    MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, PointLight, SceneRenderContext, SpotLight,
+    select_dynamic_lights,
+};
 use crate::shadow::{
     CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
     frustum_corners,
@@ -112,14 +115,21 @@ struct Globals {
     /// x = the width in pixels, y = the height in pixels, z = one divided by
     /// the width, w = one divided by the height.
     screen_params: [f32; 4],
-    /// How many point lights are packed in `point_lights` (x); the rest is
-    /// padding. The packed lights are the [`MAX_POINT_LIGHTS`] nearest to
-    /// the camera, chosen in `prepare`.
+    /// How many point lights are packed in `point_lights` (x) and how many
+    /// spot lights are packed in `spot_lights` (y); the rest is padding.
+    /// Points and spots share one combined budget of the nearest lights
+    /// to the camera, chosen in `prepare`.
     point_light_params: [f32; 4],
     /// The packed point lights, two vectors per light: `position` in metres
     /// with the light's range in w, then the colour with the intensity in w.
     /// Unused slots are zero, which the shader reads as no light.
     point_lights: [[f32; 4]; MAX_POINT_LIGHTS * 2],
+    /// The packed spot lights, four vectors per light: position with range
+    /// in w, colour with intensity in w, direction with the inner cone
+    /// cosine in w, then the outer cone cosine in x (a spot needs thirteen
+    /// scalars, one more than three vectors hold; see `globals.wgsl`).
+    /// Unused slots are zero.
+    spot_lights: [[f32; 4]; MAX_SPOT_LIGHTS * 4],
 }
 
 #[repr(C)]
@@ -373,29 +383,68 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Packs the selected point lights into the two-vectors-per-light layout the
-/// `Globals` block carries: world position with the range in w, then the
-/// colour with the intensity in w. More lights than the cap are dropped
-/// (the selection already caps, so this is only a guard), and the unused
-/// slots stay zero.
-fn pack_point_lights(lights: &[PointLight]) -> ([f32; 4], [[f32; 4]; MAX_POINT_LIGHTS * 2]) {
-    let mut packed = [[0.0; 4]; MAX_POINT_LIGHTS * 2];
-    let count = lights.len().min(MAX_POINT_LIGHTS);
-    for (index, light) in lights.iter().take(count).enumerate() {
-        packed[index * 2] = [
+/// Packs the selected dynamic lights into the layouts the `Globals`
+/// block carries. Points keep their exact two-vectors-per-light layout
+/// (world position with range in w, colour with intensity in w), so a
+/// point-only scene packs — and shades — bit-identically to before spot
+/// lights existed. Spots pack four vectors per light (see `Globals`):
+/// position/range, colour/intensity, direction/inner cosine, outer
+/// cosine in x. The header counts points in x and spots in y. More
+/// lights than a kind's capacity are dropped (the combined selection
+/// already caps the total, so this is only a guard), and unused slots
+/// stay zero.
+fn pack_dynamic_lights(
+    points: &[PointLight],
+    spots: &[SpotLight],
+) -> (
+    [f32; 4],
+    [[f32; 4]; MAX_POINT_LIGHTS * 2],
+    [[f32; 4]; MAX_SPOT_LIGHTS * 4],
+) {
+    let mut packed_points = [[0.0; 4]; MAX_POINT_LIGHTS * 2];
+    let point_count = points.len().min(MAX_POINT_LIGHTS);
+    for (index, light) in points.iter().take(point_count).enumerate() {
+        packed_points[index * 2] = [
             light.position.x,
             light.position.y,
             light.position.z,
             light.range,
         ];
-        packed[index * 2 + 1] = [
+        packed_points[index * 2 + 1] = [
             light.color[0],
             light.color[1],
             light.color[2],
             light.intensity,
         ];
     }
-    ([count as f32, 0.0, 0.0, 0.0], packed)
+    let mut packed_spots = [[0.0; 4]; MAX_SPOT_LIGHTS * 4];
+    let spot_count = spots.len().min(MAX_SPOT_LIGHTS);
+    for (index, light) in spots.iter().take(spot_count).enumerate() {
+        packed_spots[index * 4] = [
+            light.position.x,
+            light.position.y,
+            light.position.z,
+            light.range,
+        ];
+        packed_spots[index * 4 + 1] = [
+            light.color[0],
+            light.color[1],
+            light.color[2],
+            light.intensity,
+        ];
+        packed_spots[index * 4 + 2] = [
+            light.direction.x,
+            light.direction.y,
+            light.direction.z,
+            light.spot_inner_cos,
+        ];
+        packed_spots[index * 4 + 3] = [light.spot_outer_cos, 0.0, 0.0, 0.0];
+    }
+    (
+        [point_count as f32, spot_count as f32, 0.0, 0.0],
+        packed_points,
+        packed_spots,
+    )
 }
 
 struct MeshGpu {
@@ -2351,10 +2400,13 @@ impl SceneRenderer {
                 ToneMappingMode::Aces => 2.0,
             }
         };
-        // The point lights nearest to this camera, packed into the globals.
-        // They cast no shadows in v1, so nothing here feeds the shadow pass.
-        let selected_point_lights = select_point_lights(&context.point_lights, camera.position);
-        let (point_light_params, point_lights) = pack_point_lights(&selected_point_lights);
+        // The dynamic lights nearest to this camera (points and spots
+        // under one combined budget), packed into the globals. They cast
+        // no shadows in v1, so nothing here feeds the shadow pass.
+        let (selected_points, selected_spots) =
+            select_dynamic_lights(&context.point_lights, &context.spot_lights, camera.position);
+        let (point_light_params, point_lights, spot_lights) =
+            pack_dynamic_lights(&selected_points, &selected_spots);
         // The march source is the prepass depth in both AO modes (see
         // `ssr_depth_source` for why the scene pass's own depth attachment
         // cannot be sampled). Keeping the choice explicit here is the one
@@ -2507,6 +2559,7 @@ impl SceneRenderer {
             ],
             point_light_params,
             point_lights,
+            spot_lights,
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
@@ -3529,6 +3582,8 @@ mod tests {
         // Two packed vectors per point light; the count is MAX_POINT_LIGHTS
         // (12) doubled, and must move with the constant in scene_adapter.
         ("point_lights", "array<vec4<f32>, 24>"),
+        // Four packed vectors per spot light; MAX_SPOT_LIGHTS (12) quadrupled.
+        ("spot_lights", "array<vec4<f32>, 48>"),
     ];
 
     #[test]
@@ -3580,9 +3635,12 @@ mod tests {
     #[test]
     fn the_globals_of_the_renderer_have_the_size_the_shader_expects() {
         // Five matrices of four columns, twenty-two vectors of four floats,
-        // and the twenty-four packed point-light vectors (two per light).
-        let expected = 5 * 64 + 22 * 16 + MAX_POINT_LIGHTS * 2 * 16;
+        // the twenty-four packed point-light vectors (two per light), and
+        // the forty-eight packed spot-light vectors (four per light):
+        // 320 + 352 + 384 + 768 = 1824 bytes.
+        let expected = 5 * 64 + 22 * 16 + MAX_POINT_LIGHTS * 2 * 16 + MAX_SPOT_LIGHTS * 4 * 16;
         assert_eq!(std::mem::size_of::<Globals>(), expected);
+        assert_eq!(std::mem::size_of::<Globals>(), 1824);
     }
 
     #[test]
@@ -3595,28 +3653,63 @@ mod tests {
             range: 12.0,
             cast_shadow: false,
         };
+        let spot = |entity: u64, x: f32| SpotLight {
+            entity: vela_core::EntityId(entity),
+            position: Vec3::new(x, 2.5, 0.0),
+            direction: Vec3::NEG_Z,
+            color: [1.0, 0.62, 0.24],
+            intensity: 14.0,
+            range: 12.0,
+            spot_inner_cos: 0.906_307_8,
+            spot_outer_cos: 0.766_044_4,
+            cast_shadow: false,
+        };
 
         // No lights: the header counts zero and every slot is zero, which
-        // the shader reads as "no point lights".
-        let (params, packed) = pack_point_lights(&[]);
+        // the shader reads as "no lights".
+        let (params, packed, packed_spots) = pack_dynamic_lights(&[], &[]);
         assert_eq!(params, [0.0; 4]);
         assert!(packed.iter().all(|slot| *slot == [0.0; 4]));
+        assert!(packed_spots.iter().all(|slot| *slot == [0.0; 4]));
 
-        let (params, packed) = pack_point_lights(&[lamp(1, 1.0), lamp(2, 4.0)]);
-        assert_eq!(params[0], 2.0);
+        // Points pack exactly as before spot lights existed — same two
+        // vectors per light in the same slots — which is the packing half
+        // of the point-path bit-identical guarantee.
+        let (params, packed, packed_spots) =
+            pack_dynamic_lights(&[lamp(1, 1.0), lamp(2, 4.0)], &[]);
+        assert_eq!(params, [2.0, 0.0, 0.0, 0.0]);
         assert_eq!(packed[0], [1.0, 2.5, 0.0, 12.0]);
         assert_eq!(packed[1], [1.0, 0.62, 0.24, 14.0]);
         assert_eq!(packed[2], [4.0, 2.5, 0.0, 12.0]);
         assert_eq!(packed[3], [1.0, 0.62, 0.24, 14.0]);
         assert!(packed[4..].iter().all(|slot| *slot == [0.0; 4]));
+        assert!(packed_spots.iter().all(|slot| *slot == [0.0; 4]));
 
-        // More lights than the cap are dropped, never written past the end.
+        // Spots pack four vectors per light: position/range,
+        // colour/intensity, direction/inner cos, outer cos in x.
+        let (params, packed, packed_spots) = pack_dynamic_lights(&[lamp(1, 1.0)], &[spot(2, 4.0)]);
+        assert_eq!(params, [1.0, 1.0, 0.0, 0.0]);
+        assert_eq!(packed[0], [1.0, 2.5, 0.0, 12.0]);
+        assert_eq!(packed_spots[0], [4.0, 2.5, 0.0, 12.0]);
+        assert_eq!(packed_spots[1], [1.0, 0.62, 0.24, 14.0]);
+        assert_eq!(packed_spots[2], [0.0, 0.0, -1.0, 0.906_307_8]);
+        assert_eq!(packed_spots[3], [0.766_044_4, 0.0, 0.0, 0.0]);
+        assert!(packed_spots[4..].iter().all(|slot| *slot == [0.0; 4]));
+
+        // More lights than a kind's capacity are dropped, never written
+        // past the end (the combined selection caps the total; this is
+        // only the packing guard).
         let many: Vec<PointLight> = (0..MAX_POINT_LIGHTS + 1)
             .map(|index| lamp(index as u64 + 1, index as f32))
             .collect();
-        let (params, packed) = pack_point_lights(&many);
+        let many_spots: Vec<SpotLight> = (0..MAX_SPOT_LIGHTS + 1)
+            .map(|index| spot(index as u64 + 100, index as f32))
+            .collect();
+        let (params, packed, packed_spots) = pack_dynamic_lights(&many, &many_spots);
         assert_eq!(params[0], MAX_POINT_LIGHTS as f32);
+        assert_eq!(params[1], MAX_SPOT_LIGHTS as f32);
         assert_eq!(packed.len(), MAX_POINT_LIGHTS * 2);
+        assert_eq!(packed_spots.len(), MAX_SPOT_LIGHTS * 4);
     }
 
     #[test]

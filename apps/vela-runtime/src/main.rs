@@ -17,8 +17,8 @@ use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
     PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
     camera_from_entity, directional_light_from_entity, load_gltf_primitive,
-    point_light_from_entity, split_asset_key, terrain_paint_from_material, wind_from_material,
-    wind_height_for, write_rgba_png,
+    point_light_from_entity, split_asset_key, spot_light_from_entity, terrain_paint_from_material,
+    wind_from_material, wind_height_for, write_rgba_png,
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
@@ -327,6 +327,8 @@ struct RuntimeSession {
     /// world positions are rebuilt per frame from these ids, so a script
     /// moving a light still tracks; adding one mid-session does not.
     point_light_ids: Vec<EntityId>,
+    /// Cached spot light ids, resolved and rebuilt like `point_light_ids`.
+    spot_light_ids: Vec<EntityId>,
     /// Mesh assets are loaded once; the scene is static during a runtime session.
     mesh_assets_loaded: bool,
     /// The physics world of the session, with the bodies of the entities that
@@ -637,6 +639,7 @@ impl RuntimeSession {
             active_camera: None,
             active_light: None,
             point_light_ids: Vec::new(),
+            spot_light_ids: Vec::new(),
             mesh_assets_loaded: false,
             physics,
             audio: vela_audio::AudioEngine::new(),
@@ -731,6 +734,18 @@ impl RuntimeSession {
                 matches!(
                     entity.components.get(&ComponentKind::Light),
                     Some(Component::Light(light)) if light.light_type == LightType::Point
+                )
+            })
+            .map(|entity| entity.id)
+            .collect();
+        session.spot_light_ids = session
+            .scene
+            .entities
+            .values()
+            .filter(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Light),
+                    Some(Component::Light(light)) if light.light_type == LightType::Spot
                 )
             })
             .map(|entity| entity.id)
@@ -1058,6 +1073,11 @@ impl RuntimeSession {
                 .point_light_ids
                 .iter()
                 .filter_map(|id| point_light_from_entity(&self.scene, *id))
+                .collect(),
+            spot_lights: self
+                .spot_light_ids
+                .iter()
+                .filter_map(|id| spot_light_from_entity(&self.scene, *id))
                 .collect(),
             show_grid: false,
             shadows_enabled: self.render.shadows_enabled,

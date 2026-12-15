@@ -44,10 +44,11 @@ pub use renderer::{
     RenderInstance, RenderMetrics, SceneRenderer, TerrainMeshParams, Viewport, write_rgba_png,
 };
 pub use scene_adapter::{
-    DirectionalLight, MAX_POINT_LIGHTS, PointLight, SceneRenderContext, camera_from_entity,
-    directional_light_from_entity, point_light_attenuation, point_light_from_entity, scene_camera,
-    scene_directional_light, scene_point_lights, select_point_lights, terrain_paint_from_material,
-    wind_from_material,
+    DirectionalLight, MAX_DYNAMIC_LIGHTS, MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, PointLight,
+    SceneRenderContext, SpotLight, camera_from_entity, directional_light_from_entity,
+    point_light_attenuation, point_light_from_entity, scene_camera, scene_directional_light,
+    scene_point_lights, scene_spot_lights, select_dynamic_lights, select_point_lights,
+    spot_cone_factor, spot_light_from_entity, terrain_paint_from_material, wind_from_material,
 };
 pub use shadow::{
     CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
