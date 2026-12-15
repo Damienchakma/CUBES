@@ -258,3 +258,24 @@ docs/reports/. Levels: see EVIDENCE.md.
   named groups (editor/MCP twins would diverge), CommandId
   registration for Group actions, drop-between line. Visual
   verification owed.
+
+## 2026-12-15 (late) — procedural materials v1 in the village (1.3)
+
+- New `vela-assets::procedural`: deterministic, tileable, seeded
+  stone/timber/plaster/shingle sets (albedo sRGB, tangent-space
+  normal from height, ORM + standalone occlusion; near-white
+  multipliers so authored night grade passes through). 7 unit
+  tests (determinism, periodicity, seam continuity, normal
+  sanity). `vela-cli gen-materials` emits 16 PNGs, CPU-only.
+- Village generator assigns sets per part (walls by character,
+  roofs shingle, tower/frames/trunks stone+timber): 127 material
+  entities gain texture keys only — stripping them reproduces the
+  old scene byte-for-byte; 176 entities, deterministic hash.
+  All referenced paths exist; `inspect-project` loads the scene.
+- Known limits (tracked 1.10): no uvScale field ⇒ cycles-per-tile
+  (density stretches per face); plaster damp gradient needs a
+  worldY term; ORM.R packed but shader reads dedicated occlusion.
+- Suites: assets 16, scene 81, renderer 87 (shader validation),
+  cli 6; clippy clean on touched crates. Lead spot-ran procedural
+  tests (7) green. VISUAL check owed incl. normal-map V orientation
+  (hero + close-up captures when GPU work is permitted).

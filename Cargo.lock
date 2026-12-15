@@ -4225,6 +4225,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "vela-assets",
  "vela-core",
  "vela-platform",
  "vela-renderer",

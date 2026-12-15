@@ -100,6 +100,14 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Generate deterministic procedural material textures (stone, timber,
+    /// plaster, shingle: albedo + normal + ORM + occlusion PNGs at 512x512)
+    /// into a directory. Pure CPU; no GPU is touched. Used by
+    /// tools/make_dark_fantasy.py to emit the village's texture set.
+    GenMaterials {
+        /// Directory the PNG files are written into (created if missing).
+        output: PathBuf,
+    },
     /// Intent Layer: apply an artistic preset by mood/preset name,
     /// environment fields only (same operation and parameters as the MCP
     /// `vela_set_mood` tool).
@@ -200,6 +208,7 @@ fn main() -> Result<()> {
             print_intent_summary(&summary);
             Ok(())
         }
+        Command::GenMaterials { output } => gen_materials(&output),
     }
 }
 
@@ -373,6 +382,27 @@ fn print_intent_summary(summary: &vela_scene::IntentSummary) {
         summary.entities_modified,
         summary.entities_removed
     );
+}
+
+/// Writes the 16 deterministic procedural material PNGs (4 materials x
+/// albedo/normal/ORM/occlusion) into `output`. Generation lives in
+/// `vela_assets::procedural`; this command only encodes PNGs (same `image`
+/// path as `render-land`) and overwrites previous output in place.
+fn gen_materials(output: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(output).context("material output directory could not be created")?;
+    for file in vela_assets::procedural::dark_fantasy_maps() {
+        let path = output.join(&file.file_name);
+        image::save_buffer(
+            &path,
+            &file.texture.rgba,
+            file.texture.width,
+            file.texture.height,
+            image::ColorType::Rgba8,
+        )
+        .with_context(|| format!("material texture {} could not be written", path.display()))?;
+        println!("{}", path.display());
+    }
+    Ok(())
 }
 
 fn render_land(

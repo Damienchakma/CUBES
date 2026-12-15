@@ -220,7 +220,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -285,7 +289,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -350,7 +358,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -415,7 +427,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -480,7 +496,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -545,7 +565,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -610,7 +634,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -675,7 +703,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -740,7 +772,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -805,7 +841,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -870,7 +910,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -935,7 +979,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -1000,7 +1048,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -1065,7 +1117,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -1650,7 +1706,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -1715,7 +1775,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/plaster_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/plaster_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
           }
         }
       }
@@ -1780,7 +1844,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -1845,7 +1913,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -1910,7 +1982,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -1975,7 +2051,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -2040,7 +2120,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -2170,7 +2254,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -2300,7 +2388,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -2365,7 +2457,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -2430,7 +2526,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -2560,7 +2660,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -2690,7 +2794,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -2820,7 +2928,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -2885,7 +2997,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -2950,7 +3066,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -3015,7 +3135,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -3080,7 +3204,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -3145,7 +3273,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -3275,7 +3407,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -3340,7 +3476,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -3405,7 +3545,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -3535,7 +3679,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -3665,7 +3813,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -3730,7 +3882,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -3795,7 +3951,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -3860,7 +4020,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -3925,7 +4089,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -3990,7 +4158,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -4120,7 +4292,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -4250,7 +4426,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -4380,7 +4560,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -4445,7 +4629,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -4510,7 +4698,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -4640,7 +4832,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -4770,7 +4966,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -4835,7 +5035,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -4900,7 +5104,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -4965,7 +5173,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -5030,7 +5242,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -5095,7 +5311,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -5225,7 +5445,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/plaster_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/plaster_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
           }
         }
       }
@@ -5290,7 +5514,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -5355,7 +5583,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -5485,7 +5717,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -5615,7 +5851,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -5745,7 +5985,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/plaster_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/plaster_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
           }
         }
       }
@@ -5810,7 +6054,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -5875,7 +6123,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -5940,7 +6192,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -6005,7 +6261,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -6070,7 +6330,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -6200,7 +6464,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -6330,7 +6598,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/plaster_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/plaster_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/plaster_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/plaster_occlusion.png"
           }
         }
       }
@@ -6395,7 +6667,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
           }
         }
       }
@@ -6460,7 +6736,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -6590,7 +6870,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -6720,7 +7004,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -6850,7 +7138,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -6980,7 +7272,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7045,7 +7341,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7175,7 +7475,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7240,7 +7544,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7370,7 +7678,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7435,7 +7747,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7565,7 +7881,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7630,7 +7950,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7760,7 +8084,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7825,7 +8153,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -7955,7 +8287,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -8641,7 +8977,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -8706,7 +9046,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -8771,7 +9115,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -8836,7 +9184,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -8901,7 +9253,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -8966,7 +9322,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9031,7 +9391,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9096,7 +9460,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9161,7 +9529,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9226,7 +9598,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9291,7 +9667,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9356,7 +9736,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9421,7 +9805,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9486,7 +9874,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9551,7 +9943,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9616,7 +10012,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9681,7 +10081,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9746,7 +10150,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9811,7 +10219,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9876,7 +10288,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -9941,7 +10357,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10006,7 +10426,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10071,7 +10495,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10136,7 +10564,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10201,7 +10633,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10266,7 +10702,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10331,7 +10771,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10396,7 +10840,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/stone_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/stone_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/stone_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/stone_occlusion.png"
           }
         }
       }
@@ -10461,7 +10909,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10526,7 +10978,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10591,7 +11047,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10656,7 +11116,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10721,7 +11185,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10786,7 +11254,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10851,7 +11323,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10916,7 +11392,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -10981,7 +11461,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -11046,7 +11530,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -11111,7 +11599,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -11176,7 +11668,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -11241,7 +11737,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -11306,7 +11806,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }
@@ -11371,7 +11875,11 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
           }
         }
       }

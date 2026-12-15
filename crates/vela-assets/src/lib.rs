@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod filesystem;
+pub mod procedural;
 
 pub use filesystem::{
     AssetUid, DirectoryCache, FileCache, FileSystemCache, ImportRecord, ScanChanges,

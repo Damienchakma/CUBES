@@ -6,7 +6,13 @@ The generator writes a complete CUBES project using ONLY the engine's own
 systems: one generated ``terrain`` primitive, primitive meshes (cube /
 sphere / cylinder) with authored materials, a dim directional moonlight,
 particle emitters, a Lua script and an authored night world environment.
-No external or binary assets are used; ``assets/`` is created empty.
+No external assets are used. The only binary assets are procedural
+material textures (stone/timber/plaster/shingle albedo+normal+ORM+
+occlusion, 512x512) generated deterministically by the Rust
+`vela-cli gen-materials`
+command into ``assets/textures/dark_fantasy/`` at the end of generation;
+the recipes live in ``crates/vela-assets/src/procedural.rs`` (ART_DIRECTION
+section 6.4) and multiply the authored base colours below.
 
 Mood / composition (camera looks north, toward -Z)
 ---------------------------------------------------
@@ -76,6 +82,7 @@ import hashlib
 import json
 import math
 import random
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -188,22 +195,27 @@ def mesh_comp(primitive, cast_shadow=True, terrain=None):
     return {"type": "mesh", "properties": props}
 
 
-def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 0.0)):
-    return {
-        "type": "material",
-        "properties": {
-            "baseColor": r6(base_color),
-            "metallic": metallic,
-            "roughness": roughness,
-            "emissive": r6(emissive),
-            # No emissive map exists, so the factor must stay zero; the
-            # glow comes from baseColor * emissive in the shader.
-            "emissiveFactor": [0.0, 0.0, 0.0],
-            "water": False,
-            "alphaCutout": False,
-            "alphaThreshold": 0.35,
-        },
+def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 0.0),
+                  textures=None):
+    props = {
+        "baseColor": r6(base_color),
+        "metallic": metallic,
+        "roughness": roughness,
+        "emissive": r6(emissive),
+        # No emissive map exists, so the factor must stay zero; the
+        # glow comes from baseColor * emissive in the shader.
+        "emissiveFactor": [0.0, 0.0, 0.0],
+        "water": False,
+        "alphaCutout": False,
+        "alphaThreshold": 0.35,
     }
+    if textures:
+        # Serialized field names of MaterialComponent's optional map slots
+        # (vela-scene components.rs). Paths are project-relative; the
+        # runtime/editor loaders resolve them against the project root and
+        # require the target to stay inside it.
+        props.update(textures)
+    return {"type": "material", "properties": props}
 
 
 def light_comp(color, intensity, light_type="directional", range_m=20.0, cast_shadow=True):
@@ -275,31 +287,49 @@ class Builder:
 
 
 # ---------------------------------------------------------------------------
-# Materials (flat colours; the real-time renderer has no texture on these).
+# Materials (authored colours; procedural texture maps multiply them, so the
+# night grade is unchanged -- see crates/vela-assets/src/procedural.rs).
 # ---------------------------------------------------------------------------
+
+TEXTURE_DIR = "assets/textures/dark_fantasy"
+
+
+def material_textures(kind):
+    return {
+        "baseColorTexture": f"{TEXTURE_DIR}/{kind}_albedo.png",
+        "normalTexture": f"{TEXTURE_DIR}/{kind}_normal.png",
+        "metallicRoughnessTexture": f"{TEXTURE_DIR}/{kind}_orm.png",
+        "occlusionTexture": f"{TEXTURE_DIR}/{kind}_occlusion.png",
+    }
+
+
+STONE_TEX = material_textures("stone")
+TIMBER_TEX = material_textures("timber")
+PLASTER_TEX = material_textures("plaster")
+SHINGLE_TEX = material_textures("shingle")
 
 MOOR = material_comp([0.09, 0.19, 0.14, 1.0], roughness=0.95)
 TOWER_STONE = [
-    material_comp([0.30, 0.29, 0.37, 1.0], roughness=0.92),
-    material_comp([0.26, 0.25, 0.33, 1.0], roughness=0.95),
-    material_comp([0.33, 0.31, 0.40, 1.0], roughness=0.90),
+    material_comp([0.30, 0.29, 0.37, 1.0], roughness=0.92, textures=STONE_TEX),
+    material_comp([0.26, 0.25, 0.33, 1.0], roughness=0.95, textures=STONE_TEX),
+    material_comp([0.33, 0.31, 0.40, 1.0], roughness=0.90, textures=STONE_TEX),
 ]
-ROOF_SLATE = material_comp([0.16, 0.15, 0.25, 1.0], roughness=0.85)
-ROOF_DARK = material_comp([0.12, 0.10, 0.09, 1.0], roughness=0.9)
-ROOF_MOSS = material_comp([0.13, 0.18, 0.14, 1.0], roughness=0.95)
+ROOF_SLATE = material_comp([0.16, 0.15, 0.25, 1.0], roughness=0.85, textures=SHINGLE_TEX)
+ROOF_DARK = material_comp([0.12, 0.10, 0.09, 1.0], roughness=0.9, textures=SHINGLE_TEX)
+ROOF_MOSS = material_comp([0.13, 0.18, 0.14, 1.0], roughness=0.95, textures=SHINGLE_TEX)
 ROOFS = [ROOF_SLATE, ROOF_DARK, ROOF_MOSS, ROOF_SLATE]
 WALLS = [
-    material_comp([0.23, 0.16, 0.11, 1.0], roughness=0.92),  # dark timber
-    material_comp([0.28, 0.24, 0.20, 1.0], roughness=0.95),  # weathered grey-brown
-    material_comp([0.30, 0.28, 0.34, 1.0], roughness=0.92),  # stone grey-violet
-    material_comp([0.14, 0.20, 0.19, 1.0], roughness=0.9),   # deep teal-black timber
-    material_comp([0.19, 0.13, 0.10, 1.0], roughness=0.95),  # sooty brown
+    material_comp([0.23, 0.16, 0.11, 1.0], roughness=0.92, textures=TIMBER_TEX),   # dark timber
+    material_comp([0.28, 0.24, 0.20, 1.0], roughness=0.95, textures=PLASTER_TEX),  # weathered grey-brown plaster
+    material_comp([0.30, 0.28, 0.34, 1.0], roughness=0.92, textures=STONE_TEX),    # stone grey-violet
+    material_comp([0.14, 0.20, 0.19, 1.0], roughness=0.9, textures=TIMBER_TEX),    # deep teal-black timber
+    material_comp([0.19, 0.13, 0.10, 1.0], roughness=0.95, textures=PLASTER_TEX),  # sooty plaster
 ]
-FRAME_DARK = material_comp([0.08, 0.06, 0.05, 1.0], roughness=0.9)
-POST_TIMBER = material_comp([0.16, 0.11, 0.08, 1.0], roughness=0.95)
-ROCK_STONE = material_comp([0.22, 0.22, 0.28, 1.0], roughness=0.95)
-ROCK_DARK = material_comp([0.16, 0.16, 0.21, 1.0], roughness=0.97)
-TRUNK = material_comp([0.10, 0.08, 0.07, 1.0], roughness=0.97)
+FRAME_DARK = material_comp([0.08, 0.06, 0.05, 1.0], roughness=0.9, textures=TIMBER_TEX)
+POST_TIMBER = material_comp([0.16, 0.11, 0.08, 1.0], roughness=0.95, textures=TIMBER_TEX)
+ROCK_STONE = material_comp([0.22, 0.22, 0.28, 1.0], roughness=0.95, textures=STONE_TEX)
+ROCK_DARK = material_comp([0.16, 0.16, 0.21, 1.0], roughness=0.97, textures=STONE_TEX)
+TRUNK = material_comp([0.10, 0.08, 0.07, 1.0], roughness=0.97, textures=TIMBER_TEX)
 # Shader emissive term is baseColor * emissive (scene.wgsl:898-899), and the
 # runtime post pass blooms on HDR luminance above bloomThreshold 0.8
 # (post.wgsl:24-28; threshold in build_manifest below). The emissive tuples
@@ -914,6 +944,10 @@ def self_check(scene, stats):
     assert scene["environment"]["fogDensity"] == 0.005
     assert scene["environment"]["sky"]["mode"] == "gradient"
     assert scene["environment"]["toneMapping"] == "aces"
+    # Every referenced texture path must live under the generated-texture
+    # directory (existence on disk is asserted in main, after generation).
+    for path in referenced_texture_paths(scene):
+        assert path.startswith(TEXTURE_DIR + "/"), path
     # Round-trip: the authored JSON must parse back to the same value.
     assert json.loads(canonical(scene)) == scene
     return counts
@@ -929,6 +963,49 @@ def count_by_kind(scene):
                 prim = comp["properties"]["primitive"]
                 by_primitive[prim] = by_primitive.get(prim, 0) + 1
     return by_type, by_primitive
+
+
+TEXTURE_KINDS = ("stone", "timber", "plaster", "shingle")
+TEXTURE_SLOTS = ("albedo", "normal", "orm", "occlusion")
+TEXTURE_KEYS = (
+    "baseColorTexture", "normalTexture", "metallicRoughnessTexture",
+    "occlusionTexture",
+)
+
+
+def generate_material_textures():
+    """Emits the 16 procedural PNGs via the Rust generator (CPU only).
+
+    The recipes live in crates/vela-assets/src/procedural.rs; the
+    `vela-cli gen-materials` subcommand only encodes them as PNGs.
+    Generation is byte-deterministic per seed, so re-runs overwrite the
+    same files with identical bytes.
+    """
+    out_dir = TARGET / "assets" / "textures" / "dark_fantasy"
+    command = [
+        "cargo", "run", "--quiet", "-p", "vela-cli", "--bin", "vela", "--",
+        "gen-materials", str(out_dir),
+    ]
+    print("  generating procedural material textures (vela-cli gen-materials) ...")
+    subprocess.run(command, cwd=ROOT, check=True)
+    expected = [
+        f"{kind}_{slot}.png" for kind in TEXTURE_KINDS for slot in TEXTURE_SLOTS
+    ]
+    missing = [name for name in expected if not (out_dir / name).is_file()]
+    assert not missing, f"procedural texture generation missed files: {missing}"
+    return out_dir
+
+
+def referenced_texture_paths(scene):
+    paths = set()
+    for entity in scene["entities"].values():
+        material = entity["components"].get("material")
+        if material:
+            for key in TEXTURE_KEYS:
+                value = material["properties"].get(key)
+                if value:
+                    paths.add(value)
+    return paths
 
 
 def write_text(path, text):
@@ -959,6 +1036,11 @@ def main():
     assert on_disk == scene
     json.loads((TARGET / "project.vela.json").read_text(encoding="utf-8"))
 
+    texture_dir = generate_material_textures()
+    referenced = referenced_texture_paths(scene)
+    missing = sorted(p for p in referenced if not (TARGET / p).is_file())
+    assert not missing, f"scene references missing texture files: {missing}"
+
     by_type, by_primitive = count_by_kind(scene)
     print("Dark Fantasy Village generator")
     print(f"  entities: {len(scene['entities'])} (ids 1..{len(scene['entities'])}, "
@@ -971,7 +1053,8 @@ def main():
     print(f"  wrote: {TARGET / 'project.vela.json'}")
     print(f"  wrote: {TARGET / 'scenes' / 'main.velascene'}")
     print(f"  wrote: {TARGET / 'scripts' / 'ritual.lua'}")
-    print(f"  wrote: {TARGET / 'assets'} (empty dir)")
+    print(f"  wrote: {texture_dir} (16 procedural PNGs, "
+          f"{len(referenced)} distinct paths referenced by the scene)")
     return 0
 
 
