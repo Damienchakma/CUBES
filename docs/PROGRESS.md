@@ -641,3 +641,10 @@ docs/reports/. Levels: see EVIDENCE.md.
   --project renders fine). Reproduced on Emerald + Village.
   Diagnosis worker launched with launch/terminate-own-process
   authorization. Blocks all editor visual verification until fixed.
+- Iteration 1 landed + verified by lead recaptures (hero-2..6,
+  final): rings/eyes/grounding/light fixes all read on screen;
+  scene camera locked to (-6,9,66)->(6,12,-55) @42deg (lead-edited
+  generator, normal run hash f4279dda...). Hero-5/final framing is
+  the submission still candidate. Editor starter-scene capture
+  shows new shell (app bar, labelled rail, inspector summary)
+  rendering correctly — project-load hang is the only blocker.

@@ -16,11 +16,11 @@ section 6.4) and multiply the authored base colours below.
 
 Mood / composition (camera looks north, toward -Z)
 ---------------------------------------------------
-* Entrance: the first-person ``Main Camera`` sits at street level at the
-  south end of the village (0, 3, 44), aimed up the winding street toward
-  the tower (target ~(4, 8, -25); GPU-pass hero framing -- the old pose
-  stood inside House 01's footprint and cropped its roof across the
-  frame bottom). Two crooked standing stones flank the old entrance
+* Entrance: the first-person ``Main Camera`` sits elevated at the south
+  end of the village (-6, 9, 66) at 42 deg FOV, aimed up the winding
+  street toward the tower (target (6, 12, -55); GPU-pass hero framing
+  v2, village-hero-5.png -- framed rings + tower, foreground roofs as
+  frame edges). Two crooked standing stones flank the old entrance
   behind the spawn.
 * Street: a Catmull-Rom curve from (0, 64) to (3, -60) snakes through the
   village. Ten crooked houses alternate along it, sunk into the moor,
@@ -705,17 +705,16 @@ def build_scene():
     street_samples = [street_point(i / 80.0) for i in range(81)]
 
     # -- 1. Main Camera (the player spawn: first-person controller). -------
-    # GPU-pass hero framing: street level at (0, 3, 44) looking at
-    # (4, 8, -25). The runtime derives the player feet XZ directly from
-    # this eye position minus FIRST_PERSON_EYE_HEIGHT in Y only
-    # (vela-runtime main.rs:911), so XZ spawn = (0, 44) -- 40.8 m from
-    # the square anchor (4.813, 3.52), well outside its 6 m radius.
-    # x=0 (not the street centreline x~7.4 at z=44) is deliberate: the
-    # centreline point is only 5.5 m from House 02's centre (nearest
-    # corner 4.3 m at ~38 deg off-axis) and would re-crop a roof across
-    # the frame; (0, 44) sits in the open gap south of Houses 01/03.
-    camera_pos = (0.0, 3.0, 44.0)
-    camera_target = (4.0, 8.0, -25.0)
+    # GPU-pass hero framing v2 (verified in village-hero-5.png):
+    # elevated (-6, 9, 66) looking at (6, 12, -55) at 42 deg vertical FOV
+    # frames both Presence rings around the tower with textured houses
+    # grounded in the foreground. The runtime derives the player feet XZ
+    # directly from this eye position (vela-runtime main.rs), so spawn
+    # XZ = (-6, 66) -- 63.4 m from the square anchor (4.813, 3.52), well
+    # outside its 6 m radius; the ~7 m spawn settle is harmless (no fall
+    # damage; the eye follows the grounded feet after load).
+    camera_pos = (-6.0, 9.0, 66.0)
+    camera_target = (6.0, 12.0, -55.0)
     _fwd = v_sub(camera_target, camera_pos)
     _flen = math.sqrt(sum(c * c for c in _fwd))
     _fwd = tuple(c / _flen for c in _fwd)
@@ -736,7 +735,7 @@ def build_scene():
             "type": "camera",
             "properties": {
                 "projection": "perspective",
-                "verticalFovDegrees": 66.0,
+                "verticalFovDegrees": 42.0,
                 "near": 0.1,
                 "far": 1500.0,
                 "clearColor": [0.03, 0.04, 0.13, 1.0],
@@ -2168,7 +2167,8 @@ def self_check(scene, stats):
     # Hero camera pose (and the objective script's lit value moving
     # with the lantern rig: 14 -> 20 in LANTERN_LIGHT_INTENSITY).
     cam_t = by_name["Main Camera"]["components"]["transform"]["properties"]["translation"]
-    assert cam_t == [0.0, 3.0, 44.0], cam_t
+    assert cam_t == [-6.0, 9.0, 66.0], cam_t
+    assert by_name["Main Camera"]["components"]["camera"]["properties"]["verticalFovDegrees"] == 42.0
     assert "local LANTERN_LIGHT_INTENSITY = 20.0" in objective_lua
     # The wind loop rides on the objective director as a looping source.
     director = next(e for e in entities.values() if e["name"] == "Objective Director")

@@ -39,6 +39,21 @@ never receives redraws, benchmark frame counter never advances.
 Visible mode works. Fix owed: request redraws in benchmark mode or
 don't hide the window during benchmarks/screenshots.
 
+## Iteration 1 (same day, village-hero-2..6 + final)
+- Presence rebuilt: symmetric proud eyes + 16-segment halo rings
+  clear of silhouettes. Foundations sampled from terrain corners
+  (old tops were buried at every house). Lanterns 20, windows 11,
+  moon +25%, ambient +20%. Scene camera locked to the verified
+  hero pose (-6,9,66) -> (6,12,-55), 42 deg FOV (hero-final.png
+  from the default camera matches the override capture).
+- Remaining nits: moor ground very dark/flat in foreground; halo
+  segmentation visible (reads as retro-CGI styling); tower windows
+  small. Gate scores now ~ composition 4, lighting 3.5,
+  materials 3.5–4, architecture 3.5, atmosphere 4.5, originality 4.5.
+- EDITOR BUG (P0): `vela-editor --project <path>` hangs blank-white
+  before first frame (starter scene without --project renders
+  fine; reproduced Emerald + Village). Diagnosis launched.
+
 ## Next captures owed
 - Emerald establishing shot (elevated camera override).
 - Village street-level + rooftop + close-up material shots after
