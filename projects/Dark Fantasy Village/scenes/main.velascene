@@ -11380,50 +11380,50 @@
   "nextEntityId": 177,
   "environment": {
     "sky": {
-      "mode": "atmosphere",
+      "mode": "gradient",
       "solidColor": [
-        0.03,
-        0.04,
-        0.13
+        0.015,
+        0.02,
+        0.07
       ],
       "topColor": [
-        0.03,
-        0.04,
-        0.13
+        0.015,
+        0.02,
+        0.07
       ],
       "horizonColor": [
-        0.28,
         0.16,
-        0.42
+        0.1,
+        0.28
       ],
       "bottomColor": [
-        0.05,
-        0.04,
-        0.1
+        0.02,
+        0.015,
+        0.04
       ],
-      "cloudCoverage": 0.55,
-      "atmosphereStrength": 20.0,
-      "mieAsymmetry": 0.6,
-      "cloudBrightness": 0.4,
-      "sunDiscIntensity": 1.0,
-      "iblIntensity": 0.3
+      "cloudCoverage": 0.65,
+      "atmosphereStrength": 8.0,
+      "mieAsymmetry": 0.85,
+      "cloudBrightness": 0.35,
+      "sunDiscIntensity": 2.5,
+      "iblIntensity": 0.25
     },
     "ambientColor": [
-      0.3,
-      0.38,
-      0.62
+      0.18,
+      0.16,
+      0.32
     ],
     "ambientIntensity": 0.35,
-    "exposure": 1.0,
+    "exposure": 0.9,
     "toneMapping": "aces",
     "fogColor": [
-      0.22,
-      0.18,
-      0.38
+      0.13,
+      0.1,
+      0.24
     ],
-    "fogDensity": 0.004,
-    "fogSkyBlend": 0.5,
-    "fogHeightFalloff": 0.02,
-    "fogBaseHeight": 0.0
+    "fogDensity": 0.005,
+    "fogSkyBlend": 0.55,
+    "fogHeightFalloff": 0.08,
+    "fogBaseHeight": 2.0
   }
 }

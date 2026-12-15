@@ -708,27 +708,30 @@ def build_scene():
         "nextEntityId": b._next_id,
         "environment": {
             "sky": {
-                "mode": "atmosphere",
-                "solidColor": [0.03, 0.04, 0.13],
-                "topColor": [0.03, 0.04, 0.13],
-                "horizonColor": [0.28, 0.16, 0.42],
-                "bottomColor": [0.05, 0.04, 0.10],
-                "cloudCoverage": 0.55,
-                "atmosphereStrength": 20.0,
-                "mieAsymmetry": 0.6,
-                "cloudBrightness": 0.4,
-                "sunDiscIntensity": 1.0,
-                "iblIntensity": 0.3,
+                # Gradient mode: the authored night colours below are what
+                # renders. (Atmosphere mode ignores them and scatters a
+                # bright day sky — measured on the first captures.)
+                "mode": "gradient",
+                "solidColor": [0.015, 0.02, 0.07],
+                "topColor": [0.015, 0.02, 0.07],
+                "horizonColor": [0.16, 0.10, 0.28],
+                "bottomColor": [0.02, 0.015, 0.04],
+                "cloudCoverage": 0.65,
+                "atmosphereStrength": 8.0,
+                "mieAsymmetry": 0.85,
+                "cloudBrightness": 0.35,
+                "sunDiscIntensity": 2.5,
+                "iblIntensity": 0.25,
             },
-            "ambientColor": [0.30, 0.38, 0.62],
+            "ambientColor": [0.18, 0.16, 0.32],
             "ambientIntensity": 0.35,
-            "exposure": 1.0,
+            "exposure": 0.9,
             "toneMapping": "aces",
-            "fogColor": [0.22, 0.18, 0.38],
-            "fogDensity": 0.004,
-            "fogSkyBlend": 0.5,
-            "fogHeightFalloff": 0.02,
-            "fogBaseHeight": 0.0,
+            "fogColor": [0.13, 0.10, 0.24],
+            "fogDensity": 0.005,
+            "fogSkyBlend": 0.55,
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.0,
         },
     }
     return scene, stats
@@ -883,7 +886,8 @@ def self_check(scene, stats):
     )
     assert script_entity["components"]["script"]["properties"]["path"] == "scripts/ritual.lua"
     assert "The village wakes." in RITUAL_LUA and "vela.time" in RITUAL_LUA
-    assert scene["environment"]["fogDensity"] == 0.004
+    assert scene["environment"]["fogDensity"] == 0.005
+    assert scene["environment"]["sky"]["mode"] == "gradient"
     assert scene["environment"]["toneMapping"] == "aces"
     # Round-trip: the authored JSON must parse back to the same value.
     assert json.loads(canonical(scene)) == scene
