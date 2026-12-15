@@ -1784,7 +1784,7 @@
     },
     "27": {
       "id": 27,
-      "name": "House 01 Foundation",
+      "name": "House 01 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -1793,15 +1793,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.164379,
-              -1.543787,
-              54.637823
+              -0.130619,
+              1.061743,
+              54.460976
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              0.0,
+              0.460056,
+              0.0,
+              0.88789
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "28": {
+      "id": 28,
+      "name": "House 01 Foundation",
+      "parent": 27,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.163946,
+              -2.60553,
+              0.074407
+            ],
+            "rotation": [
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               2.967028,
@@ -1873,10 +1903,10 @@
         }
       }
     },
-    "28": {
-      "id": 28,
+    "29": {
+      "id": 29,
       "name": "House 01",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -1884,15 +1914,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.130619,
-              1.061743,
-              54.460976
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               2.692028,
@@ -1964,79 +1994,10 @@
         }
       }
     },
-    "29": {
-      "id": 29,
-      "name": "House 01 Roof Front",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              1.252509,
-              4.285455,
-              55.192658
-            ],
-            "rotation": [
-              0.208206,
-              0.437453,
-              -0.141856,
-              0.863228
-            ],
-            "scale": [
-              3.142028,
-              0.09,
-              1.984575
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": true
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.13,
-              0.18,
-              0.14,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.95,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
-          }
-        }
-      }
-    },
     "30": {
       "id": 30,
-      "name": "House 01 Roof Back",
-      "parent": null,
+      "name": "House 01 Roof Front",
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2044,15 +2005,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -1.431424,
-              4.191636,
-              53.298052
+              0.199891,
+              3.223711,
+              1.551917
             ],
             "rotation": [
-              -0.260507,
-              0.448709,
-              0.100739,
-              0.84891
+              0.250126,
+              -0.008723,
+              -0.030166,
+              0.967704
             ],
             "scale": [
               3.142028,
@@ -2104,8 +2065,8 @@
     },
     "31": {
       "id": 31,
-      "name": "House 01 Roof Ridge",
-      "parent": null,
+      "name": "House 01 Roof Back",
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2113,15 +2074,84 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.07598,
-              5.2787,
-              54.174756
+              0.199891,
+              3.129893,
+              -1.733358
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.277648,
+              0.007858,
+              -0.030403,
+              0.96017
+            ],
+            "scale": [
+              3.142028,
+              0.09,
+              1.984575
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.18,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/shingle_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/shingle_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/shingle_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/shingle_occlusion.png"
+          }
+        }
+      }
+    },
+    "32": {
+      "id": 32,
+      "name": "House 01 Roof Ridge",
+      "parent": 27,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.26534,
+              4.216956,
+              -0.120424
+            ],
+            "rotation": [
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               3.167028,
@@ -2171,10 +2201,10 @@
         }
       }
     },
-    "32": {
-      "id": 32,
+    "33": {
+      "id": 33,
       "name": "House 01 Chimney",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2182,15 +2212,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.037889,
-              4.405091,
-              52.537582
+              1.668511,
+              3.343348,
+              -0.97155
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.275,
@@ -2240,10 +2270,10 @@
         }
       }
     },
-    "33": {
-      "id": 33,
+    "34": {
+      "id": 34,
       "name": "House 01 Window Frame 1",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2251,15 +2281,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.313358,
-              1.904892,
-              57.13827
+              -1.354501,
+              0.843149,
+              2.723656
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.41,
@@ -2309,10 +2339,10 @@
         }
       }
     },
-    "34": {
-      "id": 34,
+    "35": {
+      "id": 35,
       "name": "House 01 Window 1",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2320,15 +2350,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.346023,
-              1.906034,
-              57.161328
+              -1.354501,
+              0.844291,
+              2.763639
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.31,
@@ -2374,10 +2404,10 @@
         }
       }
     },
-    "35": {
-      "id": 35,
+    "36": {
+      "id": 36,
       "name": "House 01 Window Frame 2",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2385,15 +2415,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.928855,
-              1.729219,
-              54.858428
+              1.439686,
+              0.667476,
+              2.728672
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.41,
@@ -2443,10 +2473,10 @@
         }
       }
     },
-    "36": {
-      "id": 36,
+    "37": {
+      "id": 37,
       "name": "House 01 Window 2",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2454,15 +2484,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.96152,
-              1.730361,
-              54.881487
+              1.439686,
+              0.668618,
+              2.768656
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.31,
@@ -2508,79 +2538,10 @@
         }
       }
     },
-    "37": {
-      "id": 37,
-      "name": "House 01 Timber Corner Left",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              0.687337,
-              1.298625,
-              58.107166
-            ],
-            "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
-            ],
-            "scale": [
-              0.11,
-              2.035569,
-              0.06
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": true
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
     "38": {
       "id": 38,
-      "name": "House 01 Timber Corner Right",
-      "parent": null,
+      "name": "House 01 Timber Corner Left",
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2588,15 +2549,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              3.586332,
-              0.983381,
-              54.016008
+              -2.507073,
+              0.236882,
+              2.770981
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.11,
@@ -2648,8 +2609,8 @@
     },
     "39": {
       "id": 39,
-      "name": "House 01 Timber Top Plate",
-      "parent": null,
+      "name": "House 01 Timber Corner Right",
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2657,15 +2618,84 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.161934,
-              3.078127,
-              55.930108
+              2.507073,
+              -0.078362,
+              2.779984
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
+            ],
+            "scale": [
+              0.11,
+              2.035569,
+              0.06
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "40": {
+      "id": 40,
+      "name": "House 01 Timber Top Plate",
+      "parent": 27,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.121888,
+              2.016384,
+              2.720164
+            ],
+            "rotation": [
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               2.584346,
@@ -2715,10 +2745,10 @@
         }
       }
     },
-    "40": {
-      "id": 40,
+    "41": {
+      "id": 41,
       "name": "House 01 Door Step",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2726,15 +2756,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.454049,
-              -0.205797,
-              56.390143
+              -0.08548,
+              -1.26754,
+              3.22411
             ],
             "rotation": [
-              -0.027113,
-              0.459384,
-              -0.021315,
-              0.887568
+              -0.014267,
+              -0.000448,
+              -0.031399,
+              0.999405
             ],
             "scale": [
               0.65,
@@ -2784,10 +2814,10 @@
         }
       }
     },
-    "41": {
-      "id": 41,
+    "42": {
+      "id": 42,
       "name": "House 01 Window Light",
-      "parent": null,
+      "parent": 27,
       "visible": true,
       "locked": false,
       "components": {
@@ -2795,15 +2825,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.807338,
-              1.818197,
-              56.482765
+              0.042593,
+              0.756454,
+              3.566148
             ],
             "rotation": [
               0.0,
+              -0.460056,
               0.0,
-              0.0,
-              1.0
+              0.88789
             ],
             "scale": [
               1.0,
@@ -2828,9 +2858,9 @@
         }
       }
     },
-    "42": {
-      "id": 42,
-      "name": "House 02 Foundation",
+    "43": {
+      "id": 43,
+      "name": "House 02 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -2839,15 +2869,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              12.353465,
-              -1.547009,
-              40.754717
+              12.353463,
+              0.823778,
+              40.635582
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              0.0,
+              -0.454134,
+              0.0,
+              0.890933
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "44": {
+      "id": 44,
+      "name": "House 02 Foundation",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.096406,
+              -2.370787,
+              0.069993
+            ],
+            "rotation": [
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               2.677216,
@@ -2919,10 +2979,10 @@
         }
       }
     },
-    "43": {
-      "id": 43,
+    "45": {
+      "id": 45,
       "name": "House 02",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -2930,15 +2990,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              12.353463,
-              0.823778,
-              40.635582
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               2.402216,
@@ -3010,10 +3070,10 @@
         }
       }
     },
-    "44": {
-      "id": 44,
+    "46": {
+      "id": 46,
       "name": "House 02 Roof Prism",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3021,15 +3081,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              12.353461,
-              2.94488,
-              40.528994
+              -0.086253,
+              2.121102,
+              -0.062621
             ],
             "rotation": [
-              0.331352,
-              -0.412318,
-              0.189707,
-              0.82717
+              0.381365,
+              0.008298,
+              0.018538,
+              0.924201
             ],
             "scale": [
               2.802216,
@@ -3079,10 +3139,10 @@
         }
       }
     },
-    "45": {
-      "id": 45,
+    "47": {
+      "id": 47,
       "name": "House 02 Chimney",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3090,15 +3150,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              13.77731,
-              4.90777,
-              40.999729
+              1.131215,
+              4.083992,
+              -0.938241
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.275,
@@ -3148,144 +3208,10 @@
         }
       }
     },
-    "46": {
-      "id": 46,
-      "name": "House 02 Window Frame 1",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              9.431962,
-              1.447302,
-              40.946572
-            ],
-            "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
-            ],
-            "scale": [
-              0.41,
-              0.54,
-              0.05
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
-    "47": {
-      "id": 47,
-      "name": "House 02 Window 1",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              9.399608,
-              1.448483,
-              40.970062
-            ],
-            "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
-            ],
-            "scale": [
-              0.31,
-              0.45,
-              0.07
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              1.0,
-              0.6,
-              0.16,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.4,
-            "emissive": [
-              4.8,
-              2.6,
-              0.76
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35
-          }
-        }
-      }
-    },
     "48": {
       "id": 48,
-      "name": "House 02 Window Frame 2",
-      "parent": null,
+      "name": "House 02 Window Frame 1",
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3293,15 +3219,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              10.279478,
-              1.505813,
-              42.110928
+              -1.464798,
+              0.623524,
+              2.546811
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.41,
@@ -3353,8 +3279,8 @@
     },
     "49": {
       "id": 49,
-      "name": "House 02 Window 2",
-      "parent": null,
+      "name": "House 02 Window 1",
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3362,15 +3288,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              10.247124,
-              1.506994,
-              42.134419
+              -1.464798,
+              0.624705,
+              2.586794
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.31,
@@ -3418,8 +3344,8 @@
     },
     "50": {
       "id": 50,
-      "name": "House 02 Window Frame 3",
-      "parent": null,
+      "name": "House 02 Window Frame 2",
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3427,15 +3353,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              11.126993,
-              1.564324,
-              43.275284
+              -0.024657,
+              0.682035,
+              2.545084
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.41,
@@ -3487,8 +3413,8 @@
     },
     "51": {
       "id": 51,
-      "name": "House 02 Window 3",
-      "parent": null,
+      "name": "House 02 Window 2",
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3496,15 +3422,149 @@
           "type": "transform",
           "properties": {
             "translation": [
-              11.094639,
-              1.565505,
-              43.298775
+              -0.024657,
+              0.683216,
+              2.585067
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
+            ],
+            "scale": [
+              0.31,
+              0.45,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              4.8,
+              2.6,
+              0.76
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "52": {
+      "id": 52,
+      "name": "House 02 Window Frame 3",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.415483,
+              0.740546,
+              2.543357
+            ],
+            "rotation": [
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
+            ],
+            "scale": [
+              0.41,
+              0.54,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "53": {
+      "id": 53,
+      "name": "House 02 Window 3",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.415483,
+              0.741727,
+              2.583339
+            ],
+            "rotation": [
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.31,
@@ -3550,148 +3610,10 @@
         }
       }
     },
-    "52": {
-      "id": 52,
-      "name": "House 02 Timber Corner Left",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              8.948529,
-              0.810119,
-              40.363833
-            ],
-            "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
-            ],
-            "scale": [
-              0.11,
-              1.8214,
-              0.06
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": true
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
-    "53": {
-      "id": 53,
-      "name": "House 02 Timber Corner Right",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              11.561897,
-              0.990542,
-              43.9542
-            ],
-            "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
-            ],
-            "scale": [
-              0.11,
-              1.8214,
-              0.06
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": true
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
     "54": {
       "id": 54,
-      "name": "House 02 Timber Top Plate",
-      "parent": null,
+      "name": "House 02 Timber Corner Left",
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3699,15 +3621,153 @@
           "type": "transform",
           "properties": {
             "translation": [
-              10.255211,
-              2.601961,
-              42.073508
+              -2.220383,
+              -0.013659,
+              2.595636
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
+            ],
+            "scale": [
+              0.11,
+              1.8214,
+              0.06
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "55": {
+      "id": 55,
+      "name": "House 02 Timber Corner Right",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.220383,
+              0.166764,
+              2.590309
+            ],
+            "rotation": [
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
+            ],
+            "scale": [
+              0.11,
+              1.8214,
+              0.06
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "56": {
+      "id": 56,
+      "name": "House 02 Timber Top Plate",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.069195,
+              1.778183,
+              2.542736
+            ],
+            "rotation": [
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               2.306127,
@@ -3757,10 +3817,10 @@
         }
       }
     },
-    "55": {
-      "id": 55,
+    "57": {
+      "id": 57,
       "name": "House 02 Door Step",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -3768,15 +3828,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              9.923584,
-              -0.209932,
-              42.456197
+              0.04564,
+              -1.03371,
+              3.03593
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.65,
@@ -3826,9 +3886,9 @@
         }
       }
     },
-    "56": {
-      "id": 56,
-      "name": "House 03 Foundation",
+    "58": {
+      "id": 58,
+      "name": "House 03 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -3837,15 +3897,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -11.173438,
-              -1.541096,
-              34.262179
+              -10.978897,
+              1.474463,
+              34.388414
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.0,
+              0.894227,
+              0.0,
+              0.447613
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "59": {
+      "id": 59,
+      "name": "House 03 Foundation",
+      "parent": 58,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.217641,
+              -3.015559,
+              -0.080085
+            ],
+            "rotation": [
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               2.644765,
@@ -3917,10 +4007,10 @@
         }
       }
     },
-    "57": {
-      "id": 57,
+    "60": {
+      "id": 60,
       "name": "House 03",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -3928,15 +4018,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.978897,
-              1.474463,
-              34.388414
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               2.369765,
@@ -4008,10 +4098,10 @@
         }
       }
     },
-    "58": {
-      "id": 58,
+    "61": {
+      "id": 61,
       "name": "House 03 Roof Front",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4019,15 +4109,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.595712,
-              4.867395,
-              33.662321
+              -0.247659,
+              3.392932,
+              1.542427
             ],
             "rotation": [
-              0.150392,
-              0.865245,
-              -0.222379,
-              0.423416
+              0.266175,
+              0.008665,
+              0.034945,
+              0.963252
             ],
             "scale": [
               2.819765,
@@ -4077,10 +4167,10 @@
         }
       }
     },
-    "59": {
-      "id": 59,
+    "62": {
+      "id": 62,
       "name": "House 03 Roof Back",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4088,15 +4178,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -11.919339,
-              4.94448,
-              35.401801
+              -0.247659,
+              3.470017,
+              -1.360165
             ],
             "rotation": [
-              -0.076622,
-              0.86309,
-              0.230603,
-              0.44275
+              -0.240508,
+              -0.009589,
+              0.034703,
+              0.969979
             ],
             "scale": [
               2.819765,
@@ -4146,10 +4236,10 @@
         }
       }
     },
-    "60": {
-      "id": 60,
+    "63": {
+      "id": 63,
       "name": "House 03 Roof Ridge",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4157,15 +4247,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.700462,
-              5.79047,
-              34.569089
+              -0.311498,
+              4.316006,
+              0.114622
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               2.844765,
@@ -4215,10 +4305,10 @@
         }
       }
     },
-    "61": {
-      "id": 61,
+    "64": {
+      "id": 64,
       "name": "House 03 Chimney",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4226,15 +4316,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -12.107355,
-              5.263376,
-              33.970297
+              1.010986,
+              3.788912,
+              -0.652799
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               0.275,
@@ -4284,10 +4374,10 @@
         }
       }
     },
-    "62": {
-      "id": 62,
+    "65": {
+      "id": 65,
       "name": "House 03 Window Frame 1",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4295,15 +4385,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.035798,
-              2.211691,
-              33.005922
+              -0.057737,
+              0.737228,
+              2.384027
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               0.41,
@@ -4353,10 +4443,10 @@
         }
       }
     },
-    "63": {
-      "id": 63,
+    "66": {
+      "id": 66,
       "name": "House 03 Window 1",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4364,15 +4454,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.003788,
-              2.210629,
-              32.981959
+              -0.057737,
+              0.736166,
+              2.424013
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               0.31,
@@ -4418,10 +4508,10 @@
         }
       }
     },
-    "64": {
-      "id": 64,
+    "67": {
+      "id": 67,
       "name": "House 03 Timber Corner Left",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4429,15 +4519,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -7.757856,
-              1.253397,
-              34.705409
+              -2.184088,
+              -0.221066,
+              2.388588
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               0.11,
@@ -4487,10 +4577,10 @@
         }
       }
     },
-    "65": {
-      "id": 65,
+    "68": {
+      "id": 68,
       "name": "House 03 Timber Corner Right",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4498,15 +4588,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.368942,
-              1.568438,
-              31.203514
+              2.184088,
+              0.093975,
+              2.396955
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               0.11,
@@ -4556,10 +4646,10 @@
         }
       }
     },
-    "66": {
-      "id": 66,
+    "69": {
+      "id": 69,
       "name": "House 03 Timber Top Plate",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4567,15 +4657,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -8.911955,
-              3.758449,
-              33.052733
+              -0.169428,
+              2.283986,
+              2.455116
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               2.274975,
@@ -4625,10 +4715,10 @@
         }
       }
     },
-    "67": {
-      "id": 67,
+    "70": {
+      "id": 70,
       "name": "House 03 Door Step",
-      "parent": null,
+      "parent": 58,
       "visible": true,
       "locked": false,
       "components": {
@@ -4636,15 +4726,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -8.849433,
-              -0.369206,
-              32.634778
+              0.127691,
+              -1.84367,
+              2.755641
             ],
             "rotation": [
-              0.038131,
-              0.893355,
-              0.004251,
-              0.447711
+              0.013267,
+              -0.000478,
+              0.036,
+              0.999264
             ],
             "scale": [
               0.65,
@@ -4694,9 +4784,9 @@
         }
       }
     },
-    "68": {
-      "id": 68,
-      "name": "House 04 Foundation",
+    "71": {
+      "id": 71,
+      "name": "House 04 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -4705,15 +4795,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.788688,
-              -1.542504,
-              23.697678
+              5.587737,
+              1.4557,
+              23.765678
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.0,
+              -0.959991,
+              0.0,
+              0.28003
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "72": {
+      "id": 72,
+      "name": "House 04 Foundation",
+      "parent": 71,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.205995,
+              -2.998204,
+              -0.050706
+            ],
+            "rotation": [
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               3.45329,
@@ -4785,10 +4905,10 @@
         }
       }
     },
-    "69": {
-      "id": 69,
+    "73": {
+      "id": 73,
       "name": "House 04",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -4796,15 +4916,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.587737,
-              1.4557,
-              23.765678
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               3.17829,
@@ -4876,10 +4996,10 @@
         }
       }
     },
-    "70": {
-      "id": 70,
+    "74": {
+      "id": 74,
       "name": "House 04 Roof Prism",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -4887,15 +5007,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.4035,
-              4.204528,
-              23.828022
+              0.188862,
+              2.748828,
+              0.046489
             ],
             "rotation": [
-              0.134797,
-              -0.894089,
-              0.347684,
-              0.248092
+              0.371521,
+              -0.012206,
+              -0.032041,
+              0.927791
             ],
             "scale": [
               3.57829,
@@ -4945,10 +5065,10 @@
         }
       }
     },
-    "71": {
-      "id": 71,
+    "75": {
+      "id": 75,
       "name": "House 04 Chimney",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -4956,15 +5076,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              4.349846,
-              6.46001,
-              25.66136
+              2.062967,
+              5.00431,
+              -0.932819
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.275,
@@ -5014,10 +5134,10 @@
         }
       }
     },
-    "72": {
-      "id": 72,
+    "76": {
+      "id": 76,
       "name": "House 04 Window Frame 1",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5025,15 +5145,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.209297,
-              2.309749,
-              20.207047
+              -1.594222,
+              0.854049,
+              3.203985
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.41,
@@ -5083,10 +5203,10 @@
         }
       }
     },
-    "73": {
-      "id": 73,
+    "77": {
+      "id": 77,
       "name": "House 04 Window 1",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5094,15 +5214,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.187794,
-              2.309072,
-              20.173326
+              -1.594222,
+              0.853372,
+              3.24398
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.31,
@@ -5148,10 +5268,10 @@
         }
       }
     },
-    "74": {
-      "id": 74,
+    "78": {
+      "id": 78,
       "name": "House 04 Window Frame 2",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5159,15 +5279,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.430891,
-              2.083244,
-              21.98327
+              1.703427,
+              0.627544,
+              3.200155
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.41,
@@ -5217,10 +5337,10 @@
         }
       }
     },
-    "75": {
-      "id": 75,
+    "79": {
+      "id": 79,
       "name": "House 04 Window 2",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5228,15 +5348,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.409388,
-              2.082568,
-              21.949548
+              1.703427,
+              0.626868,
+              3.240149
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.31,
@@ -5282,10 +5402,10 @@
         }
       }
     },
-    "76": {
-      "id": 76,
+    "80": {
+      "id": 80,
       "name": "House 04 Timber Corner Left",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5293,15 +5413,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              6.377476,
-              1.606724,
-              19.440662
+              -2.99124,
+              0.151024,
+              3.2221
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.11,
@@ -5351,10 +5471,10 @@
         }
       }
     },
-    "77": {
-      "id": 77,
+    "81": {
+      "id": 81,
       "name": "House 04 Timber Corner Right",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5362,15 +5482,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.336988,
-              1.195808,
-              22.663023
+              2.99124,
+              -0.259892,
+              3.21515
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.11,
@@ -5420,10 +5540,10 @@
         }
       }
     },
-    "78": {
-      "id": 78,
+    "82": {
+      "id": 82,
       "name": "House 04 Timber Top Plate",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5431,15 +5551,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              3.701075,
-              3.731141,
-              21.104685
+              0.160077,
+              2.275441,
+              3.258028
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               3.051159,
@@ -5489,10 +5609,10 @@
         }
       }
     },
-    "79": {
-      "id": 79,
+    "83": {
+      "id": 83,
       "name": "House 04 Door Step",
-      "parent": null,
+      "parent": 71,
       "visible": true,
       "locked": false,
       "components": {
@@ -5500,15 +5620,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              3.754206,
-              -0.356989,
-              20.666474
+              -0.120327,
+              -1.812689,
+              3.598948
             ],
             "rotation": [
-              0.035281,
-              -0.959311,
-              -0.001489,
-              0.280134
+              0.00845,
+              0.00029,
+              -0.034286,
+              0.999376
             ],
             "scale": [
               0.65,
@@ -5558,9 +5678,9 @@
         }
       }
     },
-    "80": {
-      "id": 80,
-      "name": "House 05 Foundation",
+    "84": {
+      "id": 84,
+      "name": "House 05 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -5569,15 +5689,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              11.94042,
-              -1.540875,
-              1.529971
+              12.13052,
+              0.666478,
+              1.594999
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              0.0,
+              -0.345779,
+              0.0,
+              0.938316
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "85": {
+      "id": 85,
+      "name": "House 05 Foundation",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.186839,
+              -2.207353,
+              0.073878
+            ],
+            "rotation": [
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               3.105508,
@@ -5649,10 +5799,10 @@
         }
       }
     },
-    "81": {
-      "id": 81,
+    "86": {
+      "id": 86,
       "name": "House 05",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -5660,15 +5810,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              12.13052,
-              0.666478,
-              1.594999
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               2.830508,
@@ -5740,10 +5890,10 @@
         }
       }
     },
-    "82": {
-      "id": 82,
+    "87": {
+      "id": 87,
       "name": "House 05 Roof Front",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -5751,15 +5901,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              11.238456,
-              3.514766,
-              3.004918
+              0.236147,
+              2.848289,
+              1.651632
             ],
             "rotation": [
-              0.23696,
-              -0.346255,
-              0.044035,
-              0.906652
+              0.237569,
+              -0.011396,
+              -0.040617,
+              0.970454
             ],
             "scale": [
               3.280508,
@@ -5809,10 +5959,10 @@
         }
       }
     },
-    "83": {
-      "id": 83,
+    "88": {
+      "id": 88,
       "name": "House 05 Roof Back",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -5820,15 +5970,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              13.503122,
-              3.39796,
-              0.349459
+              0.236147,
+              2.731482,
+              -1.83838
             ],
             "rotation": [
-              -0.239081,
-              -0.323215,
-              -0.131773,
-              0.906095
+              -0.269898,
+              0.010031,
+              -0.040975,
+              0.961964
             ],
             "scale": [
               3.280508,
@@ -5878,10 +6028,10 @@
         }
       }
     },
-    "84": {
-      "id": 84,
+    "89": {
+      "id": 89,
       "name": "House 05 Roof Ridge",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -5889,15 +6039,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              12.461268,
-              4.506961,
-              1.708139
+              0.325074,
+              3.840483,
+              -0.128537
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               3.305508,
@@ -5947,10 +6097,10 @@
         }
       }
     },
-    "85": {
-      "id": 85,
+    "90": {
+      "id": 90,
       "name": "House 05 Chimney",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -5958,15 +6108,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              14.161943,
-              3.581307,
-              1.961258
+              1.783323,
+              2.91483,
+              -1.039512
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               0.275,
@@ -6016,347 +6166,10 @@
         }
       }
     },
-    "86": {
-      "id": 86,
-      "name": "House 05 Window Frame 1",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              8.979598,
-              1.465939,
-              2.754494
-            ],
-            "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
-            ],
-            "scale": [
-              0.41,
-              0.54,
-              0.05
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
-    "87": {
-      "id": 87,
-      "name": "House 05 Window 1",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              8.953656,
-              1.467277,
-              2.784912
-            ],
-            "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
-            ],
-            "scale": [
-              0.31,
-              0.45,
-              0.07
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              1.0,
-              0.6,
-              0.16,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.4,
-            "emissive": [
-              4.8,
-              2.6,
-              0.76
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35
-          }
-        }
-      }
-    },
-    "88": {
-      "id": 88,
-      "name": "House 05 Window Frame 2",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              10.264088,
-              1.322859,
-              3.856245
-            ],
-            "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
-            ],
-            "scale": [
-              0.41,
-              0.54,
-              0.05
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
-    "89": {
-      "id": 89,
-      "name": "House 05 Window 2",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              10.238146,
-              1.324197,
-              3.886662
-            ],
-            "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
-            ],
-            "scale": [
-              0.31,
-              0.45,
-              0.07
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              1.0,
-              0.6,
-              0.16,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.4,
-            "emissive": [
-              4.8,
-              2.6,
-              0.76
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35
-          }
-        }
-      }
-    },
-    "90": {
-      "id": 90,
-      "name": "House 05 Window Frame 3",
-      "parent": null,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              11.548578,
-              1.17978,
-              4.957995
-            ],
-            "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
-            ],
-            "scale": [
-              0.41,
-              0.54,
-              0.05
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": null,
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": false
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.08,
-              0.06,
-              0.05,
-              1.0
-            ],
-            "metallic": 0.0,
-            "roughness": 0.9,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.35,
-            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
-            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
-            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
-            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
-          }
-        }
-      }
-    },
     "91": {
       "id": 91,
-      "name": "House 05 Window 3",
-      "parent": null,
+      "name": "House 05 Window Frame 1",
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -6364,15 +6177,352 @@
           "type": "transform",
           "properties": {
             "translation": [
-              11.522636,
-              1.181118,
-              4.988413
+              -1.64506,
+              0.799461,
+              2.926862
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
+            ],
+            "scale": [
+              0.41,
+              0.54,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "92": {
+      "id": 92,
+      "name": "House 05 Window 1",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.64506,
+              0.800799,
+              2.966839
+            ],
+            "rotation": [
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
+            ],
+            "scale": [
+              0.31,
+              0.45,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              4.8,
+              2.6,
+              0.76
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "93": {
+      "id": 93,
+      "name": "House 05 Window Frame 2",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.047201,
+              0.656382,
+              2.93165
+            ],
+            "rotation": [
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
+            ],
+            "scale": [
+              0.41,
+              0.54,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "94": {
+      "id": 94,
+      "name": "House 05 Window 2",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.047201,
+              0.65772,
+              2.971628
+            ],
+            "rotation": [
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
+            ],
+            "scale": [
+              0.31,
+              0.45,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              4.8,
+              2.6,
+              0.76
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "95": {
+      "id": 95,
+      "name": "House 05 Window Frame 3",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.739461,
+              0.513302,
+              2.936439
+            ],
+            "rotation": [
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
+            ],
+            "scale": [
+              0.41,
+              0.54,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.06,
+              0.05,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "baseColorTexture": "assets/textures/dark_fantasy/timber_albedo.png",
+            "normalTexture": "assets/textures/dark_fantasy/timber_normal.png",
+            "metallicRoughnessTexture": "assets/textures/dark_fantasy/timber_orm.png",
+            "occlusionTexture": "assets/textures/dark_fantasy/timber_occlusion.png"
+          }
+        }
+      }
+    },
+    "96": {
+      "id": 96,
+      "name": "House 05 Window 3",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.739461,
+              0.51464,
+              2.976417
+            ],
+            "rotation": [
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               0.31,
@@ -6418,10 +6568,10 @@
         }
       }
     },
-    "92": {
-      "id": 92,
+    "97": {
+      "id": 97,
       "name": "House 05 Timber Corner Left",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -6429,15 +6579,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.191931,
-              0.989526,
-              2.143152
+              -2.641075,
+              0.323048,
+              2.972823
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               0.11,
@@ -6487,10 +6637,10 @@
         }
       }
     },
-    "93": {
-      "id": 93,
+    "98": {
+      "id": 98,
       "name": "House 05 Timber Corner Right",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -6498,15 +6648,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              12.201283,
-              0.542924,
-              5.582108
+              2.641075,
+              -0.123554,
+              2.987771
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               0.11,
@@ -6556,10 +6706,10 @@
         }
       }
     },
-    "94": {
-      "id": 94,
+    "99": {
+      "id": 99,
       "name": "House 05 Timber Top Plate",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -6567,15 +6717,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              10.329244,
-              2.306336,
-              3.908002
+              0.130361,
+              1.639858,
+              2.928751
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               2.717288,
@@ -6625,10 +6775,10 @@
         }
       }
     },
-    "95": {
-      "id": 95,
+    "100": {
+      "id": 100,
       "name": "House 05 Door Step",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -6636,15 +6786,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              9.847816,
-              -0.182559,
-              4.146059
+              -0.08147,
+              -0.849037,
+              3.422281
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               0.65,
@@ -6694,10 +6844,10 @@
         }
       }
     },
-    "96": {
-      "id": 96,
+    "101": {
+      "id": 101,
       "name": "House 05 Window Light",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -6705,15 +6855,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              9.719027,
-              1.324197,
-              4.495362
+              0.047201,
+              0.65772,
+              3.771628
             ],
             "rotation": [
               0.0,
+              0.345779,
               0.0,
-              0.0,
-              1.0
+              0.938316
             ],
             "scale": [
               1.0,
@@ -6738,9 +6888,9 @@
         }
       }
     },
-    "97": {
-      "id": 97,
-      "name": "House 06 Foundation",
+    "102": {
+      "id": 102,
+      "name": "House 06 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -6749,15 +6899,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -12.781194,
-              -1.547114,
-              -1.528245
+              -12.657561,
+              1.282618,
+              -1.495775
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.0,
+              0.915811,
+              0.0,
+              0.40161
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "103": {
+      "id": 103,
+      "name": "House 06 Foundation",
+      "parent": 102,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.107637,
+              -2.829733,
+              -0.068949
+            ],
+            "rotation": [
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               3.615391,
@@ -6829,10 +7009,10 @@
         }
       }
     },
-    "98": {
-      "id": 98,
+    "104": {
+      "id": 104,
       "name": "House 06",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -6840,15 +7020,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -12.657561,
-              1.282618,
-              -1.495775
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               3.340391,
@@ -6920,10 +7100,10 @@
         }
       }
     },
-    "99": {
-      "id": 99,
+    "105": {
+      "id": 105,
       "name": "House 06 Roof Prism",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -6931,15 +7111,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -12.544839,
-              3.862606,
-              -1.466171
+              -0.098137,
+              2.579988,
+              0.062863
             ],
             "rotation": [
-              0.173192,
-              0.845551,
-              -0.350952,
-              0.363153
+              0.390962,
+              0.007003,
+              0.017666,
+              0.920211
             ],
             "scale": [
               3.740391,
@@ -6989,10 +7169,10 @@
         }
       }
     },
-    "100": {
-      "id": 100,
+    "106": {
+      "id": 106,
       "name": "House 06 Chimney",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7000,15 +7180,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -14.314409,
-              5.996929,
-              -2.181229
+              1.626598,
+              4.71431,
+              -0.754433
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.275,
@@ -7058,10 +7238,10 @@
         }
       }
     },
-    "101": {
-      "id": 101,
+    "107": {
+      "id": 107,
       "name": "House 06 Window Frame 1",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7069,15 +7249,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.445941,
-              1.894265,
-              -2.055272
+              -1.76405,
+              0.611646,
+              2.741472
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.41,
@@ -7127,10 +7307,10 @@
         }
       }
     },
-    "102": {
-      "id": 102,
+    "108": {
+      "id": 108,
       "name": "House 06 Window 1",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7138,15 +7318,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.416526,
-              1.893291,
-              -2.082361
+              -1.76405,
+              0.610672,
+              2.78146
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.31,
@@ -7192,10 +7372,10 @@
         }
       }
     },
-    "103": {
-      "id": 103,
+    "109": {
+      "id": 109,
       "name": "House 06 Window Frame 2",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7203,15 +7383,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -11.795235,
-              2.026235,
-              -4.611073
+              1.707448,
+              0.743616,
+              2.744687
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.41,
@@ -7261,10 +7441,10 @@
         }
       }
     },
-    "104": {
-      "id": 104,
+    "110": {
+      "id": 110,
       "name": "House 06 Window 2",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7272,15 +7452,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -11.76582,
-              2.02526,
-              -4.638162
+              1.707448,
+              0.742642,
+              2.784676
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.31,
@@ -7326,10 +7506,10 @@
         }
       }
     },
-    "105": {
-      "id": 105,
+    "111": {
+      "id": 111,
       "name": "House 06 Timber Corner Left",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7337,15 +7517,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -8.493822,
-              1.095436,
-              -1.03695
+              -3.158108,
+              -0.187182,
+              2.752017
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.11,
@@ -7395,10 +7575,10 @@
         }
       }
     },
-    "106": {
-      "id": 106,
+    "112": {
+      "id": 112,
       "name": "House 06 Timber Corner Right",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7406,15 +7586,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -12.768246,
-              1.335548,
-              -5.687103
+              3.158108,
+              0.05293,
+              2.757867
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.11,
@@ -7464,10 +7644,10 @@
         }
       }
     },
-    "107": {
-      "id": 107,
+    "113": {
+      "id": 113,
       "name": "House 06 Timber Top Plate",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7475,15 +7655,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.536643,
-              3.375908,
-              -3.337237
+              -0.082177,
+              2.093289,
+              2.807582
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               3.206775,
@@ -7533,10 +7713,10 @@
         }
       }
     },
-    "108": {
-      "id": 108,
+    "114": {
+      "id": 114,
       "name": "House 06 Door Step",
-      "parent": null,
+      "parent": 102,
       "visible": true,
       "locked": false,
       "components": {
@@ -7544,15 +7724,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.398604,
-              -0.375501,
-              -3.657827
+              0.060138,
+              -1.65812,
+              3.126298
             ],
             "rotation": [
-              0.022293,
-              0.915485,
-              -0.003522,
-              0.401719
+              0.012178,
+              -0.000231,
+              0.019002,
+              0.999745
             ],
             "scale": [
               0.65,
@@ -7602,9 +7782,9 @@
         }
       }
     },
-    "109": {
-      "id": 109,
-      "name": "House 07 Foundation",
+    "115": {
+      "id": 115,
+      "name": "House 07 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -7613,15 +7793,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.562591,
-              -1.547939,
-              -12.104998
+              0.624423,
+              1.156646,
+              -12.190616
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.0,
+              -0.951952,
+              0.0,
+              0.306247
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "116": {
+      "id": 116,
+      "name": "House 07 Foundation",
+      "parent": 115,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.100155,
+              -2.704585,
+              -0.033507
+            ],
+            "rotation": [
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               2.968897,
@@ -7693,10 +7903,10 @@
         }
       }
     },
-    "110": {
-      "id": 110,
+    "117": {
+      "id": 117,
       "name": "House 07",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -7704,15 +7914,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.624423,
-              1.156646,
-              -12.190616
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               2.693897,
@@ -7784,10 +7994,10 @@
         }
       }
     },
-    "111": {
-      "id": 111,
+    "118": {
+      "id": 118,
       "name": "House 07 Roof Front",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -7795,15 +8005,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.213562,
-              4.350974,
-              -13.562346
+              -0.119008,
+              3.194328,
+              1.603028
             ],
             "rotation": [
-              0.064532,
-              -0.915954,
-              0.259029,
-              0.299612
+              0.266345,
+              0.004708,
+              0.017896,
+              0.9637
             ],
             "scale": [
               3.143897,
@@ -7853,10 +8063,10 @@
         }
       }
     },
-    "112": {
-      "id": 112,
+    "119": {
+      "id": 119,
       "name": "House 07 Roof Back",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -7864,15 +8074,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.60935,
-              4.389707,
-              -11.022356
+              -0.119008,
+              3.233061,
+              -1.5234
             ],
             "rotation": [
-              -0.094884,
-              -0.921976,
-              -0.236702,
-              0.291426
+              -0.254387,
+              -0.00493,
+              0.017836,
+              0.966926
             ],
             "scale": [
               3.143897,
@@ -7922,10 +8132,10 @@
         }
       }
     },
-    "113": {
-      "id": 113,
+    "120": {
+      "id": 120,
       "name": "House 07 Roof Ridge",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -7933,15 +8143,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.72027,
-              5.349092,
-              -12.323335
+              -0.155252,
+              4.192446,
+              0.051939
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               3.168897,
@@ -7991,10 +8201,10 @@
         }
       }
     },
-    "114": {
-      "id": 114,
+    "121": {
+      "id": 121,
       "name": "House 07 Chimney",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8002,15 +8212,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.003325,
-              4.702455,
-              -10.783952
+              1.324773,
+              3.545808,
+              -0.780669
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               0.275,
@@ -8060,10 +8270,10 @@
         }
       }
     },
-    "115": {
-      "id": 115,
+    "122": {
+      "id": 122,
       "name": "House 07 Window Frame 1",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8071,15 +8281,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.867507,
-              1.831059,
-              -14.314294
+              -0.026161,
+              0.674412,
+              2.595222
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               0.41,
@@ -8129,10 +8339,10 @@
         }
       }
     },
-    "116": {
-      "id": 116,
+    "123": {
+      "id": 123,
       "name": "House 07 Window 1",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8140,15 +8350,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.890828,
-              1.830563,
-              -14.346788
+              -0.026161,
+              0.673917,
+              2.635219
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               0.31,
@@ -8194,10 +8404,10 @@
         }
       }
     },
-    "117": {
-      "id": 117,
+    "124": {
+      "id": 124,
       "name": "House 07 Timber Corner Left",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8205,15 +8415,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.140479,
-              1.031216,
-              -15.780127
+              -2.512176,
+              -0.12543,
+              2.615315
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               0.11,
@@ -8263,10 +8473,10 @@
         }
       }
     },
-    "118": {
-      "id": 118,
+    "125": {
+      "id": 125,
       "name": "House 07 Timber Corner Right",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8274,15 +8484,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -2.942775,
-              1.217247,
-              -12.852474
+              2.512176,
+              0.0606,
+              2.61762
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               0.11,
@@ -8332,10 +8542,10 @@
         }
       }
     },
-    "119": {
-      "id": 119,
+    "126": {
+      "id": 126,
       "name": "House 07 Timber Top Plate",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8343,15 +8553,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.854622,
-              3.159327,
-              -14.380725
+              -0.075363,
+              2.002681,
+              2.64168
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               2.586141,
@@ -8401,10 +8611,10 @@
         }
       }
     },
-    "120": {
-      "id": 120,
+    "127": {
+      "id": 127,
       "name": "House 07 Door Step",
-      "parent": null,
+      "parent": 115,
       "visible": true,
       "locked": false,
       "components": {
@@ -8412,15 +8622,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -1.173463,
-              -0.336385,
-              -14.603292
+              0.053901,
+              -1.493031,
+              3.008404
             ],
             "rotation": [
-              -0.015719,
-              -0.951806,
-              0.011562,
-              0.30608
+              0.006193,
+              -0.000115,
+              0.018504,
+              0.99981
             ],
             "scale": [
               0.65,
@@ -8470,9 +8680,9 @@
         }
       }
     },
-    "121": {
-      "id": 121,
-      "name": "House 08 Foundation",
+    "128": {
+      "id": 128,
+      "name": "House 08 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -8481,15 +8691,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.55015,
-              -1.540531,
-              -27.124136
+              1.585916,
+              0.758017,
+              -26.91837
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              0.0,
+              0.849606,
+              0.0,
+              0.527418
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "129": {
+      "id": 129,
+      "name": "House 08 Foundation",
+      "parent": 128,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.200274,
+              -2.298548,
+              0.059237
+            ],
+            "rotation": [
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               3.397156,
@@ -8561,10 +8801,10 @@
         }
       }
     },
-    "122": {
-      "id": 122,
+    "130": {
+      "id": 130,
       "name": "House 08",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -8572,15 +8812,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.585916,
-              0.758017,
-              -26.91837
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               3.122156,
@@ -8652,10 +8892,10 @@
         }
       }
     },
-    "123": {
-      "id": 123,
+    "131": {
+      "id": 131,
       "name": "House 08 Roof Prism",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -8663,15 +8903,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.617807,
-              2.807591,
-              -26.734892
+              -0.178581,
+              2.049574,
+              -0.052821
             ],
             "rotation": [
-              0.228513,
-              0.79781,
-              -0.292395,
-              0.47517
+              0.368942,
+              0.017072,
+              0.039931,
+              0.928437
             ],
             "scale": [
               3.522156,
@@ -8721,10 +8961,10 @@
         }
       }
     },
-    "124": {
-      "id": 124,
+    "132": {
+      "id": 132,
       "name": "House 08 Chimney",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -8732,15 +8972,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.211588,
-              4.753711,
-              -27.735988
+              1.342481,
+              3.995694,
+              -0.868921
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.275,
@@ -8790,10 +9030,10 @@
         }
       }
     },
-    "125": {
-      "id": 125,
+    "133": {
+      "id": 133,
       "name": "House 08 Window Frame 1",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -8801,15 +9041,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              4.579392,
-              1.242418,
-              -26.261021
+              -1.917199,
+              0.4844,
+              2.3911
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.41,
@@ -8859,10 +9099,10 @@
         }
       }
     },
-    "126": {
-      "id": 126,
+    "134": {
+      "id": 134,
       "name": "House 08 Window 1",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -8870,15 +9110,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              4.615228,
-              1.243448,
-              -26.278762
+              -1.917199,
+              0.485431,
+              2.431086
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.31,
@@ -8924,10 +9164,10 @@
         }
       }
     },
-    "127": {
-      "id": 127,
+    "135": {
+      "id": 135,
       "name": "House 08 Window Frame 2",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -8935,15 +9175,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              3.747668,
-              1.404916,
-              -27.931667
+              -0.050971,
+              0.646899,
+              2.386912
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.41,
@@ -8993,10 +9233,10 @@
         }
       }
     },
-    "128": {
-      "id": 128,
+    "136": {
+      "id": 136,
       "name": "House 08 Window 2",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9004,15 +9244,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              3.783504,
-              1.405946,
-              -27.949408
+              -0.050971,
+              0.647929,
+              2.426898
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.31,
@@ -9058,10 +9298,10 @@
         }
       }
     },
-    "129": {
-      "id": 129,
+    "137": {
+      "id": 137,
       "name": "House 08 Window Frame 3",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9069,15 +9309,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.915944,
-              1.567414,
-              -29.602313
+              1.815257,
+              0.809397,
+              2.382724
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.41,
@@ -9127,10 +9367,10 @@
         }
       }
     },
-    "130": {
-      "id": 130,
+    "138": {
+      "id": 138,
       "name": "House 08 Window 3",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9138,15 +9378,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.95178,
-              1.568444,
-              -29.620054
+              1.815257,
+              0.810427,
+              2.422711
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.31,
@@ -9192,10 +9432,10 @@
         }
       }
     },
-    "131": {
-      "id": 131,
+    "139": {
+      "id": 139,
       "name": "House 08 Timber Corner Left",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9203,15 +9443,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.071731,
-              0.565477,
-              -25.37346
+              -2.931058,
+              -0.19254,
+              2.438555
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.11,
@@ -9261,10 +9501,10 @@
         }
       }
     },
-    "132": {
-      "id": 132,
+    "140": {
+      "id": 140,
       "name": "House 08 Timber Corner Right",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9272,15 +9512,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.459154,
-              1.075909,
-              -30.621224
+              2.931058,
+              0.317892,
+              2.425401
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.11,
@@ -9330,10 +9570,10 @@
         }
       }
     },
-    "133": {
-      "id": 133,
+    "141": {
+      "id": 141,
       "name": "House 08 Timber Top Plate",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9341,15 +9581,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              3.790826,
-              2.451991,
-              -27.851308
+              -0.142136,
+              1.693973,
+              2.389937
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               2.99727,
@@ -9399,10 +9639,10 @@
         }
       }
     },
-    "134": {
-      "id": 134,
+    "142": {
+      "id": 142,
       "name": "House 08 Door Step",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -9410,15 +9650,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              4.116365,
-              -0.22242,
-              -28.273507
+              0.091808,
+              -0.980438,
+              2.868997
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.65,
@@ -9468,9 +9708,9 @@
         }
       }
     },
-    "135": {
-      "id": 135,
-      "name": "House 09 Foundation",
+    "143": {
+      "id": 143,
+      "name": "House 09 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -9479,15 +9719,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.03482,
-              -1.539956,
-              -39.202295
+              -9.188825,
+              1.266141,
+              -39.383263
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              0.0,
+              0.855229,
+              0.0,
+              0.518251
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "144": {
+      "id": 144,
+      "name": "House 09 Foundation",
+      "parent": 143,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.231697,
+              -2.806097,
+              0.052759
+            ],
+            "rotation": [
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               2.755367,
@@ -9559,10 +9829,10 @@
         }
       }
     },
-    "136": {
-      "id": 136,
+    "145": {
+      "id": 145,
       "name": "House 09",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -9570,15 +9840,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.188825,
-              1.266141,
-              -39.383263
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               2.480367,
@@ -9650,10 +9920,10 @@
         }
       }
     },
-    "137": {
-      "id": 137,
+    "146": {
+      "id": 146,
       "name": "House 09 Roof Front",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -9661,15 +9931,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -7.971011,
-              4.612187,
-              -40.328015
+              0.273829,
+              3.346046,
+              1.516788
             ],
             "rotation": [
-              0.095413,
-              0.821702,
-              -0.233992,
-              0.510833
+              0.249564,
+              -0.011031,
+              -0.039667,
+              0.967483
             ],
             "scale": [
               2.930367,
@@ -9719,10 +9989,10 @@
         }
       }
     },
-    "138": {
-      "id": 138,
+    "147": {
+      "id": 147,
       "name": "House 09 Roof Back",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -9730,15 +10000,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.770657,
-              4.552807,
-              -38.866263
+              0.273829,
+              3.286666,
+              -1.641493
             ],
             "rotation": [
-              -0.172835,
-              0.82859,
-              0.208289,
-              0.490084
+              -0.267707,
+              0.010284,
+              -0.039867,
+              0.96262
             ],
             "scale": [
               2.930367,
@@ -9788,10 +10058,10 @@
         }
       }
     },
-    "139": {
-      "id": 139,
+    "148": {
+      "id": 148,
       "name": "House 09 Roof Ridge",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -9799,15 +10069,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -9.424541,
-              5.561079,
-              -39.660249
+              0.35463,
+              4.294938,
+              -0.080751
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               2.955367,
@@ -9857,10 +10127,10 @@
         }
       }
     },
-    "140": {
-      "id": 140,
+    "149": {
+      "id": 149,
       "name": "House 09 Chimney",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -9868,15 +10138,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -10.741417,
-              4.724566,
-              -40.41234
+              1.63081,
+              3.458425,
+              -0.9
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.275,
@@ -9926,10 +10196,10 @@
         }
       }
     },
-    "141": {
-      "id": 141,
+    "150": {
+      "id": 150,
       "name": "House 09 Window Frame 1",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -9937,15 +10207,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -6.315071,
-              2.158673,
-              -39.502296
+              -1.224548,
+              0.892532,
+              2.60252
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.41,
@@ -9995,10 +10265,10 @@
         }
       }
     },
-    "142": {
-      "id": 142,
+    "151": {
+      "id": 151,
       "name": "House 09 Window 1",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10006,15 +10276,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -6.27962,
-              2.159425,
-              -39.520806
+              -1.224548,
+              0.893284,
+              2.642513
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.31,
@@ -10060,10 +10330,10 @@
         }
       }
     },
-    "143": {
-      "id": 143,
+    "152": {
+      "id": 152,
       "name": "House 09 Window Frame 2",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10071,15 +10341,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -7.501399,
-              1.946476,
-              -41.783051
+              1.346288,
+              0.680335,
+              2.60651
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.41,
@@ -10129,10 +10399,10 @@
         }
       }
     },
-    "144": {
-      "id": 144,
+    "153": {
+      "id": 153,
       "name": "House 09 Window 2",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10140,15 +10410,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -7.465947,
-              1.947228,
-              -41.801561
+              1.346288,
+              0.681087,
+              2.646503
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.31,
@@ -10194,10 +10464,10 @@
         }
       }
     },
-    "145": {
-      "id": 145,
+    "154": {
+      "id": 154,
       "name": "House 09 Timber Corner Left",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10205,15 +10475,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -5.783268,
-              1.505163,
-              -38.575128
+              -2.292568,
+              0.239022,
+              2.644813
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.11,
@@ -10263,10 +10533,10 @@
         }
       }
     },
-    "146": {
-      "id": 146,
+    "155": {
+      "id": 155,
       "name": "House 09 Timber Corner Right",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10274,15 +10544,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -7.899106,
-              1.126706,
-              -42.642898
+              2.292568,
+              -0.139435,
+              2.651928
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.11,
@@ -10332,10 +10602,10 @@
         }
       }
     },
-    "147": {
-      "id": 147,
+    "156": {
+      "id": 156,
       "name": "House 09 Timber Top Plate",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10343,15 +10613,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -6.958552,
-              3.454421,
-              -40.746927
+              0.176573,
+              2.18828,
+              2.608164
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               2.381152,
@@ -10401,10 +10671,10 @@
         }
       }
     },
-    "148": {
-      "id": 148,
+    "157": {
+      "id": 157,
       "name": "House 09 Door Step",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10412,15 +10682,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -6.392162,
-              -0.236914,
-              -40.698098
+              -0.128854,
+              -1.503055,
+              3.087639
             ],
             "rotation": [
-              -0.040077,
-              0.854265,
-              -0.013305,
-              0.51812
+              -0.009392,
+              -0.000387,
+              -0.04117,
+              0.999108
             ],
             "scale": [
               0.65,
@@ -10470,10 +10740,10 @@
         }
       }
     },
-    "149": {
-      "id": 149,
+    "158": {
+      "id": 158,
       "name": "House 09 Window Light",
-      "parent": null,
+      "parent": 143,
       "visible": true,
       "locked": false,
       "components": {
@@ -10481,15 +10751,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -6.163627,
-              2.053326,
-              -41.031449
+              0.06087,
+              0.787185,
+              3.444508
             ],
             "rotation": [
               0.0,
+              -0.855229,
               0.0,
-              0.0,
-              1.0
+              0.518251
             ],
             "scale": [
               1.0,
@@ -10514,9 +10784,9 @@
         }
       }
     },
-    "150": {
-      "id": 150,
-      "name": "House 10 Foundation",
+    "159": {
+      "id": 159,
+      "name": "House 10 Group",
       "parent": null,
       "visible": true,
       "locked": false,
@@ -10525,15 +10795,45 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.870762,
-              -1.541091,
-              -50.119452
+              2.920781,
+              1.147884,
+              -50.332736
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.0,
+              -0.879219,
+              0.0,
+              0.476418
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "160": {
+      "id": 160,
+      "name": "House 10 Foundation",
+      "parent": 159,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.205992,
+              -2.688975,
+              -0.07456
+            ],
+            "rotation": [
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               2.601162,
@@ -10605,10 +10905,10 @@
         }
       }
     },
-    "151": {
-      "id": 151,
+    "161": {
+      "id": 161,
       "name": "House 10",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -10616,15 +10916,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.920781,
-              1.147884,
-              -50.332736
+              0.0,
+              0.0,
+              0.0
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               2.326162,
@@ -10696,10 +10996,10 @@
         }
       }
     },
-    "152": {
-      "id": 152,
+    "162": {
+      "id": 162,
       "name": "House 10 Roof Prism",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -10707,15 +11007,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.966166,
-              3.587684,
-              -50.526256
+              -0.186904,
+              2.4398,
+              0.067651
             ],
             "rotation": [
-              0.149993,
-              -0.805837,
-              0.35177,
-              0.452091
+              0.380743,
+              0.013572,
+              0.035712,
+              0.923891
             ],
             "scale": [
               2.726162,
@@ -10765,10 +11065,10 @@
         }
       }
     },
-    "153": {
-      "id": 153,
+    "163": {
+      "id": 163,
       "name": "House 10 Chimney",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -10776,15 +11076,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              2.995796,
-              5.625389,
-              -49.187423
+              0.918525,
+              4.477505,
+              -0.688245
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.275,
@@ -10834,10 +11134,10 @@
         }
       }
     },
-    "154": {
-      "id": 154,
+    "164": {
+      "id": 164,
       "name": "House 10 Window Frame 1",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -10845,15 +11145,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.562639,
-              1.67278,
-              -52.943321
+              -1.445403,
+              0.524896,
+              2.563302
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.41,
@@ -10903,10 +11203,10 @@
         }
       }
     },
-    "155": {
-      "id": 155,
+    "165": {
+      "id": 165,
       "name": "House 10 Window 1",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -10914,15 +11214,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.529142,
-              1.671671,
-              -52.965155
+              -1.445403,
+              0.523788,
+              2.603287
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.31,
@@ -10968,10 +11268,10 @@
         }
       }
     },
-    "156": {
-      "id": 156,
+    "166": {
+      "id": 166,
       "name": "House 10 Window Frame 2",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -10979,15 +11279,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.800265,
-              1.779305,
-              -51.779101
+              -0.053781,
+              0.631421,
+              2.566256
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.41,
@@ -11037,10 +11337,10 @@
         }
       }
     },
-    "157": {
-      "id": 157,
+    "167": {
+      "id": 167,
       "name": "House 10 Window 2",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11048,15 +11348,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.766768,
-              1.778196,
-              -51.800935
+              -0.053781,
+              0.630313,
+              2.60624
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.31,
@@ -11102,10 +11402,10 @@
         }
       }
     },
-    "158": {
-      "id": 158,
+    "168": {
+      "id": 168,
       "name": "House 10 Window Frame 3",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11113,15 +11413,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.037892,
-              1.88583,
-              -50.61488
+              1.337842,
+              0.737946,
+              2.569209
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.41,
@@ -11171,10 +11471,10 @@
         }
       }
     },
-    "159": {
-      "id": 159,
+    "169": {
+      "id": 169,
       "name": "House 10 Window 3",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11182,15 +11482,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.004394,
-              1.884721,
-              -50.636714
+              1.337842,
+              0.736838,
+              2.609194
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.31,
@@ -11236,10 +11536,10 @@
         }
       }
     },
-    "160": {
-      "id": 160,
+    "170": {
+      "id": 170,
       "name": "House 10 Timber Corner Left",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11247,15 +11547,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              1.934385,
-              0.912631,
-              -53.530012
+              -2.139897,
+              -0.235253,
+              2.572236
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.11,
@@ -11305,10 +11605,10 @@
         }
       }
     },
-    "161": {
-      "id": 161,
+    "171": {
+      "id": 171,
       "name": "House 10 Timber Corner Right",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11316,15 +11616,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -0.410218,
-              1.240238,
-              -49.949571
+              2.139897,
+              0.092354,
+              2.58132
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.11,
@@ -11374,10 +11674,10 @@
         }
       }
     },
-    "162": {
-      "id": 162,
+    "172": {
+      "id": 172,
       "name": "House 10 Timber Top Plate",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11385,15 +11685,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.799681,
-              3.097622,
-              -51.900108
+              -0.154835,
+              1.949738,
+              2.632822
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               2.233115,
@@ -11443,10 +11743,10 @@
         }
       }
     },
-    "163": {
-      "id": 163,
+    "173": {
+      "id": 173,
       "name": "House 10 Door Step",
-      "parent": null,
+      "parent": 159,
       "visible": true,
       "locked": false,
       "components": {
@@ -11454,15 +11754,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              0.391893,
-              -0.378032,
-              -51.849123
+              0.110551,
+              -1.525916,
+              2.946606
             ],
             "rotation": [
-              -0.026989,
-              -0.878745,
-              0.030377,
-              0.475558
+              0.01385,
+              -0.00053,
+              0.038201,
+              0.999174
             ],
             "scale": [
               0.65,
@@ -11512,8 +11812,8 @@
         }
       }
     },
-    "164": {
-      "id": 164,
+    "174": {
+      "id": 174,
       "name": "Lantern 1 Post",
       "parent": null,
       "visible": true,
@@ -11603,8 +11903,8 @@
         }
       }
     },
-    "165": {
-      "id": 165,
+    "175": {
+      "id": 175,
       "name": "Lantern 1 Orb",
       "parent": null,
       "visible": true,
@@ -11668,8 +11968,8 @@
         }
       }
     },
-    "166": {
-      "id": 166,
+    "176": {
+      "id": 176,
       "name": "Lantern 1 Light",
       "parent": null,
       "visible": true,
@@ -11712,8 +12012,8 @@
         }
       }
     },
-    "167": {
-      "id": 167,
+    "177": {
+      "id": 177,
       "name": "Lantern 1 Cap",
       "parent": null,
       "visible": true,
@@ -11781,8 +12081,8 @@
         }
       }
     },
-    "168": {
-      "id": 168,
+    "178": {
+      "id": 178,
       "name": "Lantern 2 Post",
       "parent": null,
       "visible": true,
@@ -11872,8 +12172,8 @@
         }
       }
     },
-    "169": {
-      "id": 169,
+    "179": {
+      "id": 179,
       "name": "Lantern 2 Orb",
       "parent": null,
       "visible": true,
@@ -11937,8 +12237,8 @@
         }
       }
     },
-    "170": {
-      "id": 170,
+    "180": {
+      "id": 180,
       "name": "Lantern 2 Light",
       "parent": null,
       "visible": true,
@@ -11981,8 +12281,8 @@
         }
       }
     },
-    "171": {
-      "id": 171,
+    "181": {
+      "id": 181,
       "name": "Lantern 2 Cap",
       "parent": null,
       "visible": true,
@@ -12050,8 +12350,8 @@
         }
       }
     },
-    "172": {
-      "id": 172,
+    "182": {
+      "id": 182,
       "name": "Lantern 3 Post",
       "parent": null,
       "visible": true,
@@ -12141,8 +12441,8 @@
         }
       }
     },
-    "173": {
-      "id": 173,
+    "183": {
+      "id": 183,
       "name": "Lantern 3 Orb",
       "parent": null,
       "visible": true,
@@ -12206,8 +12506,8 @@
         }
       }
     },
-    "174": {
-      "id": 174,
+    "184": {
+      "id": 184,
       "name": "Lantern 3 Light",
       "parent": null,
       "visible": true,
@@ -12250,8 +12550,8 @@
         }
       }
     },
-    "175": {
-      "id": 175,
+    "185": {
+      "id": 185,
       "name": "Lantern 3 Cap",
       "parent": null,
       "visible": true,
@@ -12319,8 +12619,8 @@
         }
       }
     },
-    "176": {
-      "id": 176,
+    "186": {
+      "id": 186,
       "name": "Lantern 4 Post",
       "parent": null,
       "visible": true,
@@ -12410,8 +12710,8 @@
         }
       }
     },
-    "177": {
-      "id": 177,
+    "187": {
+      "id": 187,
       "name": "Lantern 4 Orb",
       "parent": null,
       "visible": true,
@@ -12475,8 +12775,8 @@
         }
       }
     },
-    "178": {
-      "id": 178,
+    "188": {
+      "id": 188,
       "name": "Lantern 4 Light",
       "parent": null,
       "visible": true,
@@ -12519,8 +12819,8 @@
         }
       }
     },
-    "179": {
-      "id": 179,
+    "189": {
+      "id": 189,
       "name": "Lantern 4 Cap",
       "parent": null,
       "visible": true,
@@ -12588,8 +12888,8 @@
         }
       }
     },
-    "180": {
-      "id": 180,
+    "190": {
+      "id": 190,
       "name": "Lantern 5 Post",
       "parent": null,
       "visible": true,
@@ -12679,8 +12979,8 @@
         }
       }
     },
-    "181": {
-      "id": 181,
+    "191": {
+      "id": 191,
       "name": "Lantern 5 Orb",
       "parent": null,
       "visible": true,
@@ -12744,8 +13044,8 @@
         }
       }
     },
-    "182": {
-      "id": 182,
+    "192": {
+      "id": 192,
       "name": "Lantern 5 Light",
       "parent": null,
       "visible": true,
@@ -12788,8 +13088,8 @@
         }
       }
     },
-    "183": {
-      "id": 183,
+    "193": {
+      "id": 193,
       "name": "Lantern 5 Cap",
       "parent": null,
       "visible": true,
@@ -12857,8 +13157,8 @@
         }
       }
     },
-    "184": {
-      "id": 184,
+    "194": {
+      "id": 194,
       "name": "Lantern 6 Post",
       "parent": null,
       "visible": true,
@@ -12948,8 +13248,8 @@
         }
       }
     },
-    "185": {
-      "id": 185,
+    "195": {
+      "id": 195,
       "name": "Lantern 6 Orb",
       "parent": null,
       "visible": true,
@@ -13013,8 +13313,8 @@
         }
       }
     },
-    "186": {
-      "id": 186,
+    "196": {
+      "id": 196,
       "name": "Lantern 6 Light",
       "parent": null,
       "visible": true,
@@ -13057,8 +13357,8 @@
         }
       }
     },
-    "187": {
-      "id": 187,
+    "197": {
+      "id": 197,
       "name": "Lantern 6 Cap",
       "parent": null,
       "visible": true,
@@ -13126,8 +13426,8 @@
         }
       }
     },
-    "188": {
-      "id": 188,
+    "198": {
+      "id": 198,
       "name": "Presence Head West",
       "parent": null,
       "visible": true,
@@ -13191,8 +13491,8 @@
         }
       }
     },
-    "189": {
-      "id": 189,
+    "199": {
+      "id": 199,
       "name": "Presence Head West Eye West",
       "parent": null,
       "visible": true,
@@ -13256,8 +13556,8 @@
         }
       }
     },
-    "190": {
-      "id": 190,
+    "200": {
+      "id": 200,
       "name": "Presence Head West Eye East",
       "parent": null,
       "visible": true,
@@ -13321,8 +13621,8 @@
         }
       }
     },
-    "191": {
-      "id": 191,
+    "201": {
+      "id": 201,
       "name": "Presence Head West Halo",
       "parent": null,
       "visible": true,
@@ -13386,8 +13686,8 @@
         }
       }
     },
-    "192": {
-      "id": 192,
+    "202": {
+      "id": 202,
       "name": "Presence Head East",
       "parent": null,
       "visible": true,
@@ -13451,8 +13751,8 @@
         }
       }
     },
-    "193": {
-      "id": 193,
+    "203": {
+      "id": 203,
       "name": "Presence Head East Eye West",
       "parent": null,
       "visible": true,
@@ -13516,8 +13816,8 @@
         }
       }
     },
-    "194": {
-      "id": 194,
+    "204": {
+      "id": 204,
       "name": "Presence Head East Eye East",
       "parent": null,
       "visible": true,
@@ -13581,8 +13881,8 @@
         }
       }
     },
-    "195": {
-      "id": 195,
+    "205": {
+      "id": 205,
       "name": "Presence Head East Halo",
       "parent": null,
       "visible": true,
@@ -13646,8 +13946,8 @@
         }
       }
     },
-    "196": {
-      "id": 196,
+    "206": {
+      "id": 206,
       "name": "Tower Violet Motes",
       "parent": null,
       "visible": true,
@@ -13700,8 +14000,8 @@
         }
       }
     },
-    "197": {
-      "id": 197,
+    "207": {
+      "id": 207,
       "name": "Street Amber Dust",
       "parent": null,
       "visible": true,
@@ -13747,8 +14047,8 @@
         }
       }
     },
-    "198": {
-      "id": 198,
+    "208": {
+      "id": 208,
       "name": "Entrance Stone West",
       "parent": null,
       "visible": true,
@@ -13838,8 +14138,8 @@
         }
       }
     },
-    "199": {
-      "id": 199,
+    "209": {
+      "id": 209,
       "name": "Entrance Stone East",
       "parent": null,
       "visible": true,
@@ -13929,8 +14229,8 @@
         }
       }
     },
-    "200": {
-      "id": 200,
+    "210": {
+      "id": 210,
       "name": "Rock 01",
       "parent": null,
       "visible": true,
@@ -13998,8 +14298,8 @@
         }
       }
     },
-    "201": {
-      "id": 201,
+    "211": {
+      "id": 211,
       "name": "Rock 02",
       "parent": null,
       "visible": true,
@@ -14067,8 +14367,8 @@
         }
       }
     },
-    "202": {
-      "id": 202,
+    "212": {
+      "id": 212,
       "name": "Rock 03",
       "parent": null,
       "visible": true,
@@ -14136,8 +14436,8 @@
         }
       }
     },
-    "203": {
-      "id": 203,
+    "213": {
+      "id": 213,
       "name": "Rock 04",
       "parent": null,
       "visible": true,
@@ -14205,8 +14505,8 @@
         }
       }
     },
-    "204": {
-      "id": 204,
+    "214": {
+      "id": 214,
       "name": "Rock 05",
       "parent": null,
       "visible": true,
@@ -14274,8 +14574,8 @@
         }
       }
     },
-    "205": {
-      "id": 205,
+    "215": {
+      "id": 215,
       "name": "Rock 06",
       "parent": null,
       "visible": true,
@@ -14343,8 +14643,8 @@
         }
       }
     },
-    "206": {
-      "id": 206,
+    "216": {
+      "id": 216,
       "name": "Rock 07",
       "parent": null,
       "visible": true,
@@ -14412,8 +14712,8 @@
         }
       }
     },
-    "207": {
-      "id": 207,
+    "217": {
+      "id": 217,
       "name": "Rock 08",
       "parent": null,
       "visible": true,
@@ -14481,8 +14781,8 @@
         }
       }
     },
-    "208": {
-      "id": 208,
+    "218": {
+      "id": 218,
       "name": "Rock 09",
       "parent": null,
       "visible": true,
@@ -14550,8 +14850,8 @@
         }
       }
     },
-    "209": {
-      "id": 209,
+    "219": {
+      "id": 219,
       "name": "Rock 10",
       "parent": null,
       "visible": true,
@@ -14619,8 +14919,8 @@
         }
       }
     },
-    "210": {
-      "id": 210,
+    "220": {
+      "id": 220,
       "name": "Rock 11",
       "parent": null,
       "visible": true,
@@ -14688,8 +14988,8 @@
         }
       }
     },
-    "211": {
-      "id": 211,
+    "221": {
+      "id": 221,
       "name": "Rock 12",
       "parent": null,
       "visible": true,
@@ -14757,8 +15057,8 @@
         }
       }
     },
-    "212": {
-      "id": 212,
+    "222": {
+      "id": 222,
       "name": "Rock 13",
       "parent": null,
       "visible": true,
@@ -14826,8 +15126,8 @@
         }
       }
     },
-    "213": {
-      "id": 213,
+    "223": {
+      "id": 223,
       "name": "Rock 14",
       "parent": null,
       "visible": true,
@@ -14895,8 +15195,8 @@
         }
       }
     },
-    "214": {
-      "id": 214,
+    "224": {
+      "id": 224,
       "name": "Rock 15",
       "parent": null,
       "visible": true,
@@ -14964,8 +15264,8 @@
         }
       }
     },
-    "215": {
-      "id": 215,
+    "225": {
+      "id": 225,
       "name": "Rock 16",
       "parent": null,
       "visible": true,
@@ -15033,8 +15333,8 @@
         }
       }
     },
-    "216": {
-      "id": 216,
+    "226": {
+      "id": 226,
       "name": "Rock 17",
       "parent": null,
       "visible": true,
@@ -15102,8 +15402,8 @@
         }
       }
     },
-    "217": {
-      "id": 217,
+    "227": {
+      "id": 227,
       "name": "Rock 18",
       "parent": null,
       "visible": true,
@@ -15171,8 +15471,8 @@
         }
       }
     },
-    "218": {
-      "id": 218,
+    "228": {
+      "id": 228,
       "name": "Rock 19",
       "parent": null,
       "visible": true,
@@ -15240,8 +15540,8 @@
         }
       }
     },
-    "219": {
-      "id": 219,
+    "229": {
+      "id": 229,
       "name": "Rock 20",
       "parent": null,
       "visible": true,
@@ -15309,8 +15609,8 @@
         }
       }
     },
-    "220": {
-      "id": 220,
+    "230": {
+      "id": 230,
       "name": "Rock 21",
       "parent": null,
       "visible": true,
@@ -15378,8 +15678,8 @@
         }
       }
     },
-    "221": {
-      "id": 221,
+    "231": {
+      "id": 231,
       "name": "Rock 22",
       "parent": null,
       "visible": true,
@@ -15447,8 +15747,8 @@
         }
       }
     },
-    "222": {
-      "id": 222,
+    "232": {
+      "id": 232,
       "name": "Rock 23",
       "parent": null,
       "visible": true,
@@ -15516,8 +15816,8 @@
         }
       }
     },
-    "223": {
-      "id": 223,
+    "233": {
+      "id": 233,
       "name": "Rock 24",
       "parent": null,
       "visible": true,
@@ -15585,8 +15885,8 @@
         }
       }
     },
-    "224": {
-      "id": 224,
+    "234": {
+      "id": 234,
       "name": "Rock 25",
       "parent": null,
       "visible": true,
@@ -15654,8 +15954,8 @@
         }
       }
     },
-    "225": {
-      "id": 225,
+    "235": {
+      "id": 235,
       "name": "Rock 26",
       "parent": null,
       "visible": true,
@@ -15723,8 +16023,8 @@
         }
       }
     },
-    "226": {
-      "id": 226,
+    "236": {
+      "id": 236,
       "name": "Dead Tree 1 Trunk",
       "parent": null,
       "visible": true,
@@ -15792,8 +16092,8 @@
         }
       }
     },
-    "227": {
-      "id": 227,
+    "237": {
+      "id": 237,
       "name": "Dead Tree 1 Branch 1",
       "parent": null,
       "visible": true,
@@ -15861,8 +16161,8 @@
         }
       }
     },
-    "228": {
-      "id": 228,
+    "238": {
+      "id": 238,
       "name": "Dead Tree 1 Branch 2",
       "parent": null,
       "visible": true,
@@ -15930,8 +16230,8 @@
         }
       }
     },
-    "229": {
-      "id": 229,
+    "239": {
+      "id": 239,
       "name": "Dead Tree 2 Trunk",
       "parent": null,
       "visible": true,
@@ -15999,8 +16299,8 @@
         }
       }
     },
-    "230": {
-      "id": 230,
+    "240": {
+      "id": 240,
       "name": "Dead Tree 2 Branch 1",
       "parent": null,
       "visible": true,
@@ -16068,8 +16368,8 @@
         }
       }
     },
-    "231": {
-      "id": 231,
+    "241": {
+      "id": 241,
       "name": "Dead Tree 2 Branch 2",
       "parent": null,
       "visible": true,
@@ -16137,8 +16437,8 @@
         }
       }
     },
-    "232": {
-      "id": 232,
+    "242": {
+      "id": 242,
       "name": "Dead Tree 3 Trunk",
       "parent": null,
       "visible": true,
@@ -16206,8 +16506,8 @@
         }
       }
     },
-    "233": {
-      "id": 233,
+    "243": {
+      "id": 243,
       "name": "Dead Tree 3 Branch 1",
       "parent": null,
       "visible": true,
@@ -16275,8 +16575,8 @@
         }
       }
     },
-    "234": {
-      "id": 234,
+    "244": {
+      "id": 244,
       "name": "Dead Tree 3 Branch 2",
       "parent": null,
       "visible": true,
@@ -16344,8 +16644,8 @@
         }
       }
     },
-    "235": {
-      "id": 235,
+    "245": {
+      "id": 245,
       "name": "Dead Tree 4 Trunk",
       "parent": null,
       "visible": true,
@@ -16413,8 +16713,8 @@
         }
       }
     },
-    "236": {
-      "id": 236,
+    "246": {
+      "id": 246,
       "name": "Dead Tree 4 Branch 1",
       "parent": null,
       "visible": true,
@@ -16482,8 +16782,8 @@
         }
       }
     },
-    "237": {
-      "id": 237,
+    "247": {
+      "id": 247,
       "name": "Dead Tree 4 Branch 2",
       "parent": null,
       "visible": true,
@@ -16551,8 +16851,8 @@
         }
       }
     },
-    "238": {
-      "id": 238,
+    "248": {
+      "id": 248,
       "name": "Dead Tree 5 Trunk",
       "parent": null,
       "visible": true,
@@ -16620,8 +16920,8 @@
         }
       }
     },
-    "239": {
-      "id": 239,
+    "249": {
+      "id": 249,
       "name": "Dead Tree 5 Branch 1",
       "parent": null,
       "visible": true,
@@ -16689,8 +16989,8 @@
         }
       }
     },
-    "240": {
-      "id": 240,
+    "250": {
+      "id": 250,
       "name": "Dead Tree 5 Branch 2",
       "parent": null,
       "visible": true,
@@ -16758,8 +17058,8 @@
         }
       }
     },
-    "241": {
-      "id": 241,
+    "251": {
+      "id": 251,
       "name": "Objective Director",
       "parent": null,
       "visible": true,
@@ -16804,8 +17104,8 @@
         }
       }
     },
-    "242": {
-      "id": 242,
+    "252": {
+      "id": 252,
       "name": "Fence 1 Post 1",
       "parent": null,
       "visible": true,
@@ -16873,8 +17173,8 @@
         }
       }
     },
-    "243": {
-      "id": 243,
+    "253": {
+      "id": 253,
       "name": "Fence 1 Post 2",
       "parent": null,
       "visible": true,
@@ -16942,8 +17242,8 @@
         }
       }
     },
-    "244": {
-      "id": 244,
+    "254": {
+      "id": 254,
       "name": "Fence 1 Post 3",
       "parent": null,
       "visible": true,
@@ -17011,8 +17311,8 @@
         }
       }
     },
-    "245": {
-      "id": 245,
+    "255": {
+      "id": 255,
       "name": "Fence 1 Rail 1",
       "parent": null,
       "visible": true,
@@ -17102,8 +17402,8 @@
         }
       }
     },
-    "246": {
-      "id": 246,
+    "256": {
+      "id": 256,
       "name": "Fence 1 Rail 2",
       "parent": null,
       "visible": true,
@@ -17193,8 +17493,8 @@
         }
       }
     },
-    "247": {
-      "id": 247,
+    "257": {
+      "id": 257,
       "name": "Fence 2 Post 1",
       "parent": null,
       "visible": true,
@@ -17262,8 +17562,8 @@
         }
       }
     },
-    "248": {
-      "id": 248,
+    "258": {
+      "id": 258,
       "name": "Fence 2 Post 2",
       "parent": null,
       "visible": true,
@@ -17331,8 +17631,8 @@
         }
       }
     },
-    "249": {
-      "id": 249,
+    "259": {
+      "id": 259,
       "name": "Fence 2 Post 3",
       "parent": null,
       "visible": true,
@@ -17400,8 +17700,8 @@
         }
       }
     },
-    "250": {
-      "id": 250,
+    "260": {
+      "id": 260,
       "name": "Fence 2 Rail 1",
       "parent": null,
       "visible": true,
@@ -17491,8 +17791,8 @@
         }
       }
     },
-    "251": {
-      "id": 251,
+    "261": {
+      "id": 261,
       "name": "Fence 2 Rail 2",
       "parent": null,
       "visible": true,
@@ -17582,8 +17882,8 @@
         }
       }
     },
-    "252": {
-      "id": 252,
+    "262": {
+      "id": 262,
       "name": "Fence 3 Post 1",
       "parent": null,
       "visible": true,
@@ -17651,8 +17951,8 @@
         }
       }
     },
-    "253": {
-      "id": 253,
+    "263": {
+      "id": 263,
       "name": "Fence 3 Post 2",
       "parent": null,
       "visible": true,
@@ -17720,8 +18020,8 @@
         }
       }
     },
-    "254": {
-      "id": 254,
+    "264": {
+      "id": 264,
       "name": "Fence 3 Post 3",
       "parent": null,
       "visible": true,
@@ -17789,8 +18089,8 @@
         }
       }
     },
-    "255": {
-      "id": 255,
+    "265": {
+      "id": 265,
       "name": "Fence 3 Rail 1",
       "parent": null,
       "visible": true,
@@ -17880,8 +18180,8 @@
         }
       }
     },
-    "256": {
-      "id": 256,
+    "266": {
+      "id": 266,
       "name": "Fence 3 Rail 2",
       "parent": null,
       "visible": true,
@@ -17971,8 +18271,8 @@
         }
       }
     },
-    "257": {
-      "id": 257,
+    "267": {
+      "id": 267,
       "name": "Village Well Base",
       "parent": null,
       "visible": true,
@@ -18062,8 +18362,8 @@
         }
       }
     },
-    "258": {
-      "id": 258,
+    "268": {
+      "id": 268,
       "name": "Village Well Water",
       "parent": null,
       "visible": true,
@@ -18127,8 +18427,8 @@
         }
       }
     },
-    "259": {
-      "id": 259,
+    "269": {
+      "id": 269,
       "name": "Village Well Post Left",
       "parent": null,
       "visible": true,
@@ -18196,8 +18496,8 @@
         }
       }
     },
-    "260": {
-      "id": 260,
+    "270": {
+      "id": 270,
       "name": "Village Well Post Right",
       "parent": null,
       "visible": true,
@@ -18265,8 +18565,8 @@
         }
       }
     },
-    "261": {
-      "id": 261,
+    "271": {
+      "id": 271,
       "name": "Village Well Crossbar",
       "parent": null,
       "visible": true,
@@ -18334,8 +18634,8 @@
         }
       }
     },
-    "262": {
-      "id": 262,
+    "272": {
+      "id": 272,
       "name": "Village Well Rope",
       "parent": null,
       "visible": true,
@@ -18403,8 +18703,8 @@
         }
       }
     },
-    "263": {
-      "id": 263,
+    "273": {
+      "id": 273,
       "name": "Village Well Bucket",
       "parent": null,
       "visible": true,
@@ -18472,8 +18772,8 @@
         }
       }
     },
-    "264": {
-      "id": 264,
+    "274": {
+      "id": 274,
       "name": "Village Well Roof Front",
       "parent": null,
       "visible": true,
@@ -18541,8 +18841,8 @@
         }
       }
     },
-    "265": {
-      "id": 265,
+    "275": {
+      "id": 275,
       "name": "Village Well Roof Back",
       "parent": null,
       "visible": true,
@@ -18610,10 +18910,10 @@
         }
       }
     },
-    "266": {
-      "id": 266,
+    "276": {
+      "id": 276,
       "name": "House 02 Market Crate 1",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -18621,15 +18921,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.547637,
-              0.27,
-              41.358713
+              -1.650853,
+              -0.553778,
+              3.504557
             ],
             "rotation": [
-              -0.020838,
-              -0.557337,
-              0.013995,
-              0.829907
+              -0.01221,
+              -0.119661,
+              0.021932,
+              0.992497
             ],
             "scale": [
               0.35,
@@ -18679,10 +18979,10 @@
         }
       }
     },
-    "267": {
-      "id": 267,
+    "277": {
+      "id": 277,
       "name": "House 02 Market Crate 2",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -18690,15 +18990,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              9.168773,
-              0.23,
-              41.957283
+              -0.801554,
+              -0.593778,
+              3.353603
             ],
             "rotation": [
-              -0.022418,
-              -0.449752,
-              0.011294,
-              0.8928
+              -0.014844,
+              0.004752,
+              0.020243,
+              0.999674
             ],
             "scale": [
               0.31,
@@ -18748,10 +19048,10 @@
         }
       }
     },
-    "268": {
-      "id": 268,
+    "278": {
+      "id": 278,
       "name": "House 02 Market Barrel",
-      "parent": null,
+      "parent": 43,
       "visible": true,
       "locked": false,
       "components": {
@@ -18759,15 +19059,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.275717,
-              0.33,
-              40.815286
+              -2.250358,
+              -0.493778,
+              3.405319
             ],
             "rotation": [
-              -0.022367,
-              -0.453724,
-              0.011393,
-              0.890789
+              -0.014754,
+              0.0003,
+              0.020308,
+              0.999685
             ],
             "scale": [
               0.34,
@@ -18817,10 +19117,10 @@
         }
       }
     },
-    "269": {
-      "id": 269,
+    "279": {
+      "id": 279,
       "name": "House 05 Market Crate 1",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -18828,15 +19128,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.032875,
-              0.27,
-              3.204939
+              -2.073103,
+              -0.396478,
+              3.883921
             ],
             "rotation": [
-              0.001342,
-              -0.295236,
-              -0.04535,
-              0.954347
+              -0.014422,
+              0.052968,
+              -0.043016,
+              0.997565
             ],
             "scale": [
               0.35,
@@ -18886,10 +19186,10 @@
         }
       }
     },
-    "270": {
-      "id": 270,
+    "280": {
+      "id": 280,
       "name": "House 05 Market Crate 2",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -18897,15 +19197,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.773041,
-              0.23,
-              3.642297
+              -1.226129,
+              -0.436478,
+              3.736402
             ],
             "rotation": [
-              0.002605,
-              -0.268517,
-              -0.045295,
-              0.962206
+              -0.013217,
+              0.080756,
+              -0.043402,
+              0.995701
             ],
             "scale": [
               0.31,
@@ -18955,10 +19255,10 @@
         }
       }
     },
-    "271": {
-      "id": 271,
+    "281": {
+      "id": 281,
       "name": "House 05 Market Barrel",
-      "parent": null,
+      "parent": 84,
       "visible": true,
       "locked": false,
       "components": {
@@ -18966,15 +19266,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              7.643927,
-              0.33,
-              2.739653
+              -2.670968,
+              -0.336478,
+              3.782286
             ],
             "rotation": [
-              -0.001097,
-              -0.346085,
-              -0.045356,
-              0.937106
+              -0.016713,
+              -0.000706,
+              -0.042179,
+              0.99897
             ],
             "scale": [
               0.34,
@@ -19024,10 +19324,10 @@
         }
       }
     },
-    "272": {
-      "id": 272,
+    "282": {
+      "id": 282,
       "name": "House 08 Market Crate 1",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -19035,15 +19335,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.633923,
-              0.27,
-              -26.285395
+              -2.363208,
+              -0.488017,
+              3.346979
             ],
             "rotation": [
-              0.034941,
-              0.758198,
-              0.028817,
-              0.65045
+              -0.006055,
+              -0.152739,
+              0.044885,
+              0.987228
             ],
             "scale": [
               0.35,
@@ -19093,10 +19393,10 @@
         }
       }
     },
-    "273": {
-      "id": 273,
+    "283": {
+      "id": 283,
       "name": "House 08 Market Crate 2",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -19104,15 +19404,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.122147,
-              0.23,
-              -26.976918
+              -1.516415,
+              -0.528017,
+              3.195129
             ],
             "rotation": [
-              0.02825,
-              0.876006,
-              0.035401,
-              0.480169
+              -0.015178,
+              0.054067,
+              0.042672,
+              0.99751
             ],
             "scale": [
               0.31,
@@ -19162,10 +19462,10 @@
         }
       }
     },
-    "274": {
-      "id": 274,
+    "284": {
+      "id": 284,
       "name": "House 08 Market Barrel",
-      "parent": null,
+      "parent": 128,
       "visible": true,
       "locked": false,
       "components": {
@@ -19173,15 +19473,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              5.810728,
-              0.33,
-              -25.70595
+              -2.960945,
+              -0.428017,
+              3.248354
             ],
             "rotation": [
-              0.030105,
-              0.849029,
-              0.033837,
-              0.526402
+              -0.01287,
+              0.000559,
+              0.043424,
+              0.998974
             ],
             "scale": [
               0.34,
@@ -19231,8 +19531,8 @@
         }
       }
     },
-    "275": {
-      "id": 275,
+    "285": {
+      "id": 285,
       "name": "Rock 27",
       "parent": null,
       "visible": true,
@@ -19300,8 +19600,8 @@
         }
       }
     },
-    "276": {
-      "id": 276,
+    "286": {
+      "id": 286,
       "name": "Rock 28",
       "parent": null,
       "visible": true,
@@ -19369,8 +19669,8 @@
         }
       }
     },
-    "277": {
-      "id": 277,
+    "287": {
+      "id": 287,
       "name": "Rock 29",
       "parent": null,
       "visible": true,
@@ -19438,8 +19738,8 @@
         }
       }
     },
-    "278": {
-      "id": 278,
+    "288": {
+      "id": 288,
       "name": "Rock 30",
       "parent": null,
       "visible": true,
@@ -19507,8 +19807,8 @@
         }
       }
     },
-    "279": {
-      "id": 279,
+    "289": {
+      "id": 289,
       "name": "Rock 31",
       "parent": null,
       "visible": true,
@@ -19576,8 +19876,8 @@
         }
       }
     },
-    "280": {
-      "id": 280,
+    "290": {
+      "id": 290,
       "name": "Rock 32",
       "parent": null,
       "visible": true,
@@ -19645,8 +19945,8 @@
         }
       }
     },
-    "281": {
-      "id": 281,
+    "291": {
+      "id": 291,
       "name": "Grass Tuft 01",
       "parent": null,
       "visible": true,
@@ -19711,8 +20011,8 @@
         }
       }
     },
-    "282": {
-      "id": 282,
+    "292": {
+      "id": 292,
       "name": "Grass Tuft 02",
       "parent": null,
       "visible": true,
@@ -19777,8 +20077,8 @@
         }
       }
     },
-    "283": {
-      "id": 283,
+    "293": {
+      "id": 293,
       "name": "Grass Tuft 03",
       "parent": null,
       "visible": true,
@@ -19843,8 +20143,8 @@
         }
       }
     },
-    "284": {
-      "id": 284,
+    "294": {
+      "id": 294,
       "name": "Grass Tuft 04",
       "parent": null,
       "visible": true,
@@ -19909,8 +20209,8 @@
         }
       }
     },
-    "285": {
-      "id": 285,
+    "295": {
+      "id": 295,
       "name": "Grass Tuft 05",
       "parent": null,
       "visible": true,
@@ -19975,8 +20275,8 @@
         }
       }
     },
-    "286": {
-      "id": 286,
+    "296": {
+      "id": 296,
       "name": "Grass Tuft 06",
       "parent": null,
       "visible": true,
@@ -20041,8 +20341,8 @@
         }
       }
     },
-    "287": {
-      "id": 287,
+    "297": {
+      "id": 297,
       "name": "Grass Tuft 07",
       "parent": null,
       "visible": true,
@@ -20107,8 +20407,8 @@
         }
       }
     },
-    "288": {
-      "id": 288,
+    "298": {
+      "id": 298,
       "name": "Grass Tuft 08",
       "parent": null,
       "visible": true,
@@ -20174,7 +20474,7 @@
       }
     }
   },
-  "nextEntityId": 289,
+  "nextEntityId": 299,
   "environment": {
     "sky": {
       "mode": "gradient",

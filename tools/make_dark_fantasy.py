@@ -33,15 +33,18 @@ Mood / composition (camera looks north, toward -Z)
   water disc, posts, crossbar, rope bucket and slab roof) at the square,
   market crates and a barrel by three houses, extra scatter rocks behind
   houses and swaying grass tufts at house corners.
-  Grouping note: house parts stay flat entities with a ``House NN``
-  prefix, exactly the pre-v2 convention enforced by ``self_check``
-  (``parent is None``). Parenting them under a scale-free house group
-  would break static colliders, because the physics bridge
-  (``vela-physics/src/scene_bridge.rs``) places bodies from the entity's
-  LOCAL transform, not its world transform -- a parented house body
-  would get its collider at local (house-relative) coordinates. Grouped
-  outliner parenting is owed once the bridge resolves world transforms;
-  do not parent physics-carrying kit parts before then.
+  Grouping note (TASKS 3.6): each house's parts are children of a
+  scale-free ``House NN Group`` root at the house centre with the house
+  yaw (children carry LOCAL transforms = group_inverse x authored world,
+  so every composed world transform is unchanged). This is safe since
+  TASKS 3.5 (commit 319961b): the physics bridge
+  (``vela-physics/src/scene_bridge.rs``) now places bodies from the
+  composed WORLD transform, so parented house/foundation colliders sit
+  exactly where the flat versions did. HOUSES ONLY: tower, Presence,
+  lanterns, fences, well, rocks, trees and grass tufts deliberately
+  stay flat (their grouping is deferred; grass tufts / house-side rocks
+  are scatter dressing, market props are parented because they are
+  named ``House NN Market ...`` house parts).
 * Tower: at (5, -80), a tapered stack of three cylinders (radii 5 / 4.3 /
   3.6 m, ~35 m of shaft) with a cube-battlement ring, a stepped-cylinder
   roof (~41 m overall) and seven amber windows spiralling up its face.
@@ -185,6 +188,32 @@ def q_rotate(q, v):
 def q_normalized(q):
     length = math.sqrt(sum(c * c for c in q))
     return tuple(c / length for c in q)
+
+
+def v_sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def q_conj(q):
+    """Conjugate of a unit quaternion (its inverse rotation)."""
+    return (-q[0], -q[1], -q[2], q[3])
+
+
+def local_from_world(group_translation, group_rotation, world_translation,
+                     world_rotation):
+    """LOCAL (translation, rotation) of a child of a scale-free group.
+
+    The group root carries only translation + rotation (scale [1, 1, 1],
+    like the world-template groups), so the child's world transform is
+    group * local and local = group_inverse * world: rotate the world
+    offset into group space, and pre-multiply the world rotation by the
+    conjugate (inverse) of the group rotation. Composing the result
+    back through the group reproduces the authored world transform.
+    """
+    inverse = q_conj(q_normalized(group_rotation))
+    local_t = q_rotate(inverse, v_sub(world_translation, group_translation))
+    local_r = q_mul(inverse, q_normalized(world_rotation))
+    return local_t, local_r
 
 
 def r6(values):
@@ -355,22 +384,39 @@ class Builder:
         self.entities = {}
         self._next_id = 1
 
-    def add(self, name, components):
+    def add(self, name, components, parent=None):
         identifier = self._next_id
         self._next_id += 1
         self.entities[str(identifier)] = {
             "id": identifier,
             "name": name,
-            "parent": None,
+            "parent": parent,
             "visible": True,
             "locked": False,
             "components": components,
         }
         return identifier
 
-    def add_solid(self, name, translation, size_m, material, **kwargs):
+    def add_group(self, name, translation, rotation=(0.0, 0.0, 0.0, 1.0),
+                  parent=None):
+        """Transform-only semantic root (scale [1, 1, 1] by design).
+
+        Mirrors ``world_template_common.Builder.add_group``: a scaled
+        parent would multiply its children's world sizes, so group
+        roots never carry scale. ``parent`` defaults to None: the
+        house groups are scene roots (no village super-root), keeping
+        the entity delta at exactly one group per house.
+        """
+        return self.add(
+            name,
+            {"transform": transform(translation, rotation=rotation)},
+            parent=parent,
+        )
+
+    def add_solid(self, name, translation, size_m, material, parent=None,
+                  **kwargs):
         _, components = solid(name, translation, size_m, material, **kwargs)
-        return self.add(name, components)
+        return self.add(name, components, parent=parent)
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +557,7 @@ def build_scene():
     b = Builder()
     stats = {
         "houses": 0,
+        "house_groups": 0,
         "tower_windows": 0,
         "presence_heads": 0,
         "presence_eyes": 0,
@@ -663,8 +710,31 @@ def build_scene():
         def at(local):
             return v_add(centre, q_rotate(house_q, local))
 
+        # TASKS 3.6: scale-free house group root at the house centre with
+        # the house YAW (the lean stays on the children: their local
+        # rotations are group_inverse x authored world rotation, and
+        # local translations are group_inverse x authored world offset).
+        # Created BEFORE every house part, so parent id < child id
+        # (creation order, as the template checker / loader convention
+        # requires) and ids stay dense. The authored world transforms
+        # below are untouched -- house_solid only re-expresses them
+        # locally, so composed worlds (and, via the world-composing
+        # physics bridge, colliders) are identical to the flat scene.
+        group_q = q_euler(yaw_deg=yaw)
+        group_id = b.add_group(f"House {number:02d} Group",
+                               translation=centre, rotation=group_q)
+        stats["house_groups"] += 1
+
+        def house_solid(name, world_translation, size_m, material,
+                        rotation=(0.0, 0.0, 0.0, 1.0), **kwargs):
+            local_t, local_r = local_from_world(
+                centre, group_q, world_translation, rotation)
+            return b.add_solid(name, local_t, size_m, material,
+                               rotation=local_r, parent=group_id, **kwargs)
+
         house_placements.append({
             "number": number, "centre": centre, "house_q": house_q,
+            "group_id": group_id, "group_q": group_q,
             "front": front, "width": width, "depth": depth, "height": height,
         })
 
@@ -674,7 +744,7 @@ def build_scene():
         # keeps the capsule off the proud skirt face (the wall collider
         # alone would let it clip 0.275 m into the stone).
         foundation_h = 1.9
-        b.add_solid(f"House {number:02d} Foundation",
+        house_solid(f"House {number:02d} Foundation",
                     at((0.0, -height / 2.0 - 0.35, 0.0)),
                     (width + 0.55, foundation_h, depth + 0.55),
                     ROCK_STONE, rotation=house_q,
@@ -682,7 +752,7 @@ def build_scene():
                              (depth + 0.55) / 2.0))
         stats["foundations"] += 1
 
-        b.add_solid(f"House {number:02d}", centre, (width, height, depth),
+        house_solid(f"House {number:02d}", centre, (width, height, depth),
                     wall_mat, rotation=house_q,
                     physics=(width / 2.0, height / 2.0, depth / 2.0))
         stats["houses"] += 1
@@ -695,13 +765,13 @@ def build_scene():
             slab_y = top_local_y + roof_h / 2.0 - 0.05
             for label, sign in (("Front", 1.0), ("Back", -1.0)):
                 local_rot = q_euler(pitch_deg=sign * slope_deg)
-                b.add_solid(
+                house_solid(
                     f"House {number:02d} Roof {label}",
                     at((0.0, slab_y, sign * eave_half / 2.0)),
                     (width + 0.9, 0.18, slope_len), roof_mat,
                     rotation=q_mul(house_q, local_rot),
                 )
-            b.add_solid(f"House {number:02d} Roof Ridge",
+            house_solid(f"House {number:02d} Roof Ridge",
                         at((0.0, top_local_y + roof_h + 0.02, 0.0)),
                         (width + 0.95, 0.22, 0.32), roof_mat, rotation=house_q)
         else:
@@ -709,7 +779,7 @@ def build_scene():
             # lower half is buried in the house top, the peak stands proud.
             diag = depth + 0.9
             side_len = diag / math.sqrt(2.0)
-            b.add_solid(
+            house_solid(
                 f"House {number:02d} Roof Prism",
                 at((0.0, top_local_y + 0.1, 0.0)),
                 (width + 0.8, side_len, side_len), roof_mat,
@@ -723,7 +793,7 @@ def build_scene():
             # the embed depth).
             chimney_z = -depth * 0.16
             prism_surface_y = (top_local_y + 0.1) + (diag / 2.0 - abs(chimney_z))
-            b.add_solid(
+            house_solid(
                 f"House {number:02d} Chimney",
                 at((width * 0.27, prism_surface_y - 0.25, chimney_z)),
                 (0.55, 1.7, 0.55), TOWER_STONE[0], rotation=house_q,
@@ -731,7 +801,7 @@ def build_scene():
             stats["chimneys"] += 1
 
         if index % 2 == 0:
-            b.add_solid(
+            house_solid(
                 f"House {number:02d} Chimney",
                 at((width * 0.27, top_local_y + roof_h * 0.62, -depth * 0.16)),
                 (0.55, 1.6, 0.55), TOWER_STONE[0], rotation=house_q,
@@ -744,14 +814,14 @@ def build_scene():
         window_positions = []
         for w_index, frac in enumerate(fractions):
             local = (width * frac, height * 0.15, depth / 2.0 + 0.01)
-            b.add_solid(f"House {number:02d} Window Frame {w_index + 1}",
+            house_solid(f"House {number:02d} Window Frame {w_index + 1}",
                         at(local), (0.82, 1.08, 0.10), FRAME_DARK,
                         rotation=house_q, cast_shadow=False)
             win_local = (width * frac, height * 0.15, depth / 2.0 + 0.05)
             win_mat = AMBER_WINDOW if (index + w_index) % 3 else AMBER_WINDOW_DIM
             win_pos = at(win_local)
             window_positions.append(win_pos)
-            b.add_solid(f"House {number:02d} Window {w_index + 1}",
+            house_solid(f"House {number:02d} Window {w_index + 1}",
                         win_pos, (0.62, 0.9, 0.14), win_mat,
                         rotation=house_q, cast_shadow=False)
 
@@ -762,13 +832,13 @@ def build_scene():
         # No colliders: the wall/foundation colliders already stop the
         # capsule 0.10 m before these strips.
         for label, corner_sign in (("Left", -1.0), ("Right", 1.0)):
-            b.add_solid(f"House {number:02d} Timber Corner {label}",
+            house_solid(f"House {number:02d} Timber Corner {label}",
                         at((corner_sign * (width / 2.0 - 0.18), 0.0,
                             depth / 2.0 + 0.04)),
                         (0.22, height * 0.9, 0.12), FRAME_DARK,
                         rotation=house_q)
             stats["framing_strips"] += 1
-        b.add_solid(f"House {number:02d} Timber Top Plate",
+        house_solid(f"House {number:02d} Timber Top Plate",
                     at((0.0, height / 2.0 - 0.32, depth / 2.0 + 0.04)),
                     (width * 0.96, 0.24, 0.12), FRAME_DARK,
                     rotation=house_q)
@@ -779,7 +849,7 @@ def build_scene():
         # -height/2+0.9 against the body centre's height/2-1.2), sunk
         # 0.65 m so terrain peaks bury it rather than float it. The
         # houses carry no door slab in v1/v2 -- step only, as tasked.
-        b.add_solid(f"House {number:02d} Door Step",
+        house_solid(f"House {number:02d} Door Step",
                     at((0.0, -height / 2.0 + 0.9, depth / 2.0 + 0.45)),
                     (1.3, 0.7, 0.95), ROCK_STONE, rotation=house_q)
         stats["door_steps"] += 1
@@ -787,17 +857,22 @@ def build_scene():
         # Three key window clusters (near entrance, mid-street, far) carry a
         # real point light just street-side of the windows, so the spill
         # reads on the wall and street. Every other window stays emissive.
+        # TASKS 3.6: parented like every House-named part; its authored
+        # world position (identity rotation) is re-expressed locally.
         if index in (0, 4, 8):
             glow_cx = sum(p[0] for p in window_positions) / len(window_positions)
             glow_cy = sum(p[1] for p in window_positions) / len(window_positions)
             glow_cz = sum(p[2] for p in window_positions) / len(window_positions)
+            light_t, light_r = local_from_world(
+                centre, group_q,
+                (glow_cx + front[0] * 0.8, glow_cy, glow_cz + front[1] * 0.8),
+                (0.0, 0.0, 0.0, 1.0))
             b.add(f"House {number:02d} Window Light", {
-                "transform": transform(
-                    (glow_cx + front[0] * 0.8, glow_cy, glow_cz + front[1] * 0.8)),
+                "transform": transform(light_t, rotation=light_r),
                 "light": light_comp(
                     [1.0, 0.58, 0.22], intensity=8.0, light_type="point",
                     range_m=10.0, cast_shadow=False),
-            })
+            }, parent=group_id)
             stats["point_lights"] += 1
 
     # -- 6. Lanterns along the street. --------------------------------------
@@ -996,7 +1071,10 @@ def build_scene():
     # freely: no v1 position, lantern anchor or objective coordinate can
     # shift. House-local dressing reuses the placements recorded in
     # section 5; world Y is set from NOMINAL_GROUND_Y with a sink, the
-    # same grounding rule as the v1 rocks/trees.
+    # same grounding rule as the v1 rocks/trees. TASKS 3.6 grouping
+    # scope in this section: ONLY the House-named market props are
+    # parented (under their house group); fences, the well, the
+    # house-side scatter rocks and the grass tufts stay flat dressing.
     def house_at(placement, local):
         return v_add(placement["centre"],
                      q_rotate(placement["house_q"], local))
@@ -1078,6 +1156,10 @@ def build_scene():
 
     # Market props by houses 02/05/08 (front-left corner, clear of the
     # door step at centre and the corner framing at the wall face).
+    # TASKS 3.6: parented under their house group like every House-named
+    # part. Their world Y is authored from NOMINAL_GROUND_Y (not from
+    # the house-local frame), so the world->local conversion here is
+    # the general group_inverse x world rather than the authored local.
     for house_index in (1, 4, 7):
         placement = house_placements[house_index]
         number = placement["number"]
@@ -1089,19 +1171,27 @@ def build_scene():
         ]
         for label, (crate_x, crate_z), crate_size in crate_specs:
             pos = house_at(placement, (crate_x, 0.0, crate_z))
+            world_rot = q_mul(p_q, q_euler(
+                yaw_deg=rng.uniform(-18.0, 18.0)))
+            local_t, local_r = local_from_world(
+                placement["centre"], placement["group_q"],
+                (pos[0], NOMINAL_GROUND_Y + crate_size / 2.0 - 0.08, pos[2]),
+                world_rot)
             b.add_solid(
                 f"House {number:02d} Market {label}",
-                (pos[0], NOMINAL_GROUND_Y + crate_size / 2.0 - 0.08, pos[2]),
+                local_t,
                 (crate_size, crate_size, crate_size), POST_TIMBER,
-                rotation=q_mul(p_q, q_euler(
-                    yaw_deg=rng.uniform(-18.0, 18.0))))
+                rotation=local_r, parent=placement["group_id"])
             stats["market_props"] += 1
         barrel_pos = house_at(placement,
                               (-pwidth / 2.0 + 0.15, 0.0, pdepth / 2.0 + 0.85))
+        local_t, local_r = local_from_world(
+            placement["centre"], placement["group_q"],
+            (barrel_pos[0], NOMINAL_GROUND_Y + 0.33, barrel_pos[2]), p_q)
         b.add_solid(f"House {number:02d} Market Barrel",
-                    (barrel_pos[0], NOMINAL_GROUND_Y + 0.33, barrel_pos[2]),
-                    (0.68, 0.9, 0.68), FRAME_DARK, rotation=p_q,
-                    primitive="cylinder")
+                    local_t,
+                    (0.68, 0.9, 0.68), FRAME_DARK, rotation=local_r,
+                    primitive="cylinder", parent=placement["group_id"])
         stats["market_props"] += 1
 
     # Extra scatter rocks behind houses (side garden side, well clear of
@@ -1616,10 +1706,6 @@ def self_check(scene, stats):
     assert scene["nextEntityId"] == len(ids) + 1
     for key, entity in entities.items():
         assert entity["id"] == int(key)
-        # Flat hierarchy is deliberate (see module docstring): the
-        # physics bridge reads LOCAL transforms, so parented colliders
-        # would be placed at local coordinates. Prefix names group parts.
-        assert entity["parent"] is None
         for comp_key, comp in entity["components"].items():
             assert comp["type"] == comp_key, (entity["name"], comp_key)
             if comp["type"] == "transform":
@@ -1627,6 +1713,59 @@ def self_check(scene, stats):
                 norm = math.sqrt(sum(c * c for c in rot))
                 assert abs(norm - 1.0) < 1e-4, (entity["name"], norm)
                 assert all(s > 0 for s in comp["properties"]["scale"])
+
+    # TASKS 3.6 hierarchy -- HOUSES ONLY (see module docstring). A parent
+    # must exist and precede its child: ids are dense creation order, the
+    # template checker enforces parent < child, and the Rust loader's
+    # set_parent rejects missing/cyclic parents. Parent < child already
+    # forbids cycles, but ancestor walks are checked explicitly anyway.
+    # Every parent must be scale-free ([1, 1, 1]): a scaled parent would
+    # multiply its children's world sizes under world composition.
+    parent_of = {e["id"]: e["parent"] for e in entities.values()}
+    for eid, parent in parent_of.items():
+        if parent is not None:
+            assert parent in parent_of, (entities[str(eid)]["name"], parent)
+            assert parent < eid, (entities[str(eid)]["name"], parent, eid)
+        seen, cur = set(), eid
+        while parent_of[cur] is not None:
+            cur = parent_of[cur]
+            assert cur not in seen, (entities[str(eid)]["name"], "parent cycle")
+            seen.add(cur)
+    for pid in {p for p in parent_of.values() if p is not None}:
+        scale = entities[str(pid)]["components"]["transform"]["properties"]["scale"]
+        assert scale == [1.0, 1.0, 1.0], (entities[str(pid)]["name"], scale)
+    group_by_name = {}
+    for e in entities.values():
+        if e["name"].startswith("House ") and e["name"].endswith(" Group"):
+            group_by_name[e["name"]] = e["id"]
+            assert e["parent"] is None, e["name"]
+            assert set(e["components"]) == {"transform"}, e["name"]
+    assert sorted(group_by_name) == [
+        f"House {i:02d} Group" for i in range(1, 11)], sorted(group_by_name)
+    assert stats["house_groups"] == len(group_by_name) == 10
+    # Every House-named non-group part (body, foundation, roof, chimney,
+    # window frames/windows/lights, framing, door step, market props)
+    # is parented to ITS house group; everything else -- tower,
+    # Presence, lanterns, fences, well, rocks, trees, grass tufts --
+    # stays flat. 146 = 10 bodies + 10 foundations + 20 roof parts
+    # (5 gable x 3 + 5 prism) + 10 chimneys + 44 window frames/windows
+    # (22 windows) + 3 window lights + 30 framing strips + 10 door
+    # steps + 9 market props. The 20 parented colliders are the 10
+    # walls + 10 foundations (the bridge world-composes them, 3.5).
+    parented = 0
+    parented_physics = 0
+    for e in entities.values():
+        name = e["name"]
+        if name.startswith("House ") and not name.endswith(" Group"):
+            number = int(name.split()[1])
+            assert e["parent"] == group_by_name[f"House {number:02d} Group"], name
+            parented += 1
+            if "physics" in e["components"]:
+                parented_physics += 1
+        else:
+            assert e["parent"] is None, name
+    assert parented == 146, parented
+    assert parented_physics == 20, parented_physics
 
     def count_components(kind):
         return sum(
@@ -1659,7 +1798,9 @@ def self_check(scene, stats):
     assert counts["script"] == stats["scripts"] == 2
     # Static colliders (kit v2 = 38, was 21): 3 tower shafts + 10 house
     # walls + 10 foundation skirts + 6 lantern posts + 2 entrance stones
-    # + 6 fence rails (3 segments x 2 bays) + 1 well base.
+    # + 6 fence rails (3 segments x 2 bays) + 1 well base. The 20 house
+    # colliders now ride under the house groups (TASKS 3.6, asserted
+    # above); the bridge world-composes their transforms.
     assert counts["physics"] == 38, counts["physics"]
     assert stats["houses"] == 10
     assert 8 <= stats["houses"] <= 12
@@ -1686,7 +1827,8 @@ def self_check(scene, stats):
     assert stats["well_parts"] == 9
     assert stats["market_props"] == 9
     assert stats["grass_tufts"] == 8
-    assert len(entities) == 288, len(entities)
+    # 288 pre-grouping entities + 10 house groups (TASKS 3.6).
+    assert len(entities) == 298, len(entities)
     # Structural cross-check from the scene itself (not just stats):
     # every kit part exists by name, and the sway flag is confined to
     # the 8 grass tufts.
@@ -1717,6 +1859,28 @@ def self_check(scene, stats):
     for lantern_no in (3, 4, 5):
         assert f"Lantern {lantern_no} Orb" in names
         assert f"Lantern {lantern_no} Light" in names
+    # TASKS 3.6 id remap: every id baked into objective.lua must point
+    # at its intended NAMED entity (house groups shift all later ids).
+    lua_lanterns = []
+    lua_eyes = []
+    for line in stats["objective_lua"].splitlines():
+        if line.strip().startswith("{ orb ="):
+            lua_lanterns.append((
+                int(line.split("orb =")[1].split(",")[0]),
+                int(line.split("light =")[1].split("}")[0]),
+            ))
+        if line.startswith("local EYES"):
+            segment = line.split("{", 1)[1].split("}", 1)[0]
+            lua_eyes = [int(t) for t in segment.split(",") if t.strip()]
+    assert len(lua_lanterns) == 3, lua_lanterns
+    for row, lantern_no in zip(lua_lanterns, (3, 4, 5)):
+        orb_id, light_id = row
+        assert entities[str(orb_id)]["name"] == f"Lantern {lantern_no} Orb", row
+        assert entities[str(light_id)]["name"] == f"Lantern {lantern_no} Light", row
+    assert [entities[str(i)]["name"] for i in lua_eyes] == [
+        "Presence Head West Eye West", "Presence Head West Eye East",
+        "Presence Head East Eye West", "Presence Head East Eye East",
+    ], lua_eyes
     script_paths = sorted(
         e["components"]["script"]["properties"]["path"]
         for e in entities.values() if "script" in e["components"]

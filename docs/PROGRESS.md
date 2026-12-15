@@ -501,3 +501,17 @@ docs/reports/. Levels: see EVIDENCE.md.
   world face. Suites: physics 36, runtime 24, scene 111; clippy
   clean. Lead spot-ran parent tests (7) green. Verdict: grouped
   parenting safe for scale-free groups; adoption tracked as 3.6.
+
+## 2026-12-16 — village houses grouped (3.6)
+
+- 10 scale-free yawed House NN Group roots; 146 house parts + 20
+  colliders parented with local transforms (group_inverse × world);
+  everything else stays flat (documented). 298 entities.
+- Preservation proof: composed world transforms vs pre-change
+  snapshot max deviation 3.6e-6 m / 2.5e-6 rad; non-transform
+  components identical; objective ids remapped by name (anchors
+  unchanged: square (4.813, 3.52), door (5, −74.95)).
+- Lead integration: ran the NORMAL generator end-to-end (incl.
+  gen-materials cargo step) — scene hash 82975774… identical,
+  manifest/textures/audio byte-identical; objective scripting
+  tests (3) green. Visual outliner/walk check owed.

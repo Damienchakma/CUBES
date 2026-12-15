@@ -28,12 +28,12 @@ local BELL_CLIP = "assets/audio/bell_chime.wav"
 
 -- { orb = <entity>, light = <entity> } per playable lantern, southbound.
 local LANTERNS = {
-    { orb = 173, light = 174 },
-    { orb = 177, light = 178 },
-    { orb = 181, light = 182 }
+    { orb = 183, light = 184 },
+    { orb = 187, light = 188 },
+    { orb = 191, light = 192 }
 }
 
-local EYES = { 189, 190, 193, 194 }
+local EYES = { 199, 200, 203, 204 }
 
 local stage = "square"
 local lit_count = 0
