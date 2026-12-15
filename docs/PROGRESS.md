@@ -799,3 +799,15 @@ docs/reports/. Levels: see EVIDENCE.md.
   runtime → exit 0xC0000409 with CUBES_LOG_DIR log file containing
   timestamp/thread/payload/location/backtrace, stderr chained;
   trigger reverted, clean rebuild done. Silent-crash gap closed.
+
+## 2026-12-16 — freeze rehearsal (early) + 54s showcase cut
+
+- Repackaged with current release binaries (zip SHA256
+  e1577db1…, 37 files), extracted to a clean temp dir, and
+  launch-tested BOTH packaged binaries on the extracted Dark
+  Fantasy Village: runtime hidden screenshot exit 0; editor
+  windowed launch paints full shell with village loaded
+  (editor-extracted.png). Clean-machine path works a week early.
+- Showcase cinematic extended to 54 s (title/end cards in Fira,
+  village 6 poses + Emerald/Coastal/Alpine segments, slow zooms +
+  fades): cubes-showcase-60s.mp4, frame spot-checks pass.
