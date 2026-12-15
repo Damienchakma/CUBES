@@ -464,6 +464,7 @@ pub struct EditorState {
     pub logs: Vec<LogEntry>,
     pub dirty: bool,
     pub dark_theme: bool,
+    pub reduced_effects: bool,
     pub modal: EditorModal,
     pub modal_path: String,
     pub modal_name: String,
@@ -632,6 +633,7 @@ impl Default for EditorState {
             logs: Vec::new(),
             dirty: false,
             dark_theme: true,
+            reduced_effects: false,
             modal: EditorModal::None,
             modal_path: String::new(),
             modal_name: "Untitled Game".to_owned(),
@@ -797,6 +799,7 @@ impl EditorState {
     fn apply_preferences(&mut self, mut preferences: EditorPreferences, save: bool) -> bool {
         preferences.validate();
         self.dark_theme = preferences.dark_theme;
+        self.reduced_effects = preferences.reduced_effects;
         self.preferences = preferences;
         if save {
             if let Err(error) = self.preferences.save_to(&self.preferences_path) {

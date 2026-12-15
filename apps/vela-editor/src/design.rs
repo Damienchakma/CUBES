@@ -44,7 +44,7 @@ const LIGHT_INPUT: Color32 = Color32::from_rgb(255, 255, 255);
 const LIGHT_TEXT: Color32 = Color32::from_rgb(16, 50, 60);
 const LIGHT_MUTED: Color32 = Color32::from_rgb(82, 122, 132);
 
-pub fn apply(context: &Context, dark: bool) {
+pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     let theme = if dark { Theme::Dark } else { Theme::Light };
     let mut style = (*context.style_of(theme)).clone();
 
@@ -94,21 +94,28 @@ pub fn apply(context: &Context, dark: bool) {
     style.visuals.widgets.active.bg_fill = accent_fill;
     style.visuals.widgets.active.fg_stroke.color = text;
     style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(18, 158, 190, 120);
+    style.visuals.selection.bg_fill =
+        Color32::from_rgba_unmultiplied(18, 158, 190, if reduced_effects { 70 } else { 120 });
     style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
 
     // Frutiger Aero controls are glossy and round-cornered, not sharp
-    // developer-tool rectangles.
+    // developer-tool rectangles. Reduced-effects mode keeps the identity
+    // colours but flattens the corners and tightens spacing for weak GPUs.
+    let corner = if reduced_effects { 4 } else { 8 };
     for widgets in [
         &mut style.visuals.widgets.noninteractive,
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        widgets.corner_radius = CornerRadius::same(8);
+        widgets.corner_radius = CornerRadius::same(corner);
     }
 
-    style.spacing.item_spacing = vec2(7.0, 7.0);
+    style.spacing.item_spacing = if reduced_effects {
+        vec2(6.0, 5.0)
+    } else {
+        vec2(7.0, 7.0)
+    };
     style.spacing.button_padding = vec2(10.0, 6.0);
     style.spacing.menu_margin = egui::Margin::same(8);
     style.spacing.window_margin = egui::Margin::same(10);
@@ -252,8 +259,34 @@ pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 }
 
 pub fn status_pill(ui: &mut Ui, label: &str, color: Color32) {
-    let response = ui.add(Button::new(RichText::new(label).small().color(color)).frame(false));
+    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 46);
+    let response = ui.add(
+        Button::new(RichText::new(label).small().strong().color(color))
+            .fill(fill)
+            .stroke(Stroke::new(1.0, color))
+            .min_size(vec2(0.0, 20.0)),
+    );
     response.on_hover_text(label);
+}
+
+/// A workspace tab: a filled pill when active, quiet text when not. Used
+/// only for the top-level workspace selector; dock tabs keep `tab_button`.
+pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
+    let text_color = if selected {
+        Color32::WHITE
+    } else {
+        ui.visuals().text_color()
+    };
+    let button =
+        Button::new(RichText::new(label).strong().color(text_color)).min_size(vec2(76.0, 26.0));
+    let button = if selected {
+        button.fill(ACCENT)
+    } else if ui.visuals().dark_mode {
+        button.fill(Color32::from_rgba_unmultiplied(255, 255, 255, 18))
+    } else {
+        button.fill(Color32::from_rgba_unmultiplied(18, 158, 190, 26))
+    };
+    ui.add(button).on_hover_text(label).clicked()
 }
 
 pub fn empty_state(ui: &mut Ui, title: &str, help: &str) {

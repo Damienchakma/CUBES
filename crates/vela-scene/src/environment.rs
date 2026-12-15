@@ -165,6 +165,7 @@ fn preset_env(
     fog_density: f32,
     fog_sky_blend: f32,
     fog_height_falloff: f32,
+    fog_base_height: f32,
 ) -> WorldEnvironment {
     WorldEnvironment {
         sky,
@@ -176,7 +177,7 @@ fn preset_env(
         fog_density,
         fog_sky_blend,
         fog_height_falloff,
-        fog_base_height: 0.0,
+        fog_base_height,
     }
 }
 
@@ -205,6 +206,7 @@ pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
                 0.0006,
                 0.35,
                 0.05,
+                0.0,
             ),
         ),
         (
@@ -229,6 +231,7 @@ pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
                 0.0022,
                 0.6,
                 0.03,
+                0.0,
             ),
         ),
         (
@@ -253,6 +256,7 @@ pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
                 0.0009,
                 0.5,
                 0.04,
+                0.0,
             ),
         ),
         (
@@ -277,6 +281,7 @@ pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
                 0.0012,
                 0.4,
                 0.02,
+                0.0,
             ),
         ),
         (
@@ -301,6 +306,7 @@ pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
                 0.0016,
                 0.45,
                 0.04,
+                0.0,
             ),
         ),
         (
@@ -325,6 +331,32 @@ pub fn artistic_presets() -> Vec<(&'static str, WorldEnvironment)> {
                 0.0018,
                 0.5,
                 0.06,
+                0.0,
+            ),
+        ),
+        (
+            "Retro Dark Fantasy",
+            preset_env(
+                preset_sky(
+                    SkyMode::Gradient,
+                    [0.015, 0.020, 0.070],
+                    [0.160, 0.100, 0.280],
+                    [0.020, 0.015, 0.040],
+                    2.5,
+                    0.65,
+                    8.0,
+                    0.85,
+                    0.35,
+                    0.25,
+                ),
+                [0.18, 0.16, 0.32],
+                0.35,
+                0.90,
+                [0.130, 0.100, 0.240],
+                0.005,
+                0.55,
+                0.08,
+                2.0,
             ),
         ),
     ]

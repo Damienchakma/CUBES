@@ -30,7 +30,7 @@ use vela_scene::{
 
 pub fn show(root: &mut Ui, state: &mut EditorState) {
     let context = root.ctx().clone();
-    design::apply(&context, state.dark_theme);
+    design::apply(&context, state.dark_theme, state.reduced_effects);
     commands::handle_shortcuts(&context, state);
     if state.play_mode == PlayMode::Editing {
         menu_bar(root, state);
@@ -184,7 +184,9 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
     let redo_hint = shortcut_hint(root.ctx(), CommandId::Redo, "Redo");
     egui::Panel::top("editor_toolbar")
         .exact_size(48.0)
-        .frame(design::panel_frame())
+        // Same glass frame as the menu bar above: the two strips read as
+        // one application bar with a hairline divider.
+        .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 let project_name = state
@@ -324,7 +326,6 @@ enum Workspace {
     WorldLab,
     RenderLab,
     GameStudio,
-    AiStudio,
 }
 
 fn current_workspace(state: &EditorState) -> Option<Workspace> {
@@ -336,7 +337,6 @@ fn current_workspace(state: &EditorState) -> Option<Workspace> {
         (InspectorDockTab::World, BottomDockTab::Assets) => Some(Workspace::WorldLab),
         (InspectorDockTab::World, BottomDockTab::Renders) => Some(Workspace::RenderLab),
         (InspectorDockTab::Object, BottomDockTab::Script) => Some(Workspace::GameStudio),
-        (InspectorDockTab::Object, BottomDockTab::Console) => Some(Workspace::AiStudio),
         _ => None,
     }
 }
@@ -374,34 +374,21 @@ fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
             state.set_inspector_tab(Inspector::Object);
             state.set_bottom_tab(Bottom::Script);
         }
-        Workspace::AiStudio => {
-            state.set_hierarchy_visible(true);
-            state.set_inspector_visible(true);
-            state.set_bottom_panel_visible(true);
-            state.set_inspector_tab(Inspector::Object);
-            state.set_bottom_tab(Bottom::Console);
-        }
     }
 }
 
 fn workspace_tabs(ui: &mut Ui, state: &mut EditorState) {
     let active = current_workspace(state);
+    // AI configuration lives in Settings (AI & Automation), not here: the
+    // creative workspaces stay focused on creating.
     for (workspace, label) in [
         (Workspace::Studio, "Studio"),
         (Workspace::WorldLab, "World Lab"),
         (Workspace::RenderLab, "Render Lab"),
         (Workspace::GameStudio, "Game Studio"),
-        (Workspace::AiStudio, "AI Studio"),
     ] {
-        if design::tab_button(ui, label, active == Some(workspace)) {
+        if design::pill_tab_button(ui, label, active == Some(workspace)) {
             apply_workspace(state, workspace);
-            if workspace == Workspace::AiStudio {
-                commands::execute(
-                    CommandRequest::new(CommandId::OpenMcpSettings),
-                    state,
-                    ui.ctx(),
-                );
-            }
         }
     }
 }
@@ -3696,7 +3683,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                                 (SettingsTab::Interface, "Interface"),
                                 (SettingsTab::Project, "Project"),
                                 (SettingsTab::Input, "Input Map"),
-                                (SettingsTab::Mcp, "AI & MCP"),
+                                (SettingsTab::Mcp, "AI & Automation"),
                             ] {
                                 if design::tab_button(ui, label, tab == value) {
                                     tab = value;
@@ -3780,6 +3767,11 @@ fn appearance_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, qu
                     ui.checkbox(&mut draft.dark_theme, "Dark theme")
                         .on_hover_text(
                             "Choose the editor colour theme. Applied when you press Apply.",
+                        );
+                    ui.checkbox(&mut draft.reduced_effects, "Reduced effects")
+                        .on_hover_text(
+                            "Flatter corners and tighter spacing for weaker hardware. \
+                             Applied when you press Apply.",
                         );
                 });
             }

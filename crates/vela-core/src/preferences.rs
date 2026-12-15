@@ -224,6 +224,9 @@ impl McpServerConfig {
 pub struct EditorPreferences {
     pub schema_version: u32,
     pub dark_theme: bool,
+    /// Reduced-effects mode: flatter controls and tighter spacing for
+    /// weaker hardware. The colour identity is unchanged.
+    pub reduced_effects: bool,
     pub ui_scale: f32,
     pub show_hierarchy: bool,
     pub show_inspector: bool,
@@ -255,6 +258,7 @@ impl Default for EditorPreferences {
         Self {
             schema_version: CURRENT_SCHEMA_VERSION,
             dark_theme: true,
+            reduced_effects: false,
             ui_scale: 1.0,
             show_hierarchy: true,
             show_inspector: true,

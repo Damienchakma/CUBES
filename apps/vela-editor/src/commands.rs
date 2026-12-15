@@ -700,7 +700,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         id: CommandId::OpenMcpSettings,
-        title: "Open AI & MCP Settings",
+        title: "Open AI & Automation Settings",
         category: CommandCategory::Editor,
         shortcuts: &[],
         show_in_palette: true,
