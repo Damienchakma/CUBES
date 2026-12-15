@@ -159,3 +159,26 @@ docs/reports/. Levels: see EVIDENCE.md.
   CPU only; no GPU/editor/runtime launched while device is lost.
   User correction recorded: never power off/reset/disable the GPU
   or reboot to recover it; recovery is the user's decision.
+
+## 2026-12-15 (late) — Intent Layer v1 implemented (CPU-only)
+
+- New additive `vela-scene::intent` module (single implementation):
+  `create_world` (terrain upsert + optional preset), `place_village`
+  (seeded, grouped "Village" root + parented houses on effective
+  heightfield incl. sculpt deltas, density floor enforced),
+  `set_mood` (environment-only, alias-aware preset matching).
+  Exposed identically as MCP tools (`vela_create_world`,
+  `vela_place_village`, `vela_set_mood`) and CLI subcommands
+  (`create-world`, `place-village`, `set-mood`) with `--dry-run`:
+  ops run on a scene clone and return an `IntentSummary`
+  (counts + change list) without saving.
+- Validation mirrors existing tools (workspace confinement, strict
+  typed args, ranges, unknown preset/mood rejection with known list,
+  all checks before mutation). Village kit quality deliberately
+  primitive (7 parts/house) — designed kit is a later content task.
+- Worker paused mid-flight at user instruction, resumed on user
+  "continue" — CPU cargo only throughout, no GPU commands/launches.
+  Suites: vela-scene 87, vela-mcp lib 9 + lifecycle 3 + stdio intent
+  1 + stdio 1, vela-cli 6; clippy clean. Lead spot-ran scene intent
+  (11) + CLI tests green. Visual verification owed when GPU work is
+  permitted again.

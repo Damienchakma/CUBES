@@ -54,6 +54,65 @@ enum Command {
         #[arg(long, default_value_t = 720)]
         height: u32,
     },
+    /// Intent Layer: create/update the world terrain and optionally apply
+    /// an artistic environment preset (same operation and parameters as
+    /// the MCP `vela_create_world` tool).
+    CreateWorld {
+        /// CUBES project directory.
+        project: PathBuf,
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Existing artistic preset name; omit to leave the environment alone.
+        #[arg(long)]
+        preset: Option<String>,
+        #[arg(long)]
+        terrain_size_meters: Option<f32>,
+        #[arg(long)]
+        terrain_resolution: Option<u32>,
+        /// Emit an island whose land falls away at the edges (`--terrain-island=false` for a continent slice).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        terrain_island: Option<bool>,
+        #[arg(long)]
+        mountain_height_meters: Option<f32>,
+        /// Report what would change without writing the scene.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Intent Layer: place a deterministic village of grouped houses
+    /// (same operation and parameters as the MCP `vela_place_village` tool).
+    PlaceVillage {
+        /// CUBES project directory.
+        project: PathBuf,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long)]
+        house_count: Option<u32>,
+        #[arg(long)]
+        radius_meters: Option<f32>,
+        /// Terrain entity to sit houses on; defaults to the world terrain.
+        #[arg(long)]
+        terrain_entity_id: Option<u64>,
+        #[arg(long, allow_negative_numbers = true)]
+        center_x: Option<f32>,
+        #[arg(long, allow_negative_numbers = true)]
+        center_z: Option<f32>,
+        /// Report what would change without writing the scene.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Intent Layer: apply an artistic preset by mood/preset name,
+    /// environment fields only (same operation and parameters as the MCP
+    /// `vela_set_mood` tool).
+    SetMood {
+        /// CUBES project directory.
+        project: PathBuf,
+        /// Preset or mood alias, e.g. "Retro Dark Fantasy" or "dark-fantasy".
+        #[arg(long)]
+        mood: String,
+        /// Report what would change without writing the scene.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -69,6 +128,78 @@ fn main() -> Result<()> {
             width,
             height,
         } => render_land(&path, &output, width, height),
+        Command::CreateWorld {
+            project,
+            seed,
+            preset,
+            terrain_size_meters,
+            terrain_resolution,
+            terrain_island,
+            mountain_height_meters,
+            dry_run,
+        } => {
+            let mut params = vela_scene::CreateWorldParams {
+                preset,
+                ..vela_scene::CreateWorldParams::default()
+            };
+            if let Some(seed) = seed {
+                params.seed = seed;
+            }
+            if let Some(value) = terrain_size_meters {
+                params.terrain_size_m = value;
+            }
+            if let Some(value) = terrain_resolution {
+                params.terrain_resolution = value;
+            }
+            if let Some(value) = terrain_island {
+                params.terrain_island = value;
+            }
+            if let Some(value) = mountain_height_meters {
+                params.mountain_height_m = value;
+            }
+            let summary = create_world_command(&project, &params, dry_run)?;
+            print_intent_summary(&summary);
+            Ok(())
+        }
+        Command::PlaceVillage {
+            project,
+            seed,
+            house_count,
+            radius_meters,
+            terrain_entity_id,
+            center_x,
+            center_z,
+            dry_run,
+        } => {
+            let mut params = vela_scene::PlaceVillageParams {
+                terrain_entity_id: terrain_entity_id.map(vela_core::EntityId),
+                center_x,
+                center_z,
+                ..vela_scene::PlaceVillageParams::default()
+            };
+            if let Some(seed) = seed {
+                params.seed = seed;
+            }
+            if let Some(value) = house_count {
+                params.house_count = value;
+            }
+            if let Some(value) = radius_meters {
+                params.radius_m = value;
+            }
+            let summary = place_village_command(&project, &params, dry_run)?;
+            print_intent_summary(&summary);
+            Ok(())
+        }
+        Command::SetMood {
+            project,
+            mood,
+            dry_run,
+        } => {
+            let params = vela_scene::SetMoodParams { mood };
+            let summary = set_mood_command(&project, &params, dry_run)?;
+            print_intent_summary(&summary);
+            Ok(())
+        }
     }
 }
 
@@ -151,6 +282,97 @@ fn inspect_project(path: &std::path::Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Loads a project's main scene for an intent operation.
+fn load_intent_scene(project_path: &std::path::Path) -> Result<(Project, Scene)> {
+    let project = Project::open(project_path).context("project could not be opened")?;
+    let scene_path = project
+        .paths()
+        .resolve_existing(&project.manifest().main_scene)
+        .context("main scene is missing")?;
+    let scene = Scene::load(scene_path).context("main scene could not be loaded")?;
+    Ok((project, scene))
+}
+
+/// Runs one intent operation against a project's main scene, saving through
+/// the normal scene path unless `dry_run`. On a dry run the operation is
+/// applied to a clone inside `vela-scene` and nothing is written, so the
+/// scene file stays byte-identical.
+fn run_intent(
+    project_path: &std::path::Path,
+    dry_run: bool,
+    apply: impl FnOnce(&mut Scene, bool) -> Result<vela_scene::IntentSummary, vela_scene::IntentError>,
+) -> Result<vela_scene::IntentSummary> {
+    let (project, mut scene) = load_intent_scene(project_path)?;
+    let mut summary =
+        apply(&mut scene, dry_run).map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    if !dry_run {
+        let scene_path = project
+            .paths()
+            .resolve_for_write(&project.manifest().main_scene)
+            .context("main scene path is outside the project")?;
+        scene
+            .save(&scene_path)
+            .context("scene could not be saved")?;
+        summary.saved = true;
+    }
+    Ok(summary)
+}
+
+fn create_world_command(
+    project_path: &std::path::Path,
+    params: &vela_scene::CreateWorldParams,
+    dry_run: bool,
+) -> Result<vela_scene::IntentSummary> {
+    run_intent(project_path, dry_run, |scene, dry_run| {
+        vela_scene::create_world(scene, params, dry_run)
+    })
+}
+
+fn place_village_command(
+    project_path: &std::path::Path,
+    params: &vela_scene::PlaceVillageParams,
+    dry_run: bool,
+) -> Result<vela_scene::IntentSummary> {
+    run_intent(project_path, dry_run, |scene, dry_run| {
+        vela_scene::place_village(scene, params, dry_run)
+    })
+}
+
+fn set_mood_command(
+    project_path: &std::path::Path,
+    params: &vela_scene::SetMoodParams,
+    dry_run: bool,
+) -> Result<vela_scene::IntentSummary> {
+    run_intent(project_path, dry_run, |scene, dry_run| {
+        vela_scene::set_mood(scene, params, dry_run)
+    })
+}
+
+fn print_intent_summary(summary: &vela_scene::IntentSummary) {
+    let op = match summary.op.as_str() {
+        "create_world" => "create-world",
+        "place_village" => "place-village",
+        "set_mood" => "set-mood",
+        other => other,
+    };
+    if summary.dry_run {
+        println!("{op} (dry-run, no changes saved)");
+    } else {
+        println!("{op} (saved)");
+    }
+    for change in &summary.changes {
+        println!("  - {change}");
+    }
+    println!(
+        "Entities: {} -> {} ({} created, {} modified, {} removed)",
+        summary.entities_before,
+        summary.entities_after,
+        summary.entities_created,
+        summary.entities_modified,
+        summary.entities_removed
+    );
 }
 
 fn render_land(
@@ -616,6 +838,272 @@ mod tests {
         let missing = root.join("no-such-runtime.exe");
         assert!(export_project(&root, &outside, &missing).is_err());
         assert!(!outside.exists(), "a refused export must not create output");
+        let _ = std::fs::remove_file(&runtime);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn intent_scene_file(root: &std::path::Path) -> PathBuf {
+        let project = Project::open(root).unwrap();
+        project
+            .paths()
+            .resolve_existing(&project.manifest().main_scene)
+            .unwrap()
+    }
+
+    #[test]
+    fn intent_subcommands_parse_the_mcp_parameter_names() {
+        // CLI/MCP parity: these flag names are the kebab-case spellings of
+        // the MCP parameters seed/preset/terrainSizeMeters/
+        // terrainResolution/terrainIsland/mountainHeightMeters/dryRun.
+        let cli = Cli::try_parse_from([
+            "cubes",
+            "create-world",
+            "proj",
+            "--seed",
+            "7",
+            "--preset",
+            "Retro Dark Fantasy",
+            "--terrain-size-meters",
+            "300",
+            "--terrain-resolution",
+            "32",
+            "--terrain-island=false",
+            "--mountain-height-meters",
+            "45",
+            "--dry-run",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::CreateWorld {
+                project,
+                seed,
+                preset,
+                terrain_size_meters,
+                terrain_resolution,
+                terrain_island,
+                mountain_height_meters,
+                dry_run,
+            } => {
+                assert_eq!(project, PathBuf::from("proj"));
+                assert_eq!(seed, Some(7));
+                assert_eq!(preset.as_deref(), Some("Retro Dark Fantasy"));
+                assert_eq!(terrain_size_meters, Some(300.0));
+                assert_eq!(terrain_resolution, Some(32));
+                assert_eq!(terrain_island, Some(false));
+                assert_eq!(mountain_height_meters, Some(45.0));
+                assert!(dry_run);
+            }
+            other => panic!("expected create-world, got {other:?}"),
+        }
+
+        let cli =
+            Cli::try_parse_from(["cubes", "create-world", "proj", "--terrain-island"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::CreateWorld {
+                terrain_island: Some(true),
+                ..
+            }
+        ));
+
+        let cli = Cli::try_parse_from([
+            "cubes",
+            "place-village",
+            "proj",
+            "--seed",
+            "3",
+            "--house-count",
+            "4",
+            "--radius-meters",
+            "30",
+            "--terrain-entity-id",
+            "9",
+            "--center-x",
+            "1.5",
+            "--center-z",
+            "-2",
+            "--dry-run",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::PlaceVillage {
+                seed,
+                house_count,
+                radius_meters,
+                terrain_entity_id,
+                center_x,
+                center_z,
+                dry_run,
+                ..
+            } => {
+                assert_eq!(seed, Some(3));
+                assert_eq!(house_count, Some(4));
+                assert_eq!(radius_meters, Some(30.0));
+                assert_eq!(terrain_entity_id, Some(9));
+                assert_eq!(center_x, Some(1.5));
+                assert_eq!(center_z, Some(-2.0));
+                assert!(dry_run);
+            }
+            other => panic!("expected place-village, got {other:?}"),
+        }
+
+        let cli =
+            Cli::try_parse_from(["cubes", "set-mood", "proj", "--mood", "dark-fantasy"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::SetMood {
+                mood,
+                dry_run: false,
+                ..
+            } if mood == "dark-fantasy"
+        ));
+        assert!(
+            Cli::try_parse_from(["cubes", "set-mood", "proj"]).is_err(),
+            "set-mood without --mood must be rejected by the parser"
+        );
+    }
+
+    #[test]
+    fn intent_dry_runs_leave_the_scene_file_byte_identical() {
+        let (root, runtime) = temp_project("intent-dry");
+        let scene_file = intent_scene_file(&root);
+        let before = std::fs::read(&scene_file).unwrap();
+
+        let summary = create_world_command(
+            &root,
+            &vela_scene::CreateWorldParams {
+                preset: Some("Retro Dark Fantasy".to_owned()),
+                ..vela_scene::CreateWorldParams::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert!(summary.dry_run && !summary.applied && !summary.saved);
+        assert_eq!(summary.entities_created, 1);
+        assert_eq!(std::fs::read(&scene_file).unwrap(), before);
+
+        let summary = set_mood_command(
+            &root,
+            &vela_scene::SetMoodParams {
+                mood: "retro".to_owned(),
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(summary.details["preset"], "Retro Dark Fantasy");
+        assert_eq!(std::fs::read(&scene_file).unwrap(), before);
+
+        let summary = place_village_command(
+            &root,
+            &vela_scene::PlaceVillageParams {
+                house_count: 3,
+                ..vela_scene::PlaceVillageParams::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(summary.entities_after, summary.entities_before + 1 + 3 * 8);
+        assert_eq!(std::fs::read(&scene_file).unwrap(), before);
+
+        let _ = std::fs::remove_file(&runtime);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn intent_real_runs_apply_through_the_scene_save_path() {
+        let (root, runtime) = temp_project("intent-real");
+        let scene_file = intent_scene_file(&root);
+        let before = std::fs::read(&scene_file).unwrap();
+
+        let summary = create_world_command(
+            &root,
+            &vela_scene::CreateWorldParams {
+                preset: Some("Emerald Horizons".to_owned()),
+                ..vela_scene::CreateWorldParams::default()
+            },
+            false,
+        )
+        .unwrap();
+        assert!(summary.saved && summary.applied);
+        assert_ne!(std::fs::read(&scene_file).unwrap(), before);
+
+        let scene = Scene::load(&scene_file).unwrap();
+        assert!(
+            scene
+                .entities
+                .values()
+                .any(|entity| entity.name == vela_scene::WORLD_TERRAIN_NAME)
+        );
+        assert_eq!(
+            scene.environment,
+            vela_scene::artistic_preset("Emerald Horizons")
+        );
+
+        let summary = set_mood_command(
+            &root,
+            &vela_scene::SetMoodParams {
+                mood: "dark-fantasy".to_owned(),
+            },
+            false,
+        )
+        .unwrap();
+        assert_eq!(summary.details["preset"], "Retro Dark Fantasy");
+        let scene = Scene::load(&scene_file).unwrap();
+        assert_eq!(
+            scene.environment,
+            vela_scene::artistic_preset("Retro Dark Fantasy")
+        );
+
+        let summary = place_village_command(
+            &root,
+            &vela_scene::PlaceVillageParams {
+                house_count: 2,
+                ..vela_scene::PlaceVillageParams::default()
+            },
+            false,
+        )
+        .unwrap();
+        assert!(summary.saved);
+        let scene = Scene::load(&scene_file).unwrap();
+        let village = scene
+            .entities
+            .values()
+            .find(|entity| entity.name == vela_scene::VILLAGE_NAME)
+            .expect("village root saved");
+        let houses = scene
+            .entities
+            .values()
+            .filter(|entity| entity.parent == Some(village.id))
+            .count();
+        assert_eq!(houses, 2);
+
+        // Invalid parameters are rejected and the file is untouched.
+        let settled = std::fs::read(&scene_file).unwrap();
+        assert!(
+            create_world_command(
+                &root,
+                &vela_scene::CreateWorldParams {
+                    preset: Some("No Such Place".to_owned()),
+                    ..vela_scene::CreateWorldParams::default()
+                },
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            place_village_command(
+                &root,
+                &vela_scene::PlaceVillageParams {
+                    house_count: 64,
+                    radius_m: 10.0,
+                    ..vela_scene::PlaceVillageParams::default()
+                },
+                false,
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&scene_file).unwrap(), settled);
+
         let _ = std::fs::remove_file(&runtime);
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vela_core::{EntityId, Project};
 use vela_scene::{
-    Component, MaterialComponent, MeshComponent, PrimitiveKind, Scene, TerrainParams, Transform,
+    Component, CreateWorldParams, IntentError, MaterialComponent, MeshComponent,
+    PlaceVillageParams, PrimitiveKind, Scene, SetMoodParams, TerrainParams, Transform,
     generate_heightfield,
 };
 
@@ -60,6 +61,31 @@ impl VelaMcpServer {
     fn project(&self, arguments: &Map<String, Value>) -> Result<Project, ErrorData> {
         let root = self.project_path(arguments)?;
         Project::open(&root).map_err(|error| ErrorData::invalid_params(error.to_string(), None))
+    }
+
+    fn load_main_scene(&self, project: &Project) -> Result<Scene, ErrorData> {
+        let scene_path = project
+            .paths()
+            .resolve_existing(&project.manifest().main_scene)
+            .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+        Scene::load(scene_path).map_err(|error| ErrorData::internal_error(error.to_string(), None))
+    }
+
+    fn save_main_scene(&self, project: &Project, scene: &Scene) -> Result<(), ErrorData> {
+        let scene_path = project
+            .paths()
+            .resolve_for_write(&project.manifest().main_scene)
+            .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+        scene
+            .save(scene_path)
+            .map_err(|error| ErrorData::internal_error(error.to_string(), None))
+    }
+}
+
+fn intent_error(error: IntentError) -> ErrorData {
+    match error {
+        IntentError::Invalid(message) => ErrorData::invalid_params(message, None),
+        IntentError::Scene(error) => ErrorData::internal_error(error.to_string(), None),
     }
 }
 
@@ -231,6 +257,55 @@ impl ServerHandler for VelaMcpServer {
                         "dryRun": { "type": "boolean" }
                     },
                     "required": ["project"]
+                })),
+            ),
+            Tool::new(
+                "vela_create_world",
+                "Intent operation: create/update the 'World Terrain' entity (seed, size, resolution, island, mountain height) and optionally apply an artistic environment preset. Set dryRun to preview the change summary without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "seed": { "type": "integer", "minimum": 0 },
+                        "preset": { "type": "string", "minLength": 1, "description": "Existing artistic preset name (see artistic_presets); omit to leave the environment unchanged" },
+                        "terrainSizeMeters": { "type": "number", "minimum": 10, "maximum": 5000 },
+                        "terrainResolution": { "type": "integer", "minimum": 2, "maximum": 256 },
+                        "terrainIsland": { "type": "boolean" },
+                        "mountainHeightMeters": { "type": "number", "minimum": 0, "maximum": 1000 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project"]
+                })),
+            ),
+            Tool::new(
+                "vela_place_village",
+                "Intent operation: place a deterministic village of grouped primitive houses under a 'Village' root, sitting on a terrain entity's surface when one is named/found. Set dryRun to preview without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "seed": { "type": "integer", "minimum": 0 },
+                        "houseCount": { "type": "integer", "minimum": 1, "maximum": 64 },
+                        "radiusMeters": { "type": "number", "minimum": 5, "maximum": 1000 },
+                        "terrainEntityId": { "type": "integer", "minimum": 1 },
+                        "centerX": { "type": "number" },
+                        "centerZ": { "type": "number" },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project"]
+                })),
+            ),
+            Tool::new(
+                "vela_set_mood",
+                "Intent operation: apply an existing artistic environment preset by mood/preset name (aliases such as 'dark-fantasy'/'retro' map to Retro Dark Fantasy). Environment fields only. Set dryRun to preview without saving.",
+                schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "mood": { "type": "string", "minLength": 1 },
+                        "dryRun": { "type": "boolean" }
+                    },
+                    "required": ["project", "mood"]
                 })),
             ),
         ];
@@ -671,6 +746,85 @@ impl ServerHandler for VelaMcpServer {
                     "saved": !dry_run,
                 })
             }
+            "vela_create_world" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let defaults = CreateWorldParams::default();
+                let params = CreateWorldParams {
+                    seed: optional_u64_argument(arguments, "seed")?.unwrap_or(defaults.seed),
+                    preset: match arguments.get("preset") {
+                        None => None,
+                        Some(_) => Some(string_argument(arguments, "preset")?.to_owned()),
+                    },
+                    terrain_size_m: optional_number(
+                        arguments,
+                        "terrainSizeMeters",
+                        f64::from(defaults.terrain_size_m),
+                    )?,
+                    terrain_resolution: optional_u32_argument(arguments, "terrainResolution")?
+                        .unwrap_or(defaults.terrain_resolution),
+                    terrain_island: optional_bool_argument(arguments, "terrainIsland")?
+                        .unwrap_or(defaults.terrain_island),
+                    mountain_height_m: optional_number(
+                        arguments,
+                        "mountainHeightMeters",
+                        f64::from(defaults.mountain_height_m),
+                    )?,
+                };
+                let dry_run = optional_bool_argument(arguments, "dryRun")?.unwrap_or(false);
+                let mut scene = self.load_main_scene(&project)?;
+                let mut summary =
+                    vela_scene::create_world(&mut scene, &params, dry_run).map_err(intent_error)?;
+                if !dry_run {
+                    self.save_main_scene(&project, &scene)?;
+                    summary.saved = true;
+                }
+                serde_json::to_value(&summary).map_err(json_error)?
+            }
+            "vela_place_village" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let defaults = PlaceVillageParams::default();
+                let params = PlaceVillageParams {
+                    seed: optional_u64_argument(arguments, "seed")?.unwrap_or(defaults.seed),
+                    house_count: optional_u32_argument(arguments, "houseCount")?
+                        .unwrap_or(defaults.house_count),
+                    radius_m: optional_number(
+                        arguments,
+                        "radiusMeters",
+                        f64::from(defaults.radius_m),
+                    )?,
+                    terrain_entity_id: optional_u64_argument(arguments, "terrainEntityId")?
+                        .map(EntityId),
+                    center_x: optional_f32_argument(arguments, "centerX")?,
+                    center_z: optional_f32_argument(arguments, "centerZ")?,
+                };
+                let dry_run = optional_bool_argument(arguments, "dryRun")?.unwrap_or(false);
+                let mut scene = self.load_main_scene(&project)?;
+                let mut summary = vela_scene::place_village(&mut scene, &params, dry_run)
+                    .map_err(intent_error)?;
+                if !dry_run {
+                    self.save_main_scene(&project, &scene)?;
+                    summary.saved = true;
+                }
+                serde_json::to_value(&summary).map_err(json_error)?
+            }
+            "vela_set_mood" => {
+                let arguments = require_arguments(arguments)?;
+                let project = self.project(arguments)?;
+                let params = SetMoodParams {
+                    mood: string_argument(arguments, "mood")?.to_owned(),
+                };
+                let dry_run = optional_bool_argument(arguments, "dryRun")?.unwrap_or(false);
+                let mut scene = self.load_main_scene(&project)?;
+                let mut summary =
+                    vela_scene::set_mood(&mut scene, &params, dry_run).map_err(intent_error)?;
+                if !dry_run {
+                    self.save_main_scene(&project, &scene)?;
+                    summary.saved = true;
+                }
+                serde_json::to_value(&summary).map_err(json_error)?
+            }
             other => {
                 return Err(ErrorData::invalid_params(
                     format!("unknown tool: {other}"),
@@ -819,6 +973,63 @@ fn optional_number(
         Some(Value::Number(number)) => number
             .as_f64()
             .map(|value| value as f32)
+            .ok_or_else(|| ErrorData::invalid_params(format!("'{name}' is out of range"), None)),
+        Some(_) => Err(ErrorData::invalid_params(
+            format!("'{name}' must be a number"),
+            None,
+        )),
+    }
+}
+
+fn optional_u64_argument(
+    arguments: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<u64>, ErrorData> {
+    match arguments.get(name) {
+        None => Ok(None),
+        Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+            ErrorData::invalid_params(format!("'{name}' must be a non-negative integer"), None)
+        }),
+    }
+}
+
+fn optional_u32_argument(
+    arguments: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<u32>, ErrorData> {
+    let value = optional_u64_argument(arguments, name)?;
+    value
+        .map(|value| {
+            u32::try_from(value)
+                .map_err(|_| ErrorData::invalid_params(format!("'{name}' is out of range"), None))
+        })
+        .transpose()
+}
+
+fn optional_bool_argument(
+    arguments: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<bool>, ErrorData> {
+    match arguments.get(name) {
+        None => Ok(None),
+        Some(value) => value
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| ErrorData::invalid_params(format!("'{name}' must be a boolean"), None)),
+    }
+}
+
+fn optional_f32_argument(
+    arguments: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<f32>, ErrorData> {
+    match arguments.get(name) {
+        None => Ok(None),
+        Some(Value::Number(number)) => number
+            .as_f64()
+            .map(|value| value as f32)
+            .filter(|value: &f32| value.is_finite())
+            .map(Some)
             .ok_or_else(|| ErrorData::invalid_params(format!("'{name}' is out of range"), None)),
         Some(_) => Err(ErrorData::invalid_params(
             format!("'{name}' must be a number"),
@@ -1321,5 +1532,40 @@ mod tests {
             before,
             "a rejected request must not create anything"
         );
+    }
+
+    #[test]
+    fn intent_optional_arguments_are_type_checked() {
+        let args = |value: Value| {
+            let mut map = Map::new();
+            map.insert("value".to_owned(), value);
+            map
+        };
+        assert_eq!(
+            optional_u64_argument(&args(json!(7)), "value").unwrap(),
+            Some(7)
+        );
+        assert_eq!(
+            optional_u64_argument(&args(json!(null)), "absent").unwrap(),
+            None
+        );
+        assert!(optional_u64_argument(&args(json!(-1)), "value").is_err());
+        assert!(optional_u64_argument(&args(json!(1.5)), "value").is_err());
+        assert!(optional_u64_argument(&args(json!("7")), "value").is_err());
+        assert!(optional_u32_argument(&args(json!(4_294_967_296_u64)), "value").is_err());
+        assert_eq!(
+            optional_bool_argument(&args(json!(true)), "value").unwrap(),
+            Some(true)
+        );
+        assert!(optional_bool_argument(&args(json!("yes")), "value").is_err());
+        assert_eq!(
+            optional_f32_argument(&args(json!(2.5)), "value").unwrap(),
+            Some(2.5)
+        );
+        assert!(optional_f32_argument(&args(json!("2.5")), "value").is_err());
+        // A present-but-wrong-typed intent parameter is rejected instead
+        // of silently falling back to the default.
+        let bad = args(json!("not-a-number"));
+        assert!(optional_number(&bad, "value", 0.0).is_err());
     }
 }
