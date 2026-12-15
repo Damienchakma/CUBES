@@ -332,6 +332,7 @@ impl ScriptInstance {
             shared.elapsed = context.elapsed;
             shared.inputs = context.inputs.clone();
             shared.components = context.components.clone();
+            shared.camera_position = context.camera_position;
             shared.commands.clear();
         }
         self.budget.store(INSTRUCTION_BUDGET, Ordering::Relaxed);
