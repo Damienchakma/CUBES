@@ -23,6 +23,11 @@ use vela_scene::{
 const MAX_ASSET_FILES: usize = 500;
 const MAX_ASSET_BYTES: usize = 65_536;
 
+/// External-agent guide text, returned by the `cubes://agent-guide`
+/// resource. Single source in `docs/AGENT_GUIDE.md` (also printed by
+/// `cubes agent-guide`); never duplicate it in Rust.
+const AGENT_GUIDE: &str = include_str!("../../../docs/AGENT_GUIDE.md");
+
 #[derive(Clone, Debug)]
 pub struct VelaMcpServer {
     workspace_root: PathBuf,
@@ -850,6 +855,8 @@ impl ServerHandler for VelaMcpServer {
                 .with_description("Honest implementation status of the CUBES engine"),
             Resource::new("vela://schema/project", "Project Schema")
                 .with_description("CUBES project directory and file layout"),
+            Resource::new("cubes://agent-guide", "Agent Guide")
+                .with_description("External-agent guide: front doors, Intent ops, safety rules"),
         ]))
     }
 
@@ -879,6 +886,7 @@ impl ServerHandler for VelaMcpServer {
                 "directories": ["assets", "scripts", "builds", ".vela"],
             }))
             .map_err(json_error)?,
+            "cubes://agent-guide" => AGENT_GUIDE.to_owned(),
             other => {
                 return Err(ErrorData::invalid_params(
                     format!("unknown resource: {other}"),

@@ -677,3 +677,19 @@ docs/reports/. Levels: see EVIDENCE.md.
   debug CLI inspect PASS on all 5 extracted projects (328/100/125/
   110/108 entities). Stale Dec-15 release CLI fails DFV load
   (half_extents) — vintage trap documented; repackage at freeze G3/G4.
+
+## 2026-12-16 — crash 0xc0000409 mechanism proven; agent-guide shipped
+
+- Forensics (docs/evidence/crash-0xc0000409-investigation.md committed):
+  every event/dump is sub-code 7 = Rust panic with panic="abort" →
+  __fastfail(7), NOT a GS stack overrun (that would be code 2).
+  Fault bytes are the literal fastfail stub; 5 editor crashes were
+  Nov 30 (not Dec 2), lifetimes 0.7–32 s on the Nature Forest load
+  path; zero vela crashes after Dec 2 12:53. Exact triggers
+  unrecoverable (stderr never captured, symbols stripped) — panic
+  hook to a persistent log is the decided follow-up. Dec 2 dumps
+  preserved outside repo with SHA256s recorded in the report.
+- `cubes agent-guide` + docs/AGENT_GUIDE.md + MCP cubes://agent-guide
+  resource, single-sourced via include_str; parity test scans
+  server.rs tool names (16) + intent CLI ops so guide drift fails
+  the build. Suites: cli 11, mcp lib 9/lifecycle 3/intent 1/stdio 1.

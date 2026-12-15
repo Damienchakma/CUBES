@@ -7,6 +7,11 @@ use vela_platform::probe;
 use vela_renderer::{BackendPolicy, GpuContext};
 use vela_scene::Scene;
 
+/// External-agent guide text, printed by `cubes agent-guide`. Single
+/// source in `docs/AGENT_GUIDE.md` (also returned by the MCP
+/// `cubes://agent-guide` resource); never duplicate it in Rust.
+const AGENT_GUIDE: &str = include_str!("../../../docs/AGENT_GUIDE.md");
+
 #[derive(Debug, Parser)]
 #[command(
     name = "cubes",
@@ -162,6 +167,8 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Print the external-agent guide (docs/AGENT_GUIDE.md) and exit.
+    AgentGuide,
 }
 
 fn main() -> Result<()> {
@@ -274,7 +281,15 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::GenMaterials { output } => gen_materials(&output),
+        Command::AgentGuide => agent_guide(),
     }
+}
+
+/// Prints the agent guide verbatim (see [`AGENT_GUIDE`]); CPU-only, no
+/// project needed, exit 0.
+fn agent_guide() -> Result<()> {
+    print!("{AGENT_GUIDE}");
+    Ok(())
 }
 
 fn hardware(backend: &str) -> Result<()> {
@@ -1394,6 +1409,79 @@ mod tests {
             Cli::try_parse_from(["cubes", "set-mood", "proj"]).is_err(),
             "set-mood without --mood must be rejected by the parser"
         );
+    }
+
+    #[test]
+    fn agent_guide_mentions_every_mcp_tool_and_intent_cli_op() {
+        // Expected MCP tool names, defined once here. Keep in sync with
+        // the Tool::new(...) registry in `list_tools` (and the `call_tool`
+        // dispatch) in crates/vela-mcp/src/server.rs. The scan below
+        // re-reads that registry from source and fails if this list and
+        // server.rs drift apart; the contains checks then fail if the
+        // guide (docs/AGENT_GUIDE.md, include_str!'d as AGENT_GUIDE)
+        // drifts from either list.
+        const EXPECTED_MCP_TOOLS: &[&str] = &[
+            "vela_hardware",
+            "vela_project_info",
+            "vela_list_entities",
+            "vela_get_entity",
+            "vela_list_assets",
+            "vela_read_asset",
+            "vela_create_entity",
+            "vela_scatter_trees",
+            "vela_instantiate_prefab",
+            "vela_erode_terrain",
+            "vela_apply_preset",
+            "vela_scatter_rocks",
+            "vela_generate_terrain",
+            "vela_create_world",
+            "vela_place_village",
+            "vela_set_mood",
+        ];
+        // Intent Layer CLI subcommands (Command::CreateWorld /
+        // PlaceVillage / SetMood above; ops in vela-scene intent.rs).
+        const INTENT_CLI_OPS: &[&str] = &["create-world", "place-village", "set-mood"];
+
+        assert!(
+            AGENT_GUIDE.starts_with("# CUBES agent guide"),
+            "guide should start with its title line"
+        );
+        let cli = Cli::try_parse_from(["cubes", "agent-guide"]).unwrap();
+        assert!(matches!(cli.command, Command::AgentGuide));
+
+        let server_src = std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../crates/vela-mcp/src/server.rs"),
+        )
+        .expect("vela-mcp server.rs should be readable from the vela-cli manifest dir");
+        let mut scanned: Vec<&str> = Vec::new();
+        let mut rest = server_src.as_str();
+        while let Some(idx) = rest.find("Tool::new(") {
+            let after = &rest[idx + "Tool::new(".len()..];
+            let Some(start) = after.find('"') else { break };
+            let Some(end_rel) = after[start + 1..].find('"') else {
+                break;
+            };
+            scanned.push(&after[start + 1..start + 1 + end_rel]);
+            rest = &after[start + 1 + end_rel..];
+        }
+        assert_eq!(
+            scanned, EXPECTED_MCP_TOOLS,
+            "MCP tool registry in crates/vela-mcp/src/server.rs drifted from \
+             EXPECTED_MCP_TOOLS in this test (and therefore from AGENT_GUIDE.md)"
+        );
+
+        for tool in EXPECTED_MCP_TOOLS {
+            assert!(
+                AGENT_GUIDE.contains(tool),
+                "AGENT_GUIDE.md must mention MCP tool {tool}"
+            );
+        }
+        for op in INTENT_CLI_OPS {
+            assert!(
+                AGENT_GUIDE.contains(op),
+                "AGENT_GUIDE.md must mention Intent CLI subcommand {op}"
+            );
+        }
     }
 
     #[test]
