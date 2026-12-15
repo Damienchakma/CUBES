@@ -190,8 +190,39 @@ impl ApplicationHandler for RuntimeApplication {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(session) = &mut self.session {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // A hidden benchmark window may never be delivered a `RedrawRequested`
+        // event (the operating system does not paint an invisible window), so
+        // waiting for one stalls the benchmark: the frame counter is only
+        // advanced by a successful draw. Drive those frames directly instead.
+        // The loop stays bounded — `record_benchmark_frame` exits the process
+        // once the warm-up and measured frames are done. Every other mode
+        // (interactive play, and a visible benchmark) keeps requesting redraws
+        // exactly as before, so idle behaviour there is unchanged.
+        let drive_directly =
+            should_drive_benchmark_frame_directly(self.benchmark.is_some(), self.visible);
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if drive_directly {
+            if let Err(error) = session.draw() {
+                log::error!("runtime draw failed: {error:#}");
+                self.error = Some(error);
+                event_loop.exit();
+                return;
+            }
+            if session.device_lost {
+                // As in `window_event`: the device is gone, so stop instead of
+                // drawing on it forever without ever counting a frame.
+                let reason = session
+                    .device_lost_reason
+                    .clone()
+                    .unwrap_or_else(|| "the graphics device was lost".to_owned());
+                log::error!("the runtime stopped: {reason}");
+                self.error = Some(anyhow::anyhow!("the graphics device was lost: {reason}"));
+                event_loop.exit();
+            }
+        } else {
             session.request_redraw();
         }
     }
@@ -1009,18 +1040,34 @@ impl RuntimeSession {
         self.sync_audio(&camera);
         self.update_particles(delta);
 
+        // A hidden benchmark window may have no swapchain texture to present to.
+        // Its frames still render into the HDR target (which is also where the
+        // screenshot is read from), so such a frame proceeds without the
+        // post-to-swapchain pass instead of being dropped before it can be
+        // counted. Every other mode keeps the old behaviour: no texture, no frame.
+        let without_surface = should_drive_benchmark_frame_directly(
+            self.benchmark.is_some(),
+            // Unknown visibility counts as hidden, so a benchmark whose window
+            // visibility the platform cannot report still gets the fallback.
+            self.window.is_visible().unwrap_or(false),
+        );
         let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Success(frame) => Some(frame),
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 self.surface
                     .configure(&self.gpu.device, &self.surface_config);
-                frame
+                Some(frame)
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface
                     .configure(&self.gpu.device, &self.surface_config);
-                return Ok(());
+                if without_surface {
+                    None
+                } else {
+                    return Ok(());
+                }
             }
+            _ if without_surface => None,
             _ => return Ok(()),
         };
         let width = self.surface_config.width.max(1);
@@ -1050,9 +1097,11 @@ impl RuntimeSession {
             Some(msaa_view) => (msaa_view, Some(&target.hdr_view)),
             None => (&target.hdr_view, None),
         };
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let view = frame.as_ref().map(|frame| {
+            frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        });
         let mut encoder = self
             .gpu
             .device
@@ -1153,41 +1202,46 @@ impl RuntimeSession {
         );
         self.scene_submit_ms = scene_start.elapsed().as_secs_f32() * 1_000.0;
         let post_start = Instant::now();
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("vela-runtime-post"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+        // Without a swapchain texture (a hidden benchmark frame) there is
+        // nothing to present to: the HDR target above already holds the
+        // scene, which is all the measurement and the screenshot read.
+        if let Some(view) = &view {
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("vela-runtime-post"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let target = self.post_target.as_ref().expect("HDR target");
+                self.post.set_params(
+                    &self.gpu.queue,
+                    self.render.exposure,
+                    self.render.bloom_threshold,
+                    if self.render.bloom {
+                        self.render.bloom_intensity
+                    } else {
+                        0.0
                     },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let target = self.post_target.as_ref().expect("HDR target");
-            self.post.set_params(
-                &self.gpu.queue,
-                self.render.exposure,
-                self.render.bloom_threshold,
-                if self.render.bloom {
-                    self.render.bloom_intensity
-                } else {
-                    0.0
-                },
-                width,
-                height,
-            );
-            self.post.render(&mut pass, target);
+                    width,
+                    height,
+                );
+                self.post.render(&mut pass, target);
+            }
+            // The HUD overlay (objective/hint text from scripts) draws last, over
+            // the finished frame, straight into the swapchain view.
+            self.render_hud(&mut encoder, view);
         }
-        // The HUD overlay (objective/hint text from scripts) draws last, over
-        // the finished frame, straight into the swapchain view.
-        self.render_hud(&mut encoder, &view);
         self.post_ms = post_start.elapsed().as_secs_f32() * 1_000.0;
         // The GPU timestamps of the scene pass are resolved after the pass has ended. The
         // value belongs to an earlier frame, because the copy of the current frame is
@@ -1201,7 +1255,9 @@ impl RuntimeSession {
             self.gpu_frame_ms = (self.gpu_frame_ms * previous + timestamps.scene_ms) / samples;
             self.gpu_shadow_ms = (self.gpu_shadow_ms * previous + timestamps.shadow_ms) / samples;
         }
-        self.gpu.queue.present(frame);
+        if let Some(frame) = frame {
+            self.gpu.queue.present(frame);
+        }
         self.frame_cpu_ms = now.elapsed().as_secs_f32() * 1_000.0;
 
         // The frame period is measured between the starts of consecutive frames.
@@ -3084,6 +3140,21 @@ fn window_visibility(options: &Option<BenchmarkOptions>) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether benchmark frames must be driven without waiting for the window system.
+///
+/// A benchmark advances only inside a successful draw, and a draw normally
+/// happens only on `RedrawRequested`. An invisible window may never receive
+/// that event — the operating system does not paint it — so a hidden
+/// benchmark that waits for it spins forever without counting a frame. Such
+/// a benchmark therefore draws synchronously from `about_to_wait` and, in
+/// `draw`, may render into the HDR target without a swapchain texture.
+///
+/// Interactive play and a visible benchmark keep the request-redraw path
+/// untouched, so their idle behaviour is exactly what it was.
+fn should_drive_benchmark_frame_directly(benchmark_active: bool, window_visible: bool) -> bool {
+    benchmark_active && !window_visible
+}
+
 /// Options for the deterministic benchmark mode.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BenchmarkOptions {
@@ -3511,6 +3582,34 @@ mod tests {
 
         // A normal run has no benchmark options at all, and the window is shown.
         assert!(window_visibility(&None));
+    }
+
+    #[test]
+    fn only_a_hidden_benchmark_drives_frames_directly() {
+        // Truth table: only the hidden benchmark bypasses RedrawRequested.
+        // A visible benchmark and every interactive run keep the existing
+        // request-redraw path, so their idle CPU does not change.
+        assert!(should_drive_benchmark_frame_directly(true, false));
+        assert!(!should_drive_benchmark_frame_directly(true, true));
+        assert!(!should_drive_benchmark_frame_directly(false, false));
+        assert!(!should_drive_benchmark_frame_directly(false, true));
+
+        // The parsed flags reach the same decision through the window flag.
+        let hidden =
+            parse_benchmark_options(&["--benchmark-hidden".to_owned()]).expect("benchmark");
+        assert!(should_drive_benchmark_frame_directly(
+            true,
+            window_visibility(&Some(hidden))
+        ));
+        let visible = parse_benchmark_options(&["--benchmark".to_owned()]).expect("benchmark");
+        assert!(!should_drive_benchmark_frame_directly(
+            true,
+            window_visibility(&Some(visible))
+        ));
+        assert!(!should_drive_benchmark_frame_directly(
+            false,
+            window_visibility(&None)
+        ));
     }
 
     #[test]

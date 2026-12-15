@@ -612,3 +612,16 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Art iteration launched from FINDINGS.md defects 1–4 (presence
   geometry, grounding skirts from terrain sampling, light lifts,
   street-level camera). Editor screenshot matrix still owed.
+
+## 2026-12-16 — benchmark-hidden hang fixed and GPU-verified (1.15)
+
+- Root cause: hidden winit window never receives RedrawRequested;
+  benchmark advanced only in draw(), so Poll spun forever. Fix:
+  hidden-benchmark predicate drives draw() synchronously in
+  about_to_wait; unavailable-swapchain fallback still renders to
+  HDR, counts frames, screenshots from HDR target. Interactive and
+  visible paths unchanged (idle impact none).
+- Lead reran the exact hanging command: exit 0 in 1.2 s, screenshot
+  written (emerald-hidden.png, same size as visible capture), GPU
+  41 °C after. Runtime tests 25 (incl. predicate truth table via
+  real flag parsing), clippy clean.
