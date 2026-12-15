@@ -94,3 +94,17 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Remaining Phase 0 item: 0.9 (user, Dec 16–19) Devpost/Discord G0.
   Websearch remains down (HTTP 402); specs rest on fetched primary
   sources (OFL texts, resvg, Mesa docs) + code, flagged in-file.
+
+## 2026-12-15 (late) — Gate 1: village capture config (content)
+
+- Generator (`tools/make_dark_fantasy.py`) + regenerated scene:
+  shadowResolution 1024→2048 (per-project RenderSettings field);
+  amber emissives ×2 (dim windows were below bloom threshold: 0.717 →
+  1.435 luminance vs 0.8); violet eye ×3 (0.549→1.646), halo ×4
+  (0.274→1.095). Albedo/hue/night grade unchanged. 176 entities,
+  deterministic double-run hashes verified.
+- Shadow reach left at hardcoded 300 m (`SHADOW_DISTANCE`,
+  renderer.rs:34): no content lever without clipping the Presence
+  silhouettes. Engine setting tracked as TASKS 2.8.
+- Runtime captures to verify bloom/dither/shadows on the new values
+  are owed (TASKS 1.5 acceptance). UI pilot (1.1) in progress.

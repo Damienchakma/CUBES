@@ -300,13 +300,24 @@ POST_TIMBER = material_comp([0.16, 0.11, 0.08, 1.0], roughness=0.95)
 ROCK_STONE = material_comp([0.22, 0.22, 0.28, 1.0], roughness=0.95)
 ROCK_DARK = material_comp([0.16, 0.16, 0.21, 1.0], roughness=0.97)
 TRUNK = material_comp([0.10, 0.08, 0.07, 1.0], roughness=0.97)
-# Shader emissive term is baseColor * emissive, so both carry the colour
-# and values above 1.0 push the result past the bloom threshold (0.8).
-AMBER_WINDOW = material_comp([1.0, 0.60, 0.16, 1.0], roughness=0.4, emissive=(2.4, 1.3, 0.38))
-AMBER_WINDOW_DIM = material_comp([1.0, 0.58, 0.18, 1.0], roughness=0.45, emissive=(1.6, 0.9, 0.3))
-AMBER_LANTERN = material_comp([1.0, 0.66, 0.22, 1.0], roughness=0.35, emissive=(3.0, 1.7, 0.5))
-VIOLET_EYE = material_comp([0.55, 0.25, 1.0, 1.0], roughness=0.3, emissive=(1.6, 0.65, 3.4))
-VIOLET_HALO = material_comp([0.45, 0.20, 0.95, 1.0], roughness=0.4, emissive=(0.9, 0.4, 1.9))
+# Shader emissive term is baseColor * emissive (scene.wgsl:898-899), and the
+# runtime post pass blooms on HDR luminance above bloomThreshold 0.8
+# (post.wgsl:24-28; threshold in build_manifest below). The emissive tuples
+# are therefore doubled from the values that sat at/below threshold: each
+# product below is baseColor * emissive, with luminance
+# 0.2126*R + 0.7152*G + 0.0722*B. Dimmest amber (WINDOW_DIM) is now ~1.43
+# luminance (~1.8x threshold; was ~0.72, i.e. no bloom), WINDOW ~2.14 and
+# LANTERN ~2.90. Albedo/hue are unchanged, so the night grade is untouched;
+# only the emissive HDR output rises.
+AMBER_WINDOW = material_comp([1.0, 0.60, 0.16, 1.0], roughness=0.4, emissive=(4.8, 2.6, 0.76))
+AMBER_WINDOW_DIM = material_comp([1.0, 0.58, 0.18, 1.0], roughness=0.45, emissive=(3.2, 1.8, 0.6))
+AMBER_LANTERN = material_comp([1.0, 0.66, 0.22, 1.0], roughness=0.35, emissive=(6.0, 3.4, 1.0))
+# Violet emissives raised the same way so the Presence eyes/halos bloom in
+# the runtime post pass (threshold 0.8, see above): EYE emissive x3 gives
+# base*emissive luminance ~1.65 (~2.06x threshold; was ~0.55); HALO x4 gives
+# ~1.09 (~1.37x; was ~0.27) -- the large faint ring keeps the lower margin.
+VIOLET_EYE = material_comp([0.55, 0.25, 1.0, 1.0], roughness=0.3, emissive=(4.8, 1.95, 10.2))
+VIOLET_HALO = material_comp([0.45, 0.20, 0.95, 1.0], roughness=0.4, emissive=(3.6, 1.6, 7.6))
 PRESENCE_A = material_comp([0.05, 0.04, 0.11, 1.0], roughness=0.9)
 PRESENCE_B = material_comp([0.06, 0.05, 0.13, 1.0], roughness=0.9)
 
@@ -757,7 +768,11 @@ def build_manifest():
             "vsync": False,
             "msaaSamples": 4,
             "shadowsEnabled": True,
-            "shadowResolution": 1024,
+            # Per-project RenderSettings.shadowResolution (clamped 256..4096);
+            # 2048 halves the texel size vs 1024 at village scale. Shadow
+            # *reach* has no such field: it is the renderer's hardcoded
+            # SHADOW_DISTANCE cap (300 m), not settable from content.
+            "shadowResolution": 2048,
             "dynamicResolutionScale": 1.0,
             "exposure": 1.0,
             "bloom": True,

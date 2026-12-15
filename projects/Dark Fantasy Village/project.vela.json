@@ -17,7 +17,7 @@
     "vsync": false,
     "msaaSamples": 4,
     "shadowsEnabled": true,
-    "shadowResolution": 1024,
+    "shadowResolution": 2048,
     "dynamicResolutionScale": 1.0,
     "exposure": 1.0,
     "bloom": true,
