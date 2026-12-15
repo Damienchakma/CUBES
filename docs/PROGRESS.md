@@ -460,7 +460,28 @@ docs/reports/. Levels: see EVIDENCE.md.
   with E (intensity+emissive+bell) → Presence eyes brighten →
   tower door ending. Original generated audio: 38s looping wind
   (AudioSource path) + bell chime (play_sound); deterministic.
-- Suites: runtime 24, scripting 49, physics 28, audio 8, scene 111;
+- Suites: runtime 24, scripting 49, physics 28, scene 111;
   clippy clean; generator double-run hashes identical. Lead
   spot-ran HUD + objective tests green. Recorded GPU playthrough,
   HUD legibility, wall feel, and audio audibility all owed.
+
+## 2026-12-16 — village kit v2 + AI benchmark 10/10 (3.1/5.1)
+
+- Village kit v2 (generator-only): foundations, timber framing,
+  prism chimneys, door steps per house; fences, square well,
+  market crates/barrels, extra rocks, sway grass tufts. 186→288
+  entities, colliders 21→38; all 186 v1 entities byte-preserved,
+  objective anchors/lights/textures/audio unchanged; deterministic.
+  Lead verified 288 entities on disk + objective tests (3) green
+  with remapped ids (worker used a temp driver to avoid cargo
+  contention — normal generator run still owed at integration).
+- BUG FOUND: physics scene bridge places colliders from LOCAL
+  transforms (scene_bridge.rs:58-63), so grouped parenting would
+  misplace collision. Generator keeps flat prefix names; fix
+  tracked as TASKS 3.5 before any parenting adoption.
+- AI benchmark EXECUTED (not paper): 10 tasks via real CLI/MCP
+  binaries on temp copies, twice, 10/10 both runs, byte-identical
+  scene hashes. Harness + RESULTS.md in docs/ai-benchmark/.
+  Findings kept honest: village visual quality unverified (F1),
+  export needs sibling release runtime (F2). Lead verified the
+  10/10 headline in RESULTS.md; no source edits were made.

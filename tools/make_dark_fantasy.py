@@ -23,10 +23,25 @@ Mood / composition (camera looks north, toward -Z)
 * Street: a Catmull-Rom curve from (0, 64) to (3, -60) snakes through the
   village. Ten crooked houses alternate along it, sunk into the moor,
   yawed to face the street with a few degrees of roll/pitch lean. Each
-  has a pitched roof (two slanted slabs, or one cube turned 45 degrees as
-  a prism), 1-3 framed emissive-amber windows proud of the street wall,
-  and some a chimney. Six crooked lantern posts (emissive amber spheres)
-  line the street.
+  has a stone foundation skirt sunk below the moor, timber framing strips
+  (corner posts + top plate) proud of the street wall, a stone door step,
+  a pitched roof (two slanted slabs, or one cube turned 45 degrees as a
+  prism) and a stone chimney, plus 1-3 framed emissive-amber windows.
+  Six crooked lantern posts (emissive amber spheres) line the street.
+  Village dressing (all flat, name-prefixed like the houses): post-and-
+  rail fences on three street stretches, a well (stone cylinder, dark
+  water disc, posts, crossbar, rope bucket and slab roof) at the square,
+  market crates and a barrel by three houses, extra scatter rocks behind
+  houses and swaying grass tufts at house corners.
+  Grouping note: house parts stay flat entities with a ``House NN``
+  prefix, exactly the pre-v2 convention enforced by ``self_check``
+  (``parent is None``). Parenting them under a scale-free house group
+  would break static colliders, because the physics bridge
+  (``vela-physics/src/scene_bridge.rs``) places bodies from the entity's
+  LOCAL transform, not its world transform -- a parented house body
+  would get its collider at local (house-relative) coordinates. Grouped
+  outliner parenting is owed once the bridge resolves world transforms;
+  do not parent physics-carrying kit parts before then.
 * Tower: at (5, -80), a tapered stack of three cylinders (radii 5 / 4.3 /
   3.6 m, ~35 m of shaft) with a cube-battlement ring, a stepped-cylinder
   roof (~41 m overall) and seven amber windows spiralling up its face.
@@ -92,9 +107,10 @@ script through ``vela.play_sound`` when a lantern lights and at the
 ending. The manifest ships the engine's default input map
 (move/look/mouse_look/jump/sprint/interact/cancel) — an empty map would
 leave the runtime player unable to move. Static physics colliders are
-authored on the tower shafts, house walls, entrance stones and lantern
-posts so the runtime capsule push-out has bodies to resolve against;
-roofs, windows, rocks and trees stay non-colliding.
+authored on the tower shafts, house walls and foundations, entrance
+stones, lantern posts, fence rails and the well base so the runtime
+capsule push-out has bodies to resolve against; roofs, windows, rocks,
+trees, framing strips, steps and props stay non-colliding.
 """
 
 from __future__ import annotations
@@ -217,7 +233,7 @@ def mesh_comp(primitive, cast_shadow=True, terrain=None):
 
 
 def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 0.0),
-                  textures=None, terrain_paint=False):
+                  textures=None, terrain_paint=False, sway=False):
     props = {
         "baseColor": r6(base_color),
         "metallic": metallic,
@@ -236,6 +252,10 @@ def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 
         # to false). The paint is a multiplier of this authored colour,
         # so the night grade is preserved.
         props["terrainPaint"] = True
+    if sway:
+        # Vegetation wind flag (serde-default false): only the v2 grass
+        # tufts carry it, so every pre-v2 material stays byte-identical.
+        props["sway"] = True
     if textures:
         # Serialized field names of MaterialComponent's optional map slots
         # (vela-scene components.rs). Paths are project-relative; the
@@ -397,6 +417,10 @@ POST_TIMBER = material_comp([0.16, 0.11, 0.08, 1.0], roughness=0.95, textures=TI
 ROCK_STONE = material_comp([0.22, 0.22, 0.28, 1.0], roughness=0.95, textures=STONE_TEX)
 ROCK_DARK = material_comp([0.16, 0.16, 0.21, 1.0], roughness=0.97, textures=STONE_TEX)
 TRUNK = material_comp([0.10, 0.08, 0.07, 1.0], roughness=0.97, textures=TIMBER_TEX)
+# v2 grass tufts: dark moor-green squashed spheres with the engine sway
+# flag (full wind strength on primitives; see vela-renderer scene_adapter).
+# No texture maps -- tufts are <0.7 m at night and read as hue + motion.
+GRASS_TUFT = material_comp([0.10, 0.17, 0.11, 1.0], roughness=0.95, sway=True)
 # Shader emissive term is baseColor * emissive (scene.wgsl:898-899), and the
 # runtime post pass blooms on HDR luminance above bloomThreshold 0.8
 # (post.wgsl:24-28; threshold in build_manifest below). The emissive tuples
@@ -497,6 +521,15 @@ def build_scene():
         "trees": 0,
         "particles": 0,
         "scripts": 0,
+        # Kit v2 (TASKS 3.1) counts; see section 5/13 comments.
+        "foundations": 0,
+        "framing_strips": 0,
+        "door_steps": 0,
+        "chimneys": 0,
+        "fence_entities": 0,
+        "well_parts": 0,
+        "market_props": 0,
+        "grass_tufts": 0,
     }
     street_samples = [street_point(i / 80.0) for i in range(81)]
 
@@ -594,6 +627,14 @@ def build_scene():
                 (1.6, 2.9, 0.25), POST_TIMBER, rotation=q_euler(yaw_deg=-6.0))
 
     # -- 5. Crooked houses along the street. --------------------------------
+    # Kit v2 adds, per house and with NO new RNG draws (every size derives
+    # from the width/depth/height already drawn above, so the shared RNG
+    # stream -- and therefore lanterns, rocks, trees and every later
+    # position -- is byte-identical to v1): a stone foundation skirt with
+    # its own collider, 3 timber framing strips on the street face, and a
+    # stone door step. Prism-roof houses additionally gain the chimney
+    # the gable houses already had. Placements are kept for section 13.
+    house_placements = []
     house_t = [0.06, 0.16, 0.26, 0.36, 0.46, 0.55, 0.64, 0.74, 0.84, 0.93]
     house_side = [1, -1, 1, -1, -1, 1, -1, 1, 1, -1]
     window_counts = [2, 3, 1, 2, 3, 2, 1, 3, 2, 3]
@@ -621,6 +662,25 @@ def build_scene():
 
         def at(local):
             return v_add(centre, q_rotate(house_q, local))
+
+        house_placements.append({
+            "number": number, "centre": centre, "house_q": house_q,
+            "front": front, "width": width, "depth": depth, "height": height,
+        })
+
+        # Stone foundation skirt: proud 0.275 m all round, top 0.6 m up the
+        # wall base, bottom sunk to ~-2.5 m nominal so it grounds the house
+        # even over the lowest terrain trough (-0.8 m). Its own collider
+        # keeps the capsule off the proud skirt face (the wall collider
+        # alone would let it clip 0.275 m into the stone).
+        foundation_h = 1.9
+        b.add_solid(f"House {number:02d} Foundation",
+                    at((0.0, -height / 2.0 - 0.35, 0.0)),
+                    (width + 0.55, foundation_h, depth + 0.55),
+                    ROCK_STONE, rotation=house_q,
+                    physics=((width + 0.55) / 2.0, foundation_h / 2.0,
+                             (depth + 0.55) / 2.0))
+        stats["foundations"] += 1
 
         b.add_solid(f"House {number:02d}", centre, (width, height, depth),
                     wall_mat, rotation=house_q,
@@ -655,6 +715,20 @@ def build_scene():
                 (width + 0.8, side_len, side_len), roof_mat,
                 rotation=q_mul(house_q, q_euler(pitch_deg=45.0 + rng.uniform(-3.0, 3.0))),
             )
+            # Kit v2: prism houses gain a chimney too. The turned cube's
+            # cross-section is a diamond (half-diagonal diag/2 in Y and Z),
+            # so at this z the slope surface sits diag/2-|z| above the
+            # prism centre; embed the box 0.25 m into it and let ~0.6 m
+            # stand proud (the +-3 deg pitch jitter above is absorbed by
+            # the embed depth).
+            chimney_z = -depth * 0.16
+            prism_surface_y = (top_local_y + 0.1) + (diag / 2.0 - abs(chimney_z))
+            b.add_solid(
+                f"House {number:02d} Chimney",
+                at((width * 0.27, prism_surface_y - 0.25, chimney_z)),
+                (0.55, 1.7, 0.55), TOWER_STONE[0], rotation=house_q,
+            )
+            stats["chimneys"] += 1
 
         if index % 2 == 0:
             b.add_solid(
@@ -662,6 +736,7 @@ def build_scene():
                 at((width * 0.27, top_local_y + roof_h * 0.62, -depth * 0.16)),
                 (0.55, 1.6, 0.55), TOWER_STONE[0], rotation=house_q,
             )
+            stats["chimneys"] += 1
 
         # Framed amber windows on the street-facing (+Z local) wall.
         count = window_counts[index]
@@ -679,6 +754,35 @@ def build_scene():
             b.add_solid(f"House {number:02d} Window {w_index + 1}",
                         win_pos, (0.62, 0.9, 0.14), win_mat,
                         rotation=house_q, cast_shadow=False)
+
+        # Kit v2 timber framing on the street face: two corner posts and
+        # the top plate, thin FRAME_DARK boxes proud 0.10 m of the wall
+        # (embedded 0.02 m, so no z-fighting). Corner inner edges clear
+        # the outermost window frames (frac 0.30 + 0.41 m half-width).
+        # No colliders: the wall/foundation colliders already stop the
+        # capsule 0.10 m before these strips.
+        for label, corner_sign in (("Left", -1.0), ("Right", 1.0)):
+            b.add_solid(f"House {number:02d} Timber Corner {label}",
+                        at((corner_sign * (width / 2.0 - 0.18), 0.0,
+                            depth / 2.0 + 0.04)),
+                        (0.22, height * 0.9, 0.12), FRAME_DARK,
+                        rotation=house_q)
+            stats["framing_strips"] += 1
+        b.add_solid(f"House {number:02d} Timber Top Plate",
+                    at((0.0, height / 2.0 - 0.32, depth / 2.0 + 0.04)),
+                    (width * 0.96, 0.24, 0.12), FRAME_DARK,
+                    rotation=house_q)
+        stats["framing_strips"] += 1
+
+        # Kit v2 stone door step at the street face, centred under the
+        # middle window bay: top at ~+0.05 m nominal (centre local
+        # -height/2+0.9 against the body centre's height/2-1.2), sunk
+        # 0.65 m so terrain peaks bury it rather than float it. The
+        # houses carry no door slab in v1/v2 -- step only, as tasked.
+        b.add_solid(f"House {number:02d} Door Step",
+                    at((0.0, -height / 2.0 + 0.9, depth / 2.0 + 0.45)),
+                    (1.3, 0.7, 0.95), ROCK_STONE, rotation=house_q)
+        stats["door_steps"] += 1
 
         # Three key window clusters (near entrance, mid-street, far) carry a
         # real point light just street-side of the windows, so the spill
@@ -885,6 +989,164 @@ def build_scene():
             "assets/audio/wind_loop.wav", volume=0.35, spatial=False, looping=True),
     })
     stats["scripts"] += 1
+
+    # -- 13. Kit v2 village dressing (TASKS 3.1). -----------------------------
+    # Everything here is appended AFTER the last v1 RNG consumer (trees,
+    # section 11), so fences/well/props may draw from the shared stream
+    # freely: no v1 position, lantern anchor or objective coordinate can
+    # shift. House-local dressing reuses the placements recorded in
+    # section 5; world Y is set from NOMINAL_GROUND_Y with a sink, the
+    # same grounding rule as the v1 rocks/trees.
+    def house_at(placement, local):
+        return v_add(placement["centre"],
+                     q_rotate(placement["house_q"], local))
+
+    # Fences: post-and-rail along three inter-house street stretches
+    # (3 posts + 2 rails each, offset 3.6 m from the centreline -- just
+    # behind the lantern line, clear of the house fronts at 2.9 m).
+    # Segments sit at house-gap midpoints and span only 4.8 m, so they
+    # end ~0.7 m short of the nearest house edges. Rails carry the
+    # colliders; posts are inside the rail line.
+    fence_specs = [(0.11, 1), (0.31, -1), (0.595, 1)]
+    for seg_index, (fence_t, fence_side) in enumerate(fence_specs, start=1):
+        fpoint, ftangent, fnormal = street_frame(fence_t)
+        fence_yaw = math.degrees(math.atan2(ftangent[0], ftangent[1]))
+        base_x = fpoint[0] + fnormal[0] * fence_side * 3.6
+        base_z = fpoint[1] + fnormal[1] * fence_side * 3.6
+        for post_index, along in enumerate((-2.4, 0.0, 2.4)):
+            b.add_solid(
+                f"Fence {seg_index} Post {post_index + 1}",
+                (base_x + ftangent[0] * along, NOMINAL_GROUND_Y - 0.02,
+                 base_z + ftangent[1] * along),
+                (0.16, 1.05, 0.16), POST_TIMBER,
+                rotation=q_euler(yaw_deg=fence_yaw + rng.uniform(-3.0, 3.0)))
+            stats["fence_entities"] += 1
+        for bay_index, along in enumerate((-1.2, 1.2)):
+            b.add_solid(
+                f"Fence {seg_index} Rail {bay_index + 1}",
+                (base_x + ftangent[0] * along, NOMINAL_GROUND_Y + 0.34,
+                 base_z + ftangent[1] * along),
+                (0.09, 0.13, 2.55), FRAME_DARK,
+                rotation=q_euler(yaw_deg=fence_yaw),
+                physics=(0.045, 0.065, 1.275))
+            stats["fence_entities"] += 1
+
+    # The well at the square (street centreline, t=0.48 -- the objective
+    # anchor itself; its 0.85 m base collider leaves the 6 m trigger
+    # radius and the lantern-3 stand-off untouched). Primitive cylinders
+    # are capped solids, so the dark water disc sits ON the base cap,
+    # ringed by the stone top face -- no rim slab needed.
+    well_centre = (square_xz[0], NOMINAL_GROUND_Y, square_xz[1])
+    _wp, well_tangent, _wn = street_frame(0.48)
+    well_q = q_euler(yaw_deg=math.degrees(
+        math.atan2(well_tangent[0], well_tangent[1])))
+
+    def well_at(local):
+        return v_add(well_centre, q_rotate(well_q, local))
+
+    b.add_solid("Village Well Base", well_at((0.0, 0.05, 0.0)),
+                (1.7, 0.95, 1.7), ROCK_STONE, rotation=well_q,
+                primitive="cylinder", physics=(0.85, 0.475, 0.85))
+    stats["well_parts"] += 1
+    b.add_solid("Village Well Water", well_at((0.0, 0.55, 0.0)),
+                (1.35, 0.06, 1.35), PRESENCE_B, rotation=well_q,
+                primitive="cylinder", cast_shadow=False)
+    stats["well_parts"] += 1
+    for label, post_sign in (("Left", -1.0), ("Right", 1.0)):
+        b.add_solid(f"Village Well Post {label}",
+                    well_at((post_sign * 0.95, 0.8, 0.0)),
+                    (0.15, 1.8, 0.15), FRAME_DARK, rotation=well_q)
+        stats["well_parts"] += 1
+    b.add_solid("Village Well Crossbar", well_at((0.0, 1.62, 0.0)),
+                (2.05, 0.13, 0.13), POST_TIMBER, rotation=well_q)
+    stats["well_parts"] += 1
+    b.add_solid("Village Well Rope", well_at((0.0, 1.42, 0.0)),
+                (0.04, 0.5, 0.04), FRAME_DARK, rotation=well_q,
+                primitive="cylinder", cast_shadow=False)
+    stats["well_parts"] += 1
+    b.add_solid("Village Well Bucket", well_at((0.0, 1.05, 0.0)),
+                (0.36, 0.42, 0.36), POST_TIMBER, rotation=well_q,
+                primitive="cylinder")
+    stats["well_parts"] += 1
+    for label, roof_sign in (("Front", 1.0), ("Back", -1.0)):
+        b.add_solid(f"Village Well Roof {label}",
+                    well_at((0.0, 1.95, roof_sign * 0.42)),
+                    (2.3, 0.1, 1.15), ROOF_DARK,
+                    rotation=q_mul(well_q,
+                                   q_euler(pitch_deg=roof_sign * 38.0)))
+        stats["well_parts"] += 1
+
+    # Market props by houses 02/05/08 (front-left corner, clear of the
+    # door step at centre and the corner framing at the wall face).
+    for house_index in (1, 4, 7):
+        placement = house_placements[house_index]
+        number = placement["number"]
+        pwidth, pdepth = placement["width"], placement["depth"]
+        p_q = placement["house_q"]
+        crate_specs = [
+            ("Crate 1", (-pwidth / 2.0 + 0.75, pdepth / 2.0 + 0.95), 0.7),
+            ("Crate 2", (-pwidth / 2.0 + 1.6, pdepth / 2.0 + 0.8), 0.62),
+        ]
+        for label, (crate_x, crate_z), crate_size in crate_specs:
+            pos = house_at(placement, (crate_x, 0.0, crate_z))
+            b.add_solid(
+                f"House {number:02d} Market {label}",
+                (pos[0], NOMINAL_GROUND_Y + crate_size / 2.0 - 0.08, pos[2]),
+                (crate_size, crate_size, crate_size), POST_TIMBER,
+                rotation=q_mul(p_q, q_euler(
+                    yaw_deg=rng.uniform(-18.0, 18.0))))
+            stats["market_props"] += 1
+        barrel_pos = house_at(placement,
+                              (-pwidth / 2.0 + 0.15, 0.0, pdepth / 2.0 + 0.85))
+        b.add_solid(f"House {number:02d} Market Barrel",
+                    (barrel_pos[0], NOMINAL_GROUND_Y + 0.33, barrel_pos[2]),
+                    (0.68, 0.9, 0.68), FRAME_DARK, rotation=p_q,
+                    primitive="cylinder")
+        stats["market_props"] += 1
+
+    # Extra scatter rocks behind houses (side garden side, well clear of
+    # the walkable street), continuing the v1 Rock NN numbering.
+    for house_index in (0, 2, 5, 6, 8, 9):
+        placement = house_placements[house_index]
+        rock_side = 1.0 if house_index % 2 == 0 else -1.0
+        pos = house_at(placement, (rock_side * (placement["width"] / 2.0 + 1.1),
+                                   0.0,
+                                   -placement["depth"] * 0.15
+                                   + rng.uniform(-0.5, 0.5)))
+        diameter_x = rng.uniform(0.6, 1.3)
+        diameter_y = diameter_x * rng.uniform(0.5, 0.75)
+        diameter_z = diameter_x * rng.uniform(0.7, 1.1)
+        stats["rocks"] += 1
+        b.add_solid(
+            f"Rock {stats['rocks']:02d}",
+            (pos[0], NOMINAL_GROUND_Y + diameter_y / 2.0 - diameter_y * 0.35,
+             pos[2]),
+            (diameter_x, diameter_y, diameter_z),
+            ROCK_STONE if stats["rocks"] % 2 else ROCK_DARK,
+            rotation=q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                             pitch_deg=rng.uniform(-12.0, 12.0),
+                             roll_deg=rng.uniform(-12.0, 12.0)),
+            primitive="sphere",
+        )
+
+    # Grass tufts: squashed spheres half-buried at front house corners,
+    # the only sway-flagged material in the scene (no canopy spheres
+    # exist in v1; these are the v2 canopy-like spheres the flag is for).
+    tuft_specs = [(0, -1), (2, 1), (3, -1), (5, 1),
+                  (6, -1), (8, 1), (9, -1), (4, 1)]
+    for tuft_index, (house_index, tuft_side) in enumerate(tuft_specs, start=1):
+        placement = house_placements[house_index]
+        pos = house_at(placement,
+                       (tuft_side * (placement["width"] / 2.0 + 0.65),
+                        0.0,
+                        placement["depth"] / 2.0 - 0.4
+                        + rng.uniform(-0.3, 0.3)))
+        b.add_solid(f"Grass Tuft {tuft_index:02d}",
+                    (pos[0], NOMINAL_GROUND_Y + 0.10, pos[2]),
+                    (0.6, 0.42, 0.6), GRASS_TUFT,
+                    rotation=q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                    primitive="sphere", cast_shadow=False)
+        stats["grass_tufts"] += 1
 
     scene = {
         "schemaVersion": 1,
@@ -1354,6 +1616,9 @@ def self_check(scene, stats):
     assert scene["nextEntityId"] == len(ids) + 1
     for key, entity in entities.items():
         assert entity["id"] == int(key)
+        # Flat hierarchy is deliberate (see module docstring): the
+        # physics bridge reads LOCAL transforms, so parented colliders
+        # would be placed at local coordinates. Prefix names group parts.
         assert entity["parent"] is None
         for comp_key, comp in entity["components"].items():
             assert comp["type"] == comp_key, (entity["name"], comp_key)
@@ -1392,9 +1657,10 @@ def self_check(scene, stats):
     assert counts["terrain"] == 1
     assert counts["particles"] == stats["particles"] == 2
     assert counts["script"] == stats["scripts"] == 2
-    # Static colliders: 3 tower shafts + 10 house walls + 6 lantern posts
-    # + 2 entrance stones.
-    assert counts["physics"] == 21, counts["physics"]
+    # Static colliders (kit v2 = 38, was 21): 3 tower shafts + 10 house
+    # walls + 10 foundation skirts + 6 lantern posts + 2 entrance stones
+    # + 6 fence rails (3 segments x 2 bays) + 1 well base.
+    assert counts["physics"] == 38, counts["physics"]
     assert stats["houses"] == 10
     assert 8 <= stats["houses"] <= 12
     assert stats["tower_windows"] == 7
@@ -1402,8 +1668,55 @@ def self_check(scene, stats):
     assert stats["presence_eyes"] == 4
     assert stats["presence_halos"] == 2
     assert stats["lanterns"] == 6
-    assert stats["rocks"] == 26
+    # v2 scatter: 26 v1 moor rocks + 6 house-side rocks (section 13).
+    assert stats["rocks"] == 32
     assert stats["trees"] == 5
+    # Kit v2 exact counts (TASKS 3.1): 10 foundations + 30 framing strips
+    # (2 corners + top plate per house) + 10 door steps + 10 chimneys
+    # (5 v1 gable + 5 v2 prism) in the house loop; 15 fence entities
+    # (3 segments x (3 posts + 2 rails)), 9 well parts, 9 market props
+    # (3 houses x 2 crates + barrel) and 8 grass tufts in section 13.
+    # Total growth: 55 house-kit + 47 dressing = +102 over the 186 v1
+    # baseline (target was <= +120).
+    assert stats["foundations"] == 10
+    assert stats["framing_strips"] == 30
+    assert stats["door_steps"] == 10
+    assert stats["chimneys"] == 10
+    assert stats["fence_entities"] == 15
+    assert stats["well_parts"] == 9
+    assert stats["market_props"] == 9
+    assert stats["grass_tufts"] == 8
+    assert len(entities) == 288, len(entities)
+    # Structural cross-check from the scene itself (not just stats):
+    # every kit part exists by name, and the sway flag is confined to
+    # the 8 grass tufts.
+    names = [e["name"] for e in entities.values()]
+    for head, expected in (
+        (" Foundation", 10), (" Timber Corner ", 20),
+        (" Timber Top Plate", 10), (" Door Step", 10),
+        (" Chimney", 10), (" Market ", 9),
+    ):
+        found = sum(1 for n in names if head in n)
+        assert found == expected, (head, found, expected)
+    assert sum(1 for n in names if n.startswith("Fence ")) == 15
+    assert sum(1 for n in names if n.startswith("Village Well ")) == 9
+    assert sum(1 for n in names if n.startswith("Grass Tuft ")) == 8
+    sway_entities = [
+        e["name"] for e in entities.values()
+        if e["components"].get("material", {}).get("properties", {}).get("sway")
+    ]
+    assert len(sway_entities) == 8, sway_entities
+    assert all(n.startswith("Grass Tuft ") for n in sway_entities)
+    # Objective anchors unchanged analytically (ids shift with the kit
+    # inserts, positions do not): the square is street t=0.48, the door
+    # is the tower door entity, lanterns 3/4/5 orbs exist as entities.
+    square_recomputed = [round(v, 6) for v in street_point(0.48)]
+    assert stats["square_xz"] == square_recomputed, (
+        stats["square_xz"], square_recomputed)
+    assert "Tower Door" in names
+    for lantern_no in (3, 4, 5):
+        assert f"Lantern {lantern_no} Orb" in names
+        assert f"Lantern {lantern_no} Light" in names
     script_paths = sorted(
         e["components"]["script"]["properties"]["path"]
         for e in entities.values() if "script" in e["components"]
