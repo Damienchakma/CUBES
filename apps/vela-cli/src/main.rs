@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use vela_core::Project;
 use vela_platform::probe;
@@ -53,6 +54,28 @@ enum Command {
         width: u32,
         #[arg(long, default_value_t = 720)]
         height: u32,
+    },
+    /// Render a project's whole scene (terrain, props, lights) with the
+    /// CPU direct-lighting renderer. No GPU is used. Textures are ignored
+    /// in v1: surfaces shade by their authored base colour.
+    RenderScene {
+        path: PathBuf,
+        /// Output PNG path. Either positional (the documented form) or
+        /// `--output`, like `render-land`; the flag wins if both are given.
+        output: Option<PathBuf>,
+        #[arg(long = "output")]
+        output_flag: Option<PathBuf>,
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        /// Primary-ray samples per pixel (also drives soft-shadow samples,
+        /// capped at 4). Default 4.
+        #[arg(long)]
+        samples: Option<u32>,
+        /// Deterministic sampling/dither seed. Default 0.
+        #[arg(long)]
+        seed: Option<u64>,
     },
     /// Intent Layer: create/update the world terrain and optionally apply
     /// an artistic environment preset (same operation and parameters as
@@ -136,6 +159,19 @@ fn main() -> Result<()> {
             width,
             height,
         } => render_land(&path, &output, width, height),
+        Command::RenderScene {
+            path,
+            output,
+            output_flag,
+            width,
+            height,
+            samples,
+            seed,
+        } => {
+            let output = resolve_render_output(output, output_flag)
+                .ok_or_else(|| anyhow::anyhow!("render-scene requires an output PNG path"))?;
+            render_scene_project(&path, &output, width, height, samples, seed)
+        }
         Command::CreateWorld {
             project,
             seed,
@@ -444,6 +480,258 @@ fn render_land(
         output.display()
     );
     Ok(())
+}
+
+/// The output path for `render-scene`: `--output` (render-land's form)
+/// wins over the positional form when both are supplied.
+fn resolve_render_output(positional: Option<PathBuf>, flag: Option<PathBuf>) -> Option<PathBuf> {
+    flag.or(positional)
+}
+
+/// Renders a project's whole scene with the CPU direct-lighting renderer
+/// (`vela_scene::render_scene`). Loads the project like `render-land`,
+/// flattens its main scene (mesh geometry comes from `vela-renderer`'s own
+/// builders via [`CliMeshProvider`]), and saves a PNG. The project
+/// manifest's effective exposure overrides the scene environment's, as in
+/// the runtime post pass; textures are ignored analytically in v1.
+fn render_scene_project(
+    project_path: &std::path::Path,
+    output: &std::path::Path,
+    width: u32,
+    height: u32,
+    samples: Option<u32>,
+    seed: Option<u64>,
+) -> Result<()> {
+    let (project, scene) = load_intent_scene(project_path)?;
+    let camera = vela_renderer::scene_camera(&scene)
+        .ok_or_else(|| anyhow::anyhow!("the scene has no camera"))?;
+    let exposure = project.manifest().render.effective_values().exposure;
+    let mut provider = CliMeshProvider::new(project.paths().clone());
+    let snapshot = vela_scene::snapshot_from_scene(&scene, &mut provider, Some(exposure));
+    if snapshot.stats.skipped_no_mesh > 0 {
+        eprintln!(
+            "render-scene: warning: {} mesh(es) could not be loaded and were skipped",
+            snapshot.stats.skipped_no_mesh
+        );
+    }
+    let scene_camera = vela_scene::SceneCamera {
+        position: camera.position.to_array(),
+        forward: (camera.target - camera.position).to_array(),
+        projection: match camera.projection {
+            vela_renderer::CameraProjection::Perspective {
+                vertical_fov_degrees,
+            } => vela_scene::SceneProjection::Perspective {
+                vertical_fov_degrees,
+            },
+            vela_renderer::CameraProjection::Orthographic { vertical_size } => {
+                vela_scene::SceneProjection::Orthographic { vertical_size }
+            }
+        },
+        near: camera.near,
+        far: camera.far,
+    };
+    let samples_per_pixel = samples.unwrap_or(4).clamp(1, 64);
+    let settings = vela_scene::SceneRenderSettings {
+        width: width.max(1),
+        height: height.max(1),
+        seed: seed.unwrap_or(0),
+        samples_per_pixel,
+        shadow_samples: samples_per_pixel.clamp(1, 4),
+        hemisphere_samples: 4,
+        sun_angular_diameter_degrees: 2.0,
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let height_total = settings.height;
+    let pixels = vela_scene::render_scene(&snapshot, &scene_camera, &settings, &cancel, &|row| {
+        if row == height_total || row % (height_total / 10).max(1) == 0 {
+            eprintln!("render-scene: {row}/{height_total} rows");
+        }
+    })
+    .map_err(|error| match error {
+        vela_scene::OfflineRenderError::Cancelled => anyhow::anyhow!("render cancelled"),
+        vela_scene::OfflineRenderError::TooLarge => {
+            anyhow::anyhow!("image exceeds the renderer's size budget")
+        }
+    })?;
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).context("output directory could not be created")?;
+    }
+    image::save_buffer(
+        output,
+        &pixels,
+        settings.width,
+        settings.height,
+        image::ColorType::Rgba8,
+    )
+    .context("rendered image could not be written")?;
+    println!(
+        "Rendered {}x{} scene ({} triangles, {} point lights, {} textured materials ignored) to {}",
+        settings.width,
+        settings.height,
+        snapshot.stats.triangles,
+        snapshot.point_lights.len(),
+        snapshot.stats.textured_materials_ignored,
+        output.display()
+    );
+    Ok(())
+}
+
+/// Supplies snapshot geometry from `vela-renderer`'s own builders — the
+/// same primitive, terrain and glTF code the realtime renderer draws —
+/// cached per asset/primitive because a showcase scene reuses a handful
+/// of meshes across hundreds of entities.
+struct CliMeshProvider {
+    paths: vela_core::ProjectPaths,
+    cache: HashMap<String, Option<vela_scene::SnapshotMeshData>>,
+}
+
+impl CliMeshProvider {
+    fn new(paths: vela_core::ProjectPaths) -> Self {
+        Self {
+            paths,
+            cache: HashMap::new(),
+        }
+    }
+
+    fn load_uncached(
+        &self,
+        mesh: &vela_scene::MeshComponent,
+    ) -> Option<vela_scene::SnapshotMeshData> {
+        if let Some(asset) = &mesh.asset {
+            let (path_part, primitive_index) = vela_renderer::split_asset_key(asset);
+            let resolved = match self.paths.resolve_existing(path_part) {
+                Ok(path) => path,
+                Err(error) => {
+                    eprintln!("render-scene: asset '{asset}' could not be resolved: {error}");
+                    return None;
+                }
+            };
+            let imported = match vela_renderer::load_gltf_primitive(&resolved, primitive_index) {
+                Ok(imported) => imported,
+                Err(error) => {
+                    eprintln!("render-scene: asset '{asset}' could not be loaded: {error}");
+                    return None;
+                }
+            };
+            let material_override =
+                imported
+                    .material
+                    .as_ref()
+                    .map(|material| vela_scene::SnapshotMaterialOverride {
+                        base_color: material.base_color,
+                        metallic: material.metallic_factor,
+                        roughness: material.roughness_factor,
+                        emissive_factor: material.emissive_factor,
+                    });
+            return Some(snapshot_data(&imported.data, material_override));
+        }
+        if mesh.primitive == vela_scene::PrimitiveKind::Terrain {
+            return Some(terrain_snapshot_data(mesh));
+        }
+        let mesh_data = vela_renderer::Mesh::primitive(mesh.primitive);
+        Some(snapshot_data(&mesh_data.data, None))
+    }
+}
+
+impl vela_scene::SnapshotMeshProvider for CliMeshProvider {
+    fn mesh(&mut self, mesh: &vela_scene::MeshComponent) -> Option<vela_scene::SnapshotMeshData> {
+        let key = if let Some(asset) = &mesh.asset {
+            format!("asset:{asset}")
+        } else if mesh.primitive == vela_scene::PrimitiveKind::Terrain {
+            let params = mesh.terrain_params();
+            format!(
+                "terrain:{}:{}:{}:{:x}",
+                params.seed,
+                params.resolution,
+                params.island,
+                vela_renderer::TerrainMeshParams::hash_deltas(&mesh.terrain_deltas)
+            )
+        } else {
+            format!("primitive:{:?}", mesh.primitive)
+        };
+        if let Some(cached) = self.cache.get(&key) {
+            return cached.clone();
+        }
+        let loaded = self.load_uncached(mesh);
+        self.cache.insert(key, loaded.clone());
+        loaded
+    }
+}
+
+fn snapshot_data(
+    data: &vela_renderer::MeshData,
+    material_override: Option<vela_scene::SnapshotMaterialOverride>,
+) -> vela_scene::SnapshotMeshData {
+    vela_scene::SnapshotMeshData {
+        positions: data.vertices.iter().map(|vertex| vertex.position).collect(),
+        normals: data.vertices.iter().map(|vertex| vertex.normal).collect(),
+        indices: data.indices.clone(),
+        material_override,
+    }
+}
+
+/// Terrain geometry for the snapshot, mirroring
+/// `vela_renderer::mesh::terrain_mesh_with_deltas` (vertex/normal/index
+/// construction copied exactly, heights from the shared
+/// `vela_scene::effective_heightfield` generator) because that builder is
+/// not exported from `vela-renderer` yet. When it is exported, this copy
+/// should be deleted and the builder called directly.
+fn terrain_snapshot_data(mesh: &vela_scene::MeshComponent) -> vela_scene::SnapshotMeshData {
+    let params = mesh.terrain_params();
+    let heights = vela_scene::effective_heightfield(&params, &mesh.terrain_deltas);
+    let resolution = params.resolution as usize;
+    let side = resolution + 1;
+    let at =
+        |column: usize, row: usize| heights[row.min(resolution) * side + column.min(resolution)];
+    let mut positions = Vec::with_capacity(side * side);
+    let mut normals = Vec::with_capacity(side * side);
+    for row in 0..side {
+        let v = row as f32 / resolution as f32;
+        let z = (v - 0.5) * params.size_m;
+        for column in 0..side {
+            let u = column as f32 / resolution as f32;
+            let x = (u - 0.5) * params.size_m;
+            let height = at(column, row);
+            let cell = params.size_m / resolution as f32;
+            let slope_x = (at(column + 1, row) - at(column.saturating_sub(1), row))
+                / (cell
+                    * if column == 0 || column == resolution {
+                        1.0
+                    } else {
+                        2.0
+                    });
+            let slope_z = (at(column, row + 1) - at(column, row.saturating_sub(1)))
+                / (cell
+                    * if row == 0 || row == resolution {
+                        1.0
+                    } else {
+                        2.0
+                    });
+            let normal = {
+                let n = [-slope_x, 1.0, -slope_z];
+                let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
+                [n[0] / length, n[1] / length, n[2] / length]
+            };
+            positions.push([x, height, z]);
+            normals.push(normal);
+        }
+    }
+    let mut indices = Vec::with_capacity(resolution * resolution * 6);
+    for row in 0..resolution {
+        for column in 0..resolution {
+            let a = (row * side + column) as u32;
+            let b = a + side as u32;
+            let c = b + 1;
+            let d = a + 1;
+            indices.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+    vela_scene::SnapshotMeshData {
+        positions,
+        normals,
+        indices,
+        material_override: None,
+    }
 }
 
 /// Builds the offline render job for a scene: the terrain under the camera
@@ -1134,6 +1422,99 @@ mod tests {
         );
         assert_eq!(std::fs::read(&scene_file).unwrap(), settled);
 
+        let _ = std::fs::remove_file(&runtime);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn render_scene_subcommand_parses_its_flags() {
+        // Documented form: positional output PNG.
+        let cli = Cli::try_parse_from([
+            "cubes",
+            "render-scene",
+            "proj",
+            "out.png",
+            "--width",
+            "640",
+            "--samples",
+            "8",
+            "--seed",
+            "3",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::RenderScene {
+                path,
+                output,
+                output_flag,
+                width,
+                height,
+                samples,
+                seed,
+            } => {
+                assert_eq!(path, PathBuf::from("proj"));
+                assert_eq!(output, Some(PathBuf::from("out.png")));
+                assert_eq!(output_flag, None);
+                assert_eq!(width, 640);
+                assert_eq!(height, 720);
+                assert_eq!(samples, Some(8));
+                assert_eq!(seed, Some(3));
+                assert_eq!(
+                    resolve_render_output(output, output_flag),
+                    Some(PathBuf::from("out.png"))
+                );
+            }
+            other => panic!("expected render-scene, got {other:?}"),
+        }
+
+        // render-land's `--output` form parses too, and wins over the
+        // positional path when both are supplied.
+        let cli = Cli::try_parse_from([
+            "cubes",
+            "render-scene",
+            "proj",
+            "positional.png",
+            "--output",
+            "flag.png",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::RenderScene {
+                output,
+                output_flag,
+                ..
+            } => {
+                assert_eq!(
+                    resolve_render_output(output, output_flag),
+                    Some(PathBuf::from("flag.png"))
+                );
+            }
+            other => panic!("expected render-scene, got {other:?}"),
+        }
+        assert_eq!(resolve_render_output(None, None), None);
+    }
+
+    #[test]
+    fn render_scene_writes_a_png_from_a_project() {
+        // The starter scene (camera, sun, cube, ground plane) rendered at
+        // tiny size through the real mesh builders: a PNG signature and a
+        // non-uniform image prove geometry reached the CPU renderer.
+        let (root, runtime) = temp_project("render-scene");
+        let output = root.parent().unwrap().join(format!(
+            "cubes-render-scene-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        render_scene_project(&root, &output, 64, 36, Some(1), Some(0)).unwrap();
+        let bytes = std::fs::read(&output).unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "output must be a PNG");
+        // A uniform image would mean the cube/ground never rendered.
+        let varied = bytes.windows(2).any(|pair| pair[0] != pair[1]);
+        assert!(varied, "rendered PNG should not be a flat fill");
+        let _ = std::fs::remove_file(&output);
         let _ = std::fs::remove_file(&runtime);
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -12,6 +12,11 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::environment::ToneMappingMode;
+use crate::snapshot::{
+    SceneSnapshot, SnapshotEnvironment, SnapshotMaterial, select_snapshot_point_lights,
+    snapshot_point_light_attenuation,
+};
 use crate::terrain::{TerrainParams, effective_heightfield};
 
 /// Everything the offline renderer needs to know about one terrain entity.
@@ -436,6 +441,799 @@ pub fn render_landscape(
     Ok(pixels)
 }
 
+/// Camera for the full-scene renderer. Perspective matches the realtime
+/// `Camera`; orthographic matches its `vertical_size` convention (the
+/// host adapter hard-codes 10 m — the snapshot path keeps the value the
+/// host passes).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SceneProjection {
+    Perspective { vertical_fov_degrees: f32 },
+    Orthographic { vertical_size: f32 },
+}
+
+/// A snapshot-render camera: position, look direction, projection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneCamera {
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+    pub projection: SceneProjection,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Default for SceneCamera {
+    fn default() -> Self {
+        Self {
+            position: [0.0, 2.5, 7.0],
+            forward: [0.0, 0.0, -1.0],
+            projection: SceneProjection::Perspective {
+                vertical_fov_degrees: 60.0,
+            },
+            near: 0.05,
+            far: 500.0,
+        }
+    }
+}
+
+/// Sampling controls for [`render_scene`]. This is a **direct-lighting**
+/// renderer, not a path tracer: primary rays, direct sun (shadow rays
+/// against the BVH), direct point lights, and hemisphere sky ambient
+/// with occlusion rays. Emissive surfaces contribute only to camera
+/// rays in v1 — there are no GI bounces between surfaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneRenderSettings {
+    pub width: u32,
+    pub height: u32,
+    /// Seed for every per-pixel random stream (primary jitter, sun-disc
+    /// jitter, hemisphere directions, dither). The same seed and scene
+    /// always produce the same bytes.
+    pub seed: u64,
+    /// Primary-ray samples per pixel (jittered sub-pixel positions),
+    /// clamped to `1..=64`.
+    pub samples_per_pixel: u32,
+    /// Sun shadow samples per shading point: 1 is a hard centre ray,
+    /// more jitter inside the sun disc for a soft edge. Clamped to
+    /// `1..=16`.
+    pub shadow_samples: u32,
+    /// Hemisphere ambient occlusion/sky samples per shading point.
+    /// 0 keeps only the flat authored ambient. Clamped to `0..=64`.
+    pub hemisphere_samples: u32,
+    /// Angular diameter of the sun in degrees, for the soft-shadow disc.
+    pub sun_angular_diameter_degrees: f32,
+}
+
+impl Default for SceneRenderSettings {
+    fn default() -> Self {
+        Self {
+            width: 320,
+            height: 180,
+            seed: 0,
+            samples_per_pixel: 1,
+            shadow_samples: 1,
+            hemisphere_samples: 4,
+            sun_angular_diameter_degrees: 2.0,
+        }
+    }
+}
+
+struct ValidatedSceneSettings {
+    width: usize,
+    height: usize,
+    seed: u64,
+    samples_per_pixel: u32,
+    shadow_samples: u32,
+    hemisphere_samples: u32,
+    sun_angular_diameter_degrees: f32,
+}
+
+impl ValidatedSceneSettings {
+    fn new(settings: &SceneRenderSettings) -> Self {
+        Self {
+            width: settings.width.max(1) as usize,
+            height: settings.height.max(1) as usize,
+            seed: settings.seed,
+            samples_per_pixel: settings.samples_per_pixel.clamp(1, 64),
+            shadow_samples: settings.shadow_samples.clamp(1, 16),
+            hemisphere_samples: settings.hemisphere_samples.min(64),
+            sun_angular_diameter_degrees: if settings.sun_angular_diameter_degrees.is_finite() {
+                settings.sun_angular_diameter_degrees.clamp(0.0, 10.0)
+            } else {
+                2.0
+            },
+        }
+    }
+}
+
+/// Deterministic per-pixel RNG: a SplitMix64 stream whose state mixes
+/// the render seed, pixel coordinates, sample index and a stream id, so
+/// every random decision in the renderer is reproducible from the seed
+/// alone and independent of row order.
+struct PixelRng(u64);
+
+impl PixelRng {
+    fn new(seed: u64, x: u32, y: u32, sample: u32, stream: u64) -> Self {
+        let mut value = seed
+            .wrapping_add(0x9e37_79b9_7f4a_7c15)
+            .wrapping_add((x as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9))
+            .wrapping_add((y as u64).wrapping_mul(0x94d0_49bb_1331_11eb))
+            .wrapping_add((sample as u64).wrapping_mul(0x2545_f491_4f6c_dd1d))
+            .wrapping_add(stream.wrapping_mul(0x1656_67b1_9e37_79f9));
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^= value >> 31;
+        Self(value)
+    }
+
+    fn next_f32(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^= value >> 31;
+        ((value >> 11) as f32) * (1.0 / (1_u64 << 53) as f32)
+    }
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn add3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn scale3(a: [f32; 3], s: f32) -> [f32; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+fn mul3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+}
+
+fn tangent_basis(direction: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let helper = if direction[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let tangent = normalize(cross(helper, direction), [1.0, 0.0, 0.0]);
+    let bitangent = cross(direction, tangent);
+    (tangent, bitangent)
+}
+
+// Terrain-paint band multipliers. CPU mirror of `terrain_paint_color`
+// in `vela-renderer` (`terrain_paint.rs` / `scene.wgsl`); the two live
+// in different crates, so the constants are repeated here with the same
+// values — keep them in step.
+const TERRAIN_GRASS_MULT: [f32; 3] = [0.53, 0.81, 0.75];
+const TERRAIN_ROCK_MULT: [f32; 3] = [1.20, 0.79, 1.50];
+const TERRAIN_SNOW_MULT: [f32; 3] = [2.60, 2.30, 2.20];
+
+fn terrain_paint_color_snapshot(base_color: [f32; 3], local_height: f32, slope: f32) -> [f32; 3] {
+    let valley = smoothstep(0.10, 0.55, local_height);
+    let mut color = mul3(
+        base_color,
+        mix3(TERRAIN_GRASS_MULT, [1.0, 1.0, 1.0], valley),
+    );
+    let rock = mul3(base_color, TERRAIN_ROCK_MULT);
+    color = mix3(color, rock, smoothstep(0.35, 0.75, slope));
+    color = mix3(color, rock, smoothstep(0.72, 0.95, local_height) * 0.7);
+    let snow = mul3(base_color, TERRAIN_SNOW_MULT);
+    let facing_up = 1.0 - smoothstep(0.25, 0.55, slope);
+    mix3(color, snow, smoothstep(0.90, 1.0, local_height) * facing_up)
+}
+
+fn distribution_ggx(normal_dot_halfway: f32, roughness: f32) -> f32 {
+    let alpha = roughness * roughness;
+    let alpha_squared = alpha * alpha;
+    let denominator = normal_dot_halfway * normal_dot_halfway * (alpha_squared - 1.0) + 1.0;
+    alpha_squared / (std::f32::consts::PI * denominator * denominator).max(0.0001)
+}
+
+fn geometry_schlick(normal_dot: f32, roughness: f32) -> f32 {
+    let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    normal_dot / (normal_dot * (1.0 - k) + k).max(0.0001)
+}
+
+/// Diffuse + GGX specular terms of one light, without its colour,
+/// attenuation or the `N·L` cosine — the same Cook–Torrance evaluation
+/// `scene.wgsl` shares between its sun and point lights.
+fn cook_torrance_terms(
+    normal: [f32; 3],
+    view_direction: [f32; 3],
+    light_direction: [f32; 3],
+    roughness: f32,
+    metallic: f32,
+    base_color: [f32; 3],
+) -> [f32; 3] {
+    let halfway = normalize(add3(view_direction, light_direction), normal);
+    let normal_dot_light = dot3(normal, light_direction).max(0.0);
+    let normal_dot_view = dot3(normal, view_direction).max(0.0);
+    let normal_dot_halfway = dot3(normal, halfway).max(0.0);
+    let distribution = distribution_ggx(normal_dot_halfway, roughness);
+    let geometry = geometry_schlick(normal_dot_view, roughness)
+        * geometry_schlick(normal_dot_light, roughness);
+    let f0 = [
+        0.04 + (base_color[0] - 0.04) * metallic,
+        0.04 + (base_color[1] - 0.04) * metallic,
+        0.04 + (base_color[2] - 0.04) * metallic,
+    ];
+    let fresnel = [
+        f0[0] + (1.0 - f0[0]) * (1.0 - dot3(halfway, view_direction).max(0.0)).powi(5),
+        f0[1] + (1.0 - f0[1]) * (1.0 - dot3(halfway, view_direction).max(0.0)).powi(5),
+        f0[2] + (1.0 - f0[2]) * (1.0 - dot3(halfway, view_direction).max(0.0)).powi(5),
+    ];
+    let specular_scale =
+        distribution * geometry / (4.0 * normal_dot_view * normal_dot_light).max(0.001);
+    let mut out = [0.0_f32; 3];
+    for channel in 0..3 {
+        let diffuse = (1.0 - fresnel[channel]) * (1.0 - metallic) * base_color[channel]
+            / std::f32::consts::PI;
+        out[channel] = diffuse + specular_scale * fresnel[channel];
+    }
+    out
+}
+
+struct SceneRenderer<'a> {
+    snapshot: &'a SceneSnapshot,
+    bvh: &'a crate::snapshot::Bvh,
+    camera: &'a SceneCamera,
+    settings: ValidatedSceneSettings,
+    points: Vec<crate::snapshot::SnapshotPointLight>,
+}
+
+impl<'a> SceneRenderer<'a> {
+    fn environment(&self) -> &SnapshotEnvironment {
+        &self.snapshot.environment
+    }
+
+    fn sky_gradient(&self, direction: [f32; 3]) -> [f32; 3] {
+        let env = self.environment();
+        let y = direction[1];
+        if y >= 0.0 {
+            let t = smoothstep(-0.02, 0.45, y);
+            mix3(env.sky_horizon, env.sky_top, t)
+        } else {
+            let t = smoothstep(0.0, -0.45, y);
+            mix3(env.sky_horizon, env.sky_bottom, t)
+        }
+    }
+
+    fn sky_color(&self, direction: [f32; 3]) -> [f32; 3] {
+        let mut color = self.sky_gradient(direction);
+        if let Some(sun) = self.snapshot.directional {
+            let sun_dir = normalize(sun.direction, [0.0, 1.0, 0.0]);
+            let alignment = dot3(direction, sun_dir).max(0.0);
+            let glow = alignment.powf(180.0) * 0.35
+                + smoothstep(0.9985, 0.9995, alignment)
+                    * 3.0
+                    * (self.environment().sun_disc_intensity / 8.0);
+            for channel in 0..3 {
+                color[channel] += glow * sun.color[channel];
+            }
+        }
+        color
+    }
+
+    /// Exponential-squared height fog, mirroring the realtime path's
+    /// height-integrated density and sky-blend colour (see
+    /// `scene.wgsl` `apply_fog`): the optical depth is the height
+    /// factor times `density * distance`, and the blend factor is
+    /// `1 - exp(-optical^2)` (EXP2). Densities authored for the
+    /// realtime linear-exponential therefore read thinner here; the
+    /// snapshot keeps the authored density unscaled so the difference
+    /// is visible rather than hidden in a fudge factor.
+    fn apply_fog(&self, color: [f32; 3], point: [f32; 3], ray_direction: [f32; 3]) -> [f32; 3] {
+        let env = self.environment();
+        let density = env.fog_density.max(0.0);
+        if density <= 0.0 {
+            return color;
+        }
+        let camera_position = self.camera.position;
+        let view = [
+            point[0] - camera_position[0],
+            point[1] - camera_position[1],
+            point[2] - camera_position[2],
+        ];
+        let distance = dot3(view, view).sqrt().max(0.0001);
+        let falloff = env.fog_height_falloff.max(0.0);
+        let base_height = env.fog_base_height;
+        let camera_height = (camera_position[1] - base_height)
+            .clamp(-50.0, 1000.0)
+            .max(0.0);
+        let fragment_height = (point[1] - base_height).clamp(-50.0, 1000.0).max(0.0);
+        let height_factor = if falloff <= 0.0 {
+            1.0
+        } else {
+            let camera_density = (-camera_height * falloff).exp();
+            let fragment_density = (-fragment_height * falloff).exp();
+            let height_delta = falloff * (fragment_height - camera_height);
+            if height_delta.abs() > 0.0001 {
+                ((camera_density - fragment_density) / height_delta).clamp(0.0, 1.0)
+            } else {
+                (camera_density + fragment_density) * 0.5
+            }
+        };
+        let optical = density * distance * height_factor;
+        let amount = (1.0 - (-optical * optical).exp()).clamp(0.0, 1.0);
+        let mut fog_direction = scale3(view, 1.0 / distance);
+        if (fog_direction[0] * fog_direction[0] + fog_direction[2] * fog_direction[2]).sqrt() < 0.01
+        {
+            fog_direction = ray_direction;
+        }
+        fog_direction[1] = fog_direction[1].clamp(-0.02, 0.18);
+        let fog_direction = normalize(fog_direction, [0.0, 0.0, -1.0]);
+        let haze = mix3(
+            env.fog_color,
+            self.sky_gradient(fog_direction),
+            env.fog_sky_blend.clamp(0.0, 1.0),
+        );
+        mix3(color, haze, amount)
+    }
+
+    fn shade_water(&self, direction: [f32; 3], body_color: [f32; 3], normal: [f32; 3]) -> [f32; 3] {
+        // Offline-parity water: sky-gradient mirror reflection mixed by
+        // Schlick Fresnel (F0 = 0.02). No waves, SSR, foam or depth tint
+        // in v1 — those need water depth the snapshot does not carry.
+        let n = normalize(normal, [0.0, 1.0, 0.0]);
+        let reflected = [
+            direction[0] - 2.0 * dot3(direction, n) * n[0],
+            direction[1] - 2.0 * dot3(direction, n) * n[1],
+            direction[2] - 2.0 * dot3(direction, n) * n[2],
+        ];
+        let sky = self.sky_color(normalize(reflected, [0.0, 1.0, 0.0]));
+        let facing = dot3(scale3(direction, -1.0), n).clamp(0.0, 1.0);
+        let fresnel = 0.02 + 0.98 * (1.0 - facing).powi(5);
+        mix3(body_color, sky, fresnel.clamp(0.0, 1.0))
+    }
+
+    fn sun_visibility(
+        &self,
+        point: [f32; 3],
+        normal: [f32; 3],
+        sun_direction: [f32; 3],
+        bias: f32,
+        rng: &mut PixelRng,
+    ) -> f32 {
+        let origin = add3(point, scale3(normal, bias));
+        let samples = self.settings.shadow_samples;
+        let diameter = self.settings.sun_angular_diameter_degrees;
+        if samples <= 1 || diameter <= 0.0 {
+            return if self.bvh.occluded(
+                &self.snapshot.triangles,
+                origin,
+                sun_direction,
+                0.0001,
+                f32::MAX,
+            ) {
+                0.0
+            } else {
+                1.0
+            };
+        }
+        let (tangent, bitangent) = tangent_basis(sun_direction);
+        let radius_tan = (diameter.to_radians() * 0.5).tan();
+        let mut visible = 0_u32;
+        for _ in 0..samples {
+            let r = rng.next_f32().sqrt() * radius_tan;
+            let theta = rng.next_f32() * std::f32::consts::TAU;
+            let jittered = normalize(
+                add3(
+                    sun_direction,
+                    add3(
+                        scale3(tangent, r * theta.cos()),
+                        scale3(bitangent, r * theta.sin()),
+                    ),
+                ),
+                sun_direction,
+            );
+            if !self
+                .bvh
+                .occluded(&self.snapshot.triangles, origin, jittered, 0.0001, f32::MAX)
+            {
+                visible += 1;
+            }
+        }
+        visible as f32 / samples as f32
+    }
+
+    fn hemisphere_average(
+        &self,
+        point: [f32; 3],
+        normal: [f32; 3],
+        bias: f32,
+        rng: &mut PixelRng,
+    ) -> [f32; 3] {
+        let samples = self.settings.hemisphere_samples;
+        if samples == 0 {
+            return [0.0; 3];
+        }
+        let (tangent, bitangent) = tangent_basis(normal);
+        let origin = add3(point, scale3(normal, bias));
+        let far = if self.camera.far.is_finite() && self.camera.far > 0.0 {
+            self.camera.far
+        } else {
+            f32::MAX
+        };
+        let mut sum = [0.0_f32; 3];
+        for _ in 0..samples {
+            // Cosine-weighted hemisphere direction.
+            let u = rng.next_f32();
+            let phi = rng.next_f32() * std::f32::consts::TAU;
+            let r = u.sqrt();
+            let local = [r * phi.cos(), r * phi.sin(), (1.0 - u).max(0.0).sqrt()];
+            let direction = normalize(
+                add3(
+                    add3(scale3(tangent, local[0]), scale3(bitangent, local[1])),
+                    scale3(normal, local[2]),
+                ),
+                normal,
+            );
+            if self
+                .bvh
+                .occluded(&self.snapshot.triangles, origin, direction, 0.0001, far)
+            {
+                continue;
+            }
+            let sky = self.sky_gradient(direction);
+            for channel in 0..3 {
+                sum[channel] += sky[channel];
+            }
+        }
+        scale3(sum, 1.0 / samples as f32)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shade_surface(
+        &self,
+        point: [f32; 3],
+        raw_normal: [f32; 3],
+        material: &SnapshotMaterial,
+        ray_direction: [f32; 3],
+        hit_t: f32,
+        x: u32,
+        y: u32,
+        sample: u32,
+    ) -> [f32; 3] {
+        let env = self.environment();
+        let mut normal = normalize(raw_normal, [0.0, 1.0, 0.0]);
+        // Double-sided shading: back faces flip to face the camera (the
+        // realtime opaque pipeline culls them; the CPU path accepts both
+        // sides so thin sheets and terrain undersides still render).
+        if dot3(normal, scale3(ray_direction, -1.0)) < 0.0 {
+            normal = scale3(normal, -1.0);
+        }
+        let view_direction = scale3(ray_direction, -1.0);
+        let roughness = material.roughness.clamp(0.04, 1.0);
+        let metallic = material.metallic.clamp(0.0, 1.0);
+        let mut base_color = material.base_color;
+        if material.terrain_paint {
+            let local =
+                (point[1] - material.terrain_origin_y) / material.terrain_height_range.max(0.001);
+            let slope = 1.0 - normal[1].clamp(0.0, 1.0);
+            base_color = terrain_paint_color_snapshot(base_color, local, slope);
+        }
+        let bias = (hit_t * 1e-5).max(0.001);
+
+        let mut color = [0.0_f32; 3];
+
+        // Ambient: mix of the flat authored ambient and the occluded
+        // hemisphere sky average, by the sky's IBL intensity — the same
+        // shape as the realtime `mix(ambient, sky_light, ibl)` without
+        // the prefiltered specular reflection (skipped in v1).
+        let flat_ambient = mul3(env.ambient_color, [env.ambient_intensity; 3]);
+        let ibl = env.sky_ibl_intensity.clamp(0.0, 1.0);
+        let ambient_irradiance = if ibl > 0.0 && self.settings.hemisphere_samples > 0 {
+            let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 2);
+            let hemi = self.hemisphere_average(point, normal, bias, &mut rng);
+            mix3(flat_ambient, hemi, ibl)
+        } else {
+            flat_ambient
+        };
+        let ambient = mul3(base_color, ambient_irradiance);
+        for channel in 0..3 {
+            color[channel] += ambient[channel];
+        }
+
+        if let Some(sun) = self.snapshot.directional {
+            let sun_direction = normalize(sun.direction, [0.0, 1.0, 0.0]);
+            let ndotl = dot3(normal, sun_direction).max(0.0);
+            if ndotl > 0.0 && sun.color.iter().any(|c| *c > 0.0) {
+                let terms = cook_torrance_terms(
+                    normal,
+                    view_direction,
+                    sun_direction,
+                    roughness,
+                    metallic,
+                    base_color,
+                );
+                let sun_visibility_value = if sun.cast_shadow {
+                    let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 1);
+                    self.sun_visibility(point, normal, sun_direction, bias, &mut rng)
+                } else {
+                    1.0
+                };
+                for channel in 0..3 {
+                    color[channel] +=
+                        terms[channel] * sun.color[channel] * ndotl * sun_visibility_value;
+                }
+                // Leaf translucency for swaying materials, mirroring
+                // `scene.wgsl` (0.35 strength, sharpness 4). The wind
+                // *displacement* is not in the snapshot; only this term
+                // reads the flag.
+                if material.sway {
+                    let through = dot3(ray_direction, sun_direction).max(0.0).powf(4.0);
+                    for channel in 0..3 {
+                        color[channel] += base_color[channel]
+                            * sun.color[channel]
+                            * 0.35
+                            * through
+                            * sun_visibility_value;
+                    }
+                }
+            }
+        }
+
+        // Point lights: direct term only, no shadows in v1 (point shadow
+        // maps would be one per light; the budget is spent on the pool).
+        for light in &self.points {
+            let to_light = [
+                light.position[0] - point[0],
+                light.position[1] - point[1],
+                light.position[2] - point[2],
+            ];
+            let distance = dot3(to_light, to_light).sqrt();
+            let attenuation = snapshot_point_light_attenuation(distance, light.range);
+            if attenuation <= 0.0 || distance < 1e-6 {
+                continue;
+            }
+            let light_direction = scale3(to_light, 1.0 / distance);
+            let ndotl = dot3(normal, light_direction).max(0.0);
+            if ndotl <= 0.0 {
+                continue;
+            }
+            let terms = cook_torrance_terms(
+                normal,
+                view_direction,
+                light_direction,
+                roughness,
+                metallic,
+                base_color,
+            );
+            for channel in 0..3 {
+                color[channel] +=
+                    terms[channel] * light.color[channel] * light.intensity * attenuation * ndotl;
+            }
+        }
+
+        for channel in 0..3 {
+            color[channel] += material.emissive[channel];
+        }
+        color
+    }
+
+    fn trace(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        x: u32,
+        y: u32,
+        sample: u32,
+    ) -> [f32; 3] {
+        let near = if self.camera.near.is_finite() && self.camera.near > 0.0 {
+            self.camera.near
+        } else {
+            0.0
+        };
+        let far = if self.camera.far.is_finite() && self.camera.far > 0.0 {
+            self.camera.far
+        } else {
+            f32::MAX
+        };
+        let mesh_hit = self
+            .bvh
+            .intersect(&self.snapshot.triangles, origin, direction, near, far);
+        // Analytic water volume disc (first authored volume), intersected
+        // like the offline landscape path's plane.
+        let mut water_hit: Option<(f32, [f32; 3])> = None;
+        if let Some(volume) = self.snapshot.water_volume
+            && direction[1] < -1e-6
+        {
+            let t = (volume.level - origin[1]) / direction[1];
+            if (near..=far).contains(&t) {
+                let point = [
+                    origin[0] + direction[0] * t,
+                    volume.level,
+                    origin[2] + direction[2] * t,
+                ];
+                let dx = point[0] - volume.center[0];
+                let dz = point[2] - volume.center[1];
+                if dx * dx + dz * dz <= volume.radius * volume.radius {
+                    water_hit = Some((t, point));
+                }
+            }
+        }
+
+        if let Some(water) = water_hit
+            && mesh_hit.as_ref().is_none_or(|hit| water.0 < hit.t)
+        {
+            let (t, point) = water;
+            let _ = t;
+            let color =
+                self.shade_water(direction, self.environment().water_color, [0.0, 1.0, 0.0]);
+            return self.apply_fog(color, point, direction);
+        }
+
+        let Some(hit) = mesh_hit else {
+            return self.sky_color(direction);
+        };
+        let triangle = &self.snapshot.triangles[hit.triangle];
+        let point = [
+            origin[0] + direction[0] * hit.t,
+            origin[1] + direction[1] * hit.t,
+            origin[2] + direction[2] * hit.t,
+        ];
+        if triangle.material.water {
+            let color =
+                self.shade_water(direction, triangle.material.base_color, triangle.normals[0]);
+            return self.apply_fog(color, point, direction);
+        }
+        let w0 = 1.0 - hit.u - hit.v;
+        let normal = [
+            triangle.normals[0][0] * w0
+                + triangle.normals[1][0] * hit.u
+                + triangle.normals[2][0] * hit.v,
+            triangle.normals[0][1] * w0
+                + triangle.normals[1][1] * hit.u
+                + triangle.normals[2][1] * hit.v,
+            triangle.normals[0][2] * w0
+                + triangle.normals[1][2] * hit.u
+                + triangle.normals[2][2] * hit.v,
+        ];
+        let color = self.shade_surface(
+            point,
+            normal,
+            &triangle.material,
+            direction,
+            hit.t,
+            x,
+            y,
+            sample,
+        );
+        self.apply_fog(color, point, direction)
+    }
+}
+
+fn scene_to_byte(value: f32, exposure: f32, mode: ToneMappingMode, dither: f32) -> u8 {
+    let linear = (value * exposure).max(0.0);
+    // ACES is the same rational approximation the landscape path and
+    // the post pass use; Linear and Reinhard mirror the realtime
+    // `apply_tone_mapping` choices. Gamma 1/2.2 follows, then the
+    // display-space dither of ART_DIRECTION §6.3 (1.5/255, after
+    // gamma) that the terrain path does not yet have.
+    let mapped = match mode {
+        ToneMappingMode::Linear => linear.clamp(0.0, 1.0),
+        ToneMappingMode::Reinhard => linear / (1.0 + linear),
+        ToneMappingMode::Aces => {
+            (linear * (2.51 * linear + 0.03)) / (linear * (2.43 * linear + 0.59) + 0.14)
+        }
+    };
+    let gamma = mapped.clamp(0.0, 1.0).powf(1.0 / 2.2);
+    let dithered = gamma + (dither - 0.5) * (1.5 / 255.0);
+    (dithered.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// Renders a flattened scene with the direct-lighting CPU renderer.
+///
+/// Additive with [`render_landscape`]: same RGBA8 output convention,
+/// same 64-megapixel / 16,384-per-side budget, same cancel-between-rows
+/// and `on_row` progress hook. Linear HDR is averaged over
+/// `samples_per_pixel` jittered primary rays before tonemapping; every
+/// random stream is seeded from `settings.seed` and the pixel
+/// coordinates, so output bytes are deterministic for a given seed.
+pub fn render_scene(
+    snapshot: &SceneSnapshot,
+    camera: &SceneCamera,
+    settings: &SceneRenderSettings,
+    cancel: &AtomicBool,
+    on_row: &dyn Fn(u32),
+) -> Result<Vec<u8>, OfflineRenderError> {
+    if settings.width > 16_384
+        || settings.height > 16_384
+        || (settings.width as u64) * (settings.height as u64) > 64_000_000
+    {
+        return Err(OfflineRenderError::TooLarge);
+    }
+    let validated = ValidatedSceneSettings::new(settings);
+    let bvh = crate::snapshot::Bvh::build(&snapshot.triangles);
+    let points = select_snapshot_point_lights(&snapshot.point_lights, camera.position);
+    let forward = normalize(camera.forward, [0.0, 0.0, -1.0]);
+    let right = normalize(cross(forward, [0.0, 1.0, 0.0]), [1.0, 0.0, 0.0]);
+    let up = cross(right, forward);
+    let renderer = SceneRenderer {
+        snapshot,
+        bvh: &bvh,
+        camera,
+        settings: validated,
+        points,
+    };
+    let width = renderer.settings.width;
+    let height = renderer.settings.height;
+    let aspect = width as f32 / height as f32;
+    let (tan_half, ortho_half_height) = match camera.projection {
+        SceneProjection::Perspective {
+            vertical_fov_degrees,
+        } => (
+            (vertical_fov_degrees.to_radians() * 0.5).tan().max(0.001),
+            0.0,
+        ),
+        SceneProjection::Orthographic { vertical_size } => (0.0, (vertical_size.max(0.001)) * 0.5),
+    };
+    let mut pixels = vec![0_u8; width * height * 4];
+    for row in 0..height {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(OfflineRenderError::Cancelled);
+        }
+        for column in 0..width {
+            let mut sum = [0.0_f32; 3];
+            for sample in 0..renderer.settings.samples_per_pixel {
+                let mut jitter =
+                    PixelRng::new(renderer.settings.seed, column as u32, row as u32, sample, 0);
+                let jx = jitter.next_f32();
+                let jy = jitter.next_f32();
+                let u = ((column as f32 + jx) / width as f32) * 2.0 - 1.0;
+                let v = 1.0 - ((row as f32 + jy) / height as f32) * 2.0;
+                let (origin, direction) = match camera.projection {
+                    SceneProjection::Perspective { .. } => (
+                        camera.position,
+                        normalize(
+                            add3(
+                                forward,
+                                add3(
+                                    scale3(right, u * aspect * tan_half),
+                                    scale3(up, v * tan_half),
+                                ),
+                            ),
+                            forward,
+                        ),
+                    ),
+                    SceneProjection::Orthographic { .. } => {
+                        let half_width = ortho_half_height * aspect;
+                        let origin = add3(
+                            camera.position,
+                            add3(
+                                scale3(right, u * half_width),
+                                scale3(up, v * ortho_half_height),
+                            ),
+                        );
+                        (origin, forward)
+                    }
+                };
+                let color = renderer.trace(origin, direction, column as u32, row as u32, sample);
+                for channel in 0..3 {
+                    sum[channel] += color[channel];
+                }
+            }
+            let inv = 1.0 / renderer.settings.samples_per_pixel as f32;
+            let mut dither_rng =
+                PixelRng::new(renderer.settings.seed, column as u32, row as u32, 0, 9);
+            let dither = dither_rng.next_f32();
+            let base = (row * width + column) * 4;
+            for channel in 0..3 {
+                pixels[base + channel] = scene_to_byte(
+                    sum[channel] * inv,
+                    snapshot.environment.exposure,
+                    snapshot.environment.tone_mapping,
+                    dither,
+                );
+            }
+            pixels[base + 3] = 255;
+        }
+        on_row((row + 1) as u32);
+    }
+    Ok(pixels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -578,5 +1376,427 @@ mod tests {
             water_like > 40,
             "expected a visible water band, got {water_like}"
         );
+    }
+
+    // ---- Full-scene direct-lighting renderer (`render_scene`) ----
+
+    use crate::snapshot::{
+        SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment, SnapshotMaterial,
+        SnapshotPointLight, SnapshotStats, SnapshotTriangle,
+    };
+
+    fn scene_test_material(base_color: [f32; 3], emissive: [f32; 3]) -> SnapshotMaterial {
+        SnapshotMaterial {
+            base_color,
+            roughness: 0.85,
+            metallic: 0.0,
+            emissive,
+            ..SnapshotMaterial::default()
+        }
+    }
+
+    fn scene_env() -> SnapshotEnvironment {
+        SnapshotEnvironment {
+            sky_top: [0.08, 0.15, 0.45],
+            sky_horizon: [0.55, 0.65, 0.80],
+            sky_bottom: [0.05, 0.06, 0.08],
+            sun_disc_intensity: 8.0,
+            sky_ibl_intensity: 0.0,
+            ambient_color: [0.5, 0.55, 0.65],
+            ambient_intensity: 0.35,
+            fog_color: [0.62, 0.74, 0.78],
+            fog_density: 0.0,
+            fog_sky_blend: 0.0,
+            fog_height_falloff: 0.0,
+            fog_base_height: 0.0,
+            water_color: [0.035, 0.10, 0.115],
+            exposure: 1.0,
+            tone_mapping: crate::environment::ToneMappingMode::Aces,
+        }
+    }
+
+    fn scene_snapshot(
+        triangles: Vec<SnapshotTriangle>,
+        environment: SnapshotEnvironment,
+    ) -> SceneSnapshot {
+        SceneSnapshot {
+            triangles,
+            directional: None,
+            point_lights: Vec::new(),
+            environment,
+            water_volume: None,
+            stats: SnapshotStats::default(),
+        }
+    }
+
+    fn scene_quad(
+        corners: [[f32; 3]; 4],
+        normal: [f32; 3],
+        material: SnapshotMaterial,
+    ) -> Vec<SnapshotTriangle> {
+        vec![
+            SnapshotTriangle {
+                vertices: [corners[0], corners[1], corners[2]],
+                normals: [normal; 3],
+                material,
+            },
+            SnapshotTriangle {
+                vertices: [corners[0], corners[2], corners[3]],
+                normals: [normal; 3],
+                material,
+            },
+        ]
+    }
+
+    fn scene_cube(
+        center: [f32; 3],
+        half: f32,
+        material: SnapshotMaterial,
+    ) -> Vec<SnapshotTriangle> {
+        let at = |dx: f32, dy: f32, dz: f32| {
+            [
+                center[0] + dx * half,
+                center[1] + dy * half,
+                center[2] + dz * half,
+            ]
+        };
+        let mut triangles = Vec::new();
+        let faces: [([[f32; 3]; 4], [f32; 3]); 6] = [
+            (
+                [
+                    at(-1.0, -1.0, 1.0),
+                    at(1.0, -1.0, 1.0),
+                    at(1.0, 1.0, 1.0),
+                    at(-1.0, 1.0, 1.0),
+                ],
+                [0.0, 0.0, 1.0],
+            ),
+            (
+                [
+                    at(1.0, -1.0, -1.0),
+                    at(-1.0, -1.0, -1.0),
+                    at(-1.0, 1.0, -1.0),
+                    at(1.0, 1.0, -1.0),
+                ],
+                [0.0, 0.0, -1.0],
+            ),
+            (
+                [
+                    at(1.0, -1.0, 1.0),
+                    at(1.0, -1.0, -1.0),
+                    at(1.0, 1.0, -1.0),
+                    at(1.0, 1.0, 1.0),
+                ],
+                [1.0, 0.0, 0.0],
+            ),
+            (
+                [
+                    at(-1.0, -1.0, -1.0),
+                    at(-1.0, -1.0, 1.0),
+                    at(-1.0, 1.0, 1.0),
+                    at(-1.0, 1.0, -1.0),
+                ],
+                [-1.0, 0.0, 0.0],
+            ),
+            (
+                [
+                    at(-1.0, 1.0, 1.0),
+                    at(1.0, 1.0, 1.0),
+                    at(1.0, 1.0, -1.0),
+                    at(-1.0, 1.0, -1.0),
+                ],
+                [0.0, 1.0, 0.0],
+            ),
+            (
+                [
+                    at(-1.0, -1.0, -1.0),
+                    at(1.0, -1.0, -1.0),
+                    at(1.0, -1.0, 1.0),
+                    at(-1.0, -1.0, 1.0),
+                ],
+                [0.0, -1.0, 0.0],
+            ),
+        ];
+        for (corners, normal) in faces {
+            triangles.extend(scene_quad(corners, normal, material));
+        }
+        triangles
+    }
+
+    fn scene_settings() -> SceneRenderSettings {
+        SceneRenderSettings {
+            width: 64,
+            height: 36,
+            seed: 7,
+            samples_per_pixel: 1,
+            shadow_samples: 1,
+            hemisphere_samples: 0,
+            sun_angular_diameter_degrees: 2.0,
+        }
+    }
+
+    fn scene_camera(position: [f32; 3], forward: [f32; 3]) -> SceneCamera {
+        SceneCamera {
+            position,
+            forward,
+            projection: SceneProjection::Perspective {
+                vertical_fov_degrees: 55.0,
+            },
+            near: 0.05,
+            far: 500.0,
+        }
+    }
+
+    fn brightness(p: [u8; 4]) -> u32 {
+        p[0] as u32 + p[1] as u32 + p[2] as u32
+    }
+
+    fn render_test_scene(
+        snapshot: &SceneSnapshot,
+        camera: &SceneCamera,
+        settings: &SceneRenderSettings,
+    ) -> Vec<u8> {
+        let cancel = AtomicBool::new(false);
+        render_scene(snapshot, camera, settings, &cancel, &|_| {}).unwrap()
+    }
+
+    #[test]
+    fn empty_scene_renders_sky_gradient_only() {
+        let snapshot = scene_snapshot(Vec::new(), scene_env());
+        let camera = scene_camera([0.0, 2.0, 0.0], [0.0, 0.15, -1.0]);
+        let pixels = render_test_scene(&snapshot, &camera, &scene_settings());
+        assert_eq!(pixels.len(), 64 * 36 * 4);
+        // Top row looks toward the sky top (blue-dominant); the bottom
+        // row sits near the dark sky bottom. Neither is black ether.
+        let top = pixel(&pixels, 64, 32, 0);
+        assert!(top[2] > top[0] + 20, "top should be sky blue: {top:?}");
+        let bottom = pixel(&pixels, 64, 32, 35);
+        assert_ne!(top, bottom, "gradient must vary with direction");
+        assert_eq!(top[3], 255);
+        assert_eq!(bottom[3], 255);
+    }
+
+    #[test]
+    fn emissive_cube_centre_is_brighter_than_sky() {
+        let material = scene_test_material([0.05, 0.05, 0.08], [2.0, 1.1, 0.25]);
+        let snapshot = scene_snapshot(scene_cube([0.0, 0.0, -6.0], 1.5, material), scene_env());
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let pixels = render_test_scene(&snapshot, &camera, &scene_settings());
+        let centre = pixel(&pixels, 64, 32, 18);
+        let sky = pixel(&pixels, 64, 2, 2);
+        assert!(
+            brightness(centre) > brightness(sky) + 60,
+            "emissive cube centre {centre:?} should outshine sky {sky:?}"
+        );
+        assert!(centre[0] > centre[2], "warm emissive: {centre:?}");
+    }
+
+    #[test]
+    fn orthographic_camera_sees_the_cube() {
+        let material = scene_test_material([0.05, 0.05, 0.08], [1.6, 0.9, 0.2]);
+        let snapshot = scene_snapshot(scene_cube([0.0, 0.0, -6.0], 1.5, material), scene_env());
+        let camera = SceneCamera {
+            projection: SceneProjection::Orthographic { vertical_size: 5.0 },
+            ..scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0])
+        };
+        let pixels = render_test_scene(&snapshot, &camera, &scene_settings());
+        let centre = pixel(&pixels, 64, 32, 18);
+        let corner = pixel(&pixels, 64, 1, 1);
+        // The emissive face is warm-bright; the corner is pale horizon
+        // sky, whose summed brightness rivals it, so compare the red
+        // channel the emissive term dominates.
+        assert!(
+            centre[0] > corner[0] + 20 && centre[0] > centre[2] + 40,
+            "ortho centre {centre:?} vs corner {corner:?}"
+        );
+    }
+
+    #[test]
+    fn sun_shadow_occlusion_darkens_the_ground_behind_the_wall() {
+        let ground_material = scene_test_material([0.60, 0.55, 0.48], [0.0; 3]);
+        let mut ground = scene_quad(
+            [
+                [-20.0, 0.0, -20.0],
+                [20.0, 0.0, -20.0],
+                [20.0, 0.0, 20.0],
+                [-20.0, 0.0, 20.0],
+            ],
+            [0.0, 1.0, 0.0],
+            ground_material,
+        );
+        let mut lit = scene_snapshot(ground.clone(), scene_env());
+        lit.directional = Some(SnapshotDirectionalLight {
+            direction: [0.89, 0.40, 0.13],
+            color: [1.2, 1.15, 1.0],
+            cast_shadow: true,
+        });
+        let camera = scene_camera([0.0, 7.0, 16.0], [0.0, -0.36, -0.93]);
+        let settings = scene_settings();
+        let lit_pixels = render_test_scene(&lit, &camera, &settings);
+        let lit_centre = pixel(&lit_pixels, 64, 32, 18);
+
+        // A wall between the sun (from +x) and the ground centre.
+        let wall = scene_quad(
+            [
+                [4.0, 0.0, -3.0],
+                [4.0, 0.0, 3.0],
+                [4.0, 6.0, 3.0],
+                [4.0, 6.0, -3.0],
+            ],
+            [-1.0, 0.0, 0.0],
+            ground_material,
+        );
+        ground.extend(wall);
+        let shadowed = scene_snapshot(ground, scene_env());
+        let shadowed = SceneSnapshot {
+            directional: lit.directional,
+            ..shadowed
+        };
+        let shadow_pixels = render_test_scene(&shadowed, &camera, &settings);
+        let shadow_centre = pixel(&shadow_pixels, 64, 32, 18);
+        assert!(
+            brightness(shadow_centre) + 10 < brightness(lit_centre),
+            "shadowed ground {shadow_centre:?} should be darker than lit {lit_centre:?}"
+        );
+    }
+
+    #[test]
+    fn point_light_illuminates_a_dark_surface() {
+        let material = scene_test_material([0.5, 0.45, 0.4], [0.0; 3]);
+        let quad = scene_quad(
+            [
+                [-3.0, -3.0, -6.0],
+                [3.0, -3.0, -6.0],
+                [3.0, 3.0, -6.0],
+                [-3.0, 3.0, -6.0],
+            ],
+            [0.0, 0.0, 1.0],
+            material,
+        );
+        let mut env = scene_env();
+        env.ambient_intensity = 0.05;
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = scene_settings();
+
+        let dark = scene_snapshot(quad.clone(), env);
+        let dark_pixels = render_test_scene(&dark, &camera, &settings);
+        let dark_centre = pixel(&dark_pixels, 64, 32, 18);
+
+        let mut lit = scene_snapshot(quad, env);
+        lit.point_lights = vec![SnapshotPointLight {
+            position: [0.5, 0.5, -2.0],
+            color: [1.0, 0.7, 0.4],
+            intensity: 20.0,
+            range: 15.0,
+            cast_shadow: false,
+        }];
+        let lit_pixels = render_test_scene(&lit, &camera, &settings);
+        let lit_centre = pixel(&lit_pixels, 64, 32, 18);
+        assert!(
+            brightness(lit_centre) > brightness(dark_centre) + 30,
+            "point-lit {lit_centre:?} should beat ambient-only {dark_centre:?}"
+        );
+    }
+
+    #[test]
+    fn fog_blends_distant_ground_toward_the_fog_colour() {
+        let material = scene_test_material([0.20, 0.50, 0.20], [0.0; 3]);
+        let ground = scene_quad(
+            [
+                [-300.0, 0.0, -300.0],
+                [300.0, 0.0, -300.0],
+                [300.0, 0.0, 60.0],
+                [-300.0, 0.0, 60.0],
+            ],
+            [0.0, 1.0, 0.0],
+            material,
+        );
+        let mut env = scene_env();
+        env.fog_color = [0.85, 0.25, 0.20];
+        env.fog_density = 0.02;
+        env.fog_sky_blend = 0.0;
+        let mut snapshot = scene_snapshot(ground, env);
+        snapshot.directional = Some(SnapshotDirectionalLight {
+            direction: [0.2, 0.9, 0.2],
+            color: [0.9, 0.9, 0.85],
+            cast_shadow: false,
+        });
+        let camera = SceneCamera {
+            projection: SceneProjection::Perspective {
+                vertical_fov_degrees: 45.0,
+            },
+            ..scene_camera([0.0, 3.0, 40.0], [0.0, -0.03, -1.0])
+        };
+        let pixels = render_test_scene(&snapshot, &camera, &scene_settings());
+        let far = pixel(&pixels, 64, 32, 19);
+        let near = pixel(&pixels, 64, 32, 34);
+        assert!(
+            far[0] > near[0] + 25,
+            "far ground {far:?} should be fog-redder than near {near:?}"
+        );
+        assert!(far[0] > far[2], "fog colour should dominate far: {far:?}");
+    }
+
+    #[test]
+    fn scene_rendering_is_deterministic_per_seed() {
+        let material = scene_test_material([0.3, 0.35, 0.4], [0.4, 0.2, 0.05]);
+        let mut snapshot = scene_snapshot(scene_cube([0.0, 0.0, -6.0], 1.5, material), scene_env());
+        snapshot.environment.sky_ibl_intensity = 0.8;
+        snapshot.directional = Some(SnapshotDirectionalLight {
+            direction: [0.3, 0.8, 0.4],
+            color: [1.0, 0.95, 0.85],
+            cast_shadow: true,
+        });
+        let camera = scene_camera([1.0, 0.5, 2.0], [-0.1, 0.0, -1.0]);
+        let settings = SceneRenderSettings {
+            samples_per_pixel: 2,
+            shadow_samples: 2,
+            hemisphere_samples: 2,
+            ..scene_settings()
+        };
+        let first = render_test_scene(&snapshot, &camera, &settings);
+        let again = render_test_scene(&snapshot, &camera, &settings);
+        assert_eq!(first, again, "same seed must give identical bytes");
+
+        let other_seed = SceneRenderSettings {
+            seed: 8,
+            ..settings
+        };
+        let different = render_test_scene(&snapshot, &camera, &other_seed);
+        assert_ne!(
+            first, different,
+            "a different seed must change jitter/dither somewhere"
+        );
+    }
+
+    #[test]
+    fn scene_render_cancel_stops_between_rows() {
+        let snapshot = scene_snapshot(Vec::new(), scene_env());
+        let camera = scene_camera([0.0, 2.0, 0.0], [0.0, 0.0, -1.0]);
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let rows = std::cell::RefCell::new(Vec::new());
+        let hook_cancel = std::sync::Arc::clone(&cancel);
+        let result = render_scene(&snapshot, &camera, &scene_settings(), &cancel, &|row| {
+            rows.borrow_mut().push(row);
+            if row >= 3 {
+                hook_cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(result, Err(OfflineRenderError::Cancelled));
+        assert_eq!(*rows.borrow(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn scene_render_rejects_oversized_images() {
+        let snapshot = scene_snapshot(Vec::new(), scene_env());
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = SceneRenderSettings {
+            width: 9000,
+            height: 9000,
+            ..scene_settings()
+        };
+        let cancel = AtomicBool::new(false);
+        let result = render_scene(&snapshot, &camera, &settings, &cancel, &|_| {});
+        assert_eq!(result, Err(OfflineRenderError::TooLarge));
     }
 }

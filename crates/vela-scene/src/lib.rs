@@ -9,6 +9,7 @@ mod offline;
 mod particles;
 mod prefab;
 mod scene;
+mod snapshot;
 mod terrain;
 
 pub use animation::{
@@ -33,10 +34,18 @@ pub use intent::{
     CreateWorldParams, IntentError, IntentSummary, PlaceVillageParams, SetMoodParams, VILLAGE_NAME,
     WORLD_TERRAIN_NAME, canonical_preset_name, create_world, place_village, resolve_mood, set_mood,
 };
-pub use offline::{OfflineRenderError, OfflineRenderJob, OfflineTerrain, render_landscape};
+pub use offline::{
+    OfflineRenderError, OfflineRenderJob, OfflineTerrain, SceneCamera, SceneProjection,
+    SceneRenderSettings, render_landscape, render_scene,
+};
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
+pub use snapshot::{
+    Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,
+    SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData, SnapshotMeshProvider,
+    SnapshotPointLight, SnapshotStats, SnapshotTriangle, SnapshotWaterVolume, snapshot_from_scene,
+};
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,
     erode_deltas, generate_heightfield, sample_heightfield, scatter_placements,

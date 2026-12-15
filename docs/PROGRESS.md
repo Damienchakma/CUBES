@@ -425,3 +425,22 @@ docs/reports/. Levels: see EVIDENCE.md.
   spot-ran tour tests (6) green. Deferred honestly: outliner
   one-level expansion, Settings "Advanced" marking, global tooltip
   density, preset cards (await §6.3). Visual check owed.
+
+## 2026-12-16 — offline full-scene renderer stage 1 (2.1/2.2)
+
+- New `vela-scene::snapshot`: flattened world triangles + materials
+  (adapter-parity emissive/light semantics), lights, resolved
+  environment/fog/water, skip accounting; median-split BVH
+  (brute-force-equivalence tests). `render_scene` direct-lighting
+  CPU renderer: GGX sun w/ shadow rays, hemisphere ambient, point
+  lights, terrain-paint bands, EXP2 fog, water Fresnel, ACES +
+  §6.3 dither, deterministic SplitMix seeding, progress+cancel,
+  64Mpx budget. Explicitly NOT a path tracer yet (no GI, textures
+  ignored analytically — village smoke reports 127 textured mats).
+- `cubes render-scene` CLI (provider trait bridges vela-renderer
+  geometry without inverting dependencies; one forced terrain-mesh
+  duplication flagged for cleanup). Village smoke: 34,004 tris,
+  9 point lights, 320×180 @1 sample in 2.26s debug CPU.
+- Suites: scene 111 (+19 new), cli 8; clippy clean. Lead spot-ran
+  BVH tests green. Stage 2 owed: texture sampling, GI bounce,
+  camera override for establishing proofs. Visual parity owed.

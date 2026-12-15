@@ -1,0 +1,1445 @@
+//! A flattened, renderer-ready copy of a scene: world-space triangles,
+//! lights and environment, with a BVH over the triangles.
+//!
+//! [`snapshot_from_scene`] is the stage-1 full-scene CPU renderer's input
+//! (see `render_scene` in `offline.rs`). It is deliberately *not* a path
+//! tracer scene: there is no texture sampling (authored and glTF texture
+//! paths are ignored analytically in v1, so textured surfaces shade by
+//! their authored base colour), no alpha/cutout (cutout materials render
+//! as solid surfaces), no instancing (every entity expands to its own
+//! world-space triangles), and no wind displacement (`sway` is carried
+//! for leaf translucency only; the snapshot is the rest pose).
+//!
+//! Mesh geometry is supplied by a [`SnapshotMeshProvider`] because the
+//! primitive/glTF builders live in `vela-renderer`, which depends on this
+//! crate — the dependency cannot run backwards. Hosts (the CLI) pass a
+//! provider built on `vela_renderer::Mesh::primitive`,
+//! `terrain_mesh_with_deltas` and `load_gltf_primitive`, so the snapshot
+//! reuses the one geometry implementation the realtime renderer draws.
+//! The provider trait is the seam, not a second geometry library.
+
+use glam::{Mat3, Mat4, Vec3};
+
+use crate::components::{Component, ComponentKind, LightType, MaterialComponent, MeshComponent};
+use crate::environment::{SkyMode, ToneMappingMode, WorldEnvironment};
+use crate::scene::Scene;
+
+/// The most point lights the full-scene renderer shades per point, nearest
+/// to the camera first. Mirrors `MAX_POINT_LIGHTS` in `vela-renderer`
+/// (`scene_adapter.rs`); the snapshot itself keeps every valid point light
+/// and the renderer applies this cap when it knows the camera.
+pub const MAX_SNAPSHOT_POINT_LIGHTS: usize = 12;
+
+/// Deep-water body colour for the analytic water volume, matching the
+/// offline landscape renderer's default water colour (`offline.rs`).
+pub const SNAPSHOT_WATER_COLOR: [f32; 3] = [0.035, 0.10, 0.115];
+
+/// One material, resolved for world-space shading. Texture paths from the
+/// authored material are *not* carried: v1 shades by `base_color` alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotMaterial {
+    /// Linear RGB base colour (alpha is dropped in v1: no transparency or
+    /// cutout is evaluated).
+    pub base_color: [f32; 3],
+    pub roughness: f32,
+    pub metallic: f32,
+    /// Combined emitted light: `emissive_factor` (emissive map treated as
+    /// white, as the realtime fallback texture is) plus
+    /// `base_color * emissive` from the authored material, mirroring
+    /// `scene.wgsl`. Emissive surfaces light the camera in v1; they emit
+    /// no light onto other surfaces (no GI bounces).
+    pub emissive: [f32; 3],
+    /// Shade as water (sky-gradient Fresnel reflection, offline parity).
+    pub water: bool,
+    /// Carried from the material's `sway` flag. Enables the leaf
+    /// translucency term in the renderer; wind displacement is ignored.
+    pub sway: bool,
+    /// Paint rock/snow bands over the authored colour, mirroring
+    /// `terrain_paint_color` in `vela-renderer`'s `terrain_paint.rs`.
+    pub terrain_paint: bool,
+    /// Whether this triangle occludes the sun. Water never casts, even if
+    /// the mesh component says so: a transparent surface must not shadow
+    /// the bed beneath it in v1.
+    pub cast_shadow: bool,
+    /// World Y of the entity transform origin and the Y range the terrain
+    /// bands normalise by (`max(y_scale * 0.42, 0.001)`), exactly as the
+    /// realtime vertex shader derives them. Meaningful only when
+    /// `terrain_paint` is set.
+    pub terrain_origin_y: f32,
+    pub terrain_height_range: f32,
+}
+
+impl Default for SnapshotMaterial {
+    fn default() -> Self {
+        Self {
+            base_color: [0.72, 0.76, 0.82],
+            roughness: 0.65,
+            metallic: 0.0,
+            emissive: [0.0; 3],
+            water: false,
+            sway: false,
+            terrain_paint: false,
+            cast_shadow: true,
+            terrain_origin_y: 0.0,
+            terrain_height_range: 1.0,
+        }
+    }
+}
+
+/// One world-space triangle with its material and authored vertex normals
+/// transformed into world space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotTriangle {
+    pub vertices: [[f32; 3]; 3],
+    pub normals: [[f32; 3]; 3],
+    pub material: SnapshotMaterial,
+}
+
+/// The sole directional light, in the realtime renderer's semantics: the
+/// first directional entity wins, its colour is pre-multiplied by
+/// intensity, and `direction` points *toward* the sun.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotDirectionalLight {
+    pub direction: [f32; 3],
+    pub color: [f32; 3],
+    pub cast_shadow: bool,
+}
+
+/// One point light, uncapped in the snapshot (see
+/// [`MAX_SNAPSHOT_POINT_LIGHTS`]). `cast_shadow` is carried for meaning
+/// but point lights cast no shadows in v1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotPointLight {
+    pub position: [f32; 3],
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub range: f32,
+    pub cast_shadow: bool,
+}
+
+/// The scene environment, resolved to the numbers the CPU renderer needs.
+///
+/// Sky modes collapse to a three-colour gradient in v1: `Solid` fills all
+/// three bands with the solid colour; `Gradient`, `Procedural` and
+/// `Atmosphere` use their authored top/horizon/bottom colours as a
+/// gradient (procedural clouds and analytic atmosphere scattering are
+/// not reproduced). Presets are already resolved into these values by
+/// `WorldEnvironment` itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotEnvironment {
+    pub sky_top: [f32; 3],
+    pub sky_horizon: [f32; 3],
+    pub sky_bottom: [f32; 3],
+    pub sun_disc_intensity: f32,
+    pub sky_ibl_intensity: f32,
+    pub ambient_color: [f32; 3],
+    pub ambient_intensity: f32,
+    pub fog_color: [f32; 3],
+    pub fog_density: f32,
+    pub fog_sky_blend: f32,
+    pub fog_height_falloff: f32,
+    pub fog_base_height: f32,
+    /// Body colour of the analytic water volume (mesh water uses its own
+    /// material base colour).
+    pub water_color: [f32; 3],
+    pub exposure: f32,
+    pub tone_mapping: ToneMappingMode,
+}
+
+impl Default for SnapshotEnvironment {
+    fn default() -> Self {
+        Self::from_world_environment(&WorldEnvironment::default(), None)
+    }
+}
+
+impl SnapshotEnvironment {
+    /// Resolves a world environment. `exposure_override` lets a host apply
+    /// a project-level exposure (the CLI passes the manifest's effective
+    /// exposure, as the runtime post pass does); `None` keeps the scene
+    /// environment's own exposure.
+    pub fn from_world_environment(
+        environment: &WorldEnvironment,
+        exposure_override: Option<f32>,
+    ) -> Self {
+        let sky = environment.sky;
+        let (top, horizon, bottom) = match sky.mode {
+            SkyMode::Solid => (sky.solid_color, sky.solid_color, sky.solid_color),
+            SkyMode::Gradient | SkyMode::Procedural | SkyMode::Atmosphere => {
+                (sky.top_color, sky.horizon_color, sky.bottom_color)
+            }
+        };
+        let exposure = exposure_override
+            .unwrap_or(environment.exposure)
+            .clamp_finite_positive(1.0);
+        Self {
+            sky_top: top,
+            sky_horizon: horizon,
+            sky_bottom: bottom,
+            sun_disc_intensity: sky.sun_disc_intensity,
+            sky_ibl_intensity: sky.ibl_intensity,
+            ambient_color: environment.ambient_color,
+            ambient_intensity: finite_or(environment.ambient_intensity, 0.0).max(0.0),
+            fog_color: environment.fog_color,
+            fog_density: finite_or(environment.fog_density, 0.0).max(0.0),
+            fog_sky_blend: environment.fog_sky_blend.clamp(0.0, 1.0),
+            fog_height_falloff: finite_or(environment.fog_height_falloff, 0.0).max(0.0),
+            fog_base_height: finite_or(environment.fog_base_height, 0.0),
+            water_color: SNAPSHOT_WATER_COLOR,
+            exposure,
+            tone_mapping: environment.tone_mapping,
+        }
+    }
+}
+
+/// The first authored water volume (centre/radius on x/z, surface height),
+/// used by the renderer as an analytic reflective disc.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotWaterVolume {
+    pub center: [f32; 2],
+    pub radius: f32,
+    pub level: f32,
+}
+
+/// What the flattening skipped, for honest reporting. Counts are exact:
+/// every entity that did not contribute triangles is accounted for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SnapshotStats {
+    pub triangles: usize,
+    /// Entities with a mesh component whose own `visible` was false.
+    pub skipped_invisible_entities: usize,
+    /// Reachable entities whose mesh component was invisible.
+    pub skipped_invisible_meshes: usize,
+    /// Meshes the provider could not supply (missing/failed asset, …).
+    pub skipped_no_mesh: usize,
+    /// Indexed triangles dropped for a non-finite vertex or bad index.
+    pub skipped_degenerate: usize,
+    /// Spot light entities (no cone fields exist yet; skipped by both the
+    /// realtime collectors and this snapshot).
+    pub skipped_spot_lights: usize,
+    /// Materials carrying any texture path, whose textures v1 ignores.
+    pub textured_materials_ignored: usize,
+    /// Water triangles (cast no shadow, shade as sky reflections).
+    pub water_triangles: usize,
+}
+
+/// A complete flattened scene.
+#[derive(Clone, Debug, Default)]
+pub struct SceneSnapshot {
+    pub triangles: Vec<SnapshotTriangle>,
+    pub directional: Option<SnapshotDirectionalLight>,
+    /// Every valid point light in entity-id order, uncapped.
+    pub point_lights: Vec<SnapshotPointLight>,
+    pub environment: SnapshotEnvironment,
+    pub water_volume: Option<SnapshotWaterVolume>,
+    pub stats: SnapshotStats,
+}
+
+/// PBR factors a mesh carries of its own (a glTF primitive's material).
+/// When present they replace the authored material's colour/metallic/
+/// roughness/emissive-factor, exactly as the editor/runtime hosts merge
+/// an imported material over the authored one. Its textures are ignored
+/// in v1 like every other texture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapshotMaterialOverride {
+    pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive_factor: [f32; 3],
+}
+
+/// Geometry for one mesh entity, in local space.
+#[derive(Clone, Debug, Default)]
+pub struct SnapshotMeshData {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub indices: Vec<u32>,
+    pub material_override: Option<SnapshotMaterialOverride>,
+}
+
+/// Supplies local geometry for a mesh entity. Implemented for closures so
+/// a host can capture its project paths and mesh cache.
+pub trait SnapshotMeshProvider {
+    fn mesh(&mut self, mesh: &MeshComponent) -> Option<SnapshotMeshData>;
+}
+
+impl<F> SnapshotMeshProvider for F
+where
+    F: FnMut(&MeshComponent) -> Option<SnapshotMeshData>,
+{
+    fn mesh(&mut self, mesh: &MeshComponent) -> Option<SnapshotMeshData> {
+        self(mesh)
+    }
+}
+
+fn finite_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() { value } else { fallback }
+}
+
+trait ClampFinitePositive {
+    fn clamp_finite_positive(self, fallback: f32) -> f32;
+}
+
+impl ClampFinitePositive for f32 {
+    fn clamp_finite_positive(self, fallback: f32) -> f32 {
+        if self.is_finite() && self > 0.0 {
+            self
+        } else {
+            fallback
+        }
+    }
+}
+
+fn clean_color(color: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
+    if color.iter().all(|c| c.is_finite()) {
+        color
+    } else {
+        fallback
+    }
+}
+
+fn snapshot_material(
+    authored: &MaterialComponent,
+    material_override: Option<&SnapshotMaterialOverride>,
+    cast_shadow: bool,
+    terrain_origin_y: f32,
+    terrain_height_range: f32,
+) -> SnapshotMaterial {
+    let authored_base = clean_color(
+        [
+            authored.base_color[0],
+            authored.base_color[1],
+            authored.base_color[2],
+        ],
+        [0.72, 0.76, 0.82],
+    );
+    let base_color = match material_override {
+        Some(over) => clean_color(
+            [over.base_color[0], over.base_color[1], over.base_color[2]],
+            authored_base,
+        ),
+        None => authored_base,
+    };
+    let metallic = match material_override {
+        Some(over) => finite_or(over.metallic, authored.metallic),
+        None => authored.metallic,
+    }
+    .clamp(0.0, 1.0);
+    let roughness = match material_override {
+        Some(over) => finite_or(over.roughness, authored.roughness),
+        None => authored.roughness,
+    }
+    .clamp(0.04, 1.0);
+    let emissive_factor = material_override
+        .map(|over| over.emissive_factor)
+        .unwrap_or(authored.emissive_factor);
+    let mut emissive = [0.0_f32; 3];
+    for channel in 0..3 {
+        emissive[channel] = finite_or(emissive_factor[channel], 0.0).max(0.0)
+            + base_color[channel] * finite_or(authored.emissive[channel], 0.0).max(0.0);
+    }
+    SnapshotMaterial {
+        base_color,
+        roughness,
+        metallic,
+        emissive,
+        water: authored.water,
+        sway: authored.sway,
+        terrain_paint: authored.terrain_paint,
+        cast_shadow: cast_shadow && !authored.water,
+        terrain_origin_y,
+        terrain_height_range,
+    }
+}
+
+/// Flattens a scene into a [`SceneSnapshot`].
+///
+/// Semantics mirror the realtime hosts (`scene_adapter.rs` and the
+/// editor/runtime instance builders): invisible entities and invisible
+/// meshes are skipped (ancestors are not consulted), the first
+/// directional light wins, point lights are collected uncapped in
+/// entity-id order with non-finite/non-positive ones skipped, spot
+/// lights are skipped, world transforms compose through parents, and a
+/// mesh's own glTF material factors override the authored material.
+/// `exposure_override` is forwarded to
+/// [`SnapshotEnvironment::from_world_environment`].
+pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
+    scene: &Scene,
+    provider: &mut P,
+    exposure_override: Option<f32>,
+) -> SceneSnapshot {
+    let mut stats = SnapshotStats::default();
+    let mut triangles: Vec<SnapshotTriangle> = Vec::new();
+    let mut directional: Option<SnapshotDirectionalLight> = None;
+    let mut point_lights: Vec<SnapshotPointLight> = Vec::new();
+    let mut water_volume: Option<SnapshotWaterVolume> = None;
+
+    // `entities` is a BTreeMap: iteration is entity-id order, which is
+    // what makes the first-directional and first-water-volume choices
+    // deterministic.
+    for entity in scene.entities.values() {
+        if water_volume.is_none()
+            && let Some(Component::WaterVolume(volume)) =
+                entity.components.get(&ComponentKind::WaterVolume)
+            && volume.radius.is_finite()
+            && volume.radius > 0.0
+            && volume.level.is_finite()
+            && volume.center.iter().all(|c| c.is_finite())
+        {
+            water_volume = Some(SnapshotWaterVolume {
+                center: volume.center,
+                radius: volume.radius,
+                level: volume.level,
+            });
+        }
+
+        if let Some(Component::Light(light)) = entity.components.get(&ComponentKind::Light) {
+            match light.light_type {
+                LightType::Directional => {
+                    if directional.is_none()
+                        && let Ok(world) = scene.world_transform(entity.id)
+                    {
+                        let (_, rotation, _) = world.to_scale_rotation_translation();
+                        let toward_scene = rotation * Vec3::NEG_Z;
+                        if toward_scene != Vec3::ZERO
+                            && toward_scene.is_finite()
+                            && light.color.iter().all(|c| c.is_finite())
+                            && light.intensity.is_finite()
+                        {
+                            let scaled = [
+                                light.color[0] * light.intensity,
+                                light.color[1] * light.intensity,
+                                light.color[2] * light.intensity,
+                            ];
+                            directional = Some(SnapshotDirectionalLight {
+                                direction: (-toward_scene).to_array(),
+                                color: scaled,
+                                cast_shadow: light.cast_shadow,
+                            });
+                        }
+                    }
+                }
+                LightType::Point => {
+                    if light.intensity.is_finite()
+                        && light.intensity > 0.0
+                        && light.range.is_finite()
+                        && light.range > 0.0
+                        && light.color.iter().all(|c| c.is_finite())
+                        && let Ok(world) = scene.world_transform(entity.id)
+                    {
+                        let position = world.w_axis.truncate();
+                        if position.is_finite() {
+                            point_lights.push(SnapshotPointLight {
+                                position: position.to_array(),
+                                color: light.color,
+                                intensity: light.intensity,
+                                range: light.range,
+                                cast_shadow: light.cast_shadow,
+                            });
+                        }
+                    }
+                }
+                LightType::Spot => {
+                    stats.skipped_spot_lights += 1;
+                }
+            }
+        }
+
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            continue;
+        };
+        if !entity.visible {
+            stats.skipped_invisible_entities += 1;
+            continue;
+        }
+        if !mesh.visible {
+            stats.skipped_invisible_meshes += 1;
+            continue;
+        }
+        let Ok(world) = scene.world_transform(entity.id) else {
+            stats.skipped_no_mesh += 1;
+            continue;
+        };
+        let Some(mesh_data) = provider.mesh(mesh) else {
+            stats.skipped_no_mesh += 1;
+            continue;
+        };
+
+        let authored = match entity.components.get(&ComponentKind::Material) {
+            Some(Component::Material(material)) => material.clone(),
+            _ => MaterialComponent::default(),
+        };
+        if authored.base_color_texture.is_some()
+            || authored.normal_texture.is_some()
+            || authored.metallic_roughness_texture.is_some()
+            || authored.occlusion_texture.is_some()
+            || authored.emissive_texture.is_some()
+            || authored.splat_texture.is_some()
+            || authored.layer1_texture.is_some()
+            || authored.layer2_texture.is_some()
+            || authored.layer3_texture.is_some()
+        {
+            stats.textured_materials_ignored += 1;
+        }
+        let (_, _, terrain_origin) = world.to_scale_rotation_translation();
+        let y_scale = world.y_axis.length();
+        let material = snapshot_material(
+            &authored,
+            mesh_data.material_override.as_ref(),
+            mesh.cast_shadow,
+            terrain_origin.y,
+            (y_scale * 0.42).max(0.001),
+        );
+
+        let normal_matrix = normal_matrix(world);
+        let has_normals = mesh_data.normals.len() == mesh_data.positions.len();
+        for indices in mesh_data.indices.as_chunks::<3>().0 {
+            let [a, b, c] = [
+                indices[0] as usize,
+                indices[1] as usize,
+                indices[2] as usize,
+            ];
+            let (Some(p0), Some(p1), Some(p2)) = (
+                mesh_data.positions.get(a).copied(),
+                mesh_data.positions.get(b).copied(),
+                mesh_data.positions.get(c).copied(),
+            ) else {
+                stats.skipped_degenerate += 1;
+                continue;
+            };
+            if !p0
+                .iter()
+                .chain(p1.iter())
+                .chain(p2.iter())
+                .all(|v| v.is_finite())
+            {
+                stats.skipped_degenerate += 1;
+                continue;
+            }
+            let world_points = [p0, p1, p2].map(|p| transform_point(world, p));
+            let face_normal = geometric_normal(world_points);
+            let normals = [a, b, c].map(|index| {
+                if has_normals {
+                    let n = mesh_data.normals[index];
+                    if n.iter().all(|v| v.is_finite()) {
+                        let transformed = normal_matrix * Vec3::from_array(n);
+                        if transformed.length_squared() > 1e-12 {
+                            return transformed.normalize().to_array();
+                        }
+                    }
+                }
+                face_normal
+            });
+            if material.water {
+                stats.water_triangles += 1;
+            }
+            triangles.push(SnapshotTriangle {
+                vertices: world_points,
+                normals,
+                material,
+            });
+        }
+    }
+
+    stats.triangles = triangles.len();
+    SceneSnapshot {
+        triangles,
+        directional,
+        point_lights,
+        environment: SnapshotEnvironment::from_world_environment(
+            &scene.effective_environment(),
+            exposure_override,
+        ),
+        water_volume,
+        stats,
+    }
+}
+
+fn transform_point(world: Mat4, point: [f32; 3]) -> [f32; 3] {
+    world.transform_point3(Vec3::from_array(point)).to_array()
+}
+
+/// Inverse-transpose of the upper 3x3, so normals stay perpendicular under
+/// non-uniform scale. A singular matrix (zero scale) falls back to the
+/// plain 3x3; zero-length results fall back to the face normal at the
+/// call site.
+fn normal_matrix(world: Mat4) -> Mat3 {
+    let mat3 = Mat3::from_mat4(world);
+    match mat3.inverse() {
+        mat3_inv if mat3_inv.is_finite() => mat3_inv.transpose(),
+        _ => mat3,
+    }
+}
+
+fn geometric_normal(vertices: [[f32; 3]; 3]) -> [f32; 3] {
+    let a = Vec3::from_array(vertices[0]);
+    let b = Vec3::from_array(vertices[1]);
+    let c = Vec3::from_array(vertices[2]);
+    let normal = (b - a).cross(c - a);
+    if normal.length_squared() > 1e-20 && normal.is_finite() {
+        normal.normalize().to_array()
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
+
+/// Möller–Trumbore intersection, double-sided. Returns `(t, u, v)` with
+/// `t` in metres along the (not necessarily normalised) direction and
+/// `u`/`v` the barycentric weights of vertices 1 and 2. Degenerate
+/// triangles (zero area, collinear, repeated vertices) never hit.
+pub(crate) fn intersect_triangle(
+    triangle: &SnapshotTriangle,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    t_min: f32,
+    t_max: f32,
+) -> Option<(f32, f32, f32)> {
+    let v0 = Vec3::from_array(triangle.vertices[0]);
+    let v1 = Vec3::from_array(triangle.vertices[1]);
+    let v2 = Vec3::from_array(triangle.vertices[2]);
+    let dir = Vec3::from_array(direction);
+    let edge1 = v1 - v0;
+    let edge2 = v2 - v0;
+    let pvec = dir.cross(edge2);
+    let det = edge1.dot(pvec);
+    if det.abs() < 1e-9 || !det.is_finite() {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let tvec = Vec3::from_array(origin) - v0;
+    let u = tvec.dot(pvec) * inv_det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let qvec = tvec.cross(edge1);
+    let v = dir.dot(qvec) * inv_det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = edge2.dot(qvec) * inv_det;
+    if t < t_min || t > t_max || !t.is_finite() {
+        return None;
+    }
+    Some((t, u, v))
+}
+
+/// The closest hit a ray found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RayHit {
+    /// Index into the snapshot's triangle slice.
+    pub triangle: usize,
+    pub t: f32,
+    /// Barycentric weights of vertices 1 and 2.
+    pub u: f32,
+    pub v: f32,
+}
+
+/// Build/traversal statistics for a [`Bvh`], so a render can report what
+/// it actually accelerated over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BvhStats {
+    /// Triangles present in the snapshot.
+    pub triangles: usize,
+    /// Triangles excluded from the tree (non-finite vertices).
+    pub excluded: usize,
+    pub nodes: usize,
+    pub leaves: usize,
+    pub max_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BvhBounds {
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+impl BvhBounds {
+    fn empty() -> Self {
+        Self {
+            min: [f32::INFINITY; 3],
+            max: [f32::NEG_INFINITY; 3],
+        }
+    }
+
+    fn extend(&mut self, point: [f32; 3]) {
+        for axis in 0..3 {
+            self.min[axis] = self.min[axis].min(point[axis]);
+            self.max[axis] = self.max[axis].max(point[axis]);
+        }
+    }
+
+    fn extend_bounds(&mut self, other: &Self) {
+        for axis in 0..3 {
+            self.min[axis] = self.min[axis].min(other.min[axis]);
+            self.max[axis] = self.max[axis].max(other.max[axis]);
+        }
+    }
+
+    fn centroid(&self) -> [f32; 3] {
+        [
+            (self.min[0] + self.max[0]) * 0.5,
+            (self.min[1] + self.max[1]) * 0.5,
+            (self.min[2] + self.max[2]) * 0.5,
+        ]
+    }
+
+    fn longest_axis(&self) -> usize {
+        let extent = [
+            self.max[0] - self.min[0],
+            self.max[1] - self.min[1],
+            self.max[2] - self.min[2],
+        ];
+        if extent[1] >= extent[0] && extent[1] >= extent[2] {
+            1
+        } else if extent[2] >= extent[0] {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// Slab interval of the ray through this box, computed per axis so an
+    /// exactly axis-aligned ray cannot produce NaNs.
+    fn interval(&self, origin: [f32; 3], direction: [f32; 3]) -> Option<(f32, f32)> {
+        let mut lo = f32::NEG_INFINITY;
+        let mut hi = f32::INFINITY;
+        for axis in 0..3 {
+            let d = direction[axis];
+            if d.abs() < 1e-12 {
+                if origin[axis] < self.min[axis] || origin[axis] > self.max[axis] {
+                    return None;
+                }
+                continue;
+            }
+            let inv = 1.0 / d;
+            let mut t0 = (self.min[axis] - origin[axis]) * inv;
+            let mut t1 = (self.max[axis] - origin[axis]) * inv;
+            if t0 > t1 {
+                std::mem::swap(&mut t0, &mut t1);
+            }
+            lo = lo.max(t0);
+            hi = hi.min(t1);
+            if lo > hi {
+                return None;
+            }
+        }
+        Some((lo, hi))
+    }
+}
+
+#[derive(Clone, Debug)]
+struct BvhNode {
+    bounds: BvhBounds,
+    left: Option<u32>,
+    right: Option<u32>,
+    /// Leaf range into `order` (empty for internal nodes).
+    start: u32,
+    count: u32,
+}
+
+const BVH_LEAF_SIZE: usize = 4;
+
+/// A bounding-volume hierarchy over snapshot triangles: median-split by
+/// centroid along the longest axis (deterministic tie-breaks), iterative
+/// traversal. The tree stores a permutation of triangle indices; the
+/// triangles themselves stay in the snapshot.
+#[derive(Clone, Debug)]
+pub struct Bvh {
+    nodes: Vec<BvhNode>,
+    order: Vec<u32>,
+    stats: BvhStats,
+}
+
+impl Default for Bvh {
+    fn default() -> Self {
+        Self::build(&[])
+    }
+}
+
+impl Bvh {
+    pub fn build(triangles: &[SnapshotTriangle]) -> Self {
+        let mut order: Vec<u32> = Vec::with_capacity(triangles.len());
+        let mut excluded = 0_usize;
+        // Per-triangle bounds and centroids, computed once and indexed by
+        // the original triangle index (excluded triangles keep inert
+        // entries and are never referenced by the tree).
+        let mut prepared = PreparedTriangles::default();
+        for (index, triangle) in triangles.iter().enumerate() {
+            if triangle.vertices.iter().flatten().all(|v| v.is_finite()) {
+                order.push(index as u32);
+                let triangle_bounds = triangle_bounds(triangle);
+                prepared.centroids.push(triangle_bounds.centroid());
+                prepared.bounds.push(triangle_bounds);
+            } else {
+                excluded += 1;
+                prepared.centroids.push([0.0; 3]);
+                prepared.bounds.push(BvhBounds::empty());
+            }
+        }
+        let mut nodes: Vec<BvhNode> = Vec::new();
+        let mut stats = BvhStats {
+            triangles: triangles.len(),
+            excluded,
+            ..BvhStats::default()
+        };
+        if !order.is_empty() {
+            let total = order.len();
+            build_range(&prepared, &mut order, 0, total, &mut nodes, &mut stats, 0);
+        }
+        Self {
+            nodes,
+            order,
+            stats,
+        }
+    }
+
+    pub fn stats(&self) -> BvhStats {
+        self.stats
+    }
+
+    /// Closest hit with `t` in `[t_min, t_max]`. Ties (shared edges) go to
+    /// the lower triangle index, so the result does not depend on the
+    /// traversal order.
+    pub fn intersect(
+        &self,
+        triangles: &[SnapshotTriangle],
+        origin: [f32; 3],
+        direction: [f32; 3],
+        t_min: f32,
+        t_max: f32,
+    ) -> Option<RayHit> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let mut best: Option<RayHit> = None;
+        let mut stack: Vec<u32> = vec![0];
+        while let Some(node_index) = stack.pop() {
+            let node = &self.nodes[node_index as usize];
+            let limit = best.map_or(t_max, |hit| hit.t);
+            let Some((lo, hi)) = node.bounds.interval(origin, direction) else {
+                continue;
+            };
+            if hi < t_min || lo > limit {
+                continue;
+            }
+            if let (Some(left), Some(right)) = (node.left, node.right) {
+                // Right pushed first so the left child pops first; the
+                // tie-break above makes the answer order-independent.
+                stack.push(right);
+                stack.push(left);
+                continue;
+            }
+            // Leaf (or a degenerate node with one child, which cannot
+            // happen from `build_range` but is handled by the range).
+            let start = node.start as usize;
+            let end = start + node.count as usize;
+            for &triangle_index in &self.order[start..end] {
+                let triangle = &triangles[triangle_index as usize];
+                let Some((t, u, v)) = intersect_triangle(triangle, origin, direction, t_min, t_max)
+                else {
+                    continue;
+                };
+                let better = match &best {
+                    None => true,
+                    Some(hit) => {
+                        t < hit.t - 1e-6
+                            || ((t - hit.t).abs() <= 1e-6
+                                && (triangle_index as usize) < hit.triangle)
+                    }
+                };
+                if better {
+                    best = Some(RayHit {
+                        triangle: triangle_index as usize,
+                        t,
+                        u,
+                        v,
+                    });
+                }
+            }
+        }
+        best
+    }
+
+    /// Whether any shadow-casting triangle blocks the segment
+    /// `[t_min, t_max]` (used by sun shadow rays).
+    pub fn occluded(
+        &self,
+        triangles: &[SnapshotTriangle],
+        origin: [f32; 3],
+        direction: [f32; 3],
+        t_min: f32,
+        t_max: f32,
+    ) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let mut stack: Vec<u32> = vec![0];
+        while let Some(node_index) = stack.pop() {
+            let node = &self.nodes[node_index as usize];
+            let Some((lo, hi)) = node.bounds.interval(origin, direction) else {
+                continue;
+            };
+            if hi < t_min || lo > t_max {
+                continue;
+            }
+            if let (Some(left), Some(right)) = (node.left, node.right) {
+                stack.push(right);
+                stack.push(left);
+                continue;
+            }
+            let start = node.start as usize;
+            let end = start + node.count as usize;
+            for &triangle_index in &self.order[start..end] {
+                let triangle = &triangles[triangle_index as usize];
+                if !triangle.material.cast_shadow {
+                    continue;
+                }
+                if intersect_triangle(triangle, origin, direction, t_min, t_max).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+fn triangle_bounds(triangle: &SnapshotTriangle) -> BvhBounds {
+    let mut bounds = BvhBounds::empty();
+    for vertex in triangle.vertices {
+        bounds.extend(vertex);
+    }
+    bounds
+}
+
+/// Bounds and centroids for every snapshot triangle, indexed by the
+/// original triangle index.
+#[derive(Default)]
+struct PreparedTriangles {
+    bounds: Vec<BvhBounds>,
+    centroids: Vec<[f32; 3]>,
+}
+
+fn build_range(
+    prepared: &PreparedTriangles,
+    order: &mut [u32],
+    start: usize,
+    end: usize,
+    nodes: &mut Vec<BvhNode>,
+    stats: &mut BvhStats,
+    depth: usize,
+) -> u32 {
+    let node_index = nodes.len() as u32;
+    nodes.push(BvhNode {
+        bounds: BvhBounds::empty(),
+        left: None,
+        right: None,
+        start: start as u32,
+        count: (end - start) as u32,
+    });
+    stats.nodes += 1;
+    stats.max_depth = stats.max_depth.max(depth);
+
+    let mut bounds = BvhBounds::empty();
+    let mut centroid_bounds = BvhBounds::empty();
+    for &triangle_index in &order[start..end] {
+        bounds.extend_bounds(&prepared.bounds[triangle_index as usize]);
+        centroid_bounds.extend(prepared.centroids[triangle_index as usize]);
+    }
+    nodes[node_index as usize].bounds = bounds;
+
+    let count = end - start;
+    if count <= BVH_LEAF_SIZE {
+        stats.leaves += 1;
+        return node_index;
+    }
+    let axis = centroid_bounds.longest_axis();
+    // Median split: sort the range by centroid on the longest axis, ties
+    // by triangle index. Fully deterministic for a given input slice.
+    order[start..end].sort_by(|&a, &b| {
+        prepared.centroids[a as usize][axis]
+            .total_cmp(&prepared.centroids[b as usize][axis])
+            .then_with(|| a.cmp(&b))
+    });
+    let mid = start + count / 2;
+    // Internal node: children replace the leaf range.
+    nodes[node_index as usize].count = 0;
+    let left = build_range(prepared, order, start, mid, nodes, stats, depth + 1);
+    let right = build_range(prepared, order, mid, end, nodes, stats, depth + 1);
+    nodes[node_index as usize].left = Some(left);
+    nodes[node_index as usize].right = Some(right);
+    node_index
+}
+
+/// The snapshot form of
+/// the realtime point-light attenuation (`point_light_attenuation` in
+/// `scene.wgsl` / `scene_adapter.rs`). A smooth window reaches exactly
+/// zero at `range`; inside, the falloff is `1 / (1 + d^2)`.
+pub(crate) fn snapshot_point_light_attenuation(distance: f32, range: f32) -> f32 {
+    if !distance.is_finite() || distance < 0.0 || !range.is_finite() || range <= 0.0 {
+        return 0.0;
+    }
+    if distance >= range {
+        return 0.0;
+    }
+    let x = (distance / range).clamp(0.0, 1.0);
+    let window = 1.0 - x * x * x * x;
+    window * window / (1.0 + distance * distance)
+}
+
+/// The point lights nearest to `camera_position`, nearest first, capped
+/// at [`MAX_SNAPSHOT_POINT_LIGHTS`]. Equal distances keep snapshot order
+/// (entity-id order), mirroring `select_point_lights`.
+pub(crate) fn select_snapshot_point_lights(
+    lights: &[SnapshotPointLight],
+    camera_position: [f32; 3],
+) -> Vec<SnapshotPointLight> {
+    let camera = Vec3::from_array(camera_position);
+    let mut indexed: Vec<(usize, SnapshotPointLight)> =
+        lights.iter().copied().enumerate().collect();
+    indexed.sort_by(|(ai, a), (bi, b)| {
+        let da = Vec3::from_array(a.position).distance_squared(camera);
+        let db = Vec3::from_array(b.position).distance_squared(camera);
+        da.total_cmp(&db).then_with(|| ai.cmp(bi))
+    });
+    indexed.truncate(MAX_SNAPSHOT_POINT_LIGHTS);
+    indexed.into_iter().map(|(_, light)| light).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::{
+        CameraComponent, LightComponent, MaterialComponent, MeshComponent, PrimitiveKind, Transform,
+    };
+
+    fn triangle(vertices: [[f32; 3]; 3]) -> SnapshotTriangle {
+        SnapshotTriangle {
+            vertices,
+            normals: [[0.0, 0.0, 1.0]; 3],
+            material: SnapshotMaterial::default(),
+        }
+    }
+
+    /// SplitMix64 stream, the same integer hash family the renderer
+    /// seeds per pixel with.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut value = self.0;
+            value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            value ^ (value >> 31)
+        }
+
+        fn next_f32(&mut self) -> f32 {
+            ((self.next_u64() >> 11) as f32) * (1.0 / (1_u64 << 53) as f32)
+        }
+    }
+
+    fn brute_force(
+        triangles: &[SnapshotTriangle],
+        origin: [f32; 3],
+        direction: [f32; 3],
+    ) -> Option<RayHit> {
+        let mut best: Option<RayHit> = None;
+        for (index, tri) in triangles.iter().enumerate() {
+            let Some((t, u, v)) = intersect_triangle(tri, origin, direction, 0.0, f32::MAX) else {
+                continue;
+            };
+            let better = match &best {
+                None => true,
+                Some(hit) => {
+                    t < hit.t - 1e-6 || ((t - hit.t).abs() <= 1e-6 && index < hit.triangle)
+                }
+            };
+            if better {
+                best = Some(RayHit {
+                    triangle: index,
+                    t,
+                    u,
+                    v,
+                });
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn bvh_matches_brute_force_on_seeded_random_scenes() {
+        for seed in [1_u64, 42, 1337] {
+            let mut rng = Rng(seed ^ 0xB17);
+            let triangles: Vec<SnapshotTriangle> = (0..160)
+                .map(|_| {
+                    let centre = [
+                        (rng.next_f32() - 0.5) * 30.0,
+                        (rng.next_f32() - 0.5) * 30.0,
+                        (rng.next_f32() - 0.5) * 30.0,
+                    ];
+                    let vertices = [0, 1, 2].map(|_| {
+                        [
+                            centre[0] + (rng.next_f32() - 0.5) * 4.0,
+                            centre[1] + (rng.next_f32() - 0.5) * 4.0,
+                            centre[2] + (rng.next_f32() - 0.5) * 4.0,
+                        ]
+                    });
+                    triangle(vertices)
+                })
+                .collect();
+            let bvh = Bvh::build(&triangles);
+            assert_eq!(bvh.stats().triangles, 160);
+            assert_eq!(bvh.stats().excluded, 0);
+            assert!(bvh.stats().nodes >= 2);
+            assert!(bvh.stats().leaves >= 2);
+
+            for ray in 0..400 {
+                let origin = [
+                    (rng.next_f32() - 0.5) * 40.0,
+                    (rng.next_f32() - 0.5) * 40.0,
+                    (rng.next_f32() - 0.5) * 40.0,
+                ];
+                let mut direction = [
+                    rng.next_f32() - 0.5,
+                    rng.next_f32() - 0.5,
+                    rng.next_f32() - 0.5,
+                ];
+                let length = (direction[0] * direction[0]
+                    + direction[1] * direction[1]
+                    + direction[2] * direction[2])
+                    .sqrt();
+                if length < 1e-3 {
+                    continue;
+                }
+                for c in &mut direction {
+                    *c /= length;
+                }
+                let from_bvh = bvh.intersect(&triangles, origin, direction, 0.0, f32::MAX);
+                let from_brute = brute_force(&triangles, origin, direction);
+                match (from_bvh, from_brute) {
+                    (None, None) => {}
+                    (Some(a), Some(b)) => {
+                        assert_eq!(
+                            a.triangle, b.triangle,
+                            "seed {seed} ray {ray}: bvh hit {} brute {}",
+                            a.triangle, b.triangle
+                        );
+                        assert!((a.t - b.t).abs() < 1e-4, "seed {seed} ray {ray} t");
+                        assert!((a.u - b.u).abs() < 1e-4 && (a.v - b.v).abs() < 1e-4);
+                    }
+                    other => panic!(
+                        "seed {seed} ray {ray}: bvh/brute disagree: {other:?} origin {origin:?} dir {direction:?}"
+                    ),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bvh_empty_scene_hits_nothing() {
+        let bvh = Bvh::build(&[]);
+        assert_eq!(bvh.stats().triangles, 0);
+        assert_eq!(bvh.stats().nodes, 0);
+        assert!(
+            bvh.intersect(&[], [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], 0.0, f32::MAX)
+                .is_none()
+        );
+        assert!(!bvh.occluded(&[], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, f32::MAX));
+    }
+
+    #[test]
+    fn degenerate_triangles_never_hit() {
+        let triangles = vec![
+            // Collinear vertices: zero area.
+            triangle([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]]),
+            // A single repeated point.
+            triangle([[1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 0.0]]),
+            // Two coincident vertices.
+            triangle([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 2.0, 0.0]]),
+            // One healthy triangle the rays below do hit.
+            triangle([[-1.0, -1.0, -5.0], [2.0, -1.0, -5.0], [0.0, 2.0, -5.0]]),
+        ];
+        let bvh = Bvh::build(&triangles);
+        // Straight at the healthy triangle's interior.
+        let hit = bvh
+            .intersect(&triangles, [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], 0.0, f32::MAX)
+            .expect("healthy triangle");
+        assert_eq!(hit.triangle, 3);
+        assert!((hit.t - 5.0).abs() < 1e-5);
+        // Along the degenerate line's plane: no hit from the first three.
+        assert!(
+            bvh.intersect(&triangles, [0.5, 5.0, 0.0], [0.0, -1.0, 0.0], 0.0, f32::MAX)
+                .is_none(),
+            "degenerate triangles must not produce hits"
+        );
+        // Back-to-front: the healthy triangle is double-sided.
+        let back = bvh
+            .intersect(
+                &triangles,
+                [0.0, 0.0, -10.0],
+                [0.0, 0.0, 1.0],
+                0.0,
+                f32::MAX,
+            )
+            .expect("double-sided hit");
+        assert_eq!(back.triangle, 3);
+    }
+
+    #[test]
+    fn non_finite_triangles_are_excluded_from_the_tree() {
+        let triangles = vec![
+            triangle([[f32::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+            triangle([[-1.0, -1.0, -5.0], [2.0, -1.0, -5.0], [0.0, 2.0, -5.0]]),
+        ];
+        let bvh = Bvh::build(&triangles);
+        assert_eq!(bvh.stats().excluded, 1);
+        let hit = bvh
+            .intersect(&triangles, [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], 0.0, f32::MAX)
+            .unwrap();
+        assert_eq!(hit.triangle, 1, "original indices are preserved");
+    }
+
+    #[test]
+    fn occluded_respects_cast_shadow_flags() {
+        let mut blocker = triangle([[-1.0, -1.0, -5.0], [2.0, -1.0, -5.0], [0.0, 2.0, -5.0]]);
+        let triangles = vec![blocker];
+        let bvh = Bvh::build(&triangles);
+        assert!(bvh.occluded(&triangles, [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], 0.0, f32::MAX));
+        blocker.material.cast_shadow = false;
+        let triangles = vec![blocker];
+        let bvh = Bvh::build(&triangles);
+        assert!(!bvh.occluded(&triangles, [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], 0.0, f32::MAX));
+        // Range limits matter: stopping before the blocker is not occluded.
+        let mut blocker = triangle([[-1.0, -1.0, -5.0], [2.0, -1.0, -5.0], [0.0, 2.0, -5.0]]);
+        blocker.material.cast_shadow = true;
+        let triangles = vec![blocker];
+        let bvh = Bvh::build(&triangles);
+        assert!(!bvh.occluded(&triangles, [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], 0.0, 4.0));
+    }
+
+    /// A single facing quad in local space, the test provider's stand-in
+    /// for a primitive (the real provider is the CLI's, over
+    /// `vela-renderer`'s builders).
+    fn quad_mesh() -> SnapshotMeshData {
+        SnapshotMeshData {
+            positions: vec![
+                [-1.0, -1.0, 0.0],
+                [1.0, -1.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [-1.0, 1.0, 0.0],
+            ],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            material_override: None,
+        }
+    }
+
+    #[test]
+    fn snapshot_flattens_transforms_lights_and_environment() {
+        let mut scene = Scene {
+            environment: Some(WorldEnvironment::legacy([0.1, 0.2, 0.3, 1.0])),
+            ..Scene::default()
+        };
+
+        // A parent at x=10 carrying a scaled mesh child.
+        let parent = scene.create_entity("Rig");
+        scene
+            .add_component(
+                parent,
+                Component::Transform(Transform {
+                    translation: glam::Vec3::new(10.0, 0.0, 0.0),
+                    ..Transform::default()
+                }),
+            )
+            .unwrap();
+        let mesh_entity = scene.create_entity_with_parent("Quad", parent).unwrap();
+        scene
+            .add_component(
+                mesh_entity,
+                Component::Transform(Transform {
+                    translation: glam::Vec3::new(0.0, 2.0, -6.0),
+                    scale: glam::Vec3::new(2.0, 3.0, 1.0),
+                    ..Transform::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(
+                mesh_entity,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Cube,
+                    ..MeshComponent::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(
+                mesh_entity,
+                Component::Material(MaterialComponent {
+                    base_color: [0.8, 0.2, 0.1, 1.0],
+                    emissive: [0.0, 0.0, 0.25],
+                    emissive_factor: [0.1, 0.0, 0.0],
+                    ..MaterialComponent::default()
+                }),
+            )
+            .unwrap();
+
+        // Invisible mesh and invisible entity are skipped and counted.
+        let hidden_mesh = scene.create_entity("HiddenMesh");
+        scene
+            .add_component(
+                hidden_mesh,
+                Component::Mesh(MeshComponent {
+                    visible: false,
+                    ..MeshComponent::default()
+                }),
+            )
+            .unwrap();
+        let hidden_entity = scene.create_entity("HiddenEntity");
+        scene
+            .add_component(hidden_entity, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+        scene.entity_mut(hidden_entity).unwrap().visible = false;
+
+        // Directional (first wins), a point, and a spot that is skipped.
+        let sun = scene.create_entity("Sun");
+        scene
+            .add_component(sun, Component::Light(LightComponent::default()))
+            .unwrap();
+        let lantern = scene.create_entity("Lantern");
+        scene
+            .add_component(
+                lantern,
+                Component::Transform(Transform {
+                    translation: glam::Vec3::new(1.0, 2.0, 3.0),
+                    ..Transform::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(
+                lantern,
+                Component::Light(LightComponent {
+                    light_type: LightType::Point,
+                    color: [1.0, 0.6, 0.2],
+                    intensity: 9.0,
+                    range: 7.0,
+                    cast_shadow: false,
+                }),
+            )
+            .unwrap();
+        let spot = scene.create_entity("Spot");
+        scene
+            .add_component(
+                spot,
+                Component::Light(LightComponent {
+                    light_type: LightType::Spot,
+                    ..LightComponent::default()
+                }),
+            )
+            .unwrap();
+
+        let mut calls = 0_usize;
+        let mut provider = |_: &MeshComponent| {
+            calls += 1;
+            Some(quad_mesh())
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, Some(1.7));
+
+        // Only the visible quad was meshed: 2 triangles at parent*local.
+        assert_eq!(calls, 1);
+        assert_eq!(snapshot.triangles.len(), 2);
+        let xs: Vec<f32> = snapshot.triangles[0]
+            .vertices
+            .iter()
+            .map(|v| v[0])
+            .collect();
+        assert!(
+            xs.iter().all(|x| (8.0..=12.0).contains(x)),
+            "parent+scale: {xs:?}"
+        );
+        let ys: Vec<f32> = snapshot.triangles[1]
+            .vertices
+            .iter()
+            .map(|v| v[1])
+            .collect();
+        assert!(
+            ys.iter().all(|y| (-1.0..=5.0).contains(y)),
+            "y scale: {ys:?}"
+        );
+        let material = snapshot.triangles[0].material;
+        assert_eq!(material.base_color, [0.8, 0.2, 0.1]);
+        // Emissive = factor (white map) + base * emissive colour.
+        assert!((material.emissive[0] - 0.1).abs() < 1e-6);
+        assert!((material.emissive[2] - 0.025).abs() < 1e-6);
+        assert_eq!(snapshot.stats.skipped_invisible_meshes, 1);
+        assert_eq!(snapshot.stats.skipped_invisible_entities, 1);
+        assert_eq!(snapshot.stats.skipped_spot_lights, 1);
+
+        let sun = snapshot.directional.expect("directional light");
+        // Identity rotation: light travels along -Z, so toward-sun is +Z.
+        assert_eq!(sun.direction, [0.0, 0.0, 1.0]);
+        assert_eq!(snapshot.point_lights.len(), 1);
+        assert_eq!(snapshot.point_lights[0].position, [1.0, 2.0, 3.0]);
+        assert_eq!(snapshot.point_lights[0].range, 7.0);
+
+        // Legacy environment: solid sky everywhere, Linear tonemap, and
+        // the host exposure override wins over the environment's own.
+        assert_eq!(snapshot.environment.sky_top, [0.1, 0.2, 0.3]);
+        assert_eq!(snapshot.environment.sky_bottom, [0.1, 0.2, 0.3]);
+        assert_eq!(snapshot.environment.tone_mapping, ToneMappingMode::Linear);
+        assert_eq!(snapshot.environment.exposure, 1.7);
+    }
+
+    #[test]
+    fn snapshot_counts_a_missing_mesh_and_textured_materials() {
+        let mut scene = Scene::default();
+        let entity = scene.create_entity("Textured");
+        scene
+            .add_component(entity, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+        scene
+            .add_component(
+                entity,
+                Component::Material(MaterialComponent {
+                    base_color_texture: Some("assets/stone.png".to_owned()),
+                    ..MaterialComponent::default()
+                }),
+            )
+            .unwrap();
+        let missing = scene.create_entity("Missing");
+        scene
+            .add_component(missing, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+
+        let mut first = true;
+        let mut provider = |_: &MeshComponent| {
+            if first {
+                first = false;
+                Some(quad_mesh())
+            } else {
+                None
+            }
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.triangles.len(), 2);
+        assert_eq!(snapshot.stats.textured_materials_ignored, 1);
+        assert_eq!(snapshot.stats.skipped_no_mesh, 1);
+    }
+
+    #[test]
+    fn scene_camera_component_is_not_mistaken_for_a_mesh() {
+        // A camera-only scene flattens to an empty snapshot (sky-only
+        // renders are legal), and the provider is never called.
+        let mut scene = Scene::default();
+        let camera = scene.create_entity("Camera");
+        scene
+            .add_component(camera, Component::Camera(CameraComponent::default()))
+            .unwrap();
+        let mut provider = |_: &MeshComponent| -> Option<SnapshotMeshData> {
+            panic!("provider must not be called without meshes")
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert!(snapshot.triangles.is_empty());
+        assert_eq!(snapshot.stats.triangles, 0);
+    }
+}
