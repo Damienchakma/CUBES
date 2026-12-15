@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES prefab-instance: original single-author icon (ART_DIRECTION 4.1/4.2 file ops group). White alpha mask, tinted at draw time. -->
+  <rect x="3.8" y="3.8" width="11" height="11" rx="2" fill="none" stroke="#fff" stroke-width="2"/>
+  <path fill="#fff" fill-rule="evenodd" d="M11.5 9.2 H18.3 Q20.2 9.2 20.2 11.1 V18 Q20.2 19.9 18.3 19.9 H11.5 Q9.6 19.9 9.6 18 V11.1 Q9.6 9.2 11.5 9.2 Z M13.4 12.9 H16.4 V15.9 H13.4 Z"/>
+</svg>

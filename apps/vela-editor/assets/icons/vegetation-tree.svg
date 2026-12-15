@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES vegetation-tree: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water/sky/vegetation group). White alpha mask, tinted at draw time. -->
+  <circle cx="12" cy="9.5" r="5.6" fill="#fff"/>
+  <path fill="#fff" d="M10.7 13.8 H13.3 L12.9 20.5 H11.1 Z"/>
+</svg>

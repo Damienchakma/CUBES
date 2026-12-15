@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES sky-stars: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water/sky/vegetation group). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" d="M10 3.2 C10.7 7.1 12.9 9.3 16.8 10 C12.9 10.7 10.7 12.9 10 16.8 C9.3 12.9 7.1 10.7 3.2 10 C7.1 9.3 9.3 7.1 10 3.2 Z"/>
+  <g fill="#fff">
+    <circle cx="18.2" cy="17.2" r="1.5"/>
+    <circle cx="16.4" cy="6.2" r="1.1"/>
+  </g>
+</svg>

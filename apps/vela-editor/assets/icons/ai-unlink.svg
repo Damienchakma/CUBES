@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES ai-unlink: original single-author icon (ART_DIRECTION 4.1/4.2 AI & settings group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round">
+    <rect x="2.8" y="7.9" width="9" height="5" rx="2.5" transform="rotate(-45 7.3 10.4)"/>
+    <rect x="12.2" y="11.1" width="9" height="5" rx="2.5" transform="rotate(-45 16.7 13.6)"/>
+  </g>
+  <path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M10.2 9.3 L13.8 14.7"/>
+</svg>

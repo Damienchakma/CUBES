@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES file-save-as: original single-author icon (ART_DIRECTION 4.1/4.2 file ops group). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" fill-rule="evenodd" d="M6.5 4.2 H12.6 L15.6 7.2 V14 Q15.6 16 13.6 16 H6.5 Q4.5 16 4.5 14 V6.2 Q4.5 4.2 6.5 4.2 Z M7 4.2 H11.4 V7.8 H7 Z M7 11.6 H13.4 V13.8 H7 Z"/>
+  <path fill="#fff" d="M12.6 20.8 L13.4 16.7 L18.3 11.8 L20.3 13.8 L15.4 18.7 Z"/>
+</svg>

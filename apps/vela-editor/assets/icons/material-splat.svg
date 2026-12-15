@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES material-splat: original single-author icon (ART_DIRECTION 4.1/4.2 materials group). White alpha mask, tinted at draw time. -->
+  <g fill="#fff">
+    <circle cx="9" cy="9" r="4.4"/>
+    <circle cx="15" cy="9.6" r="3.7"/>
+    <circle cx="9.6" cy="15" r="4"/>
+    <circle cx="15.4" cy="15.4" r="4.4"/>
+  </g>
+</svg>

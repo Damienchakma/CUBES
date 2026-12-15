@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES vegetation-pine: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water/sky/vegetation group). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" d="M12 3 L15.8 8.8 H13.7 L17.4 14.2 H14.6 L18.4 19 H5.6 L9.4 14.2 H6.6 L10.3 8.8 H8.2 Z"/>
+  <rect x="10.9" y="18.2" width="2.2" height="2.8" rx="1" fill="#fff"/>
+</svg>

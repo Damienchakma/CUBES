@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES ai-link: original single-author icon (ART_DIRECTION 4.1/4.2 AI & settings group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round">
+    <rect x="3.6" y="9.4" width="9.5" height="5.2" rx="2.6" transform="rotate(-45 8.3 12)"/>
+    <rect x="10.9" y="9.4" width="9.5" height="5.2" rx="2.6" transform="rotate(-45 15.6 12)"/>
+  </g>
+</svg>

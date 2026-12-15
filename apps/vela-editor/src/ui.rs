@@ -575,10 +575,59 @@ fn workspace_label(workspace: Workspace) -> &'static str {
     workspace.label()
 }
 
+/// The §4.2 glyph for a command, where the command has an exact icon home
+/// (File/Edit/View menu items, asset-browser actions, Make prefab). `None`
+/// for commands with no §4.2 glyph: those stay text-only rather than
+/// borrowing a wrong glyph.
+fn command_icon(id: CommandId) -> Option<&'static str> {
+    Some(match id {
+        CommandId::NewProject => "file-new",
+        CommandId::OpenProject | CommandId::OpenSelectedAsset => "file-open",
+        CommandId::SaveScene => "file-save",
+        CommandId::CloseEditor => "file-close",
+        CommandId::ImportAsset => "file-import",
+        CommandId::RescanAssetDatabase => "asset-rescan",
+        CommandId::Undo => "undo",
+        CommandId::Redo => "redo",
+        CommandId::RenameSelected => "rename",
+        CommandId::DuplicateSelected => "duplicate",
+        CommandId::DeleteSelected => "delete",
+        CommandId::FocusSelected => "camera-focus",
+        CommandId::MakePrefab => "prefab-box",
+        CommandId::OpenSettings => "settings-gear",
+        CommandId::OpenMcpSettings => "ai-server",
+        CommandId::ResetLayout => "settings-reset-layout",
+        CommandId::PlayStart | CommandId::PlayResume => "transport-play",
+        CommandId::PlayPause => "transport-pause",
+        CommandId::PlayStop => "transport-stop",
+        CommandId::SelectAssetsTab => "folder",
+        CommandId::SelectProfilerTab => "ai-activity",
+        CommandId::SelectAnimationTab => "transport-loop",
+        CommandId::SelectScriptTab => "entity-script",
+        CommandId::SelectRendersTab => "render-gallery",
+        _ => return None,
+    })
+}
+
 fn command_button(ui: &mut Ui, state: &mut EditorState, id: CommandId, label: &str) -> bool {
-    let clicked = ui
-        .add_enabled(commands::is_enabled(id, state), egui::Button::new(label))
-        .clicked();
+    let enabled = commands::is_enabled(id, state);
+    // Icon + label where the command has a §4.2 glyph; the text label
+    // (with any shortcut hint) is kept either way, and is itself the
+    // fallback when the icon texture is unavailable.
+    let image = command_icon(id).and_then(|icon| {
+        let tint = if enabled {
+            ui.visuals().text_color()
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        design::icon_image(ui.ctx(), icon, 16.0, tint)
+    });
+    let clicked = match image {
+        Some(image) => ui
+            .add_enabled(enabled, egui::Button::image_and_text(image, label))
+            .clicked(),
+        None => ui.add_enabled(enabled, egui::Button::new(label)).clicked(),
+    };
     if clicked {
         commands::execute(CommandRequest::new(id), state, ui.ctx());
     }
@@ -1009,6 +1058,7 @@ fn outliner_group_items(ui: &mut Ui, state: &mut EditorState) {
 /// The panel-header overflow menu (`more`): Group by…, Ungroup, expand
 /// and collapse everything.
 fn outliner_group_menu(ui: &mut Ui, state: &mut EditorState) {
+    design::draw_svg_icon(ui, "more", 16.0, ui.visuals().text_color());
     ui.menu_button("Group", |ui| {
         outliner_group_items(ui, state);
     });
@@ -1136,11 +1186,11 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             reparent_payload(state, Some(row.id));
         }
         response.context_menu(|ui| {
-            if ui.button("Rename (F2)").clicked() {
+            if design::svg_icon_text_button(ui, "rename", "Rename (F2)", true, "") {
                 state.rename_target = Some(row.id);
                 state.rename_buffer = row.name.clone();
             }
-            if ui.button("Duplicate").clicked() {
+            if design::svg_icon_text_button(ui, "duplicate", "Duplicate", true, "") {
                 commands::execute(
                     CommandRequest::new(CommandId::DuplicateSelected),
                     state,
@@ -1158,7 +1208,7 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
             if ui.button("Move to root").clicked() {
                 reparent_payload(state, None);
             }
-            if ui.button("Delete").clicked() {
+            if design::svg_icon_text_button(ui, "delete", "Delete", true, "") {
                 commands::execute(
                     CommandRequest::new(CommandId::DeleteSelected),
                     state,
@@ -1944,8 +1994,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 mesh_changed |= changed;
 
                 ui.horizontal(|ui| {
-                    if design::toolbar_button(
+                    if design::toolbar_icon_button(
                         ui,
+                        "scatter-dots",
                         "Scatter rocks",
                         false,
                         commands::is_enabled(CommandId::ScatterTerrainRocks, state),
@@ -1957,8 +2008,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
-                    if design::toolbar_button(
+                    if design::toolbar_icon_button(
                         ui,
+                        "vegetation-tree",
                         "Scatter trees",
                         false,
                         commands::is_enabled(CommandId::ScatterTerrainTrees, state),
@@ -1970,8 +2022,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
-                    if design::toolbar_button(
+                    if design::toolbar_icon_button(
                         ui,
+                        "tool-erode",
                         "Erode",
                         false,
                         commands::is_enabled(CommandId::ErodeTerrain, state),
@@ -2661,7 +2714,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
     for kind in snapshot.component_kinds.clone() {
         ui.horizontal(|ui| {
             ui.label(kind.as_str());
-            if kind != ComponentKind::Transform && ui.small_button("X").clicked() {
+            if kind != ComponentKind::Transform
+                && design::svg_icon_button(ui, "delete", "Remove component", false, true)
+            {
                 state.remove_component(kind);
             }
         });
@@ -3029,6 +3084,19 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
         .frame(design::panel_frame())
         .show(root, |ui| {
             ui.horizontal(|ui| {
+                // Tabs carry their §4.2 glyph where one exists (Console and
+                // Debugger have no §4.2 glyph and stay text-only); the text
+                // label always remains, so the icon is never load-bearing.
+                design::draw_svg_icon(
+                    ui,
+                    "folder",
+                    16.0,
+                    if state.preferences.layout.bottom_tab == BottomDockTab::Assets {
+                        ACCENT
+                    } else {
+                        ui.visuals().text_color()
+                    },
+                );
                 if design::tab_button(
                     ui,
                     "Assets",
@@ -3051,6 +3119,16 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                design::draw_svg_icon(
+                    ui,
+                    "ai-activity",
+                    16.0,
+                    if state.preferences.layout.bottom_tab == BottomDockTab::Profiler {
+                        ACCENT
+                    } else {
+                        ui.visuals().text_color()
+                    },
+                );
                 if design::tab_button(
                     ui,
                     "Profiler",
@@ -3062,6 +3140,16 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                design::draw_svg_icon(
+                    ui,
+                    "transport-loop",
+                    16.0,
+                    if state.preferences.layout.bottom_tab == BottomDockTab::Animation {
+                        ACCENT
+                    } else {
+                        ui.visuals().text_color()
+                    },
+                );
                 if design::tab_button(
                     ui,
                     "Animation",
@@ -3073,6 +3161,16 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                design::draw_svg_icon(
+                    ui,
+                    "entity-script",
+                    16.0,
+                    if state.preferences.layout.bottom_tab == BottomDockTab::Script {
+                        ACCENT
+                    } else {
+                        ui.visuals().text_color()
+                    },
+                );
                 if design::tab_button(
                     ui,
                     "Script",
@@ -3095,6 +3193,16 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
                         ui.ctx(),
                     );
                 }
+                design::draw_svg_icon(
+                    ui,
+                    "render-gallery",
+                    16.0,
+                    if state.preferences.layout.bottom_tab == BottomDockTab::Renders {
+                        ACCENT
+                    } else {
+                        ui.visuals().text_color()
+                    },
+                );
                 if design::tab_button(
                     ui,
                     "Renders",
@@ -3372,7 +3480,7 @@ fn render_preview_strip(ui: &mut Ui, state: &mut EditorState, files: &[RenderFil
                 ui.image((texture.id(), egui::vec2(256.0, 144.0)));
             }
             None => {
-                design::draw_icon(ui, design::Icon::Folder, ACCENT);
+                design::draw_svg_icon(ui, "folder", 16.0, ACCENT);
             }
         }
         ui.vertical(|ui| {
@@ -3402,10 +3510,10 @@ fn render_preview_strip(ui: &mut Ui, state: &mut EditorState, files: &[RenderFil
                     .font(design::fira_monospace(design::FONT_CAPTION)),
             );
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Open").clicked() {
+                if design::svg_icon_text_button(ui, "render-open-external", "Open", true, "") {
                     open_render_in_os_viewer(state, &file.path);
                 }
-                if ui.button("Reveal in folder").clicked() {
+                if design::svg_icon_text_button(ui, "render-reveal", "Reveal in folder", true, "") {
                     reveal_render_in_os(state, &file.path);
                 }
                 if ui.button("Copy path").clicked() {
@@ -3526,11 +3634,23 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
                         }
                         let menu_path = file.path.clone();
                         response.context_menu(|ui| {
-                            if ui.button("Open").clicked() {
+                            if design::svg_icon_text_button(
+                                ui,
+                                "render-open-external",
+                                "Open",
+                                true,
+                                "",
+                            ) {
                                 ui.close();
                                 open_render_in_os_viewer(state, &menu_path);
                             }
-                            if ui.button("Reveal in folder").clicked() {
+                            if design::svg_icon_text_button(
+                                ui,
+                                "render-reveal",
+                                "Reveal in folder",
+                                true,
+                                "",
+                            ) {
                                 ui.close();
                                 reveal_render_in_os(state, &menu_path);
                             }
@@ -3538,7 +3658,7 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
                                 ui.close();
                                 ui.ctx().copy_text(menu_path.display().to_string());
                             }
-                            if ui.button("Delete").clicked() {
+                            if design::svg_icon_text_button(ui, "delete", "Delete", true, "") {
                                 ui.close();
                                 state.request_delete_render(menu_path.clone());
                             }
@@ -3649,15 +3769,30 @@ fn draw_asset_directory(
         if query.is_empty() || has_match {
             ui.horizontal(|ui| {
                 ui.add_space(depth as f32 * 12.0);
-                let arrow = if expanded { "v" } else { ">" };
-                if ui
-                    .small_button(arrow)
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
+                design::draw_svg_icon_at(
+                    ui,
+                    rect,
+                    if expanded {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    ui.visuals().text_color(),
+                );
+                if response
                     .on_hover_text("Expand or collapse this folder")
                     .clicked()
                 {
                     state.toggle_asset_dir(&child_path);
                 }
-                design::draw_icon(ui, design::Icon::Folder, ui.visuals().text_color());
+                design::draw_svg_icon(
+                    ui,
+                    if expanded { "folder-open" } else { "folder" },
+                    16.0,
+                    ui.visuals().text_color(),
+                );
                 ui.label(RichText::new(
                     child_path
                         .rsplit('/')
@@ -3688,7 +3823,7 @@ fn draw_asset_directory(
         let response = ui
             .horizontal(|ui| {
                 ui.add_space(depth as f32 * 12.0);
-                design::draw_icon(ui, asset_icon(&name), ui.visuals().text_color());
+                design::draw_svg_icon(ui, asset_icon(&name), 16.0, ui.visuals().text_color());
                 ui.label(RichText::new(name.clone()));
                 if !file.dependencies.is_empty() {
                     ui.label(
@@ -3726,19 +3861,22 @@ fn draw_asset_directory(
     }
 }
 
-fn asset_icon(name: &str) -> design::Icon {
+/// The §4.2 glyph for an asset row (ART_DIRECTION D9: images, audio,
+/// scripts and scenes each get their own glyph instead of one shape for
+/// everything).
+fn asset_icon(name: &str) -> &'static str {
     let extension = std::path::Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
     match extension.as_str() {
-        "gltf" | "glb" | "obj" | "fbx" => design::Icon::Cube,
-        "png" | "jpg" | "jpeg" | "webp" | "ktx2" | "bmp" | "tga" => design::Icon::Node,
-        "wav" | "ogg" | "mp3" | "flac" => design::Icon::Light,
-        "lua" | "gd" | "rs" => design::Icon::Node,
-        "velascene" | "tscn" => design::Icon::Camera,
-        _ => design::Icon::Node,
+        "gltf" | "glb" | "obj" | "fbx" => "entity-cube",
+        "png" | "jpg" | "jpeg" | "webp" | "ktx2" | "bmp" | "tga" => "render-snapshot",
+        "wav" | "ogg" | "mp3" | "flac" => "entity-audio",
+        "lua" | "gd" | "rs" => "entity-script",
+        "velascene" | "tscn" => "prefab-box",
+        _ => "entity-empty",
     }
 }
 
@@ -4080,10 +4218,10 @@ fn animation_timeline(ui: &mut Ui, state: &mut EditorState) {
         if selected != state.animation_clip {
             state.select_animation_clip(selected);
         }
-        if ui.button("+").on_hover_text("Add a clip").clicked() {
+        if design::svg_icon_button(ui, "plus", "Add a clip", false, true) {
             state.add_animation_clip();
         }
-        if ui.button("-").on_hover_text("Remove the clip").clicked() {
+        if design::svg_icon_button(ui, "delete", "Remove the clip", false, true) {
             state.remove_animation_clip();
         }
         let play = if state.animation_playing {
@@ -6780,14 +6918,19 @@ fn mcp_settings(
                     .is_some_and(|status| *status == vela_mcp::McpStatus::Connected);
                 let can_connect = applied.is_some_and(|server| server.enabled && server.trusted);
                 if !connected
-                    && ui
-                        .add_enabled(can_connect, egui::Button::new("Connect"))
-                        .on_hover_text("Connect after applying an enabled, trusted server")
-                        .clicked()
+                    && design::svg_icon_text_button(
+                        ui,
+                        "ai-link",
+                        "Connect",
+                        can_connect,
+                        "Connect after applying an enabled, trusted server",
+                    )
                 {
                     state.request_mcp_connect(state.mcp_editor.id.clone());
                 }
-                if connected && ui.button("Disconnect").clicked() {
+                if connected
+                    && design::svg_icon_text_button(ui, "ai-unlink", "Disconnect", true, "")
+                {
                     state.request_mcp_disconnect(state.mcp_editor.id.clone());
                 }
             });

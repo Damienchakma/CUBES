@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES material-emissive: original single-author icon (ART_DIRECTION 4.1/4.2 materials group). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" d="M6 9.8 H18 Q19.8 9.8 19.8 11.6 V18.2 Q19.8 20 18 20 H6 Q4.2 20 4.2 18.2 V11.6 Q4.2 9.8 6 9.8 Z"/>
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M7.6 7.6 L6.3 5"/>
+    <path d="M12 7.3 V4.6"/>
+    <path d="M16.4 7.6 L17.7 5"/>
+  </g>
+</svg>

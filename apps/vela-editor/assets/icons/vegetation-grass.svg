@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES vegetation-grass: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water/sky/vegetation group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M6 20.5 C6 14.5 4.6 10.4 3.4 6.6"/>
+    <path d="M12 20.5 C12 13.6 12 9.2 12 4.8"/>
+    <path d="M18 20.5 C18 14.5 19.4 10.4 20.6 6.6"/>
+  </g>
+</svg>

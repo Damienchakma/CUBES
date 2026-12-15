@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES plus: original single-author icon (ART_DIRECTION 4.1/4.2 status & common group). White alpha mask, tinted at draw time. -->
+  <rect x="9.5" y="4" width="5" height="16" rx="2.4" fill="#fff"/>
+  <rect x="4" y="9.5" width="16" height="5" rx="2.4" fill="#fff"/>
+</svg>

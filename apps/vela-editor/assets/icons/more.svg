@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES more: original single-author icon (ART_DIRECTION 4.1/4.2 status & common group). White alpha mask, tinted at draw time. -->
+  <g fill="#fff">
+    <circle cx="5.4" cy="12" r="1.9"/>
+    <circle cx="12" cy="12" r="1.9"/>
+    <circle cx="18.6" cy="12" r="1.9"/>
+  </g>
+</svg>

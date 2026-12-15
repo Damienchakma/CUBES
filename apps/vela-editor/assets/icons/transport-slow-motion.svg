@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES transport-slow-motion: original single-author icon (ART_DIRECTION 4.1/4.2 transport group). White alpha mask, tinted at draw time. -->
+  <polygon points="4.8,5.8 11.2,12 4.8,18.2" fill="#fff"/>
+  <g fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round">
+    <circle cx="16.9" cy="12" r="4.3"/>
+    <path d="M16.9 12 V9.9 M16.9 12 H18.8"/>
+  </g>
+</svg>

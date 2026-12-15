@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES render-queue: original single-author icon (ART_DIRECTION 4.1/4.2 render group). White alpha mask, tinted at draw time. -->
+  <g fill="#fff">
+    <rect x="4.8" y="5" width="12" height="2.9" rx="1.45"/>
+    <rect x="4.8" y="10.5" width="14.8" height="2.9" rx="1.45"/>
+    <rect x="4.8" y="16" width="9" height="2.9" rx="1.45"/>
+  </g>
+</svg>

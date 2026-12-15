@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES tool-brush-lower: original single-author icon (ART_DIRECTION 4.1/4.2 tools group). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" d="M3 20.5 C7 20.5 8.2 12.5 12 12.5 C15.8 12.5 17 20.5 21 20.5 Z"/>
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4.8 V10.2"/>
+    <path d="M9.2 7.6 L12 10.4 L14.8 7.6"/>
+  </g>
+</svg>

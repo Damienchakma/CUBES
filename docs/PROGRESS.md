@@ -564,3 +564,18 @@ docs/reports/. Levels: see EVIDENCE.md.
   sliders NOT registered (properties.rs is manual — next UI slice).
 - Suites: scene 127, renderer 119 (naga), runtime 24; clippy clean.
   Visual cone/penumbra verification owed; no spot entities authored.
+
+## 2026-12-16 — icon set complete at 120 (1.7)
+
+- All 77 remaining §4.2 icons authored (43→120, script-verified ID
+  parity with ART_DIRECTION §4.2, no renames); structural painters
+  completed (PrefabBadge, DragGrip, SortArrow + fallbacks).
+- Honest migrations only where controls exist: command_button
+  icon resolution (menus), bottom-dock tab glyphs, asset-browser
+  folders/chevrons + corrected audio-kind mapping, inspector
+  terrain toolbar, outliner context actions, component-remove and
+  animation +/−, MCP connect/disconnect. Console/Debugger tabs stay
+  text-only (no §4.2 glyph — none borrowed). Unused icons listed.
+- 360 PNGs embedded (+197 KB payload), deterministic rasterisation
+  re-verified; 188 editor tests + clippy clean. Lead verified 120
+  files on disk + registry tests green. Legibility pass owed.

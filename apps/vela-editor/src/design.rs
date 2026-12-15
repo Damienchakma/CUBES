@@ -696,6 +696,23 @@ pub enum Icon {
     /// Outliner group glyph (ART_DIRECTION §4.2 structural glyphs: stacked
     /// squares, drawn rather than authored as SVG).
     Group,
+    /// Trash-can stand-in for the `delete` SVG icon (fallback path only).
+    Delete,
+    /// Plus stand-in for the `plus` SVG icon (fallback path only).
+    Plus,
+    /// Three-dot stand-in for the `more` SVG icon (fallback path only).
+    More,
+    /// Pencil stand-in for the `rename` SVG icon (fallback path only).
+    Rename,
+    /// Prefab-instance badge (ART_DIRECTION §4.2 structural glyphs: a small
+    /// stacked-squares badge, drawn rather than authored as SVG).
+    PrefabBadge,
+    /// Drag grip (ART_DIRECTION §4.2 structural glyphs: six dots, drawn
+    /// rather than authored as SVG).
+    DragGrip,
+    /// Sort arrow (ART_DIRECTION §4.2 structural glyphs: a down arrow with
+    /// a top bar, drawn rather than authored as SVG).
+    SortArrow,
 }
 
 /// A 26×26 clickable icon with a glossy aqua ground and a tooltip.
@@ -989,6 +1006,75 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
                 egui::StrokeKind::Inside,
             ));
         }
+        Icon::Delete => {
+            // Trash can: handle, lid and body with two inner slots.
+            painter.add(line(point(-2.0, -4.0), point(-2.0, -6.0)));
+            painter.add(line(point(-2.0, -6.0), point(2.0, -6.0)));
+            painter.add(line(point(2.0, -6.0), point(2.0, -4.0)));
+            painter.add(line(point(-6.0, -4.0), point(6.0, -4.0)));
+            painter.add(Shape::rect_stroke(
+                Rect::from_min_max(point(-5.0, -3.0), point(5.0, 7.0)),
+                1.5,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+            painter.add(line(point(-2.0, 0.0), point(-2.0, 4.5)));
+            painter.add(line(point(2.0, 0.0), point(2.0, 4.5)));
+        }
+        Icon::Plus => {
+            painter.add(line(point(-6.0, 0.0), point(6.0, 0.0)));
+            painter.add(line(point(0.0, -6.0), point(0.0, 6.0)));
+        }
+        Icon::More => {
+            // Three horizontal dots (overflow affordance).
+            for dx in [-5.0, 0.0, 5.0] {
+                painter.add(Shape::circle_filled(point(dx, 0.0), 1.3, strong));
+            }
+        }
+        Icon::Rename => {
+            // Diagonal pencil: two shaft edges, tip and eraser-end strokes.
+            painter.add(line(point(-6.0, 4.0), point(3.0, -5.0)));
+            painter.add(line(point(-3.9, 6.1), point(5.1, -2.9)));
+            painter.add(line(point(-6.0, 4.0), point(-3.9, 6.1)));
+            painter.add(line(point(3.0, -5.0), point(5.1, -2.9)));
+        }
+        Icon::PrefabBadge => {
+            // Instance badge: a faint back square, a front square and a
+            // centre dot marking "this is an instance" (structural glyph).
+            painter.add(Shape::rect_filled(
+                Rect::from_min_max(point(-6.0, -6.0), point(2.0, 2.0)),
+                1.5,
+                Color32::from_rgba_unmultiplied(strong.r(), strong.g(), strong.b(), 60),
+            ));
+            painter.add(Shape::rect_stroke(
+                Rect::from_min_max(point(-6.0, -6.0), point(2.0, 2.0)),
+                1.5,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+            painter.add(Shape::rect_stroke(
+                Rect::from_min_max(point(-2.0, -2.0), point(6.0, 6.0)),
+                1.5,
+                stroke,
+                egui::StrokeKind::Inside,
+            ));
+            painter.add(Shape::circle_filled(point(2.0, 2.0), 1.2, strong));
+        }
+        Icon::DragGrip => {
+            // Six dots in two columns of three (structural glyph).
+            for dx in [-2.2, 2.2] {
+                for dy in [-4.5, 0.0, 4.5] {
+                    painter.add(Shape::circle_filled(point(dx, dy), 1.1, strong));
+                }
+            }
+        }
+        Icon::SortArrow => {
+            // Down arrow under a top bar (structural glyph).
+            painter.add(line(point(-3.5, -6.0), point(3.5, -6.0)));
+            painter.add(line(point(0.0, -6.0), point(0.0, 5.0)));
+            painter.add(line(point(-3.5, 2.0), point(0.0, 5.5)));
+            painter.add(line(point(3.5, 2.0), point(0.0, 5.5)));
+        }
         Icon::AiPlug => {
             // A two-prong plug: prongs, body and a short cord stub.
             painter.add(line(point(-3.0, -7.0), point(-3.0, -3.0)));
@@ -1005,7 +1091,9 @@ fn paint_icon_shape(painter: &Painter, rect: Rect, icon: Icon, strong: Color32) 
     }
 }
 
-/// Paints a small, non-interactive icon used by list rows.
+/// Paints a small, non-interactive painter icon used by list rows. The SVG
+/// rows now use `draw_svg_icon`; this stays as the painter-fallback row API.
+#[allow(dead_code)]
 pub fn draw_icon(ui: &mut Ui, icon: Icon, color: Color32) {
     let (rect, _response) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
     paint_icon_shape(&ui.painter_at(rect), rect, icon, color);
@@ -1024,8 +1112,8 @@ pub fn draw_icon(ui: &mut Ui, icon: Icon, color: Color32) {
 // ART_DIRECTION Appendix B) — no colour-keyed fallback cache is required.
 //
 // The hand-painter `Icon` glyphs above remain the fallback for icons whose
-// texture cannot be produced, and for every not-yet-migrated surface
-// (outliner, inspector, bottom dock — later slices).
+// texture cannot be produced; the full §4.2 set is authored, and icon+text
+// buttons additionally fall back to their text label.
 // ---------------------------------------------------------------------------
 
 include!(concat!(env!("OUT_DIR"), "/icons_generated.rs"));
@@ -1191,6 +1279,21 @@ fn fallback_icon(id: &str) -> Option<Icon> {
         "eye-off" => Icon::EyeOff,
         "lock" => Icon::Lock,
         "unlock" => Icon::Unlock,
+        "folder" | "folder-open" | "file-open" => Icon::Folder,
+        "prefab-box" => Icon::Cube,
+        "asset-rescan" => Icon::Redo,
+        "delete" => Icon::Delete,
+        "plus" => Icon::Plus,
+        "more" => Icon::More,
+        "rename" => Icon::Rename,
+        // Stacked squares read as "another copy" for the duplicate glyph.
+        "duplicate" => Icon::Group,
+        // Structural glyphs (ART_DIRECTION §4.2): painter-only, no SVG of
+        // their own (`prefab-instance` also has an authored SVG; the badge
+        // painter is its broken-texture stand-in).
+        "prefab-instance" => Icon::PrefabBadge,
+        "drag-grip" => Icon::DragGrip,
+        "sort-arrow" => Icon::SortArrow,
         _ => return None,
     })
 }
@@ -1316,6 +1419,64 @@ pub fn primary_icon_button(ui: &mut Ui, id: &'static str, label: &str, enabled: 
             .fill(fill)
             .min_size(vec2(72.0, 28.0)),
     )
+    .clicked()
+}
+
+/// A normal (non-primary) button with a leading SVG icon and its text
+/// label kept intact — menus and row actions (icon + label, never icon-only
+/// mystery meat). Falls back to the text-only button when the icon texture
+/// is unavailable, so the label always carries the action. An empty
+/// `tooltip` attaches no hover text.
+pub fn svg_icon_text_button(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &str,
+    enabled: bool,
+    tooltip: &str,
+) -> bool {
+    let tint = if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let Some(image) = icon_image(ui.ctx(), id, 16.0, tint) else {
+        return ui.add_enabled(enabled, Button::new(label)).clicked();
+    };
+    let response = ui.add_enabled(enabled, Button::image_and_text(image, label));
+    let response = if tooltip.is_empty() {
+        response
+    } else {
+        response.on_hover_text(tooltip)
+    };
+    response.clicked()
+}
+
+/// [`toolbar_button`] with a leading SVG icon (same min size, selected
+/// ground and tooltip semantics). Falls back to the text-only toolbar
+/// button when the icon texture is unavailable.
+pub fn toolbar_icon_button(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &str,
+    selected: bool,
+    enabled: bool,
+    tooltip: &str,
+) -> bool {
+    let tint = if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let Some(image) = icon_image(ui.ctx(), id, 16.0, tint) else {
+        return toolbar_button(ui, label, selected, enabled, tooltip);
+    };
+    ui.add_enabled(
+        enabled,
+        Button::image_and_text(image, RichText::new(label).size(FONT_BUTTON_SMALL))
+            .min_size(vec2(44.0, 24.0))
+            .selected(selected),
+    )
+    .on_hover_text(tooltip)
     .clicked()
 }
 
@@ -1546,19 +1707,39 @@ mod tests {
         assert_eq!(SETTINGS_MIN_SIZE, [640.0, 420.0]);
     }
 
-    /// The registered icon set: the pilot surfaces (tool rail, app bar,
-    /// Settings nav) plus the outliner entity/status set (UI_SPEC §5.2,
-    /// ART_DIRECTION §4.2 entity + status groups). Keep it in sync with
-    /// `assets/icons/` (build.rs fails the build on a malformed SVG, and
-    /// this test fails on a missing one). `entity-group` is deliberately
-    /// absent: it is a painter structural glyph with no SVG (see
-    /// `fallback_icon`), so the generated table must not contain it.
-    const REGISTERED_ICON_IDS: [&str; 43] = [
+    /// The registered icon set: the full ART_DIRECTION §4.2 authored SVG
+    /// set (120 IDs, every group). Keep it in sync with `assets/icons/`
+    /// (build.rs fails the build on a malformed SVG, and this test fails
+    /// on a missing one). The four structural glyphs are deliberately
+    /// absent: group (`entity-group`), prefab-instance badge, drag-grip
+    /// and sort-arrow are painter-drawn (see `fallback_icon` and the
+    /// `Icon` enum), so the generated table must not contain
+    /// `entity-group`, `drag-grip` or `sort-arrow` (the `prefab-instance`
+    /// SVG in the file-ops group is a different, authored glyph).
+    const REGISTERED_ICON_IDS: [&str; 120] = [
+        "ai-activity",
+        "ai-link",
         "ai-plug",
+        "ai-power",
+        "ai-server",
+        "ai-trust",
+        "ai-unlink",
+        "asset-rescan",
+        "camera-add-shot",
+        "camera-bookmark",
+        "camera-film",
+        "camera-first-person",
+        "camera-fixed",
+        "camera-fly",
         "camera-focus",
+        "camera-orbit",
+        "camera-pan",
+        "camera-view",
         "chevron-down",
         "chevron-right",
         "close",
+        "delete",
+        "duplicate",
         "entity-audio",
         "entity-camera",
         "entity-cube",
@@ -1573,29 +1754,88 @@ mod tests {
         "entity-terrain",
         "eye",
         "eye-off",
+        "file-close",
+        "file-export",
+        "file-import",
+        "file-new",
+        "file-open",
+        "file-save",
+        "file-save-as",
+        "filter",
+        "fog-haze",
+        "folder",
+        "folder-open",
         "lock",
+        "material-emissive",
         "material-layers",
+        "material-metal",
+        "material-normal",
+        "material-plaster",
+        "material-roughness",
+        "material-shingle",
+        "material-splat",
+        "material-stone",
+        "material-timber",
+        "more",
+        "plus",
+        "prefab-box",
+        "prefab-instance",
         "redo",
+        "rename",
+        "render-cancel",
+        "render-gallery",
+        "render-open-external",
+        "render-progress",
         "render-quality",
+        "render-queue",
+        "render-reveal",
+        "render-snapshot",
+        "render-still",
+        "render-timer",
+        "scatter-dots",
         "search",
         "settings-display",
         "settings-gear",
         "settings-input",
         "settings-layout",
         "settings-reset-layout",
+        "sky-cloud",
         "sky-moon",
+        "sky-stars",
         "sky-sun",
+        "terrain-island",
+        "terrain-mountain",
+        "terrain-seed",
+        "terrain-slope",
+        "tool-box-select",
+        "tool-brush-flatten",
+        "tool-brush-lower",
+        "tool-brush-raise",
+        "tool-brush-smooth",
+        "tool-brush-terrace",
+        "tool-erode",
         "tool-move",
         "tool-rotate",
         "tool-scale",
         "tool-sculpt",
         "tool-select",
+        "transport-fast-forward",
         "transport-loop",
         "transport-pause",
         "transport-play",
+        "transport-record",
+        "transport-restart",
+        "transport-slow-motion",
+        "transport-step-back",
+        "transport-step-forward",
         "transport-stop",
         "undo",
         "unlock",
+        "vegetation-grass",
+        "vegetation-pine",
+        "vegetation-tree",
+        "water-drop",
+        "water-level",
         "water-wave",
     ];
 
@@ -1621,6 +1861,8 @@ mod tests {
         // The group glyph is painter-drawn (structural, ART_DIRECTION §4.2),
         // so it resolves through the fallback path, never the SVG table.
         assert!(!known_icon_id("entity-group"));
+        assert!(!known_icon_id("drag-grip"));
+        assert!(!known_icon_id("sort-arrow"));
     }
 
     #[test]
@@ -1671,9 +1913,12 @@ mod tests {
     }
 
     #[test]
-    fn painter_fallback_covers_the_migrated_pilot_buttons() {
-        // Every migrated button keeps a painter stand-in so a failed
-        // texture can never make a command unreachable.
+    fn painter_fallback_covers_the_migrated_buttons() {
+        // Every migrated icon-only button (and the structural glyphs)
+        // keeps a painter stand-in so a failed texture can never make a
+        // command unreachable. Icon+text buttons (menus, asset actions)
+        // fall back to their text label instead; their mappings here are
+        // the documented stand-ins for any icon-only reuse.
         for (id, fallback) in [
             ("tool-move", Icon::Move),
             ("tool-rotate", Icon::Rotate),
@@ -1697,6 +1942,19 @@ mod tests {
             ("eye-off", Icon::EyeOff),
             ("lock", Icon::Lock),
             ("unlock", Icon::Unlock),
+            ("folder", Icon::Folder),
+            ("folder-open", Icon::Folder),
+            ("file-open", Icon::Folder),
+            ("prefab-box", Icon::Cube),
+            ("asset-rescan", Icon::Redo),
+            ("delete", Icon::Delete),
+            ("plus", Icon::Plus),
+            ("more", Icon::More),
+            ("rename", Icon::Rename),
+            ("duplicate", Icon::Group),
+            ("prefab-instance", Icon::PrefabBadge),
+            ("drag-grip", Icon::DragGrip),
+            ("sort-arrow", Icon::SortArrow),
         ] {
             assert_eq!(fallback_icon(id), Some(fallback), "{id} fallback");
         }

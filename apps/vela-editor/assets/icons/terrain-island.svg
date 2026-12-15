@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES terrain-island: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water/sky/vegetation group). White alpha mask, tinted at draw time. -->
+  <path fill="#fff" d="M4.5 13.5 C4.5 9.5 8 6.8 12 6.8 C16 6.8 19.5 9.5 19.5 13.5 Z"/>
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M3 17.8 H21"/>
+    <path d="M7 20.6 H17"/>
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES camera-fly: original single-author icon (ART_DIRECTION 4.1/4.2 camera group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="6.5" y="8" width="13" height="10" rx="2.5"/>
+    <circle cx="13" cy="13" r="2.8"/>
+    <path d="M2.6 10.4 H5.2"/>
+    <path d="M2.8 13.2 H5.2"/>
+    <path d="M2.6 16 H5.2"/>
+  </g>
+</svg>

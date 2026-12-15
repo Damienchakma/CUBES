@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES fog-haze: original single-author icon (ART_DIRECTION 4.1/4.2 terrain/water/sky/vegetation group). White alpha mask, tinted at draw time. -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M3.5 8 C7 6.4 10 9.6 13.5 8 C16 6.9 18 8.6 20.5 8"/>
+    <path d="M5 12.5 C8 14.1 11 10.9 14 12.5 C16.5 13.7 18.2 12.4 20 12.3"/>
+    <path d="M4 17 C7.5 15.6 10.5 18.4 14 17 C16.5 16.1 18.5 17.4 20.5 17"/>
+  </g>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- CUBES transport-step-back: original single-author icon (ART_DIRECTION 4.1/4.2 transport group). White alpha mask, tinted at draw time. -->
+  <rect x="6" y="5.2" width="2.8" height="13.6" rx="1.4" fill="#fff"/>
+  <polygon points="18.2,5.2 11.2,12 18.2,18.8" fill="#fff"/>
+</svg>
