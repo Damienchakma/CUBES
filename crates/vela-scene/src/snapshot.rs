@@ -1,14 +1,13 @@
 //! A flattened, renderer-ready copy of a scene: world-space triangles,
 //! lights and environment, with a BVH over the triangles.
 //!
-//! [`snapshot_from_scene`] is the stage-1 full-scene CPU renderer's input
+//! [`snapshot_from_scene`] is the full-scene CPU renderer's input
 //! (see `render_scene` in `offline.rs`). It is deliberately *not* a path
-//! tracer scene: there is no texture sampling (authored and glTF texture
-//! paths are ignored analytically in v1, so textured surfaces shade by
-//! their authored base colour), no alpha/cutout (cutout materials render
-//! as solid surfaces), no instancing (every entity expands to its own
-//! world-space triangles), and no wind displacement (`sway` is carried
-//! for leaf translucency only; the snapshot is the rest pose).
+//! tracer scene: textures are sampled but there is no alpha/cutout
+//! (cutout materials render as solid surfaces), no instancing (every
+//! entity expands to its own world-space triangles), and no wind
+//! displacement (`sway` is carried for leaf translucency only; the
+//! snapshot is the rest pose). Splat/layer textures are still ignored.
 //!
 //! Mesh geometry is supplied by a [`SnapshotMeshProvider`] because the
 //! primitive/glTF builders live in `vela-renderer`, which depends on this
@@ -17,6 +16,8 @@
 //! `terrain_mesh_with_deltas` and `load_gltf_primitive`, so the snapshot
 //! reuses the one geometry implementation the realtime renderer draws.
 //! The provider trait is the seam, not a second geometry library.
+
+use std::collections::HashMap;
 
 use glam::{Mat3, Mat4, Vec3};
 
@@ -34,21 +35,182 @@ pub const MAX_SNAPSHOT_POINT_LIGHTS: usize = 12;
 /// offline landscape renderer's default water colour (`offline.rs`).
 pub const SNAPSHOT_WATER_COLOR: [f32; 3] = [0.035, 0.10, 0.115];
 
+/// One decoded texture in the snapshot pool. The host decodes image files
+/// to RGBA8 (the CLI does this with the `image` crate; `vela-scene` carries
+/// no image decoder of its own) and the renderer samples with bilinear
+/// filtering and repeat wrapping, mirroring the realtime material sampler
+/// (`vela-material-sampler`: linear filters, `Repeat` on U and V). Colour
+/// space conversion happens here on sample: sRGB images (albedo, emissive)
+/// are converted to linear per texel — as the GPU's `Rgba8UnormSrgb` views
+/// do — while linear data images (normal, ORM, occlusion) pass through raw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapshotImage {
+    pub width: u32,
+    pub height: u32,
+    /// Row-major RGBA8, row 0 = top of the image (v = 0), exactly as the
+    /// `image` crate's `to_rgba8()` lays out pixels and the realtime
+    /// renderer uploads them. No V flip is applied anywhere on either path.
+    pub rgba: Vec<u8>,
+    /// `true` for sRGB roles (base colour, emissive), `false` for linear
+    /// data roles (normal, metallic-roughness, occlusion).
+    pub srgb: bool,
+}
+
+impl SnapshotImage {
+    /// Validates dimensions against the pixel buffer. `None` for an empty
+    /// image or a buffer that is not exactly `width * height * 4` bytes.
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>, srgb: bool) -> Option<Self> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        if width == 0 || height == 0 || rgba.len() != expected {
+            return None;
+        }
+        Some(Self {
+            width,
+            height,
+            rgba,
+            srgb,
+        })
+    }
+
+    fn texel(&self, x: u32, y: u32) -> [f32; 4] {
+        let base = ((y * self.width + x) * 4) as usize;
+        let decode = |byte: u8| {
+            let value = byte as f32 / 255.0;
+            if self.srgb {
+                srgb_to_linear(value)
+            } else {
+                value
+            }
+        };
+        [
+            decode(self.rgba[base]),
+            decode(self.rgba[base + 1]),
+            decode(self.rgba[base + 2]),
+            self.rgba[base + 3] as f32 / 255.0,
+        ]
+    }
+
+    /// Bilinear sample with repeat wrapping in both axes, returned in
+    /// linear space (see the type doc). Texel centres sit at
+    /// `(i + 0.5) / size`, matching GPU texture sampling. A malformed
+    /// image (impossible via [`SnapshotImage::new`]) or a non-finite UV
+    /// yields opaque white, the neutral multiplier.
+    pub fn sample(&self, uv: [f32; 2]) -> [f32; 4] {
+        if self.width == 0
+            || self.height == 0
+            || self.rgba.len() != (self.width as usize) * (self.height as usize) * 4
+            || !uv.iter().all(|c| c.is_finite())
+        {
+            return [1.0, 1.0, 1.0, 1.0];
+        }
+        let wrap = |value: f32| value - value.floor();
+        let axis = |value: f32, size: u32| {
+            let coordinate = wrap(value) * size as f32 - 0.5;
+            let low = coordinate.floor();
+            let fraction = coordinate - low;
+            let size_i = size as i64;
+            let wrap_index = |index: i64| (((index % size_i) + size_i) % size_i) as u32;
+            (wrap_index(low as i64), wrap_index(low as i64 + 1), fraction)
+        };
+        let (x0, x1, fx) = axis(uv[0], self.width);
+        let (y0, y1, fy) = axis(uv[1], self.height);
+        let top = lerp4(self.texel(x0, y0), self.texel(x1, y0), fx);
+        let bottom = lerp4(self.texel(x0, y1), self.texel(x1, y1), fx);
+        lerp4(top, bottom, fy)
+    }
+}
+
+fn lerp4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+        a[3] + (b[3] - a[3]) * t,
+    ]
+}
+
+/// sRGB electro-optical transfer function (IEC 61966-2-1), as hardware
+/// sRGB texture views apply it.
+fn srgb_to_linear(value: f32) -> f32 {
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Texture slots bound to one snapshot material, as indices into
+/// [`SceneSnapshot::textures`]. `None` per slot means "absent": the
+/// renderer falls back to the authored factor for that slot, exactly as
+/// the realtime renderer falls back to its neutral textures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SnapshotTextureRefs {
+    pub base_color: Option<u32>,
+    pub normal: Option<u32>,
+    pub metallic_roughness: Option<u32>,
+    pub occlusion: Option<u32>,
+    pub emissive: Option<u32>,
+}
+
+impl SnapshotTextureRefs {
+    pub fn any(&self) -> bool {
+        self.base_color.is_some()
+            || self.normal.is_some()
+            || self.metallic_roughness.is_some()
+            || self.occlusion.is_some()
+            || self.emissive.is_some()
+    }
+}
+
+/// Decoded textures a mesh carries itself (a glTF primitive's material
+/// maps, already decoded by the host's importer). Per slot they win over
+/// the authored material's texture path, mirroring the editor's
+/// `set_imported_material_maps` merge.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SnapshotTextureSet {
+    pub base_color: Option<SnapshotImage>,
+    pub normal: Option<SnapshotImage>,
+    pub metallic_roughness: Option<SnapshotImage>,
+    pub occlusion: Option<SnapshotImage>,
+    pub emissive: Option<SnapshotImage>,
+}
+
+impl SnapshotTextureSet {
+    pub fn any(&self) -> bool {
+        self.base_color.is_some()
+            || self.normal.is_some()
+            || self.metallic_roughness.is_some()
+            || self.occlusion.is_some()
+            || self.emissive.is_some()
+    }
+}
+
 /// One material, resolved for world-space shading. Texture paths from the
-/// authored material are *not* carried: v1 shades by `base_color` alone.
+/// authored material are resolved into the snapshot's image pool (see
+/// [`SnapshotMaterial::textures`]); slots that could not be supplied stay
+/// absent and shade by the factors below, as in stage 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SnapshotMaterial {
-    /// Linear RGB base colour (alpha is dropped in v1: no transparency or
+    /// Linear RGB base colour (alpha is dropped: no transparency or
     /// cutout is evaluated).
     pub base_color: [f32; 3],
     pub roughness: f32,
     pub metallic: f32,
-    /// Combined emitted light: `emissive_factor` (emissive map treated as
-    /// white, as the realtime fallback texture is) plus
-    /// `base_color * emissive` from the authored material, mirroring
-    /// `scene.wgsl`. Emissive surfaces light the camera in v1; they emit
-    /// no light onto other surfaces (no GI bounces).
+    /// Combined emitted light with no emissive map: `emissive_factor`
+    /// (the map treated as white, as the realtime fallback is) plus
+    /// `base_color * emissive_color`, mirroring `scene.wgsl`. When an
+    /// emissive map is bound the renderer recomputes from the two terms
+    /// below; this fused value is the fallback and the value external
+    /// constructors set directly.
     pub emissive: [f32; 3],
+    /// Emissive factor multiplying the emissive map when one is bound.
+    pub emissive_factor: [f32; 3],
+    /// Authored emissive colour, multiplied by the (textured) base colour.
+    pub emissive_color: [f32; 3],
+    /// Texture slots resolved into the snapshot pool.
+    pub textures: SnapshotTextureRefs,
     /// Shade as water (sky-gradient Fresnel reflection, offline parity).
     pub water: bool,
     /// Carried from the material's `sway` flag. Enables the leaf
@@ -76,6 +238,9 @@ impl Default for SnapshotMaterial {
             roughness: 0.65,
             metallic: 0.0,
             emissive: [0.0; 3],
+            emissive_factor: [0.0; 3],
+            emissive_color: [0.0; 3],
+            textures: SnapshotTextureRefs::default(),
             water: false,
             sway: false,
             terrain_paint: false,
@@ -93,6 +258,12 @@ pub struct SnapshotTriangle {
     pub vertices: [[f32; 3]; 3],
     pub normals: [[f32; 3]; 3],
     pub material: SnapshotMaterial,
+    /// Per-vertex texture coordinates from the source mesh (unaffected by
+    /// the entity transform). Meaningful only when `has_uvs`; otherwise
+    /// all-zero and every texture on the material is treated as absent.
+    pub uvs: [[f32; 2]; 3],
+    /// Whether the source mesh carried a UV array matching its vertices.
+    pub has_uvs: bool,
 }
 
 /// The sole directional light, in the realtime renderer's semantics: the
@@ -216,8 +387,16 @@ pub struct SnapshotStats {
     /// Spot light entities (no cone fields exist yet; skipped by both the
     /// realtime collectors and this snapshot).
     pub skipped_spot_lights: usize,
-    /// Materials carrying any texture path, whose textures v1 ignores.
+    /// Materials carrying texture paths (or glTF maps) none of which
+    /// could be sampled — the texture was not supplied, or the mesh has
+    /// no UVs — plus materials whose only textures are splat/layer maps,
+    /// which remain unsupported. A material can count in both fields when
+    /// its PBR maps sampled but its splat maps did not.
     pub textured_materials_ignored: usize,
+    /// Materials with at least one texture slot resolved into the pool.
+    pub textured_materials_sampled: usize,
+    /// Triangles built from a mesh that carried no UV array.
+    pub triangles_without_uvs: usize,
     /// Water triangles (cast no shadow, shade as sky reflections).
     pub water_triangles: usize,
 }
@@ -226,6 +405,9 @@ pub struct SnapshotStats {
 #[derive(Clone, Debug, Default)]
 pub struct SceneSnapshot {
     pub triangles: Vec<SnapshotTriangle>,
+    /// Decoded texture pool; material texture slots index into this.
+    /// Deduplicated by content during flattening.
+    pub textures: Vec<SnapshotImage>,
     pub directional: Option<SnapshotDirectionalLight>,
     /// Every valid point light in entity-id order, uncapped.
     pub point_lights: Vec<SnapshotPointLight>,
@@ -237,8 +419,7 @@ pub struct SceneSnapshot {
 /// PBR factors a mesh carries of its own (a glTF primitive's material).
 /// When present they replace the authored material's colour/metallic/
 /// roughness/emissive-factor, exactly as the editor/runtime hosts merge
-/// an imported material over the authored one. Its textures are ignored
-/// in v1 like every other texture.
+/// an imported material over the authored one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SnapshotMaterialOverride {
     pub base_color: [f32; 4],
@@ -252,14 +433,32 @@ pub struct SnapshotMaterialOverride {
 pub struct SnapshotMeshData {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
+    /// Per-vertex UVs. Empty (or a length other than `positions`) means
+    /// the mesh has no UVs: any textures on its material are then treated
+    /// as absent and the triangles are counted in
+    /// `SnapshotStats::triangles_without_uvs`.
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     pub material_override: Option<SnapshotMaterialOverride>,
+    /// Textures the mesh itself carries (glTF material maps, already
+    /// decoded). Per slot they win over the authored material's path.
+    pub textures: SnapshotTextureSet,
 }
 
 /// Supplies local geometry for a mesh entity. Implemented for closures so
 /// a host can capture its project paths and mesh cache.
 pub trait SnapshotMeshProvider {
     fn mesh(&mut self, mesh: &MeshComponent) -> Option<SnapshotMeshData>;
+
+    /// Decodes one authored texture `path` (a project-relative material
+    /// texture path) into RGBA8 pixels. `srgb` is the role the path is
+    /// bound in (base colour/emissive: `true`; normal/ORM/occlusion:
+    /// `false`), mirroring the realtime loader's per-role colour space.
+    /// The default supplies nothing, which keeps closure providers (and
+    /// every pre-stage-2 host) working with untextured shading.
+    fn texture(&mut self, _path: &str, _srgb: bool) -> Option<SnapshotImage> {
+        None
+    }
 }
 
 impl<F> SnapshotMeshProvider for F
@@ -303,6 +502,7 @@ fn snapshot_material(
     cast_shadow: bool,
     terrain_origin_y: f32,
     terrain_height_range: f32,
+    textures: SnapshotTextureRefs,
 ) -> SnapshotMaterial {
     let authored_base = clean_color(
         [
@@ -333,15 +533,21 @@ fn snapshot_material(
         .map(|over| over.emissive_factor)
         .unwrap_or(authored.emissive_factor);
     let mut emissive = [0.0_f32; 3];
+    let mut clean_factor = [0.0_f32; 3];
+    let mut clean_color_term = [0.0_f32; 3];
     for channel in 0..3 {
-        emissive[channel] = finite_or(emissive_factor[channel], 0.0).max(0.0)
-            + base_color[channel] * finite_or(authored.emissive[channel], 0.0).max(0.0);
+        clean_factor[channel] = finite_or(emissive_factor[channel], 0.0).max(0.0);
+        clean_color_term[channel] = finite_or(authored.emissive[channel], 0.0).max(0.0);
+        emissive[channel] = clean_factor[channel] + base_color[channel] * clean_color_term[channel];
     }
     SnapshotMaterial {
         base_color,
         roughness,
         metallic,
         emissive,
+        emissive_factor: clean_factor,
+        emissive_color: clean_color_term,
+        textures,
         water: authored.water,
         sway: authored.sway,
         terrain_paint: authored.terrain_paint,
@@ -349,6 +555,86 @@ fn snapshot_material(
         terrain_origin_y,
         terrain_height_range,
     }
+}
+
+/// Deduplicating image pool built during one flattening pass. Authored
+/// paths decode once per (path, role); mesh-carried images dedupe by
+/// content, so the many entities sharing one village texture set (or one
+/// glTF file) land on a single pool entry.
+#[derive(Default)]
+struct TexturePool {
+    images: Vec<SnapshotImage>,
+    by_path: HashMap<(String, bool), Option<u32>>,
+    by_content: HashMap<(bool, u32, u32, usize, u64), u32>,
+}
+
+impl TexturePool {
+    fn insert(&mut self, image: SnapshotImage) -> u32 {
+        let key = (
+            image.srgb,
+            image.width,
+            image.height,
+            image.rgba.len(),
+            fnv1a(&image.rgba),
+        );
+        if let Some(&index) = self.by_content.get(&key) {
+            return index;
+        }
+        let index = self.images.len() as u32;
+        self.images.push(image);
+        self.by_content.insert(key, index);
+        index
+    }
+
+    /// Decodes an authored path through the provider (once per path+role,
+    /// failures cached), forcing the role's colour-space flag onto the
+    /// returned pixels.
+    fn authored<P: SnapshotMeshProvider>(
+        &mut self,
+        provider: &mut P,
+        path: &str,
+        srgb: bool,
+    ) -> Option<u32> {
+        let key = (path.to_owned(), srgb);
+        if let Some(&cached) = self.by_path.get(&key) {
+            return cached;
+        }
+        let resolved = provider
+            .texture(path, srgb)
+            .and_then(|image| {
+                SnapshotImage::new(image.width, image.height, image.rgba.clone(), srgb)
+            })
+            .map(|image| self.insert(image));
+        self.by_path.insert(key, resolved);
+        resolved
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// One texture slot for one entity: the mesh's own (glTF) image when it
+/// carries one, else the authored path decoded through the provider —
+/// the per-slot merge the editor's `set_imported_material_maps` applies.
+fn resolve_texture_slot<P: SnapshotMeshProvider>(
+    pool: &mut TexturePool,
+    provider: &mut P,
+    own: Option<SnapshotImage>,
+    authored_path: &Option<String>,
+    srgb: bool,
+) -> Option<u32> {
+    if let Some(image) = own {
+        return Some(pool.insert(image));
+    }
+    authored_path
+        .as_deref()
+        .and_then(|path| pool.authored(provider, path, srgb))
 }
 
 /// Flattens a scene into a [`SceneSnapshot`].
@@ -369,6 +655,7 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
 ) -> SceneSnapshot {
     let mut stats = SnapshotStats::default();
     let mut triangles: Vec<SnapshotTriangle> = Vec::new();
+    let mut pool = TexturePool::default();
     let mut directional: Option<SnapshotDirectionalLight> = None;
     let mut point_lights: Vec<SnapshotPointLight> = Vec::new();
     let mut water_volume: Option<SnapshotWaterVolume> = None;
@@ -459,7 +746,7 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             stats.skipped_no_mesh += 1;
             continue;
         };
-        let Some(mesh_data) = provider.mesh(mesh) else {
+        let Some(mut mesh_data) = provider.mesh(mesh) else {
             stats.skipped_no_mesh += 1;
             continue;
         };
@@ -468,16 +755,63 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             Some(Component::Material(material)) => material.clone(),
             _ => MaterialComponent::default(),
         };
-        if authored.base_color_texture.is_some()
+        let has_uvs = !mesh_data.uvs.is_empty() && mesh_data.uvs.len() == mesh_data.positions.len();
+        let splat_present = authored.splat_texture.is_some()
+            || authored.layer1_texture.is_some()
+            || authored.layer2_texture.is_some()
+            || authored.layer3_texture.is_some();
+        let has_any_texture = authored.base_color_texture.is_some()
             || authored.normal_texture.is_some()
             || authored.metallic_roughness_texture.is_some()
             || authored.occlusion_texture.is_some()
             || authored.emissive_texture.is_some()
-            || authored.splat_texture.is_some()
-            || authored.layer1_texture.is_some()
-            || authored.layer2_texture.is_some()
-            || authored.layer3_texture.is_some()
-        {
+            || splat_present
+            || mesh_data.textures.any();
+        // Resolve slots only when the mesh can sample them; without UVs
+        // every texture on this material is treated as absent (and no
+        // decode work is spent on it).
+        let mut refs = SnapshotTextureRefs::default();
+        if has_uvs {
+            refs.base_color = resolve_texture_slot(
+                &mut pool,
+                provider,
+                mesh_data.textures.base_color.take(),
+                &authored.base_color_texture,
+                true,
+            );
+            refs.normal = resolve_texture_slot(
+                &mut pool,
+                provider,
+                mesh_data.textures.normal.take(),
+                &authored.normal_texture,
+                false,
+            );
+            refs.metallic_roughness = resolve_texture_slot(
+                &mut pool,
+                provider,
+                mesh_data.textures.metallic_roughness.take(),
+                &authored.metallic_roughness_texture,
+                false,
+            );
+            refs.occlusion = resolve_texture_slot(
+                &mut pool,
+                provider,
+                mesh_data.textures.occlusion.take(),
+                &authored.occlusion_texture,
+                false,
+            );
+            refs.emissive = resolve_texture_slot(
+                &mut pool,
+                provider,
+                mesh_data.textures.emissive.take(),
+                &authored.emissive_texture,
+                true,
+            );
+        }
+        if refs.any() {
+            stats.textured_materials_sampled += 1;
+        }
+        if (has_any_texture && !refs.any()) || splat_present {
             stats.textured_materials_ignored += 1;
         }
         let (_, _, terrain_origin) = world.to_scale_rotation_translation();
@@ -488,6 +822,7 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             mesh.cast_shadow,
             terrain_origin.y,
             (y_scale * 0.42).max(0.001),
+            refs,
         );
 
         let normal_matrix = normal_matrix(world);
@@ -532,10 +867,27 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             if material.water {
                 stats.water_triangles += 1;
             }
+            if !has_uvs {
+                stats.triangles_without_uvs += 1;
+            }
+            let uvs = if has_uvs {
+                [a, b, c].map(|index| {
+                    let uv = mesh_data.uvs[index];
+                    if uv.iter().all(|v| v.is_finite()) {
+                        uv
+                    } else {
+                        [0.0, 0.0]
+                    }
+                })
+            } else {
+                [[0.0, 0.0]; 3]
+            };
             triangles.push(SnapshotTriangle {
                 vertices: world_points,
                 normals,
                 material,
+                uvs,
+                has_uvs,
             });
         }
     }
@@ -543,6 +895,7 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
     stats.triangles = triangles.len();
     SceneSnapshot {
         triangles,
+        textures: pool.images,
         directional,
         point_lights,
         environment: SnapshotEnvironment::from_world_environment(
@@ -1016,6 +1369,8 @@ mod tests {
             vertices,
             normals: [[0.0, 0.0, 1.0]; 3],
             material: SnapshotMaterial::default(),
+            uvs: [[0.0, 0.0]; 3],
+            has_uvs: false,
         }
     }
 
@@ -1228,8 +1583,44 @@ mod tests {
                 [-1.0, 1.0, 0.0],
             ],
             normals: vec![[0.0, 0.0, 1.0]; 4],
+            uvs: Vec::new(),
             indices: vec![0, 1, 2, 0, 2, 3],
             material_override: None,
+            textures: SnapshotTextureSet::default(),
+        }
+    }
+
+    fn uv_quad_mesh() -> SnapshotMeshData {
+        SnapshotMeshData {
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            ..quad_mesh()
+        }
+    }
+
+    fn solid_image(value: u8, srgb: bool) -> SnapshotImage {
+        SnapshotImage {
+            width: 2,
+            height: 2,
+            rgba: [value, value, value, 255].repeat(4),
+            srgb,
+        }
+    }
+
+    /// Provider that records texture requests and answers with a solid
+    /// image, standing in for the CLI's PNG-decoding provider.
+    struct RecordingProvider {
+        data: SnapshotMeshData,
+        requested: Vec<(String, bool)>,
+    }
+
+    impl SnapshotMeshProvider for RecordingProvider {
+        fn mesh(&mut self, _: &MeshComponent) -> Option<SnapshotMeshData> {
+            Some(self.data.clone())
+        }
+
+        fn texture(&mut self, path: &str, srgb: bool) -> Option<SnapshotImage> {
+            self.requested.push((path.to_owned(), srgb));
+            Some(solid_image(200, srgb))
         }
     }
 
@@ -1422,8 +1813,204 @@ mod tests {
         };
         let snapshot = snapshot_from_scene(&scene, &mut provider, None);
         assert_eq!(snapshot.triangles.len(), 2);
+        // The quad carries no UVs and the closure supplies no textures:
+        // the textured material is ignored, not sampled.
         assert_eq!(snapshot.stats.textured_materials_ignored, 1);
+        assert_eq!(snapshot.stats.textured_materials_sampled, 0);
+        assert_eq!(snapshot.stats.triangles_without_uvs, 2);
         assert_eq!(snapshot.stats.skipped_no_mesh, 1);
+    }
+
+    #[test]
+    fn snapshot_carries_uvs_and_resolves_authored_textures() {
+        let mut scene = Scene::default();
+        let entity = scene.create_entity("Textured");
+        scene
+            .add_component(
+                entity,
+                Component::Transform(Transform {
+                    translation: glam::Vec3::new(0.0, 0.0, -6.0),
+                    ..Transform::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(entity, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+        scene
+            .add_component(
+                entity,
+                Component::Material(MaterialComponent {
+                    base_color_texture: Some("assets/stone.png".to_owned()),
+                    normal_texture: Some("assets/stone_normal.png".to_owned()),
+                    ..MaterialComponent::default()
+                }),
+            )
+            .unwrap();
+
+        let mut provider = RecordingProvider {
+            data: uv_quad_mesh(),
+            requested: Vec::new(),
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.triangles.len(), 2);
+        assert!(snapshot.triangles.iter().all(|t| t.has_uvs));
+        assert_eq!(
+            snapshot.triangles[0].uvs,
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]
+        );
+        assert_eq!(
+            snapshot.triangles[1].uvs,
+            [[0.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        );
+        // Both authored paths decoded once, albedo as sRGB, normal linear.
+        assert_eq!(
+            provider.requested,
+            vec![
+                ("assets/stone.png".to_owned(), true),
+                ("assets/stone_normal.png".to_owned(), false),
+            ]
+        );
+        // Identical bytes but different colour-space roles land on
+        // distinct pool entries.
+        assert_eq!(snapshot.textures.len(), 2);
+        let refs = snapshot.triangles[0].material.textures;
+        assert_eq!(refs.base_color, Some(0));
+        assert_eq!(refs.normal, Some(1));
+        assert!(snapshot.textures[0].srgb);
+        assert!(!snapshot.textures[1].srgb);
+        assert_eq!(snapshot.stats.textured_materials_sampled, 1);
+        assert_eq!(snapshot.stats.textured_materials_ignored, 0);
+        assert_eq!(snapshot.stats.triangles_without_uvs, 0);
+    }
+
+    #[test]
+    fn snapshot_without_uvs_treats_textures_as_absent() {
+        let mut scene = Scene::default();
+        let entity = scene.create_entity("TexturedNoUv");
+        scene
+            .add_component(entity, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+        scene
+            .add_component(
+                entity,
+                Component::Material(MaterialComponent {
+                    base_color_texture: Some("assets/stone.png".to_owned()),
+                    ..MaterialComponent::default()
+                }),
+            )
+            .unwrap();
+
+        // quad_mesh() has no UV array: nothing may be decoded or sampled.
+        let mut provider = RecordingProvider {
+            data: quad_mesh(),
+            requested: Vec::new(),
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert!(snapshot.triangles.iter().all(|t| !t.has_uvs));
+        assert_eq!(snapshot.triangles[0].uvs, [[0.0, 0.0]; 3]);
+        assert_eq!(snapshot.textures.len(), 0);
+        assert_eq!(
+            snapshot.triangles[0].material.textures,
+            SnapshotTextureRefs::default()
+        );
+        assert!(provider.requested.is_empty(), "no decode without UVs");
+        assert_eq!(snapshot.stats.textured_materials_sampled, 0);
+        assert_eq!(snapshot.stats.textured_materials_ignored, 1);
+        assert_eq!(snapshot.stats.triangles_without_uvs, 2);
+    }
+
+    #[test]
+    fn mesh_carried_textures_win_over_authored_paths_per_slot() {
+        let mut scene = Scene::default();
+        let entity = scene.create_entity("Gltf");
+        scene
+            .add_component(entity, Component::Mesh(MeshComponent::default()))
+            .unwrap();
+        scene
+            .add_component(
+                entity,
+                Component::Material(MaterialComponent {
+                    base_color_texture: Some("assets/authored.png".to_owned()),
+                    normal_texture: Some("assets/authored_normal.png".to_owned()),
+                    ..MaterialComponent::default()
+                }),
+            )
+            .unwrap();
+
+        let mut data = uv_quad_mesh();
+        data.textures.base_color = Some(solid_image(90, true));
+        let mut provider = RecordingProvider {
+            data,
+            requested: Vec::new(),
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        // glTF base wins its slot (authored path never requested); the
+        // normal slot has no glTF map, so the authored path is decoded.
+        assert_eq!(
+            provider.requested,
+            vec![("assets/authored_normal.png".to_owned(), false)]
+        );
+        let refs = snapshot.triangles[0].material.textures;
+        assert_eq!(refs.base_color, Some(0));
+        assert_eq!(snapshot.textures[0].rgba[0], 90);
+        assert_eq!(refs.normal, Some(1));
+        assert_eq!(snapshot.stats.textured_materials_sampled, 1);
+    }
+
+    #[test]
+    fn srgb_texels_decode_to_linear_on_sample() {
+        let mid = solid_image(128, true);
+        let sampled = mid.sample([0.25, 0.25]);
+        // ((128/255 + 0.055) / 1.055)^2.4 = 0.2159 (linear), not 0.502.
+        assert!((sampled[0] - 0.2159).abs() < 0.001, "{sampled:?}");
+        assert!((sampled[1] - 0.2159).abs() < 0.001);
+        assert_eq!(solid_image(255, true).sample([0.0, 0.0])[0], 1.0);
+        assert_eq!(solid_image(0, true).sample([0.0, 0.0])[0], 0.0);
+        // Linear-role images pass bytes through unchanged.
+        let linear = solid_image(128, false);
+        assert!((linear.sample([0.25, 0.25])[0] - 128.0 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bilinear_sampling_interpolates_and_wraps_repeat() {
+        // 2x1 linear ramp: black texel then white texel.
+        let ramp = SnapshotImage {
+            width: 2,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 255, 255, 255, 255],
+            srgb: false,
+        };
+        // Texel centres are u=0.25 and u=0.75; u=0.5 is the midpoint.
+        let midpoint = ramp.sample([0.5, 0.5]);
+        assert!((midpoint[0] - 0.5).abs() < 1e-6, "{midpoint:?}");
+        assert!((ramp.sample([0.25, 0.5])[0]).abs() < 1e-6);
+        assert!((ramp.sample([0.75, 0.5])[0] - 1.0).abs() < 1e-6);
+        // Repeat wrap: whole periods and negative coordinates alias.
+        assert!((ramp.sample([1.5, 0.5])[0] - 0.5).abs() < 1e-6);
+        assert!((ramp.sample([-0.5, 0.5])[0] - 0.5).abs() < 1e-6);
+        assert!((ramp.sample([2.75, 0.5])[0] - 1.0).abs() < 1e-6);
+        // The wrap seam blends the last texel back into the first:
+        // u=0.0 sits halfway between texel 1 (centre .75) and texel 0
+        // (centre .25 of the *next* period), i.e. 0.5 again.
+        assert!((ramp.sample([0.0, 0.5])[0] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_constant_texture_samples_constant_everywhere() {
+        let image = SnapshotImage {
+            width: 4,
+            height: 4,
+            rgba: [200, 100, 50, 255].repeat(16),
+            srgb: false,
+        };
+        let first = image.sample([0.13, 0.87]);
+        for uv in [[0.0, 0.0], [0.5, 0.5], [3.7, -2.2], [0.99, 0.01]] {
+            assert_eq!(image.sample(uv), first, "uv {uv:?}");
+        }
+        assert!((first[0] - 200.0 / 255.0).abs() < 1e-6);
+        assert!((first[1] - 100.0 / 255.0).abs() < 1e-6);
+        assert!((first[2] - 50.0 / 255.0).abs() < 1e-6);
     }
 
     #[test]

@@ -527,3 +527,23 @@ docs/reports/. Levels: see EVIDENCE.md.
   OR expressions. Lead determination recorded in LICENSES.md: CUBES
   takes the MIT/Apache-2.0 alternatives; no GPL/LGPL accepted.
   Remaining at packaging: copy NOTICES into submission zip (PLAN G5).
+
+## 2026-12-16 — offline renderer stage 2 + ColliderShape bugfix (2.1)
+
+- Texture sampling in snapshot renderer: UVs carried, provider/CLI
+  decodes PNGs into a validated pool (no image dep in vela-scene),
+  bilinear+Repeat mirroring the realtime sampler, sRGB roles
+  converted per-texel, normal perturbation via cotangent frame
+  (OpenGL green-up assumption documented), ORM/occlusion/emissive
+  ordering mirrors scene.wgsl. Village smoke: 220 textured
+  materials sampled, 0 ignored, 16 textures decoded.
+- 1-bounce direct-indirect (cosine hemisphere, emissive receivers
+  add emission, throughput ≤ albedo; bounce_samples=0 reproduces
+  stage 1 bit-identical). CLI camera override flags added;
+  terrain-mesh duplication deleted via exported builder.
+- BUGFIX (lead-accepted, worker-flagged out-of-scope hunk):
+  ColliderShape lacked rename_all_fields — Python-authored scenes
+  (halfExtents) failed to load at HEAD. Now camelCase + snake_case
+  aliases (both directions compatible). Suites: scene 121, cli 10,
+  renderer 115; clippy clean. Lead spot-ran texture (6) + village
+  CLI smoke (1) green. Visual parity verification owed.

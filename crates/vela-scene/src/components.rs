@@ -467,11 +467,28 @@ pub enum BodyType {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "shape", content = "parameters", rename_all = "camelCase")]
+#[serde(
+    tag = "shape",
+    content = "parameters",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ColliderShape {
-    Box { half_extents: [f32; 3] },
-    Sphere { radius: f32 },
-    Capsule { radius: f32, half_height: f32 },
+    // Field names serialize camelCase like every other component in the
+    // scene file (the Python content tools emit `halfExtents`); the
+    // snake_case aliases keep files saved by older Rust builds loading.
+    #[serde(alias = "half_extents")]
+    Box {
+        half_extents: [f32; 3],
+    },
+    Sphere {
+        radius: f32,
+    },
+    Capsule {
+        radius: f32,
+        #[serde(alias = "half_height")]
+        half_height: f32,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

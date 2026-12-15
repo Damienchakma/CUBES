@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::environment::ToneMappingMode;
 use crate::snapshot::{
-    SceneSnapshot, SnapshotEnvironment, SnapshotMaterial, select_snapshot_point_lights,
+    SceneSnapshot, SnapshotEnvironment, select_snapshot_point_lights,
     snapshot_point_light_attenuation,
 };
 use crate::terrain::{TerrainParams, effective_heightfield};
@@ -475,18 +475,21 @@ impl Default for SceneCamera {
     }
 }
 
-/// Sampling controls for [`render_scene`]. This is a **direct-lighting**
-/// renderer, not a path tracer: primary rays, direct sun (shadow rays
-/// against the BVH), direct point lights, and hemisphere sky ambient
-/// with occlusion rays. Emissive surfaces contribute only to camera
-/// rays in v1 — there are no GI bounces between surfaces.
+/// Sampling controls for [`render_scene`]. This is a direct-lighting
+/// renderer with one optional diffuse bounce, not a path tracer: primary
+/// rays, direct sun (shadow rays against the BVH), direct point lights,
+/// hemisphere sky ambient with occlusion rays, and — when
+/// `bounce_samples > 0` — a single cosine-weighted diffuse bounce whose
+/// receivers are shaded by direct lights only (no further bounces, and
+/// sky seen on a missed bounce ray counts as zero; the ambient term
+/// already carries the sky). Textures sample per the snapshot's pool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneRenderSettings {
     pub width: u32,
     pub height: u32,
     /// Seed for every per-pixel random stream (primary jitter, sun-disc
-    /// jitter, hemisphere directions, dither). The same seed and scene
-    /// always produce the same bytes.
+    /// jitter, hemisphere directions, bounce directions, dither). The
+    /// same seed and scene always produce the same bytes.
     pub seed: u64,
     /// Primary-ray samples per pixel (jittered sub-pixel positions),
     /// clamped to `1..=64`.
@@ -498,6 +501,9 @@ pub struct SceneRenderSettings {
     /// Hemisphere ambient occlusion/sky samples per shading point.
     /// 0 keeps only the flat authored ambient. Clamped to `0..=64`.
     pub hemisphere_samples: u32,
+    /// Diffuse bounce rays per primary shading point (stage 2). 0 is the
+    /// stage-1 direct-only image. Clamped to `0..=64`.
+    pub bounce_samples: u32,
     /// Angular diameter of the sun in degrees, for the soft-shadow disc.
     pub sun_angular_diameter_degrees: f32,
 }
@@ -511,6 +517,7 @@ impl Default for SceneRenderSettings {
             samples_per_pixel: 1,
             shadow_samples: 1,
             hemisphere_samples: 4,
+            bounce_samples: 0,
             sun_angular_diameter_degrees: 2.0,
         }
     }
@@ -523,6 +530,7 @@ struct ValidatedSceneSettings {
     samples_per_pixel: u32,
     shadow_samples: u32,
     hemisphere_samples: u32,
+    bounce_samples: u32,
     sun_angular_diameter_degrees: f32,
 }
 
@@ -535,6 +543,7 @@ impl ValidatedSceneSettings {
             samples_per_pixel: settings.samples_per_pixel.clamp(1, 64),
             shadow_samples: settings.shadow_samples.clamp(1, 16),
             hemisphere_samples: settings.hemisphere_samples.min(64),
+            bounce_samples: settings.bounce_samples.min(64),
             sun_angular_diameter_degrees: if settings.sun_angular_diameter_degrees.is_finite() {
                 settings.sun_angular_diameter_degrees.clamp(0.0, 10.0)
             } else {
@@ -582,12 +591,86 @@ fn add3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
 fn scale3(a: [f32; 3], s: f32) -> [f32; 3] {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
 fn mul3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+}
+
+/// Perturbs `normal` (the interpolated vertex normal) by a tangent-space
+/// sample, using the triangle's geometric frame: the cotangent frame from
+/// position/UV edges, the same algebra the realtime shader builds from
+/// screen-space derivatives (`scene.wgsl` normal mapping).
+///
+/// Handedness assumptions, stated plainly: the frame is taken exactly as
+/// the winding and UVs give it, with no sign correction. A mirrored UV
+/// island (negative determinant) therefore yields a left-handed frame and
+/// the sample's Y component lands mirrored — matching the realtime
+/// derivative formulation bit-for-bit in structure. Tangent-space maps
+/// are assumed OpenGL-style (green up), as in glTF, since neither path
+/// flips green. V is sampled as stored (row 0 at v = 0, no flip), again
+/// matching the realtime upload; if an authored texture was painted
+/// expecting a flipped V, both renderers show the same wrongness and the
+/// fix belongs in the asset. Degenerate UV triangles (zero determinant)
+/// keep the unperturbed normal.
+fn perturb_normal(
+    normal: [f32; 3],
+    triangle: &crate::snapshot::SnapshotTriangle,
+    tangent_space: [f32; 3],
+) -> [f32; 3] {
+    let [p0, p1, p2] = triangle.vertices;
+    let [uv0, uv1, uv2] = triangle.uvs;
+    let edge1 = sub3(p1, p0);
+    let edge2 = sub3(p2, p0);
+    let duv1 = [uv1[0] - uv0[0], uv1[1] - uv0[1]];
+    let duv2 = [uv2[0] - uv0[0], uv2[1] - uv0[1]];
+    let determinant = duv1[0] * duv2[1] - duv2[0] * duv1[1];
+    if determinant.abs() < 1e-12 || !determinant.is_finite() {
+        return normal;
+    }
+    let inv = 1.0 / determinant;
+    let tangent = scale3(sub3(scale3(edge1, duv2[1]), scale3(edge2, duv1[1])), inv);
+    let bitangent = scale3(sub3(scale3(edge2, duv1[0]), scale3(edge1, duv2[0])), inv);
+    normalize(
+        add3(
+            add3(
+                scale3(tangent, tangent_space[0]),
+                scale3(bitangent, tangent_space[1]),
+            ),
+            scale3(normal, tangent_space[2]),
+        ),
+        normal,
+    )
+}
+
+/// One shading point with every map slot applied: the perturbed,
+/// camera-facing normal and the effective PBR factors. `throughput` is
+/// deliberately not here — it is derived by the caller from
+/// `base_color * (1 - metallic)`.
+struct ResolvedSurface {
+    normal: [f32; 3],
+    base_color: [f32; 3],
+    roughness: f32,
+    metallic: f32,
+    /// Dedicated occlusion map R (1 when absent). ORM.R is *not* used,
+    /// mirroring the realtime shader, which binds occlusion separately.
+    occlusion: f32,
+    emissive: [f32; 3],
+}
+
+/// Result of shading one point: outgoing radiance, the diffuse bounce
+/// throughput (`base_color * (1 - metallic)`, the weight a cosine-sampled
+/// bounce ray carries — see `bounce_irradiance`), and the shading normal.
+struct ShadedSurface {
+    color: [f32; 3],
+    throughput: [f32; 3],
+    normal: [f32; 3],
 }
 
 fn tangent_basis(direction: [f32; 3]) -> ([f32; 3], [f32; 3]) {
@@ -883,36 +966,138 @@ impl<'a> SceneRenderer<'a> {
         scale3(sum, 1.0 / samples as f32)
     }
 
+    /// Applies the material's texture slots (when the triangle has UVs)
+    /// to the authored factors, mirroring `scene.wgsl`'s order: albedo =
+    /// factor × map, ORM scales metallic (B) and roughness (G), the
+    /// occlusion map scales ambient only, terrain paint bands over the
+    /// textured albedo, and emission is factor × map plus textured base
+    /// colour × emissive colour. The shading normal is optionally
+    /// perturbed by the normal map and flipped to face the incoming ray
+    /// (double-sided surfaces); the terrain-paint slope reads the
+    /// pre-perturbation normal, as the realtime shader does.
+    fn resolve_surface(
+        &self,
+        triangle: &crate::snapshot::SnapshotTriangle,
+        u: f32,
+        v: f32,
+        point: [f32; 3],
+        ray_direction: [f32; 3],
+    ) -> ResolvedSurface {
+        let material = &triangle.material;
+        let w0 = 1.0 - u - v;
+        let vertex_normal = normalize(
+            [
+                triangle.normals[0][0] * w0
+                    + triangle.normals[1][0] * u
+                    + triangle.normals[2][0] * v,
+                triangle.normals[0][1] * w0
+                    + triangle.normals[1][1] * u
+                    + triangle.normals[2][1] * v,
+                triangle.normals[0][2] * w0
+                    + triangle.normals[1][2] * u
+                    + triangle.normals[2][2] * v,
+            ],
+            [0.0, 1.0, 0.0],
+        );
+        let mut base_color = material.base_color;
+        let mut roughness = material.roughness.clamp(0.04, 1.0);
+        let mut metallic = material.metallic.clamp(0.0, 1.0);
+        let mut occlusion = 1.0_f32;
+        let mut normal = vertex_normal;
+        let mut emissive_map: Option<[f32; 3]> = None;
+        if triangle.has_uvs && material.textures.any() {
+            let uv = [
+                triangle.uvs[0][0] * w0 + triangle.uvs[1][0] * u + triangle.uvs[2][0] * v,
+                triangle.uvs[0][1] * w0 + triangle.uvs[1][1] * u + triangle.uvs[2][1] * v,
+            ];
+            let sample = |slot: Option<u32>| -> Option<[f32; 4]> {
+                slot.and_then(|index| self.snapshot.textures.get(index as usize))
+                    .map(|image| image.sample(uv))
+            };
+            if let Some(texel) = sample(material.textures.base_color) {
+                base_color = mul3(base_color, [texel[0], texel[1], texel[2]]);
+            }
+            if let Some(orm) = sample(material.textures.metallic_roughness) {
+                metallic = (metallic * orm[2]).clamp(0.0, 1.0);
+                roughness = (roughness * orm[1]).clamp(0.04, 1.0);
+            }
+            if let Some(ao) = sample(material.textures.occlusion) {
+                occlusion = ao[0].clamp(0.0, 1.0);
+            }
+            if let Some(map) = sample(material.textures.emissive) {
+                emissive_map = Some([map[0], map[1], map[2]]);
+            }
+            if let Some(texel) = sample(material.textures.normal) {
+                let tangent_space = [
+                    texel[0] * 2.0 - 1.0,
+                    texel[1] * 2.0 - 1.0,
+                    texel[2] * 2.0 - 1.0,
+                ];
+                normal = perturb_normal(vertex_normal, triangle, tangent_space);
+            }
+        }
+        // Double-sided shading: back faces flip to face the camera (the
+        // realtime opaque pipeline culls them; the CPU path accepts both
+        // sides so thin sheets and terrain undersides still render).
+        let facing_normal = if dot3(vertex_normal, scale3(ray_direction, -1.0)) < 0.0 {
+            scale3(vertex_normal, -1.0)
+        } else {
+            vertex_normal
+        };
+        if dot3(normal, scale3(ray_direction, -1.0)) < 0.0 {
+            normal = scale3(normal, -1.0);
+        }
+        if material.terrain_paint {
+            let local =
+                (point[1] - material.terrain_origin_y) / material.terrain_height_range.max(0.001);
+            let slope = 1.0 - facing_normal[1].clamp(0.0, 1.0);
+            base_color = terrain_paint_color_snapshot(base_color, local, slope);
+        }
+        let emissive = match emissive_map {
+            Some(map) => add3(
+                mul3(material.emissive_factor, map),
+                mul3(base_color, material.emissive_color),
+            ),
+            None => material.emissive,
+        };
+        ResolvedSurface {
+            normal,
+            base_color,
+            roughness,
+            metallic,
+            occlusion,
+            emissive,
+        }
+    }
+
+    /// Shades one surface point. `bounce_pass` marks the receiver end of
+    /// a bounce ray: it gets direct sun/points, the flat ambient (no
+    /// hemisphere occlusion rays — the budget is spent on the bounce
+    /// rays themselves) and its own emission, with decorrelated random
+    /// streams. No further bounce is traced from it.
     #[allow(clippy::too_many_arguments)]
     fn shade_surface(
         &self,
         point: [f32; 3],
-        raw_normal: [f32; 3],
-        material: &SnapshotMaterial,
+        triangle: &crate::snapshot::SnapshotTriangle,
+        u: f32,
+        v: f32,
         ray_direction: [f32; 3],
         hit_t: f32,
         x: u32,
         y: u32,
         sample: u32,
-    ) -> [f32; 3] {
+        bounce_pass: bool,
+    ) -> ShadedSurface {
         let env = self.environment();
-        let mut normal = normalize(raw_normal, [0.0, 1.0, 0.0]);
-        // Double-sided shading: back faces flip to face the camera (the
-        // realtime opaque pipeline culls them; the CPU path accepts both
-        // sides so thin sheets and terrain undersides still render).
-        if dot3(normal, scale3(ray_direction, -1.0)) < 0.0 {
-            normal = scale3(normal, -1.0);
-        }
+        let material = &triangle.material;
+        let resolved = self.resolve_surface(triangle, u, v, point, ray_direction);
+        let normal = resolved.normal;
         let view_direction = scale3(ray_direction, -1.0);
-        let roughness = material.roughness.clamp(0.04, 1.0);
-        let metallic = material.metallic.clamp(0.0, 1.0);
-        let mut base_color = material.base_color;
-        if material.terrain_paint {
-            let local =
-                (point[1] - material.terrain_origin_y) / material.terrain_height_range.max(0.001);
-            let slope = 1.0 - normal[1].clamp(0.0, 1.0);
-            base_color = terrain_paint_color_snapshot(base_color, local, slope);
-        }
+        let roughness = resolved.roughness;
+        let metallic = resolved.metallic;
+        let base_color = resolved.base_color;
+        let stream_offset = if bounce_pass { 16 } else { 0 };
         let bias = (hit_t * 1e-5).max(0.001);
 
         let mut color = [0.0_f32; 3];
@@ -923,14 +1108,18 @@ impl<'a> SceneRenderer<'a> {
         // the prefiltered specular reflection (skipped in v1).
         let flat_ambient = mul3(env.ambient_color, [env.ambient_intensity; 3]);
         let ibl = env.sky_ibl_intensity.clamp(0.0, 1.0);
-        let ambient_irradiance = if ibl > 0.0 && self.settings.hemisphere_samples > 0 {
-            let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 2);
-            let hemi = self.hemisphere_average(point, normal, bias, &mut rng);
-            mix3(flat_ambient, hemi, ibl)
-        } else {
-            flat_ambient
-        };
-        let ambient = mul3(base_color, ambient_irradiance);
+        let ambient_irradiance =
+            if !bounce_pass && ibl > 0.0 && self.settings.hemisphere_samples > 0 {
+                let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 2 + stream_offset);
+                let hemi = self.hemisphere_average(point, normal, bias, &mut rng);
+                mix3(flat_ambient, hemi, ibl)
+            } else {
+                flat_ambient
+            };
+        // The dedicated occlusion map scales ambient light only (the
+        // realtime shader multiplies its ambient/IBL terms by it, never
+        // the direct sun), so a crevice texel darkens skylight, not sun.
+        let ambient = scale3(mul3(base_color, ambient_irradiance), resolved.occlusion);
         for channel in 0..3 {
             color[channel] += ambient[channel];
         }
@@ -948,7 +1137,8 @@ impl<'a> SceneRenderer<'a> {
                     base_color,
                 );
                 let sun_visibility_value = if sun.cast_shadow {
-                    let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 1);
+                    let mut rng =
+                        PixelRng::new(self.settings.seed, x, y, sample, 1 + stream_offset);
                     self.sun_visibility(point, normal, sun_direction, bias, &mut rng)
                 } else {
                     1.0
@@ -1007,9 +1197,98 @@ impl<'a> SceneRenderer<'a> {
         }
 
         for channel in 0..3 {
-            color[channel] += material.emissive[channel];
+            color[channel] += resolved.emissive[channel];
         }
-        color
+        ShadedSurface {
+            color,
+            throughput: scale3(base_color, 1.0 - metallic),
+            normal,
+        }
+    }
+
+    /// One diffuse bounce from a primary shading point, in the honest
+    /// estimator sense: cosine-weighted hemisphere directions (pdf =
+    /// cos θ / π, the same generator as `hemisphere_average`) cancel the
+    /// albedo/π diffuse BRDF, so each sample contributes
+    /// `throughput * L(receiver)` with `throughput = albedo * (1 -
+    /// metallic)` (diffuse transport only; metals bounce specularly and
+    /// this stage ignores that path). Receivers are shaded by direct
+    /// lights plus their own emission — an emissive triangle hit by a
+    /// bounce ray therefore lights the primary point with
+    /// `emission * throughput / samples`, the simple emissive-as-light
+    /// behaviour. Missed rays (sky) and water receivers contribute zero:
+    /// the sky is already carried by the ambient term, and adding it here
+    /// would double-count. This is 1-bounce direct-indirect illumination,
+    /// not path tracing — no second bounce, no specular transport, no
+    /// Russian roulette.
+    #[allow(clippy::too_many_arguments)]
+    fn bounce_irradiance(
+        &self,
+        point: [f32; 3],
+        normal: [f32; 3],
+        throughput: [f32; 3],
+        bias: f32,
+        x: u32,
+        y: u32,
+        sample: u32,
+    ) -> [f32; 3] {
+        let samples = self.settings.bounce_samples;
+        if samples == 0 {
+            return [0.0; 3];
+        }
+        let (tangent, bitangent) = tangent_basis(normal);
+        let origin = add3(point, scale3(normal, bias));
+        let far = if self.camera.far.is_finite() && self.camera.far > 0.0 {
+            self.camera.far
+        } else {
+            f32::MAX
+        };
+        let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 3);
+        let mut sum = [0.0_f32; 3];
+        for _ in 0..samples {
+            let u = rng.next_f32();
+            let phi = rng.next_f32() * std::f32::consts::TAU;
+            let r = u.sqrt();
+            let local = [r * phi.cos(), r * phi.sin(), (1.0 - u).max(0.0).sqrt()];
+            let direction = normalize(
+                add3(
+                    add3(scale3(tangent, local[0]), scale3(bitangent, local[1])),
+                    scale3(normal, local[2]),
+                ),
+                normal,
+            );
+            let Some(hit) =
+                self.bvh
+                    .intersect(&self.snapshot.triangles, origin, direction, 0.0001, far)
+            else {
+                continue;
+            };
+            let receiver = &self.snapshot.triangles[hit.triangle];
+            if receiver.material.water {
+                continue;
+            }
+            let receiver_point = [
+                origin[0] + direction[0] * hit.t,
+                origin[1] + direction[1] * hit.t,
+                origin[2] + direction[2] * hit.t,
+            ];
+            let shaded = self.shade_surface(
+                receiver_point,
+                receiver,
+                hit.u,
+                hit.v,
+                direction,
+                hit.t,
+                x,
+                y,
+                sample,
+                true,
+            );
+            for channel in 0..3 {
+                sum[channel] += shaded.color[channel];
+            }
+        }
+        mul3(throughput, scale3(sum, 1.0 / samples as f32))
     }
 
     fn trace(
@@ -1078,28 +1357,17 @@ impl<'a> SceneRenderer<'a> {
                 self.shade_water(direction, triangle.material.base_color, triangle.normals[0]);
             return self.apply_fog(color, point, direction);
         }
-        let w0 = 1.0 - hit.u - hit.v;
-        let normal = [
-            triangle.normals[0][0] * w0
-                + triangle.normals[1][0] * hit.u
-                + triangle.normals[2][0] * hit.v,
-            triangle.normals[0][1] * w0
-                + triangle.normals[1][1] * hit.u
-                + triangle.normals[2][1] * hit.v,
-            triangle.normals[0][2] * w0
-                + triangle.normals[1][2] * hit.u
-                + triangle.normals[2][2] * hit.v,
-        ];
-        let color = self.shade_surface(
-            point,
-            normal,
-            &triangle.material,
-            direction,
-            hit.t,
-            x,
-            y,
-            sample,
+        let shaded = self.shade_surface(
+            point, triangle, hit.u, hit.v, direction, hit.t, x, y, sample, false,
         );
+        let mut color = shaded.color;
+        if self.settings.bounce_samples > 0 {
+            let bias = (hit.t * 1e-5).max(0.001);
+            color = add3(
+                color,
+                self.bounce_irradiance(point, shaded.normal, shaded.throughput, bias, x, y, sample),
+            );
+        }
         self.apply_fog(color, point, direction)
     }
 }
@@ -1123,7 +1391,8 @@ fn scene_to_byte(value: f32, exposure: f32, mode: ToneMappingMode, dither: f32) 
     (dithered.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// Renders a flattened scene with the direct-lighting CPU renderer.
+/// Renders a flattened scene with the CPU renderer: direct lighting plus
+/// an optional single diffuse bounce (see [`SceneRenderSettings`]).
 ///
 /// Additive with [`render_landscape`]: same RGBA8 output convention,
 /// same 64-megapixel / 16,384-per-side budget, same cancel-between-rows
@@ -1131,6 +1400,8 @@ fn scene_to_byte(value: f32, exposure: f32, mode: ToneMappingMode, dither: f32) 
 /// `samples_per_pixel` jittered primary rays before tonemapping; every
 /// random stream is seeded from `settings.seed` and the pixel
 /// coordinates, so output bytes are deterministic for a given seed.
+/// With `bounce_samples = 0` (the default) the image is the stage-1
+/// direct-lighting image, bit for bit.
 pub fn render_scene(
     snapshot: &SceneSnapshot,
     camera: &SceneCamera,
@@ -1421,6 +1692,7 @@ mod tests {
     ) -> SceneSnapshot {
         SceneSnapshot {
             triangles,
+            textures: Vec::new(),
             directional: None,
             point_lights: Vec::new(),
             environment,
@@ -1439,11 +1711,15 @@ mod tests {
                 vertices: [corners[0], corners[1], corners[2]],
                 normals: [normal; 3],
                 material,
+                uvs: [[0.0, 0.0]; 3],
+                has_uvs: false,
             },
             SnapshotTriangle {
                 vertices: [corners[0], corners[2], corners[3]],
                 normals: [normal; 3],
                 material,
+                uvs: [[0.0, 0.0]; 3],
+                has_uvs: false,
             },
         ]
     }
@@ -1531,6 +1807,7 @@ mod tests {
             samples_per_pixel: 1,
             shadow_samples: 1,
             hemisphere_samples: 0,
+            bounce_samples: 0,
             sun_angular_diameter_degrees: 2.0,
         }
     }
@@ -1752,6 +2029,7 @@ mod tests {
             samples_per_pixel: 2,
             shadow_samples: 2,
             hemisphere_samples: 2,
+            bounce_samples: 2,
             ..scene_settings()
         };
         let first = render_test_scene(&snapshot, &camera, &settings);
@@ -1798,5 +2076,219 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let result = render_scene(&snapshot, &camera, &settings, &cancel, &|_| {});
         assert_eq!(result, Err(OfflineRenderError::TooLarge));
+    }
+
+    fn textured_quad(material: SnapshotMaterial) -> Vec<SnapshotTriangle> {
+        let corners = [
+            [-3.0, -3.0, -6.0],
+            [3.0, -3.0, -6.0],
+            [3.0, 3.0, -6.0],
+            [-3.0, 3.0, -6.0],
+        ];
+        let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        vec![
+            SnapshotTriangle {
+                vertices: [corners[0], corners[1], corners[2]],
+                normals: [[0.0, 0.0, 1.0]; 3],
+                material,
+                uvs: [uvs[0], uvs[1], uvs[2]],
+                has_uvs: true,
+            },
+            SnapshotTriangle {
+                vertices: [corners[0], corners[2], corners[3]],
+                normals: [[0.0, 0.0, 1.0]; 3],
+                material,
+                uvs: [uvs[0], uvs[2], uvs[3]],
+                has_uvs: true,
+            },
+        ]
+    }
+
+    fn solid_image(rgba: [u8; 4], srgb: bool) -> crate::snapshot::SnapshotImage {
+        crate::snapshot::SnapshotImage {
+            width: 2,
+            height: 2,
+            rgba: rgba.repeat(4),
+            srgb,
+        }
+    }
+
+    #[test]
+    fn constant_texture_multiplies_the_authored_base_colour() {
+        // A white sRGB albedo is the neutral multiplier: the textured
+        // render must equal the untextured stage-1 render byte for byte.
+        let material = scene_test_material([0.5, 0.45, 0.4], [0.0; 3]);
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = scene_settings();
+        let env = scene_env();
+
+        let untextured = scene_snapshot(
+            scene_quad(
+                [
+                    [-3.0, -3.0, -6.0],
+                    [3.0, -3.0, -6.0],
+                    [3.0, 3.0, -6.0],
+                    [-3.0, 3.0, -6.0],
+                ],
+                [0.0, 0.0, 1.0],
+                material,
+            ),
+            env,
+        );
+        let untextured_pixels = render_test_scene(&untextured, &camera, &settings);
+
+        let mut white_material = material;
+        white_material.textures.base_color = Some(0);
+        let mut white = scene_snapshot(textured_quad(white_material), env);
+        white.textures = vec![solid_image([255, 255, 255, 255], true)];
+        let white_pixels = render_test_scene(&white, &camera, &settings);
+        assert_eq!(white_pixels, untextured_pixels, "white texture is neutral");
+
+        // A mid-grey sRGB texel (linear ≈ 0.216) darkens the same quad.
+        let mut grey = scene_snapshot(textured_quad(white_material), env);
+        grey.textures = vec![solid_image([128, 128, 128, 255], true)];
+        let grey_pixels = render_test_scene(&grey, &camera, &settings);
+        let white_centre = pixel(&white_pixels, 64, 32, 18);
+        let grey_centre = pixel(&grey_pixels, 64, 32, 18);
+        assert!(
+            brightness(grey_centre) + 10 < brightness(white_centre),
+            "grey texture centre {grey_centre:?} should darken vs white {white_centre:?}"
+        );
+    }
+
+    #[test]
+    fn flat_normal_map_leaves_the_geometric_normal_alone() {
+        let triangle = SnapshotTriangle {
+            vertices: [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: [[0.0, 0.0, 1.0]; 3],
+            material: SnapshotMaterial::default(),
+            uvs: [[0.0, 0.0], [1.0, 0.0], [0.5, 1.0]],
+            has_uvs: true,
+        };
+        // (128,128,255) decodes to (-0.0039, -0.0039, 1): no perturbation
+        // beyond sub-degree quantisation.
+        let flat = 128.0 / 255.0 * 2.0 - 1.0;
+        let perturbed = perturb_normal([0.0, 0.0, 1.0], &triangle, [flat, flat, 1.0]);
+        assert!(
+            perturbed[2] > 0.9999,
+            "flat normal map must not tilt the surface: {perturbed:?}"
+        );
+        // A fully tilted tangent-space sample really does tilt it (the
+        // frame is live, not a no-op): tangent +X maps to world +X here.
+        let tilted = perturb_normal([0.0, 0.0, 1.0], &triangle, [1.0, 0.0, 0.0]);
+        assert!(tilted[0] > 0.9, "tilted sample should tilt: {tilted:?}");
+    }
+
+    #[test]
+    fn orm_occlusion_and_emissive_maps_resolve_like_the_shader() {
+        // ORM texel (R ignored, G=0.5, B=0.5), occlusion R=0.25, emissive
+        // map (1, 128/255, 0) — all linear-role images for exact values.
+        let mut material = scene_test_material([0.5, 0.4, 0.3], [0.0; 3]);
+        material.roughness = 0.8;
+        material.metallic = 0.6;
+        material.emissive_factor = [2.0, 1.0, 0.5];
+        material.emissive_color = [0.1, 0.1, 0.1];
+        material.textures.metallic_roughness = Some(0);
+        material.textures.occlusion = Some(1);
+        material.textures.emissive = Some(2);
+        let triangles = textured_quad(material);
+        let mut snapshot = scene_snapshot(triangles.clone(), scene_env());
+        snapshot.textures = vec![
+            solid_image([0, 128, 128, 255], false),
+            solid_image([64, 0, 0, 255], false),
+            solid_image([255, 128, 0, 255], false),
+        ];
+        let camera = SceneCamera::default();
+        let renderer = SceneRenderer {
+            snapshot: &snapshot,
+            bvh: &crate::snapshot::Bvh::build(&snapshot.triangles),
+            camera: &camera,
+            settings: ValidatedSceneSettings::new(&SceneRenderSettings::default()),
+            points: Vec::new(),
+        };
+        let resolved =
+            renderer.resolve_surface(&triangles[0], 0.25, 0.25, [0.0, 0.0, -6.0], [0.0, 0.0, 1.0]);
+        // scene.wgsl: metallic = factor * B, roughness = factor * G.
+        assert!((resolved.metallic - 0.6 * (128.0 / 255.0)).abs() < 1e-6);
+        assert!((resolved.roughness - 0.8 * (128.0 / 255.0)).abs() < 1e-6);
+        assert!((resolved.occlusion - 64.0 / 255.0).abs() < 1e-6);
+        // emissive = factor * map + base * emissive_colour.
+        let expected = [
+            2.0 * 1.0 + 0.5 * 0.1,
+            1.0 * (128.0 / 255.0) + 0.4 * 0.1,
+            0.5 * 0.0 + 0.3 * 0.1,
+        ];
+        for channel in 0..3 {
+            assert!(
+                (resolved.emissive[channel] - expected[channel]).abs() < 1e-6,
+                "channel {channel}: {:?} vs {expected:?}",
+                resolved.emissive
+            );
+        }
+    }
+
+    #[test]
+    fn one_bounce_lifts_a_floor_facing_an_emissive_wall() {
+        // Floor + emissive wall, no sun, near-black ambient: the floor's
+        // only real light is the wall's emission arriving via the bounce.
+        let floor = scene_quad(
+            [
+                [-15.0, 0.0, -15.0],
+                [15.0, 0.0, -15.0],
+                [15.0, 0.0, 15.0],
+                [-15.0, 0.0, 15.0],
+            ],
+            [0.0, 1.0, 0.0],
+            scene_test_material([0.7, 0.7, 0.7], [0.0; 3]),
+        );
+        let mut triangles = floor;
+        triangles.extend(scene_quad(
+            [
+                [-7.0, 0.0, -4.0],
+                [7.0, 0.0, -4.0],
+                [7.0, 5.0, -4.0],
+                [-7.0, 5.0, -4.0],
+            ],
+            [0.0, 0.0, 1.0],
+            scene_test_material([0.04, 0.04, 0.05], [7.0, 3.2, 1.1]),
+        ));
+        let mut env = scene_env();
+        env.ambient_intensity = 0.06;
+        env.sky_ibl_intensity = 0.0;
+        let snapshot = scene_snapshot(triangles, env);
+        let camera = scene_camera([0.0, 3.0, 7.0], [0.0, -0.26, -0.97]);
+        let base = scene_settings();
+        let direct = render_test_scene(
+            &snapshot,
+            &camera,
+            &SceneRenderSettings {
+                bounce_samples: 0,
+                ..base
+            },
+        );
+        let bounced = render_test_scene(
+            &snapshot,
+            &camera,
+            &SceneRenderSettings {
+                bounce_samples: 16,
+                ..base
+            },
+        );
+        let mean_brightness = |pixels: &[u8]| -> f64 {
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[0] as f64 + p[1] as f64 + p[2] as f64)
+                .sum::<f64>()
+                / (pixels.len() / 4) as f64
+        };
+        let direct_mean = mean_brightness(&direct);
+        let bounced_mean = mean_brightness(&bounced);
+        assert!(
+            bounced_mean > direct_mean + 4.0,
+            "bounce should lift the scene: direct {direct_mean:.2} bounced {bounced_mean:.2}"
+        );
+        assert_ne!(direct, bounced);
     }
 }

@@ -34,7 +34,7 @@ pub use gltf::{
 pub use ibl::{
     BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,
 };
-pub use mesh::{Mesh, MeshData, Vertex};
+pub use mesh::{Mesh, MeshData, Vertex, terrain_mesh, terrain_mesh_with_deltas};
 pub use post::{
     CaptureError, CapturedFrame, CapturedHdrFrame, HDR_FORMAT, PostProcessor, PostTarget,
     capture_hdr_texture, capture_texture,

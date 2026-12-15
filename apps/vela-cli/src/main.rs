@@ -56,8 +56,8 @@ enum Command {
         height: u32,
     },
     /// Render a project's whole scene (terrain, props, lights) with the
-    /// CPU direct-lighting renderer. No GPU is used. Textures are ignored
-    /// in v1: surfaces shade by their authored base colour.
+    /// CPU renderer: direct lighting, sampled PBR textures (authored PNGs
+    /// and glTF maps) and one diffuse bounce. No GPU is used.
     RenderScene {
         path: PathBuf,
         /// Output PNG path. Either positional (the documented form) or
@@ -70,12 +70,30 @@ enum Command {
         #[arg(long, default_value_t = 720)]
         height: u32,
         /// Primary-ray samples per pixel (also drives soft-shadow samples,
-        /// capped at 4). Default 4.
+        /// capped at 4, and the bounce-ray count â€” see `--bounce-samples`).
+        /// Default 4.
         #[arg(long)]
         samples: Option<u32>,
         /// Deterministic sampling/dither seed. Default 0.
         #[arg(long)]
         seed: Option<u64>,
+        /// Camera override position "x,y,z" in metres, replacing the
+        /// scene camera. Must be given together with `--camera-target`
+        /// (the runtime's staged-capture semantics).
+        #[arg(long = "camera-position", value_parser = parse_xyz_flag, allow_hyphen_values = true)]
+        camera_position: Option<[f32; 3]>,
+        /// Camera override target "x,y,z" in metres. Must be given
+        /// together with `--camera-position`.
+        #[arg(long = "camera-target", value_parser = parse_xyz_flag, allow_hyphen_values = true)]
+        camera_target: Option<[f32; 3]>,
+        /// Vertical FOV in degrees for the override; also usable alone
+        /// (keeps the scene camera's position/target).
+        #[arg(long = "fov-degrees", value_parser = parse_fov_flag)]
+        fov_degrees: Option<f32>,
+        /// Diffuse bounce rays per primary hit. Default: same as
+        /// `--samples`. 0 disables bouncing (direct lighting only).
+        #[arg(long = "bounce-samples")]
+        bounce_samples: Option<u32>,
     },
     /// Intent Layer: create/update the world terrain and optionally apply
     /// an artistic environment preset (same operation and parameters as
@@ -167,10 +185,21 @@ fn main() -> Result<()> {
             height,
             samples,
             seed,
+            camera_position,
+            camera_target,
+            fov_degrees,
+            bounce_samples,
         } => {
             let output = resolve_render_output(output, output_flag)
                 .ok_or_else(|| anyhow::anyhow!("render-scene requires an output PNG path"))?;
-            render_scene_project(&path, &output, width, height, samples, seed)
+            let overrides = RenderSceneOverrides {
+                camera_position,
+                camera_target,
+                fov_degrees,
+                bounce_samples,
+            };
+            render_scene_project(&path, &output, width, height, samples, seed, &overrides)
+                .map(|_| ())
         }
         Command::CreateWorld {
             project,
@@ -488,12 +517,60 @@ fn resolve_render_output(positional: Option<PathBuf>, flag: Option<PathBuf>) -> 
     flag.or(positional)
 }
 
-/// Renders a project's whole scene with the CPU direct-lighting renderer
+/// Parses an `x,y,z` flag value into three finite floats â€” the same
+/// grammar the runtime's `--camera-position`/`--camera-target` staged
+/// capture flags accept (`parse_xyz` in vela-runtime).
+fn parse_xyz_flag(value: &str) -> Result<[f32; 3], String> {
+    let mut parts = value.split(',');
+    let parse_part = |parts: &mut std::str::Split<'_, char>| -> Result<f32, String> {
+        parts
+            .next()
+            .ok_or_else(|| "expected three comma-separated numbers".to_owned())?
+            .trim()
+            .parse::<f32>()
+            .map_err(|_| "expected three comma-separated numbers".to_owned())
+    };
+    let x = parse_part(&mut parts)?;
+    let y = parse_part(&mut parts)?;
+    let z = parse_part(&mut parts)?;
+    if parts.next().is_some() || ![x, y, z].iter().all(|v| v.is_finite()) {
+        return Err("expected three finite comma-separated numbers".to_owned());
+    }
+    Ok([x, y, z])
+}
+
+/// Parses a vertical FOV in degrees; finite and positive, as the
+/// runtime's `--camera-fov` filter requires.
+fn parse_fov_flag(value: &str) -> Result<f32, String> {
+    let degrees: f32 = value
+        .trim()
+        .parse()
+        .map_err(|_| "expected a number of degrees".to_owned())?;
+    if degrees.is_finite() && degrees > 0.0 {
+        Ok(degrees)
+    } else {
+        Err("FOV must be finite and greater than zero".to_owned())
+    }
+}
+
+/// Camera/bounce overrides for `render-scene`, decoded from the flag set
+/// by the caller (see the `RenderScene` variant docs).
+#[derive(Clone, Copy, Debug, Default)]
+struct RenderSceneOverrides {
+    camera_position: Option<[f32; 3]>,
+    camera_target: Option<[f32; 3]>,
+    fov_degrees: Option<f32>,
+    bounce_samples: Option<u32>,
+}
+
+/// Renders a project's whole scene with the CPU renderer
 /// (`vela_scene::render_scene`). Loads the project like `render-land`,
 /// flattens its main scene (mesh geometry comes from `vela-renderer`'s own
-/// builders via [`CliMeshProvider`]), and saves a PNG. The project
-/// manifest's effective exposure overrides the scene environment's, as in
-/// the runtime post pass; textures are ignored analytically in v1.
+/// builders via [`CliMeshProvider`], which also decodes authored texture
+/// PNGs), and saves a PNG. The project manifest's effective exposure
+/// overrides the scene environment's, as in the runtime post pass.
+/// Returns the snapshot stats so callers (tests) can assert what was
+/// actually sampled.
 fn render_scene_project(
     project_path: &std::path::Path,
     output: &std::path::Path,
@@ -501,7 +578,8 @@ fn render_scene_project(
     height: u32,
     samples: Option<u32>,
     seed: Option<u64>,
-) -> Result<()> {
+    overrides: &RenderSceneOverrides,
+) -> Result<vela_scene::SnapshotStats> {
     let (project, scene) = load_intent_scene(project_path)?;
     let camera = vela_renderer::scene_camera(&scene)
         .ok_or_else(|| anyhow::anyhow!("the scene has no camera"))?;
@@ -514,7 +592,7 @@ fn render_scene_project(
             snapshot.stats.skipped_no_mesh
         );
     }
-    let scene_camera = vela_scene::SceneCamera {
+    let mut scene_camera = vela_scene::SceneCamera {
         position: camera.position.to_array(),
         forward: (camera.target - camera.position).to_array(),
         projection: match camera.projection {
@@ -530,7 +608,34 @@ fn render_scene_project(
         near: camera.near,
         far: camera.far,
     };
+    // Camera override, mirroring the runtime's staged-capture semantics:
+    // position+target replace the scene camera as a pair (an unpaired
+    // value is a usage error here rather than silently dropped, so a
+    // mistyped capture cannot quietly frame the wrong shot), and an FOV
+    // switches to perspective with that vertical angle, usable alone.
+    match (overrides.camera_position, overrides.camera_target) {
+        (Some(position), Some(target)) => {
+            scene_camera.position = position;
+            scene_camera.forward = [
+                target[0] - position[0],
+                target[1] - position[1],
+                target[2] - position[2],
+            ];
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            anyhow::bail!("--camera-position and --camera-target must be given together");
+        }
+        (None, None) => {}
+    }
+    if let Some(vertical_fov_degrees) = overrides.fov_degrees {
+        scene_camera.projection = vela_scene::SceneProjection::Perspective {
+            vertical_fov_degrees,
+        };
+    }
     let samples_per_pixel = samples.unwrap_or(4).clamp(1, 64);
+    // Bounce rays follow --samples unless --bounce-samples says otherwise;
+    // 0 disables the bounce (stage-1 direct-lighting image).
+    let bounce_samples = overrides.bounce_samples.unwrap_or(samples_per_pixel);
     let settings = vela_scene::SceneRenderSettings {
         width: width.max(1),
         height: height.max(1),
@@ -538,6 +643,7 @@ fn render_scene_project(
         samples_per_pixel,
         shadow_samples: samples_per_pixel.clamp(1, 4),
         hemisphere_samples: 4,
+        bounce_samples,
         sun_angular_diameter_degrees: 2.0,
     };
     let cancel = std::sync::atomic::AtomicBool::new(false);
@@ -564,20 +670,29 @@ fn render_scene_project(
         image::ColorType::Rgba8,
     )
     .context("rendered image could not be written")?;
+    if snapshot.stats.textured_materials_ignored > 0 {
+        eprintln!(
+            "render-scene: warning: {} textured material(s) could not be sampled (missing files, no UVs, or splat maps) and shaded untextured",
+            snapshot.stats.textured_materials_ignored
+        );
+    }
     println!(
-        "Rendered {}x{} scene ({} triangles, {} point lights, {} textured materials ignored) to {}",
+        "Rendered {}x{} scene ({} triangles, {} point lights, {} textured materials sampled, {} ignored, {} bounce samples, {} textures decoded) to {}",
         settings.width,
         settings.height,
         snapshot.stats.triangles,
         snapshot.point_lights.len(),
+        snapshot.stats.textured_materials_sampled,
         snapshot.stats.textured_materials_ignored,
+        bounce_samples,
+        snapshot.textures.len(),
         output.display()
     );
-    Ok(())
+    Ok(snapshot.stats)
 }
 
-/// Supplies snapshot geometry from `vela-renderer`'s own builders — the
-/// same primitive, terrain and glTF code the realtime renderer draws —
+/// Supplies snapshot geometry from `vela-renderer`'s own builders â€” the
+/// same primitive, terrain and glTF code the realtime renderer draws â€”
 /// cached per asset/primitive because a showcase scene reuses a handful
 /// of meshes across hundreds of entities.
 struct CliMeshProvider {
@@ -623,17 +738,67 @@ impl CliMeshProvider {
                         roughness: material.roughness_factor,
                         emissive_factor: material.emissive_factor,
                     });
-            return Some(snapshot_data(&imported.data, material_override));
+            // The importer's already-decoded maps ride along per slot;
+            // base colour and emissive are sRGB, the data maps linear â€”
+            // the same roles the realtime loader uploads them under.
+            let textures = match &imported.material {
+                Some(material) => vela_scene::SnapshotTextureSet {
+                    base_color: snapshot_image(&material.texture, true),
+                    normal: snapshot_image(&material.normal_texture, false),
+                    metallic_roughness: snapshot_image(&material.metallic_roughness_texture, false),
+                    occlusion: snapshot_image(&material.occlusion_texture, false),
+                    emissive: snapshot_image(&material.emissive_texture, true),
+                },
+                None => vela_scene::SnapshotTextureSet::default(),
+            };
+            return Some(snapshot_data(&imported.data, material_override, textures));
         }
         if mesh.primitive == vela_scene::PrimitiveKind::Terrain {
-            return Some(terrain_snapshot_data(mesh));
+            // The renderer's own builder (exported since stage 2): the
+            // CLI no longer mirrors its vertex/normal/index construction.
+            let params = mesh.terrain_params();
+            let data = vela_renderer::terrain_mesh_with_deltas(&params, &mesh.terrain_deltas);
+            return Some(snapshot_data(
+                &data,
+                None,
+                vela_scene::SnapshotTextureSet::default(),
+            ));
         }
         let mesh_data = vela_renderer::Mesh::primitive(mesh.primitive);
-        Some(snapshot_data(&mesh_data.data, None))
+        Some(snapshot_data(
+            &mesh_data.data,
+            None,
+            vela_scene::SnapshotTextureSet::default(),
+        ))
     }
 }
 
 impl vela_scene::SnapshotMeshProvider for CliMeshProvider {
+    /// Decodes one authored material texture PNG from the project
+    /// (sandboxed like every other project-relative path; the snapshot
+    /// caches per path+role, so each file decodes once). Decoding stays
+    /// in this provider layer â€” `vela-scene` carries pixels, not a codec.
+    fn texture(&mut self, path: &str, srgb: bool) -> Option<vela_scene::SnapshotImage> {
+        let resolved = match self.paths.resolve_existing(path) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                eprintln!("render-scene: texture '{path}' could not be resolved: {error}");
+                return None;
+            }
+        };
+        match image::open(&resolved) {
+            Ok(decoded) => {
+                let rgba = decoded.to_rgba8();
+                let (width, height) = rgba.dimensions();
+                vela_scene::SnapshotImage::new(width, height, rgba.into_raw(), srgb)
+            }
+            Err(error) => {
+                eprintln!("render-scene: texture '{path}' could not be decoded: {error}");
+                None
+            }
+        }
+    }
+
     fn mesh(&mut self, mesh: &vela_scene::MeshComponent) -> Option<vela_scene::SnapshotMeshData> {
         let key = if let Some(asset) = &mesh.asset {
             format!("asset:{asset}")
@@ -661,77 +826,27 @@ impl vela_scene::SnapshotMeshProvider for CliMeshProvider {
 fn snapshot_data(
     data: &vela_renderer::MeshData,
     material_override: Option<vela_scene::SnapshotMaterialOverride>,
+    textures: vela_scene::SnapshotTextureSet,
 ) -> vela_scene::SnapshotMeshData {
     vela_scene::SnapshotMeshData {
         positions: data.vertices.iter().map(|vertex| vertex.position).collect(),
         normals: data.vertices.iter().map(|vertex| vertex.normal).collect(),
+        uvs: data.vertices.iter().map(|vertex| vertex.uv).collect(),
         indices: data.indices.clone(),
         material_override,
+        textures,
     }
 }
 
-/// Terrain geometry for the snapshot, mirroring
-/// `vela_renderer::mesh::terrain_mesh_with_deltas` (vertex/normal/index
-/// construction copied exactly, heights from the shared
-/// `vela_scene::effective_heightfield` generator) because that builder is
-/// not exported from `vela-renderer` yet. When it is exported, this copy
-/// should be deleted and the builder called directly.
-fn terrain_snapshot_data(mesh: &vela_scene::MeshComponent) -> vela_scene::SnapshotMeshData {
-    let params = mesh.terrain_params();
-    let heights = vela_scene::effective_heightfield(&params, &mesh.terrain_deltas);
-    let resolution = params.resolution as usize;
-    let side = resolution + 1;
-    let at =
-        |column: usize, row: usize| heights[row.min(resolution) * side + column.min(resolution)];
-    let mut positions = Vec::with_capacity(side * side);
-    let mut normals = Vec::with_capacity(side * side);
-    for row in 0..side {
-        let v = row as f32 / resolution as f32;
-        let z = (v - 0.5) * params.size_m;
-        for column in 0..side {
-            let u = column as f32 / resolution as f32;
-            let x = (u - 0.5) * params.size_m;
-            let height = at(column, row);
-            let cell = params.size_m / resolution as f32;
-            let slope_x = (at(column + 1, row) - at(column.saturating_sub(1), row))
-                / (cell
-                    * if column == 0 || column == resolution {
-                        1.0
-                    } else {
-                        2.0
-                    });
-            let slope_z = (at(column, row + 1) - at(column, row.saturating_sub(1)))
-                / (cell
-                    * if row == 0 || row == resolution {
-                        1.0
-                    } else {
-                        2.0
-                    });
-            let normal = {
-                let n = [-slope_x, 1.0, -slope_z];
-                let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
-                [n[0] / length, n[1] / length, n[2] / length]
-            };
-            positions.push([x, height, z]);
-            normals.push(normal);
-        }
-    }
-    let mut indices = Vec::with_capacity(resolution * resolution * 6);
-    for row in 0..resolution {
-        for column in 0..resolution {
-            let a = (row * side + column) as u32;
-            let b = a + side as u32;
-            let c = b + 1;
-            let d = a + 1;
-            indices.extend_from_slice(&[a, b, c, a, c, d]);
-        }
-    }
-    vela_scene::SnapshotMeshData {
-        positions,
-        normals,
-        indices,
-        material_override: None,
-    }
+/// Converts one already-decoded glTF texture (RGBA8 from the importer's
+/// `image` decode) into a snapshot image for its role's colour space.
+fn snapshot_image(
+    texture: &Option<vela_renderer::ImportedTexture>,
+    srgb: bool,
+) -> Option<vela_scene::SnapshotImage> {
+    texture.as_ref().and_then(|texture| {
+        vela_scene::SnapshotImage::new(texture.width, texture.height, texture.rgba.clone(), srgb)
+    })
 }
 
 /// Builds the offline render job for a scene: the terrain under the camera
@@ -1451,6 +1566,10 @@ mod tests {
                 height,
                 samples,
                 seed,
+                camera_position,
+                camera_target,
+                fov_degrees,
+                bounce_samples,
             } => {
                 assert_eq!(path, PathBuf::from("proj"));
                 assert_eq!(output, Some(PathBuf::from("out.png")));
@@ -1459,6 +1578,10 @@ mod tests {
                 assert_eq!(height, 720);
                 assert_eq!(samples, Some(8));
                 assert_eq!(seed, Some(3));
+                assert_eq!(camera_position, None);
+                assert_eq!(camera_target, None);
+                assert_eq!(fov_degrees, None);
+                assert_eq!(bounce_samples, None);
                 assert_eq!(
                     resolve_render_output(output, output_flag),
                     Some(PathBuf::from("out.png"))
@@ -1492,6 +1615,62 @@ mod tests {
             other => panic!("expected render-scene, got {other:?}"),
         }
         assert_eq!(resolve_render_output(None, None), None);
+
+        // Stage-2 camera override + bounce flags, in the runtime's
+        // `x,y,z` grammar (negative components included).
+        let cli = Cli::try_parse_from([
+            "cubes",
+            "render-scene",
+            "proj",
+            "out.png",
+            "--camera-position",
+            "-38,6,62",
+            "--camera-target",
+            "5,18,-80",
+            "--fov-degrees",
+            "38",
+            "--bounce-samples",
+            "0",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::RenderScene {
+                camera_position,
+                camera_target,
+                fov_degrees,
+                bounce_samples,
+                ..
+            } => {
+                assert_eq!(camera_position, Some([-38.0, 6.0, 62.0]));
+                assert_eq!(camera_target, Some([5.0, 18.0, -80.0]));
+                assert_eq!(fov_degrees, Some(38.0));
+                assert_eq!(bounce_samples, Some(0));
+            }
+            other => panic!("expected render-scene, got {other:?}"),
+        }
+        // Malformed xyz / non-positive FOV are usage errors at parse time.
+        assert!(
+            Cli::try_parse_from([
+                "cubes",
+                "render-scene",
+                "proj",
+                "out.png",
+                "--camera-position",
+                "1,2",
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "cubes",
+                "render-scene",
+                "proj",
+                "out.png",
+                "--fov-degrees",
+                "-5",
+            ])
+            .is_err()
+        );
     }
 
     #[test]
@@ -1508,7 +1687,16 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        render_scene_project(&root, &output, 64, 36, Some(1), Some(0)).unwrap();
+        render_scene_project(
+            &root,
+            &output,
+            64,
+            36,
+            Some(1),
+            Some(0),
+            &RenderSceneOverrides::default(),
+        )
+        .unwrap();
         let bytes = std::fs::read(&output).unwrap();
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "output must be a PNG");
         // A uniform image would mean the cube/ground never rendered.
@@ -1517,5 +1705,131 @@ mod tests {
         let _ = std::fs::remove_file(&output);
         let _ = std::fs::remove_file(&runtime);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn render_output_path(root: &std::path::Path, label: &str) -> PathBuf {
+        root.parent().unwrap().join(format!(
+            "cubes-{label}-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn render_scene_camera_override_changes_the_picture() {
+        let (root, runtime) = temp_project("render-scene-camera");
+        let default_output = render_output_path(&root, "render-scene-default");
+        render_scene_project(
+            &root,
+            &default_output,
+            64,
+            36,
+            Some(1),
+            Some(0),
+            &RenderSceneOverrides::default(),
+        )
+        .unwrap();
+        let default_pixels = image::open(&default_output).unwrap().to_rgba8().into_raw();
+
+        // A camera on the far side of the starter scene looking back at
+        // the cube must produce a different picture.
+        let override_output = render_output_path(&root, "render-scene-override");
+        let overrides = RenderSceneOverrides {
+            camera_position: Some([-25.0, 18.0, 30.0]),
+            camera_target: Some([0.0, 1.0, 0.0]),
+            fov_degrees: Some(38.0),
+            bounce_samples: Some(0),
+        };
+        render_scene_project(
+            &root,
+            &override_output,
+            64,
+            36,
+            Some(1),
+            Some(0),
+            &overrides,
+        )
+        .unwrap();
+        let override_pixels = image::open(&override_output).unwrap().to_rgba8().into_raw();
+        assert_ne!(
+            default_pixels, override_pixels,
+            "camera override must change the rendered pixels"
+        );
+
+        // An unpaired position is rejected rather than silently ignored.
+        let unpaired = RenderSceneOverrides {
+            camera_position: Some([1.0, 2.0, 3.0]),
+            ..RenderSceneOverrides::default()
+        };
+        assert!(
+            render_scene_project(&root, &override_output, 64, 36, Some(1), Some(0), &unpaired)
+                .is_err(),
+            "position without target must be an error"
+        );
+
+        let _ = std::fs::remove_file(&default_output);
+        let _ = std::fs::remove_file(&override_output);
+        let _ = std::fs::remove_file(&runtime);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn render_scene_samples_the_village_textures() {
+        // End-to-end smoke over the Dark Fantasy Village showcase: its
+        // authored stone/timber/plaster/shingle PNG sets must decode and
+        // sample (textured_materials_sampled > 0) at proof size with one
+        // bounce ray, inside a modest CPU budget.
+        let village =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../projects/Dark Fantasy Village");
+        assert!(
+            village.join("project.vela.json").exists(),
+            "village showcase missing at {village:?}"
+        );
+        let output = std::env::temp_dir().join(format!(
+            "cubes-village-smoke-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let started = std::time::Instant::now();
+        let stats = render_scene_project(
+            &village,
+            &output,
+            160,
+            90,
+            Some(1),
+            Some(0),
+            &RenderSceneOverrides {
+                bounce_samples: Some(1),
+                ..RenderSceneOverrides::default()
+            },
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        let bytes = std::fs::read(&output).unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "output must be a PNG");
+        eprintln!(
+            "village smoke: {} triangles, {} textured materials sampled, {} ignored, \
+             {} triangles without UVs, {:?}",
+            stats.triangles,
+            stats.textured_materials_sampled,
+            stats.textured_materials_ignored,
+            stats.triangles_without_uvs,
+            elapsed
+        );
+        assert!(
+            stats.triangles > 0,
+            "village geometry must reach the snapshot"
+        );
+        assert!(
+            stats.textured_materials_sampled > 0,
+            "village textures must actually sample, got {stats:?}"
+        );
+        let _ = std::fs::remove_file(&output);
     }
 }

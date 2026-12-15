@@ -43,8 +43,9 @@ pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use snapshot::{
     Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,
-    SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData, SnapshotMeshProvider,
-    SnapshotPointLight, SnapshotStats, SnapshotTriangle, SnapshotWaterVolume, snapshot_from_scene,
+    SnapshotImage, SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData,
+    SnapshotMeshProvider, SnapshotPointLight, SnapshotStats, SnapshotTextureRefs,
+    SnapshotTextureSet, SnapshotTriangle, SnapshotWaterVolume, snapshot_from_scene,
 };
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,
