@@ -392,3 +392,17 @@ docs/reports/. Levels: see EVIDENCE.md.
   (5) green. Visual check owed: layout at 720p/150–200%, gallery
   clipping in bottom dock, status-bar overflow. Deferred: camera
   bookmarks, panel-width persistence, full-res preview texture.
+
+## 2026-12-16 — three world templates generated (3.4)
+
+- Coastal Island (125 entities, Oceanic World): island terrain +
+  sea disc + native waterVolume, sand ring, 5 grouped houses, pier,
+  9 sway palms, rocks. Canyon (110, Classic CGI): 560 m terrain,
+  19-segment pitched river, strata buttes/walls/terraces, dead
+  trees. Alpine (108, Misty Mountains): 640 m terrain with
+  terrainPaint snow, tarn lake, 3 emissive-window cabins, 12 sway
+  pines. All: grouped scale-free roots, 1 camera + 1 directional,
+  deterministic double-run hashes, Emerald key-set parity checker.
+- Lead re-ran tools/check_world_templates.py: all 3 PASS. Visual
+  verification (load/render/composition) owed — python-only this
+  slice, no cargo/GPU touched.

@@ -1,0 +1,6609 @@
+{
+  "schemaVersion": 1,
+  "name": "Canyon",
+  "entities": {
+    "1": {
+      "id": 1,
+      "name": "Main Camera",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -34.0,
+              45.724743,
+              196.0
+            ],
+            "rotation": [
+              0.008453,
+              -0.040817,
+              0.000345,
+              0.999131
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "camera": {
+          "type": "camera",
+          "properties": {
+            "projection": "perspective",
+            "verticalFovDegrees": 66.0,
+            "near": 0.1,
+            "far": 1500.0,
+            "clearColor": [
+              0.035,
+              0.047,
+              0.065,
+              1.0
+            ],
+            "controller": "fixed"
+          }
+        }
+      }
+    },
+    "2": {
+      "id": 2,
+      "name": "Directional Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              -0.402465,
+              -0.425684,
+              0.0,
+              0.810441
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "directional",
+            "color": [
+              1.0,
+              0.78,
+              0.55
+            ],
+            "intensity": 3.6,
+            "range": 20.0,
+            "castShadow": true
+          }
+        }
+      }
+    },
+    "3": {
+      "id": 3,
+      "name": "Main Terrain",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              -6.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              280.0,
+              150.0,
+              280.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "terrain",
+            "visible": true,
+            "castShadow": true,
+            "terrainSeed": 20261218,
+            "terrainResolution": 96,
+            "terrainIsland": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.52,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "terrainPaint": true
+          }
+        }
+      }
+    },
+    "4": {
+      "id": 4,
+      "name": "River",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "5": {
+      "id": 5,
+      "name": "River Segment 01",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -3.033451,
+              27.85729,
+              168.0
+            ],
+            "rotation": [
+              0.027254,
+              0.131955,
+              0.003629,
+              -0.990874
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "6": {
+      "id": 6,
+      "name": "River Segment 02",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.97568,
+              27.614839,
+              150.0
+            ],
+            "rotation": [
+              -0.010939,
+              0.133758,
+              -0.001477,
+              -0.990953
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "7": {
+      "id": 7,
+      "name": "River Segment 03",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              6.731517,
+              28.511971,
+              132.0
+            ],
+            "rotation": [
+              -0.033092,
+              0.119092,
+              -0.003972,
+              -0.992324
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "8": {
+      "id": 8,
+      "name": "River Segment 04",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              10.62433,
+              30.497097,
+              114.0
+            ],
+            "rotation": [
+              -0.084564,
+              0.089029,
+              -0.007586,
+              -0.992404
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "9": {
+      "id": 9,
+      "name": "River Segment 05",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              13.155037,
+              32.416722,
+              96.0
+            ],
+            "rotation": [
+              -0.021229,
+              0.047345,
+              -0.001006,
+              -0.998652
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "10": {
+      "id": 10,
+      "name": "River Segment 06",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              13.999184,
+              33.71251,
+              78.0
+            ],
+            "rotation": [
+              0.044844,
+              0.001498,
+              -6.7e-05,
+              0.998993
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "11": {
+      "id": 11,
+      "name": "River Segment 07",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              13.048547,
+              35.563816,
+              60.0
+            ],
+            "rotation": [
+              0.060307,
+              0.05004,
+              -0.003027,
+              0.99692
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "12": {
+      "id": 12,
+      "name": "River Segment 08",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              10.425004,
+              39.030814,
+              42.0
+            ],
+            "rotation": [
+              0.125473,
+              0.090795,
+              -0.011532,
+              0.987866
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "13": {
+      "id": 13,
+      "name": "River Segment 09",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              6.464908,
+              41.454195,
+              24.0
+            ],
+            "rotation": [
+              0.038878,
+              0.120389,
+              -0.004718,
+              0.991954
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "14": {
+      "id": 14,
+      "name": "River Segment 10",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.675971,
+              40.739909,
+              6.0
+            ],
+            "rotation": [
+              -0.036097,
+              0.134037,
+              0.004886,
+              0.990307
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "15": {
+      "id": 15,
+      "name": "River Segment 11",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -3.327837,
+              41.200701,
+              -12.0
+            ],
+            "rotation": [
+              0.060187,
+              0.131133,
+              -0.007976,
+              0.989504
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "16": {
+      "id": 16,
+      "name": "River Segment 12",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -7.904995,
+              42.19925,
+              -30.0
+            ],
+            "rotation": [
+              0.008579,
+              0.112428,
+              -0.000971,
+              0.993622
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "17": {
+      "id": 17,
+      "name": "River Segment 13",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -11.468682,
+              42.899827,
+              -48.0
+            ],
+            "rotation": [
+              0.016183,
+              0.078891,
+              -0.001281,
+              0.996751
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "18": {
+      "id": 18,
+      "name": "River Segment 14",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -13.562011,
+              43.532878,
+              -66.0
+            ],
+            "rotation": [
+              0.033756,
+              0.034384,
+              -0.001162,
+              0.998838
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "19": {
+      "id": 19,
+      "name": "River Segment 15",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -13.916605,
+              44.719299,
+              -84.0
+            ],
+            "rotation": [
+              -0.027792,
+              0.015124,
+              -0.000421,
+              -0.999499
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "20": {
+      "id": 20,
+      "name": "River Segment 16",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -12.487001,
+              43.804201,
+              -102.0
+            ],
+            "rotation": [
+              0.070357,
+              0.062272,
+              0.004401,
+              -0.995567
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "21": {
+      "id": 21,
+      "name": "River Segment 17",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -9.456485,
+              40.24345,
+              -120.0
+            ],
+            "rotation": [
+              0.125009,
+              0.100037,
+              0.01267,
+              -0.987018
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "22": {
+      "id": 22,
+      "name": "River Segment 18",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -5.213587,
+              35.963094,
+              -138.0
+            ],
+            "rotation": [
+              0.119984,
+              0.124881,
+              0.015215,
+              -0.984773
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "23": {
+      "id": 23,
+      "name": "River Segment 19",
+      "parent": 4,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.302274,
+              32.253402,
+              -156.0
+            ],
+            "rotation": [
+              0.081203,
+              0.134561,
+              0.011065,
+              -0.987511
+            ],
+            "scale": [
+              4.5,
+              1.0,
+              11.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "plane",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "24": {
+      "id": 24,
+      "name": "Mesas",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "25": {
+      "id": 25,
+      "name": "Butte 1",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -112.269253,
+              28.063296,
+              -129.617052
+            ],
+            "rotation": [
+              0.0,
+              0.049801,
+              0.0,
+              0.998759
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "26": {
+      "id": 26,
+      "name": "Butte 1 Band 1",
+      "parent": 25,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.300767,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              -0.023904,
+              0.0,
+              0.999714
+            ],
+            "scale": [
+              17.342307,
+              2.300767,
+              13.743384
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "27": {
+      "id": 27,
+      "name": "Butte 1 Band 2",
+      "parent": 25,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.052231,
+              6.823815,
+              0.768205
+            ],
+            "rotation": [
+              0.0,
+              -0.012941,
+              0.0,
+              0.999916
+            ],
+            "scale": [
+              14.220692,
+              2.406342,
+              11.269575
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "28": {
+      "id": 28,
+      "name": "Butte 1 Band 3",
+      "parent": 25,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.095359,
+              11.277129,
+              1.15148
+            ],
+            "rotation": [
+              0.0,
+              0.010213,
+              0.0,
+              0.999948
+            ],
+            "scale": [
+              11.660968,
+              2.23948,
+              9.241052
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "29": {
+      "id": 29,
+      "name": "Butte 1 Band 4",
+      "parent": 25,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.811495,
+              15.784162,
+              0.046588
+            ],
+            "rotation": [
+              0.0,
+              -0.012375,
+              0.0,
+              0.999923
+            ],
+            "scale": [
+              9.561993,
+              2.446711,
+              7.577662
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "30": {
+      "id": 30,
+      "name": "Butte 1 Band 5",
+      "parent": 25,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.096576,
+              20.369509,
+              -0.90908
+            ],
+            "rotation": [
+              0.0,
+              -0.026738,
+              0.0,
+              0.999642
+            ],
+            "scale": [
+              7.840835,
+              2.334373,
+              6.213683
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.51,
+              0.31,
+              0.19,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "31": {
+      "id": 31,
+      "name": "Butte 2",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              116.389316,
+              22.837103,
+              -62.846338
+            ],
+            "rotation": [
+              0.0,
+              0.016318,
+              0.0,
+              0.999867
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "32": {
+      "id": 32,
+      "name": "Butte 2 Band 1",
+      "parent": 31,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.468384,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              -0.022954,
+              0.0,
+              0.999737
+            ],
+            "scale": [
+              18.850946,
+              2.468384,
+              14.52567
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "33": {
+      "id": 33,
+      "name": "Butte 2 Band 2",
+      "parent": 31,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.197967,
+              6.953034,
+              -0.566783
+            ],
+            "rotation": [
+              0.0,
+              -0.019485,
+              0.0,
+              0.99981
+            ],
+            "scale": [
+              15.457775,
+              2.213737,
+              11.911049
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "34": {
+      "id": 34,
+      "name": "Butte 2 Band 3",
+      "parent": 31,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.822712,
+              11.687658,
+              0.896049
+            ],
+            "rotation": [
+              0.0,
+              0.005075,
+              0.0,
+              0.999987
+            ],
+            "scale": [
+              12.675376,
+              2.697985,
+              9.767061
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "35": {
+      "id": 35,
+      "name": "Butte 2 Band 4",
+      "parent": 31,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.236934,
+              16.650544,
+              0.181712
+            ],
+            "rotation": [
+              0.0,
+              0.026365,
+              0.0,
+              0.999652
+            ],
+            "scale": [
+              10.393808,
+              2.480739,
+              8.00899
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "36": {
+      "id": 36,
+      "name": "Butte 2 Band 5",
+      "parent": 31,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.158215,
+              21.250535,
+              -1.189775
+            ],
+            "rotation": [
+              0.0,
+              -0.026694,
+              0.0,
+              0.999644
+            ],
+            "scale": [
+              8.522923,
+              2.317711,
+              6.567372
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.51,
+              0.31,
+              0.19,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "37": {
+      "id": 37,
+      "name": "Butte 3",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -131.106364,
+              16.386663,
+              40.270688
+            ],
+            "rotation": [
+              0.0,
+              -0.029864,
+              0.0,
+              0.999554
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "38": {
+      "id": 38,
+      "name": "Butte 3 Band 1",
+      "parent": 37,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.350825,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              -0.023121,
+              0.0,
+              0.999733
+            ],
+            "scale": [
+              19.299526,
+              2.350825,
+              15.313186
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "39": {
+      "id": 39,
+      "name": "Butte 3 Band 2",
+      "parent": 37,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.364572,
+              6.772327,
+              0.577287
+            ],
+            "rotation": [
+              0.0,
+              -0.00676,
+              0.0,
+              0.999977
+            ],
+            "scale": [
+              15.825611,
+              2.258742,
+              12.556813
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "40": {
+      "id": 40,
+      "name": "Butte 3 Band 3",
+      "parent": 37,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.176941,
+              11.481068,
+              -0.947953
+            ],
+            "rotation": [
+              0.0,
+              -0.001575,
+              0.0,
+              0.999999
+            ],
+            "scale": [
+              12.977001,
+              2.630699,
+              10.296587
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "41": {
+      "id": 41,
+      "name": "Butte 3 Band 4",
+      "parent": 37,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.452925,
+              16.149523,
+              0.788943
+            ],
+            "rotation": [
+              0.0,
+              0.018294,
+              0.0,
+              0.999833
+            ],
+            "scale": [
+              10.641141,
+              2.248212,
+              8.443201
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "42": {
+      "id": 42,
+      "name": "Butte 3 Band 5",
+      "parent": 37,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.392898,
+              20.580655,
+              -0.834328
+            ],
+            "rotation": [
+              0.0,
+              0.001055,
+              0.0,
+              0.999999
+            ],
+            "scale": [
+              8.725735,
+              2.362777,
+              6.923425
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.51,
+              0.31,
+              0.19,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "43": {
+      "id": 43,
+      "name": "Canyon Walls",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "44": {
+      "id": 44,
+      "name": "Canyon Wall West",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -58.0,
+              17.382677,
+              -30.0
+            ],
+            "rotation": [
+              0.0,
+              -0.039264,
+              0.0,
+              0.999229
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "45": {
+      "id": 45,
+      "name": "Canyon Wall West Band 1",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.723393,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              -0.01399,
+              0.0,
+              0.999902
+            ],
+            "scale": [
+              8.5,
+              2.723393,
+              62.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "46": {
+      "id": 46,
+      "name": "Canyon Wall West Band 2",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.067244,
+              7.76022,
+              -0.550593
+            ],
+            "rotation": [
+              0.0,
+              -0.022846,
+              0.0,
+              0.999739
+            ],
+            "scale": [
+              7.4,
+              2.531306,
+              58.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "47": {
+      "id": 47,
+      "name": "Canyon Wall West Band 3",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.061651,
+              12.525085,
+              -0.225686
+            ],
+            "rotation": [
+              0.0,
+              -0.009568,
+              0.0,
+              0.999954
+            ],
+            "scale": [
+              6.3,
+              2.436063,
+              55.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "48": {
+      "id": 48,
+      "name": "Canyon Wall West Band 4",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.589842,
+              17.101012,
+              0.698516
+            ],
+            "rotation": [
+              0.0,
+              -0.011232,
+              0.0,
+              0.999937
+            ],
+            "scale": [
+              5.2,
+              2.334748,
+              51.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "49": {
+      "id": 49,
+      "name": "Canyon Wall East",
+      "parent": 43,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              58.0,
+              30.08829,
+              -30.0
+            ],
+            "rotation": [
+              0.0,
+              -0.007536,
+              0.0,
+              0.999972
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "50": {
+      "id": 50,
+      "name": "Canyon Wall East Band 1",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.301303,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.024325,
+              0.0,
+              0.999704
+            ],
+            "scale": [
+              8.5,
+              2.301303,
+              62.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "51": {
+      "id": 51,
+      "name": "Canyon Wall East Band 2",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.881556,
+              6.75506,
+              0.763762
+            ],
+            "rotation": [
+              0.0,
+              -0.005991,
+              0.0,
+              0.999982
+            ],
+            "scale": [
+              7.4,
+              2.336558,
+              58.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "52": {
+      "id": 52,
+      "name": "Canyon Wall East Band 3",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.935951,
+              11.524003,
+              0.578038
+            ],
+            "rotation": [
+              0.0,
+              0.033926,
+              0.0,
+              0.999424
+            ],
+            "scale": [
+              6.3,
+              2.61931,
+              55.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "53": {
+      "id": 53,
+      "name": "Canyon Wall East Band 4",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.093833,
+              16.392751,
+              0.118736
+            ],
+            "rotation": [
+              0.0,
+              0.005239,
+              0.0,
+              0.999986
+            ],
+            "scale": [
+              5.2,
+              2.458983,
+              51.5
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "54": {
+      "id": 54,
+      "name": "Strata Terraces",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "55": {
+      "id": 55,
+      "name": "Terrace 01",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              92.986599,
+              45.481819,
+              19.937553
+            ],
+            "rotation": [
+              0.0,
+              0.947792,
+              0.0,
+              -0.31889
+            ],
+            "scale": [
+              7.543561,
+              0.647406,
+              4.144287
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "56": {
+      "id": 56,
+      "name": "Terrace 02",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              106.94113,
+              27.971124,
+              -124.554873
+            ],
+            "rotation": [
+              0.0,
+              0.76511,
+              0.0,
+              -0.6439
+            ],
+            "scale": [
+              10.473602,
+              0.866595,
+              4.3682
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "57": {
+      "id": 57,
+      "name": "Terrace 03",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -199.849278,
+              26.42639,
+              15.055337
+            ],
+            "rotation": [
+              0.0,
+              0.927956,
+              0.0,
+              0.372691
+            ],
+            "scale": [
+              9.169717,
+              0.761842,
+              4.843462
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "58": {
+      "id": 58,
+      "name": "Terrace 04",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              48.52926,
+              41.203256,
+              -24.714718
+            ],
+            "rotation": [
+              0.0,
+              0.894768,
+              0.0,
+              -0.446531
+            ],
+            "scale": [
+              5.78295,
+              0.68486,
+              5.184565
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.51,
+              0.31,
+              0.19,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "59": {
+      "id": 59,
+      "name": "Terrace 05",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              209.861816,
+              37.470695,
+              -51.514809
+            ],
+            "rotation": [
+              0.0,
+              0.948206,
+              0.0,
+              -0.317656
+            ],
+            "scale": [
+              10.946273,
+              0.655484,
+              4.514119
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "60": {
+      "id": 60,
+      "name": "Terrace 06",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              53.381913,
+              30.900506,
+              -70.649258
+            ],
+            "rotation": [
+              0.0,
+              0.998304,
+              0.0,
+              -0.058212
+            ],
+            "scale": [
+              5.61924,
+              0.779045,
+              4.355133
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "61": {
+      "id": 61,
+      "name": "Terrace 07",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -61.445258,
+              28.783166,
+              -210.661109
+            ],
+            "rotation": [
+              0.0,
+              0.698994,
+              0.0,
+              -0.715128
+            ],
+            "scale": [
+              10.296189,
+              0.674163,
+              4.023067
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "62": {
+      "id": 62,
+      "name": "Terrace 08",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -50.213381,
+              31.362931,
+              -188.323092
+            ],
+            "rotation": [
+              0.0,
+              0.338073,
+              0.0,
+              -0.94112
+            ],
+            "scale": [
+              9.504875,
+              0.825392,
+              3.709042
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "63": {
+      "id": 63,
+      "name": "Terrace 09",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              180.247011,
+              40.080763,
+              -71.657137
+            ],
+            "rotation": [
+              0.0,
+              0.316156,
+              0.0,
+              0.948707
+            ],
+            "scale": [
+              7.239272,
+              0.59786,
+              4.929055
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.51,
+              0.31,
+              0.19,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "64": {
+      "id": 64,
+      "name": "Terrace 10",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              163.789183,
+              39.123897,
+              156.691116
+            ],
+            "rotation": [
+              0.0,
+              0.942548,
+              0.0,
+              -0.33407
+            ],
+            "scale": [
+              9.437184,
+              0.577164,
+              4.82481
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "65": {
+      "id": 65,
+      "name": "Terrace 11",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              71.061966,
+              41.585719,
+              180.51952
+            ],
+            "rotation": [
+              0.0,
+              0.145446,
+              0.0,
+              0.989366
+            ],
+            "scale": [
+              9.939186,
+              0.686436,
+              4.301525
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "66": {
+      "id": 66,
+      "name": "Terrace 12",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              214.277602,
+              29.620399,
+              52.323313
+            ],
+            "rotation": [
+              0.0,
+              0.801612,
+              0.0,
+              0.597844
+            ],
+            "scale": [
+              6.278594,
+              0.505871,
+              4.631326
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "67": {
+      "id": 67,
+      "name": "Terrace 13",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -202.519938,
+              19.865906,
+              -96.153161
+            ],
+            "rotation": [
+              0.0,
+              0.567442,
+              0.0,
+              -0.823414
+            ],
+            "scale": [
+              5.374992,
+              0.501281,
+              4.830288
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "68": {
+      "id": 68,
+      "name": "Terrace 14",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -62.595424,
+              23.961875,
+              46.183266
+            ],
+            "rotation": [
+              0.0,
+              0.623018,
+              0.0,
+              0.782207
+            ],
+            "scale": [
+              10.970479,
+              0.623329,
+              4.829764
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.51,
+              0.31,
+              0.19,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "69": {
+      "id": 69,
+      "name": "Terrace 15",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              31.808941,
+              43.133712,
+              -36.819909
+            ],
+            "rotation": [
+              0.0,
+              0.593742,
+              0.0,
+              -0.804656
+            ],
+            "scale": [
+              6.42644,
+              0.635518,
+              5.532165
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.32,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "70": {
+      "id": 70,
+      "name": "Terrace 16",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -59.971789,
+              30.904586,
+              -99.100372
+            ],
+            "rotation": [
+              0.0,
+              0.973859,
+              0.0,
+              -0.227153
+            ],
+            "scale": [
+              8.710453,
+              0.621585,
+              3.104054
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.64,
+              0.41,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "71": {
+      "id": 71,
+      "name": "Terrace 17",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -50.04816,
+              35.31574,
+              -67.219608
+            ],
+            "rotation": [
+              0.0,
+              0.951018,
+              0.0,
+              0.309136
+            ],
+            "scale": [
+              6.12259,
+              0.597796,
+              5.743878
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.47,
+              0.27,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "72": {
+      "id": 72,
+      "name": "Terrace 18",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              41.033212,
+              33.141749,
+              -141.205326
+            ],
+            "rotation": [
+              0.0,
+              0.832439,
+              0.0,
+              0.554117
+            ],
+            "scale": [
+              5.251649,
+              0.766777,
+              4.102148
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.59,
+              0.37,
+              0.21,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "73": {
+      "id": 73,
+      "name": "Dead Trees",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "74": {
+      "id": 74,
+      "name": "Dead Tree 1",
+      "parent": 73,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              52.699199,
+              32.411536,
+              -65.785927
+            ],
+            "rotation": [
+              0.0,
+              0.24935,
+              0.0,
+              0.968413
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "75": {
+      "id": 75,
+      "name": "Dead Tree 1 Trunk",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.494179,
+              2.6968,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.090494,
+              0.995897
+            ],
+            "scale": [
+              0.18,
+              2.741704,
+              0.18
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "76": {
+      "id": 76,
+      "name": "Dead Tree 1 Branch 1",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.299788,
+              4.474556,
+              0.73033
+            ],
+            "rotation": [
+              0.20855,
+              0.378009,
+              0.435729,
+              0.789783
+            ],
+            "scale": [
+              0.075,
+              1.108513,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "77": {
+      "id": 77,
+      "name": "Dead Tree 1 Branch 2",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.237445,
+              4.431936,
+              0.451389
+            ],
+            "rotation": [
+              -0.157031,
+              0.336444,
+              0.392706,
+              -0.841385
+            ],
+            "scale": [
+              0.075,
+              0.854103,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "78": {
+      "id": 78,
+      "name": "Dead Tree 2",
+      "parent": 73,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              31.88341,
+              36.752892,
+              58.064144
+            ],
+            "rotation": [
+              0.0,
+              0.956979,
+              0.0,
+              0.290156
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "79": {
+      "id": 79,
+      "name": "Dead Tree 2 Trunk",
+      "parent": 78,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.301768,
+              2.117388,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.070724,
+              0.997496
+            ],
+            "scale": [
+              0.18,
+              2.138784,
+              0.18
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "80": {
+      "id": 80,
+      "name": "Dead Tree 2 Branch 1",
+      "parent": 78,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.176398,
+              3.666993,
+              -0.186244
+            ],
+            "rotation": [
+              0.386033,
+              0.910631,
+              -0.057533,
+              -0.135718
+            ],
+            "scale": [
+              0.075,
+              0.88871,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "81": {
+      "id": 81,
+      "name": "Dead Tree 2 Branch 2",
+      "parent": 78,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.058829,
+              3.587817,
+              0.174465
+            ],
+            "rotation": [
+              -0.420793,
+              0.896929,
+              0.057693,
+              -0.122974
+            ],
+            "scale": [
+              0.075,
+              0.842881,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "82": {
+      "id": 82,
+      "name": "Dead Tree 3",
+      "parent": 73,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -49.780406,
+              23.728667,
+              -10.139146
+            ],
+            "rotation": [
+              0.0,
+              0.758593,
+              0.0,
+              -0.651564
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "83": {
+      "id": 83,
+      "name": "Dead Tree 3 Trunk",
+      "parent": 82,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.258477,
+              2.418794,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.053204,
+              0.998584
+            ],
+            "scale": [
+              0.18,
+              2.432565,
+              0.18
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "84": {
+      "id": 84,
+      "name": "Dead Tree 3 Branch 1",
+      "parent": 82,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.033347,
+              4.098401,
+              -0.344231
+            ],
+            "rotation": [
+              0.414029,
+              0.878674,
+              -0.101329,
+              -0.215045
+            ],
+            "scale": [
+              0.075,
+              0.966562,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "85": {
+      "id": 85,
+      "name": "Dead Tree 3 Branch 2",
+      "parent": 82,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.984535,
+              4.193338,
+              0.018238
+            ],
+            "rotation": [
+              -0.005187,
+              0.013955,
+              0.348347,
+              -0.937247
+            ],
+            "scale": [
+              0.075,
+              0.93796,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "86": {
+      "id": 86,
+      "name": "Dead Tree 4",
+      "parent": 73,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              25.974214,
+              43.291984,
+              -35.610854
+            ],
+            "rotation": [
+              0.0,
+              0.853173,
+              0.0,
+              0.521628
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "87": {
+      "id": 87,
+      "name": "Dead Tree 4 Trunk",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.320488,
+              2.627625,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.060647,
+              0.998159
+            ],
+            "scale": [
+              0.18,
+              2.647097,
+              0.18
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "88": {
+      "id": 88,
+      "name": "Dead Tree 4 Branch 1",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.559001,
+              4.364671,
+              0.543278
+            ],
+            "rotation": [
+              0.284455,
+              0.712325,
+              0.23795,
+              0.595868
+            ],
+            "scale": [
+              0.075,
+              0.801306,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "89": {
+      "id": 89,
+      "name": "Dead Tree 4 Branch 2",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.24617,
+              4.610607,
+              0.166835
+            ],
+            "rotation": [
+              -0.350516,
+              0.929407,
+              0.040759,
+              -0.108073
+            ],
+            "scale": [
+              0.075,
+              1.101034,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "90": {
+      "id": 90,
+      "name": "Dead Tree 5",
+      "parent": 73,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -5.098582,
+              31.093076,
+              68.491457
+            ],
+            "rotation": [
+              0.0,
+              0.043923,
+              0.0,
+              0.999035
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "91": {
+      "id": 91,
+      "name": "Dead Tree 5 Trunk",
+      "parent": 90,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.373651,
+              2.151586,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.085868,
+              0.996307
+            ],
+            "scale": [
+              0.18,
+              2.18379,
+              0.18
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "92": {
+      "id": 92,
+      "name": "Dead Tree 5 Branch 1",
+      "parent": 90,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.375996,
+              3.81095,
+              0.315178
+            ],
+            "rotation": [
+              0.427269,
+              0.886245,
+              0.077698,
+              0.161162
+            ],
+            "scale": [
+              0.075,
+              1.144278,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "93": {
+      "id": 93,
+      "name": "Dead Tree 5 Branch 2",
+      "parent": 90,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.528537,
+              3.777501,
+              -0.77169
+            ],
+            "rotation": [
+              -0.293051,
+              0.648297,
+              -0.289458,
+              0.640349
+            ],
+            "scale": [
+              0.075,
+              1.028072,
+              0.075
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.22,
+              0.15,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "94": {
+      "id": 94,
+      "name": "Rocks",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "95": {
+      "id": 95,
+      "name": "Rock 01",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.614802,
+              26.677699,
+              120.0
+            ],
+            "rotation": [
+              0.0,
+              0.990657,
+              0.0,
+              -0.136374
+            ],
+            "scale": [
+              0.431461,
+              0.232154,
+              0.332282
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "96": {
+      "id": 96,
+      "name": "Rock 02",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              4.151524,
+              36.787485,
+              48.0
+            ],
+            "rotation": [
+              0.0,
+              0.867366,
+              0.0,
+              -0.497671
+            ],
+            "scale": [
+              1.276484,
+              0.8376,
+              1.295167
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "97": {
+      "id": 97,
+      "name": "Rock 03",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.70532,
+              42.901596,
+              -24.0
+            ],
+            "rotation": [
+              0.0,
+              0.494684,
+              0.0,
+              -0.869073
+            ],
+            "scale": [
+              1.492125,
+              1.003994,
+              1.384748
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "98": {
+      "id": 98,
+      "name": "Rock 04",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -4.423674,
+              44.720024,
+              -96.0
+            ],
+            "rotation": [
+              0.0,
+              0.157856,
+              0.0,
+              -0.987462
+            ],
+            "scale": [
+              0.556648,
+              0.380863,
+              0.424313
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "99": {
+      "id": 99,
+      "name": "Rock 05",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              71.150484,
+              41.054369,
+              83.305132
+            ],
+            "rotation": [
+              0.0,
+              0.923853,
+              0.0,
+              0.382747
+            ],
+            "scale": [
+              0.406131,
+              0.283572,
+              0.292509
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "100": {
+      "id": 100,
+      "name": "Rock 06",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              53.014983,
+              45.063862,
+              19.288786
+            ],
+            "rotation": [
+              0.0,
+              0.298271,
+              0.0,
+              -0.954481
+            ],
+            "scale": [
+              1.415925,
+              0.718201,
+              1.205271
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "101": {
+      "id": 101,
+      "name": "Rock 07",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -21.773491,
+              27.45025,
+              94.003657
+            ],
+            "rotation": [
+              0.0,
+              0.659798,
+              0.0,
+              0.751443
+            ],
+            "scale": [
+              1.322712,
+              1.033803,
+              1.111849
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "102": {
+      "id": 102,
+      "name": "Rock 08",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              127.089596,
+              32.570211,
+              -63.297811
+            ],
+            "rotation": [
+              0.0,
+              0.621123,
+              0.0,
+              -0.783713
+            ],
+            "scale": [
+              1.021256,
+              0.746996,
+              0.821711
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "103": {
+      "id": 103,
+      "name": "Rock 09",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -191.997714,
+              21.083637,
+              -95.912771
+            ],
+            "rotation": [
+              0.0,
+              0.699381,
+              0.0,
+              0.714749
+            ],
+            "scale": [
+              0.964506,
+              0.514047,
+              1.038689
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "104": {
+      "id": 104,
+      "name": "Rock 10",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -70.625409,
+              31.191586,
+              -69.668229
+            ],
+            "rotation": [
+              0.0,
+              0.900505,
+              0.0,
+              -0.434845
+            ],
+            "scale": [
+              1.061024,
+              0.55787,
+              1.04466
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "105": {
+      "id": 105,
+      "name": "Rock 11",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.835125,
+              31.504245,
+              99.200439
+            ],
+            "rotation": [
+              0.0,
+              0.896162,
+              0.0,
+              0.443728
+            ],
+            "scale": [
+              0.699633,
+              0.446224,
+              0.513541
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "106": {
+      "id": 106,
+      "name": "Rock 12",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -47.953614,
+              31.796435,
+              -97.529989
+            ],
+            "rotation": [
+              0.0,
+              0.59903,
+              0.0,
+              0.800726
+            ],
+            "scale": [
+              0.564523,
+              0.412784,
+              0.620547
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "107": {
+      "id": 107,
+      "name": "Rock 13",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              67.753787,
+              37.603867,
+              -34.221774
+            ],
+            "rotation": [
+              0.0,
+              0.465564,
+              0.0,
+              -0.885014
+            ],
+            "scale": [
+              0.578856,
+              0.44623,
+              0.468469
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "108": {
+      "id": 108,
+      "name": "Rock 14",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              86.741314,
+              44.900105,
+              14.850366
+            ],
+            "rotation": [
+              0.0,
+              0.780439,
+              0.0,
+              0.625232
+            ],
+            "scale": [
+              0.987997,
+              0.612137,
+              0.694543
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "109": {
+      "id": 109,
+      "name": "Rock 15",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -38.670045,
+              32.444627,
+              -220.780064
+            ],
+            "rotation": [
+              0.0,
+              0.45078,
+              0.0,
+              0.892635
+            ],
+            "scale": [
+              1.045173,
+              0.72073,
+              0.990473
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.46,
+              0.34,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "110": {
+      "id": 110,
+      "name": "Rock 16",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -189.210135,
+              23.809669,
+              -78.717219
+            ],
+            "rotation": [
+              0.0,
+              0.42231,
+              0.0,
+              -0.906451
+            ],
+            "scale": [
+              1.019857,
+              0.667477,
+              0.750403
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.38,
+              0.28,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    }
+  },
+  "nextEntityId": 111,
+  "environment": {
+    "sky": {
+      "mode": "gradient",
+      "solidColor": [
+        0.18,
+        0.38,
+        0.72
+      ],
+      "topColor": [
+        0.18,
+        0.38,
+        0.72
+      ],
+      "horizonColor": [
+        0.98,
+        0.82,
+        0.6
+      ],
+      "bottomColor": [
+        0.35,
+        0.28,
+        0.2
+      ],
+      "cloudCoverage": 0.0,
+      "atmosphereStrength": 20.0,
+      "mieAsymmetry": 0.76,
+      "cloudBrightness": 1.0,
+      "sunDiscIntensity": 10.0,
+      "iblIntensity": 0.7
+    },
+    "ambientColor": [
+      0.7,
+      0.62,
+      0.5
+    ],
+    "ambientIntensity": 0.4,
+    "exposure": 1.25,
+    "toneMapping": "aces",
+    "fogColor": [
+      0.85,
+      0.78,
+      0.66
+    ],
+    "fogDensity": 0.0012,
+    "fogSkyBlend": 0.4,
+    "fogHeightFalloff": 0.02,
+    "fogBaseHeight": 0.0
+  }
+}

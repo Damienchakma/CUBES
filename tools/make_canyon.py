@@ -1,0 +1,382 @@
+"""Build the "Canyon" CUBES world template (TASKS 3.4-2).
+
+    python tools/make_canyon.py
+    python tools/make_canyon.py --check
+
+Writes projects/Canyon (project.vela.json + scenes/main.velascene, empty
+assets/ and scripts/).  Pure Python generation via world_template_common.py;
+no external assets, no Lua, no cargo/GPU.  Visual verification is owed once
+GPU/editor time is permitted.
+
+Preset choice: "Classic CGI" (not Oceanic World).  Classic CGI is the
+engine's warm gradient-sky preset -- sand-coloured horizon
+[0.98, 0.82, 0.60], warm ambient [0.70, 0.62, 0.50], exposure 1.25, light
+warm fog -- which is the desert-canyon read; Oceanic World's blue
+atmosphere (solid [0.12, 0.42, 0.68]) is the coastal preset already used
+by the Coastal Island template, and reusing it here would fight the red
+rock palette.  Numbers copied from artistic_presets().
+
+Layout (camera looks north, toward -Z, up the river)
+----------------------------------------------------------------
+* Terrain: one non-island sheet, seed 20261218, resolution 96,
+  560 x 560 m, Y-scale 150 with a -6 m translation (at most ~57 m of
+  mesa-country relief), authored warm rock-brown base with
+  ``terrainPaint`` (Emerald convention: rock tint on the steeps).
+* River: Emerald-style water encoding -- a flattened ``plane`` primitive
+  (the horizontal primitive, mesh.rs ``plane()``) per segment with a
+  ``water: true`` material.  19 segments follow a gentle analytic bend
+  x(z) = 14*sin(z*0.02) from z=168 to z=-156; each segment's centre sits
+  on the chord between its two sampled bank heights and it is pitched
+  from those heights (rotation about the local X axis after yaw), so the
+  strip hugs the sampled terrain instead of spearing through it.  The
+  generator asserts the plane stays within 2 m of the sampled ground
+  (plus its lift) at quarter points along every segment -- the residual
+  is real terrain curvature over 22 m of fractal sheet, and a bump that
+  pokes through reads as a rapid, not a glitch.
+* Stratified rock, three ways, all flat boxes in canyon hues:
+  3 buttes (stacks of 5 shrinking slabs, ~26 m tall, sunk 8 m into the
+  sampled ground at their centres), 2 long canyon walls flanking the
+  river (stacks of 4 bands, 120 m long, stepped back per band), and 18
+  scattered terrace slabs following the slopes.  Slab yaws/jitter come
+  from one seeded stream.
+* Dead trees: 5 crooked trunks with two bare branch cylinders each
+  (the Dark Fantasy recipe), no canopy and therefore no sway flags.
+* Rocks: 16 sphere rocks sunk Emerald-style, four of them at the river
+  banks.
+
+Counts (asserted; planned = actual by construction):
+110 entities = camera 1 + directional light 1 + terrain 1 + river 20
+(root + 19 segments) + mesas 19 (root + 3 x (root + 5 slabs)) + canyon
+walls 11 (root + 2 x (root + 4 bands)) + terraces 19 (root + 18) +
+dead trees 21 (root + 5 x (root + trunk + 2 branches)) + rocks 17
+(root + 16).  Water materials: 19 (river segments).  Sway: none (dead
+trees carry no canopy).
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import random
+from pathlib import Path
+
+import world_template_common as wt
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_TARGET = ROOT / "projects" / "Canyon"
+PROJECT_NAME = "Canyon"
+PRESET = "Classic CGI"  # warm desert gradient sky; see module docstring
+
+TERRAIN_SEED = 20261218
+TERRAIN_RESOLUTION = 96
+TERRAIN_WIDTH_M = 560.0
+TERRAIN_Y_SCALE = 150.0
+TERRAIN_Y = -6.0
+RNG_SEED = 20770118
+
+RIVER_SEGMENTS = 19
+RIVER_HALF_WIDTH_M = 4.5
+RIVER_STEP_M = 18.0
+RIVER_SEG_LEN_M = 22.0
+RIVER_LIFT_M = 0.35        # segment centre above sampled ground
+BUTTE_COUNT = 3
+BUTTE_SLABS = 5
+WALL_COUNT = 2
+WALL_BANDS = 4
+TERRACE_COUNT = 18
+DEAD_TREE_COUNT = 5
+ROCK_COUNT = 16
+
+STRATA = [
+    [0.55, 0.32, 0.18, 1.0],
+    [0.64, 0.41, 0.24, 1.0],
+    [0.47, 0.27, 0.15, 1.0],
+    [0.59, 0.37, 0.21, 1.0],
+    [0.51, 0.31, 0.19, 1.0],
+]
+def river_x(z: float) -> float:
+    return 14.0 * math.sin(z * 0.02)
+
+
+def add_stack(b, parent_root_id, label, centre_xz, ground_y, footprints, sink_m, rng, mats):
+    """A stratified stack: footprints = [(width_m, depth_m, thickness_m), ...]
+    bottom-first.  The root sits at sampled ground minus ``sink_m`` so the
+    stack emerges from the slope; slab i is centred on the running top."""
+    root = b.add_group(label, translation=(centre_xz[0], ground_y - sink_m, centre_xz[1]),
+                       rotation=wt.q_euler(yaw_deg=rng.uniform(-6.0, 6.0)), parent=parent_root_id)
+    y = 0.0
+    for i, (w, d, t) in enumerate(footprints):
+        centre_y = y + t / 2.0
+        jx = rng.uniform(-1.2, 1.2) if i else 0.0
+        jz = rng.uniform(-1.2, 1.2) if i else 0.0
+        b.add_solid(f"{label} Band {i + 1}", root, (jx, centre_y, jz), (w, t, d),
+                    mats[i % len(mats)],
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(-4.0, 4.0)))
+        y += t * 0.96  # hair overlap so bands never show a seam gap
+    return root
+
+
+def build_world():
+    rng = random.Random(RNG_SEED)
+    strata_mats = [wt.material_comp(c, roughness=0.96) for c in STRATA]
+    spec = wt.make_spec(
+        "Main Terrain", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
+        [0.0, TERRAIN_Y, 0.0],
+        [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
+        [0.52, 0.34, 0.20, 1.0],  # warm rock-brown authored base
+        0.97,
+    )
+    b = wt.Builder()
+    stats = {"river_segments": 0, "buttes": 0, "walls": 0, "terraces": 0,
+             "dead_trees": 0, "rocks": 0, "water": 0}
+
+    # -- Camera: high south-west, looking north up the river bend. ---------
+    cam_x, cam_z = -34.0, 196.0
+    cam_y = spec.world_height_at(cam_x, cam_z) + 24.0
+    camera_position = [cam_x, cam_y, cam_z]
+    mid_ground = spec.world_height_at(river_x(-40.0), -40.0)
+    camera_target = [river_x(-60.0), mid_ground + 8.0, -60.0]
+    camera_rotation = wt.look_at_quat(camera_position, camera_target)
+
+    # Low warm sun from the west (light travels east, down, slightly north).
+    sun_direction = wt._norm3((0.55, -0.52, -0.25))
+    sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
+
+    b.add("Main Camera", {
+        "transform": wt.transform(camera_position, rotation=camera_rotation),
+        "camera": wt.camera_comp(fov=66.0, far=1500.0),
+    })
+    b.add("Directional Light", {
+        "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
+        "light": wt.light_comp([1.0, 0.78, 0.55], intensity=3.6),
+    })
+    b.add(spec.name, {
+        "transform": wt.transform(spec.translation, scale=spec.scale),
+        "mesh": wt.mesh_comp("terrain", terrain=spec),
+        "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
+                                     terrain_paint=True),
+    })
+
+    # -- River: pitched plane segments hugging the sampled ground. ----------
+    river_root = b.add_group("River", translation=(0.0, 0.0, 0.0))
+    river_mat = wt.material_comp([0.16, 0.38, 0.36, 1.0], roughness=0.08, water=True)
+    z_start = 168.0
+    bank_checks = []
+    for i in range(RIVER_SEGMENTS):
+        zc = z_start - i * RIVER_STEP_M
+        # Segment ends (south end at larger z): sample bank heights there.
+        z_south, z_north = zc + RIVER_SEG_LEN_M / 2.0, zc - RIVER_SEG_LEN_M / 2.0
+        x_south, x_north = river_x(z_south), river_x(z_north)
+        # Pitch about local X after yaw (q_euler applies roll, then pitch,
+        # then yaw): a positive X-pitch moves the local +Z end DOWN, and
+        # local +Z points south (yaw ~0 below), so the pitch negates
+        # atan2(h_south - h_north, len) to raise the south end when the
+        # sampled bank there is higher.  Sign asserted numerically below.
+        h_south = spec.world_height_at(x_south, z_south)
+        h_north = spec.world_height_at(x_north, z_north)
+        yaw = math.degrees(math.atan2(x_north - x_south, z_north - z_south)) + 180.0
+        pitch = -math.degrees(math.atan2(h_south - h_north, RIVER_SEG_LEN_M))
+        q = wt.q_euler(yaw_deg=yaw, pitch_deg=pitch)
+        # Centre on the chord between the two bank heights (not the centre
+        # sample): the pitched ends then land on their banks by construction
+        # and only genuine terrain curvature shows up in the check below.
+        centre = (river_x(zc), (h_south + h_north) / 2.0 + RIVER_LIFT_M, zc)
+        seg = b.add_solid(f"River Segment {i + 1:02d}", river_root, centre,
+                          (RIVER_HALF_WIDTH_M * 2.0, 1.0, RIVER_SEG_LEN_M),
+                          river_mat, primitive="plane", rotation=q)
+        # The plane primitive spans [-1, 1] in x/z with scale y unused (1.0);
+        # sized() halved the authored size above, so scale y is 0.5 -- set
+        # explicitly to 1.0-equivalent has no visual effect on a flat plane,
+        # but keep the Emerald-style scale triple readable instead:
+        props = b.entities[str(seg)]["components"]["transform"]["properties"]
+        props["scale"] = wt.r6((RIVER_HALF_WIDTH_M, 1.0, RIVER_SEG_LEN_M / 2.0))
+        # Numeric check: pitched ends land on their sampled banks (xz), and
+        # quarter points stay within 2 m of the sampled ground + lift (the
+        # residual is terrain curvature; ends are chord-anchored).
+        for local_z, (wx, wz) in ((RIVER_SEG_LEN_M / 2.0, (x_south, z_south)),
+                                  (-RIVER_SEG_LEN_M / 2.0, (x_north, z_north))):
+            end = wt.q_rotate(q, (0.0, 0.0, local_z))
+            world_end = (centre[0] + end[0], centre[1] + end[1], centre[2] + end[2])
+            assert abs(world_end[0] - wx) < 3.0 and abs(world_end[2] - wz) < 3.0, \
+                (i, world_end, (wx, wz))
+        for t in (-0.5, -0.25, 0.0, 0.25, 0.5):
+            off = wt.q_rotate(q, (0.0, 0.0, t * RIVER_SEG_LEN_M))
+            px, pz = centre[0] + off[0], centre[2] + off[2]
+            py = centre[1] + off[1]
+            bank_checks.append(abs(py - (spec.world_height_at(px, pz) + RIVER_LIFT_M)))
+        stats["river_segments"] += 1
+        stats["water"] += 1
+    assert max(bank_checks) < 2.0, max(bank_checks)
+
+    # -- Buttes: shrunk stacks on the sampled ground. -------------------------
+    mesas_root = b.add_group("Mesas", translation=(0.0, 0.0, 0.0))
+    butte_spots = [(-105.0, -125.0), (112.0, -58.0), (-128.0, 44.0)]
+    for i, (bx, bz) in enumerate(butte_spots):
+        bx += rng.uniform(-8.0, 8.0)
+        bz += rng.uniform(-8.0, 8.0)
+        ground_y = spec.world_height_at(bx, bz)
+        footprints = []
+        w0, d0 = rng.uniform(34.0, 42.0), rng.uniform(26.0, 32.0)
+        for layer in range(BUTTE_SLABS):
+            shrink = 0.82 ** layer
+            footprints.append((w0 * shrink, d0 * shrink, rng.uniform(4.2, 5.6)))
+        add_stack(b, mesas_root, f"Butte {i + 1}", (bx, bz), ground_y,
+                  footprints, sink_m=8.0, rng=rng, mats=strata_mats)
+        stats["buttes"] += 1
+
+    # -- Canyon walls flanking the river mid-section. -------------------------
+    walls_root = b.add_group("Canyon Walls", translation=(0.0, 0.0, 0.0))
+    for side, sign in (("West", -1.0), ("East", 1.0)):
+        wx = sign * 58.0
+        wz = -30.0
+        ground_y = spec.world_height_at(wx, wz)
+        footprints = []
+        for band in range(WALL_BANDS):
+            inset = band * 2.2
+            footprints.append((17.0 - inset, 124.0 - band * 7.0, rng.uniform(4.6, 5.6)))
+        add_stack(b, walls_root, f"Canyon Wall {side}", (wx, wz), ground_y,
+                  footprints, sink_m=10.0, rng=rng, mats=strata_mats)
+        stats["walls"] += 1
+
+    # -- Scattered strata terraces following the slopes. -----------------------
+    terraces_root = b.add_group("Strata Terraces", translation=(0.0, 0.0, 0.0))
+    placed = 0
+    attempts = 0
+    while placed < TERRACE_COUNT and attempts < 3000:
+        attempts += 1
+        angle = rng.uniform(0.0, math.tau)
+        r = rng.uniform(46.0, 235.0)
+        x, z = math.cos(angle) * r, math.sin(angle) * r
+        if abs(x - river_x(z)) < 16.0:
+            continue  # keep terraces off the river strip
+        ground_y = spec.world_height_at(x, z)
+        thickness = rng.uniform(1.0, 1.8)
+        centre_y = ground_y + 0.45 - thickness / 2.0  # top ~0.45 m proud
+        idx = placed + 1
+        b.add_solid(f"Terrace {idx:02d}", terraces_root, (x, centre_y, z),
+                    (rng.uniform(10.0, 22.0), thickness, rng.uniform(6.0, 12.0)),
+                    strata_mats[idx % len(strata_mats)],
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+        placed += 1
+        stats["terraces"] += 1
+    assert stats["terraces"] == TERRACE_COUNT
+
+    # -- Dead trees (trunk + two bare branches, no canopy). -------------------
+    trunk_mat = wt.material_comp([0.30, 0.22, 0.15, 1.0], roughness=0.97)
+    trees_root = b.add_group("Dead Trees", translation=(0.0, 0.0, 0.0))
+    for i in range(DEAD_TREE_COUNT):
+        angle = rng.uniform(0.0, math.tau)
+        r = rng.uniform(34.0, 120.0)
+        x, z = math.cos(angle) * r, math.sin(angle) * r
+        if abs(x - river_x(z)) < 12.0:
+            x += 18.0 if x >= river_x(z) else -18.0
+        ground_y = spec.world_height_at(x, z)
+        label = f"Dead Tree {i + 1}"
+        tree = b.add_group(label, translation=(x, ground_y - 0.3, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=trees_root)
+        trunk_h = rng.uniform(4.2, 5.6)
+        trunk_q = wt.q_euler(roll_deg=rng.uniform(6.0, 11.0) * rng.choice([-1.0, 1.0]))
+        trunk_centre = wt.q_rotate(trunk_q, (0.0, trunk_h / 2.0, 0.0))
+        b.add_solid(f"{label} Trunk", tree, trunk_centre, (0.36, trunk_h, 0.36),
+                    trunk_mat, primitive="cylinder", rotation=trunk_q)
+        attach = wt.q_rotate(trunk_q, (0.0, trunk_h * 0.72, 0.0))
+        for j, branch_roll in enumerate((50.0, -46.0), start=1):
+            branch_q = wt.q_mul(
+                wt.q_axis((0.0, 1.0, 0.0), rng.uniform(0.0, 360.0)),
+                wt.q_axis((0.0, 0.0, 1.0), branch_roll + rng.uniform(-8.0, 8.0)))
+            branch_len = rng.uniform(1.6, 2.3)
+            offset = wt.q_rotate(branch_q, (0.0, branch_len / 2.0, 0.0))
+            centre = (attach[0] + offset[0], attach[1] + offset[1], attach[2] + offset[2])
+            b.add_solid(f"{label} Branch {j}", tree, centre, (0.15, branch_len, 0.15),
+                        trunk_mat, primitive="cylinder", rotation=branch_q)
+        stats["dead_trees"] += 1
+
+    # -- Rocks, four at the river banks, the rest scattered. -------------------
+    rock_mat = wt.material_comp([0.46, 0.34, 0.24, 1.0], roughness=0.96)
+    rock_mat_2 = wt.material_comp([0.38, 0.28, 0.20, 1.0], roughness=0.97)
+    rocks_root = b.add_group("Rocks", translation=(0.0, 0.0, 0.0))
+
+    def add_rock(x, z):
+        ground_y = spec.world_height_at(x, z)
+        diameter = rng.uniform(0.8, 3.2)
+        size_y = diameter * rng.uniform(0.5, 0.8)
+        centre_y = ground_y + (size_y / 2.0) * 0.30  # Emerald sink formula
+        idx = stats["rocks"] + 1
+        b.add_solid(f"Rock {idx:02d}", rocks_root, (x, centre_y, z),
+                    (diameter, size_y, diameter * rng.uniform(0.7, 1.1)),
+                    rock_mat if idx % 2 else rock_mat_2, primitive="sphere",
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+        stats["rocks"] += 1
+
+    for k in range(4):
+        zc = 120.0 - k * 72.0
+        add_rock(river_x(zc) + rng.choice([-1.0, 1.0]) * rng.uniform(7.0, 9.0), zc)
+    while stats["rocks"] < ROCK_COUNT:
+        angle = rng.uniform(0.0, math.tau)
+        r = rng.uniform(25.0, 240.0)
+        x, z = math.cos(angle) * r, math.sin(angle) * r
+        if abs(x - river_x(z)) < 8.0:
+            continue
+        add_rock(x, z)
+
+    scene = {
+        "schemaVersion": 1,
+        "name": PROJECT_NAME,
+        "entities": b.entities,
+        "nextEntityId": b._next_id,
+        "environment": wt.ENVIRONMENTS[PRESET],
+    }
+    counts = wt.validate_scene(scene, PROJECT_NAME)
+    assert counts["terrain"] == 1 and counts["terrain_paint"] == 1
+    assert counts["water_material"] == RIVER_SEGMENTS == stats["water"]
+    assert counts["sway_material"] == 0
+    assert stats["buttes"] == BUTTE_COUNT and stats["walls"] == WALL_COUNT
+    assert stats["dead_trees"] == DEAD_TREE_COUNT and stats["rocks"] == ROCK_COUNT
+    expected = 3 + 20 + 19 + 11 + 19 + 21 + 17
+    assert len(scene["entities"]) == expected, (len(scene["entities"]), expected)
+    forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
+    wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
+    assert wt._dot(forward, wanted) > 0.999
+    lit = wt.q_rotate(sun_rotation, (0.0, 0.0, -1.0))
+    assert wt._dot(lit, sun_direction) > 0.999 and lit[1] < 0
+
+    summary = [
+        f"terrain: seed {TERRAIN_SEED}, resolution {TERRAIN_RESOLUTION}, "
+        f"{TERRAIN_WIDTH_M:.0f} m non-island, Y-scale {TERRAIN_Y_SCALE}, "
+        f"peak {spec.peak_world_y:.2f} m, translation y {TERRAIN_Y}",
+        f"river: {stats['river_segments']} pitched plane segments "
+        f"({RIVER_SEG_LEN_M:.0f} m each, step {RIVER_STEP_M:.0f} m), max deviation "
+        f"{max(bank_checks):.2f} m from sampled ground at quarter points",
+        f"content: buttes {stats['buttes']} x {BUTTE_SLABS} slabs, walls "
+        f"{stats['walls']} x {WALL_BANDS} bands, terraces {stats['terraces']}, "
+        f"dead trees {stats['dead_trees']}, rocks {stats['rocks']}",
+        f"camera at {[round(v, 2) for v in camera_position]} aimed at "
+        f"{[round(v, 2) for v in camera_target]}",
+    ]
+    return scene, wt.build_manifest(PROJECT_NAME), summary
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true",
+                        help="build twice in memory, compare hashes, write nothing")
+    parser.add_argument("--output-root", type=Path, default=DEFAULT_TARGET)
+    args = parser.parse_args(argv)
+
+    scene, manifest, summary = build_world()
+    scene_hash = wt.canonical_hash(scene)
+    if args.check:
+        scene2, manifest2, _ = build_world()
+        assert scene == scene2 and manifest == manifest2
+        assert scene_hash == wt.canonical_hash(scene2)
+        wt.print_template_summary(PROJECT_NAME, PRESET, scene, summary, scene_hash, None)
+        print("  --check: second build identical (scene == scene, hashes equal)")
+        return 0
+    target = wt.write_project(args.output_root, scene, manifest)
+    wt.print_template_summary(PROJECT_NAME, PRESET, scene, summary, scene_hash, target)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

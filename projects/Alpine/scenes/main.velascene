@@ -1,0 +1,6445 @@
+{
+  "schemaVersion": 1,
+  "name": "Alpine",
+  "entities": {
+    "1": {
+      "id": 1,
+      "name": "Main Camera",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              96.0,
+              63.55078,
+              138.0
+            ],
+            "rotation": [
+              -0.080285,
+              0.024409,
+              0.001967,
+              0.996471
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "camera": {
+          "type": "camera",
+          "properties": {
+            "projection": "perspective",
+            "verticalFovDegrees": 66.0,
+            "near": 0.1,
+            "far": 1800.0,
+            "clearColor": [
+              0.035,
+              0.047,
+              0.065,
+              1.0
+            ],
+            "controller": "fixed"
+          }
+        }
+      }
+    },
+    "2": {
+      "id": 2,
+      "name": "Directional Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              -0.472933,
+              -0.229898,
+              0.0,
+              0.850577
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "directional",
+            "color": [
+              1.0,
+              0.9,
+              0.78
+            ],
+            "intensity": 3.0,
+            "range": 20.0,
+            "castShadow": true
+          }
+        }
+      }
+    },
+    "3": {
+      "id": 3,
+      "name": "Main Terrain",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              -4.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              320.0,
+              175.0,
+              320.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "terrain",
+            "visible": true,
+            "castShadow": true,
+            "terrainSeed": 20261219,
+            "terrainResolution": 96,
+            "terrainIsland": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.46,
+              0.34,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "terrainPaint": true
+          }
+        }
+      }
+    },
+    "4": {
+      "id": 4,
+      "name": "Alpine Tarn",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              86.0,
+              24.424063,
+              -30.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              30.0,
+              0.2,
+              24.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.42,
+              0.52,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.08,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "5": {
+      "id": 5,
+      "name": "Cabin Cluster",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "6": {
+      "id": 6,
+      "name": "Cabin 01",
+      "parent": 5,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              60.20413,
+              30.08434,
+              19.339646
+            ],
+            "rotation": [
+              0.0,
+              0.978741,
+              0.0,
+              0.205102
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "7": {
+      "id": 7,
+      "name": "Cabin 01 Body",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.164581,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.160991,
+              2.164581,
+              2.410178
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.22,
+              0.13,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "8": {
+      "id": 8,
+      "name": "Cabin 01 Roof Front",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.519682,
+              1.49431
+            ],
+            "rotation": [
+              0.330056,
+              0.0,
+              0.0,
+              0.943961
+            ],
+            "scale": [
+              3.951239,
+              0.09,
+              1.910576
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.2,
+              0.2,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "9": {
+      "id": 9,
+      "name": "Cabin 01 Roof Back",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.519682,
+              -1.49431
+            ],
+            "rotation": [
+              -0.330056,
+              0.0,
+              0.0,
+              0.943961
+            ],
+            "scale": [
+              3.951239,
+              0.09,
+              1.910576
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.2,
+              0.2,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "10": {
+      "id": 10,
+      "name": "Cabin 01 Roof Ridge",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.710201,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.951239,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.2,
+              0.2,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "11": {
+      "id": 11,
+      "name": "Cabin 01 Door",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.480178
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.14,
+              0.09,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "12": {
+      "id": 12,
+      "name": "Cabin 01 Window 1",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.770155,
+              2.510914,
+              2.460178
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.0,
+              1.7,
+              0.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "13": {
+      "id": 13,
+      "name": "Cabin 01 Window 2",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.770155,
+              2.510914,
+              2.460178
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.0,
+              1.7,
+              0.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "14": {
+      "id": 14,
+      "name": "Cabin 01 Chimney",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.706935,
+              5.805406,
+              -0.771257
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.275,
+              0.8,
+              0.275
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.14,
+              0.09,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "15": {
+      "id": 15,
+      "name": "Cabin 02",
+      "parent": 5,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              34.62299,
+              32.48708,
+              13.583639
+            ],
+            "rotation": [
+              0.0,
+              0.926571,
+              0.0,
+              0.37612
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "16": {
+      "id": 16,
+      "name": "Cabin 02 Body",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.010821,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.831277,
+              2.010821,
+              2.705788
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.22,
+              0.13,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "17": {
+      "id": 17,
+      "name": "Cabin 02 Roof Front",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.127594,
+              1.677589
+            ],
+            "rotation": [
+              0.287318,
+              0.0,
+              0.0,
+              0.957835
+            ],
+            "scale": [
+              3.539096,
+              0.09,
+              2.009336
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.72,
+              0.75,
+              0.8,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "18": {
+      "id": 18,
+      "name": "Cabin 02 Roof Back",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.127594,
+              -1.677589
+            ],
+            "rotation": [
+              -0.287318,
+              0.0,
+              0.0,
+              0.957835
+            ],
+            "scale": [
+              3.539096,
+              0.09,
+              2.009336
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.72,
+              0.75,
+              0.8,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "19": {
+      "id": 19,
+      "name": "Cabin 02 Roof Ridge",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.233545,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.539096,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.72,
+              0.75,
+              0.8,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "20": {
+      "id": 20,
+      "name": "Cabin 02 Door",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.775788
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.14,
+              0.09,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "21": {
+      "id": 21,
+      "name": "Cabin 02 Window 1",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.585515,
+              2.332552,
+              2.755788
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.0,
+              1.7,
+              0.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "22": {
+      "id": 22,
+      "name": "Cabin 02 Window 2",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.585515,
+              2.332552,
+              2.755788
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.0,
+              1.7,
+              0.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "23": {
+      "id": 23,
+      "name": "Cabin 02 Chimney",
+      "parent": 15,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.528889,
+              5.393022,
+              -0.865852
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.275,
+              0.8,
+              0.275
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.14,
+              0.09,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "24": {
+      "id": 24,
+      "name": "Cabin 03",
+      "parent": 5,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              95.667503,
+              30.03095,
+              -108.386528
+            ],
+            "rotation": [
+              0.0,
+              -0.024493,
+              0.0,
+              0.9997
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "25": {
+      "id": 25,
+      "name": "Cabin 03 Body",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.017386,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.007786,
+              2.017386,
+              2.897904
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.22,
+              0.13,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "26": {
+      "id": 26,
+      "name": "Cabin 03 Roof Front",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.144336,
+              1.796701
+            ],
+            "rotation": [
+              0.2731,
+              0.0,
+              0.0,
+              0.961986
+            ],
+            "scale": [
+              3.759732,
+              0.09,
+              2.111697
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.2,
+              0.2,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "27": {
+      "id": 27,
+      "name": "Cabin 03 Roof Back",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.144336,
+              -1.796701
+            ],
+            "rotation": [
+              -0.2731,
+              0.0,
+              0.0,
+              0.961986
+            ],
+            "scale": [
+              3.759732,
+              0.09,
+              2.111697
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.2,
+              0.2,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "28": {
+      "id": 28,
+      "name": "Cabin 03 Roof Ridge",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.253898,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.759732,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.2,
+              0.2,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "29": {
+      "id": 29,
+      "name": "Cabin 03 Door",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.967904
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.14,
+              0.09,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "30": {
+      "id": 30,
+      "name": "Cabin 03 Window 1",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.68436,
+              2.340168,
+              2.947904
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.0,
+              1.7,
+              0.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "31": {
+      "id": 31,
+      "name": "Cabin 03 Window 2",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.68436,
+              2.340168,
+              2.947904
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.6,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              3.0,
+              1.7,
+              0.6
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "32": {
+      "id": 32,
+      "name": "Cabin 03 Chimney",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.624204,
+              5.410631,
+              -0.927329
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.275,
+              0.8,
+              0.275
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.22,
+              0.14,
+              0.09,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "33": {
+      "id": 33,
+      "name": "Pines",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "34": {
+      "id": 34,
+      "name": "Pine 01",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              20.705468,
+              32.332404,
+              -236.561155
+            ],
+            "rotation": [
+              0.0,
+              0.999873,
+              0.0,
+              0.015914
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "35": {
+      "id": 35,
+      "name": "Pine 01 Trunk",
+      "parent": 34,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.768757,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              1.768757,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "36": {
+      "id": 36,
+      "name": "Pine 01 Canopy 1",
+      "parent": 34,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.030779,
+              3.1,
+              -0.022111
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "37": {
+      "id": 37,
+      "name": "Pine 01 Canopy 2",
+      "parent": 34,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.098917,
+              4.5,
+              -0.023028
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "38": {
+      "id": 38,
+      "name": "Pine 01 Canopy 3",
+      "parent": 34,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.044487,
+              5.8,
+              0.006791
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "39": {
+      "id": 39,
+      "name": "Pine 02",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              79.502469,
+              31.399686,
+              -77.093918
+            ],
+            "rotation": [
+              0.0,
+              0.416921,
+              0.0,
+              -0.908943
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "40": {
+      "id": 40,
+      "name": "Pine 02 Trunk",
+      "parent": 39,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.031125,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              2.031125,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "41": {
+      "id": 41,
+      "name": "Pine 02 Canopy 1",
+      "parent": 39,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.042109,
+              3.1,
+              -0.091766
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "42": {
+      "id": 42,
+      "name": "Pine 02 Canopy 2",
+      "parent": 39,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.021742,
+              4.5,
+              0.072091
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "43": {
+      "id": 43,
+      "name": "Pine 02 Canopy 3",
+      "parent": 39,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.006813,
+              5.8,
+              0.141823
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "44": {
+      "id": 44,
+      "name": "Pine 03",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -54.897125,
+              41.781683,
+              131.153936
+            ],
+            "rotation": [
+              0.0,
+              0.851944,
+              0.0,
+              -0.523633
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "45": {
+      "id": 45,
+      "name": "Pine 03 Trunk",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.75358,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              1.75358,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "46": {
+      "id": 46,
+      "name": "Pine 03 Canopy 1",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.117825,
+              3.1,
+              0.107684
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "47": {
+      "id": 47,
+      "name": "Pine 03 Canopy 2",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.103642,
+              4.5,
+              0.11561
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "48": {
+      "id": 48,
+      "name": "Pine 03 Canopy 3",
+      "parent": 44,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.046312,
+              5.8,
+              0.059381
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "49": {
+      "id": 49,
+      "name": "Pine 04",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              84.770916,
+              41.575544,
+              -238.823733
+            ],
+            "rotation": [
+              0.0,
+              0.830048,
+              0.0,
+              -0.557692
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "50": {
+      "id": 50,
+      "name": "Pine 04 Trunk",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.136436,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              2.136436,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "51": {
+      "id": 51,
+      "name": "Pine 04 Canopy 1",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.030898,
+              3.1,
+              0.141233
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "52": {
+      "id": 52,
+      "name": "Pine 04 Canopy 2",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.022412,
+              4.5,
+              -0.054313
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "53": {
+      "id": 53,
+      "name": "Pine 04 Canopy 3",
+      "parent": 49,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.113131,
+              5.8,
+              0.130278
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "54": {
+      "id": 54,
+      "name": "Pine 05",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -220.91094,
+              44.485991,
+              -1.718249
+            ],
+            "rotation": [
+              0.0,
+              0.856806,
+              0.0,
+              -0.515638
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "55": {
+      "id": 55,
+      "name": "Pine 05 Trunk",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.643016,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              1.643016,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "56": {
+      "id": 56,
+      "name": "Pine 05 Canopy 1",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.012348,
+              3.1,
+              0.033688
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "57": {
+      "id": 57,
+      "name": "Pine 05 Canopy 2",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.093819,
+              4.5,
+              -0.095176
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "58": {
+      "id": 58,
+      "name": "Pine 05 Canopy 3",
+      "parent": 54,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.086837,
+              5.8,
+              -0.068847
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "59": {
+      "id": 59,
+      "name": "Pine 06",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              45.226125,
+              34.076966,
+              -217.008238
+            ],
+            "rotation": [
+              0.0,
+              0.635091,
+              0.0,
+              0.772437
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "60": {
+      "id": 60,
+      "name": "Pine 06 Trunk",
+      "parent": 59,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.002609,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              2.002609,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "61": {
+      "id": 61,
+      "name": "Pine 06 Canopy 1",
+      "parent": 59,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.085216,
+              3.1,
+              0.107988
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "62": {
+      "id": 62,
+      "name": "Pine 06 Canopy 2",
+      "parent": 59,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.031184,
+              4.5,
+              0.051049
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "63": {
+      "id": 63,
+      "name": "Pine 06 Canopy 3",
+      "parent": 59,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.020094,
+              5.8,
+              -0.137369
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "64": {
+      "id": 64,
+      "name": "Pine 07",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              160.394845,
+              26.892326,
+              -77.618332
+            ],
+            "rotation": [
+              0.0,
+              0.802293,
+              0.0,
+              0.596931
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "65": {
+      "id": 65,
+      "name": "Pine 07 Trunk",
+      "parent": 64,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.171138,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              2.171138,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "66": {
+      "id": 66,
+      "name": "Pine 07 Canopy 1",
+      "parent": 64,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.095093,
+              3.1,
+              0.024791
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "67": {
+      "id": 67,
+      "name": "Pine 07 Canopy 2",
+      "parent": 64,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.084472,
+              4.5,
+              0.110036
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "68": {
+      "id": 68,
+      "name": "Pine 07 Canopy 3",
+      "parent": 64,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.102983,
+              5.8,
+              0.080681
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "69": {
+      "id": 69,
+      "name": "Pine 08",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              142.175037,
+              41.627521,
+              -217.922717
+            ],
+            "rotation": [
+              0.0,
+              0.433158,
+              0.0,
+              0.901318
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "70": {
+      "id": 70,
+      "name": "Pine 08 Trunk",
+      "parent": 69,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.135987,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              2.135987,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "71": {
+      "id": 71,
+      "name": "Pine 08 Canopy 1",
+      "parent": 69,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.115925,
+              3.1,
+              -0.10415
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "72": {
+      "id": 72,
+      "name": "Pine 08 Canopy 2",
+      "parent": 69,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.050166,
+              4.5,
+              0.139398
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "73": {
+      "id": 73,
+      "name": "Pine 08 Canopy 3",
+      "parent": 69,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.090328,
+              5.8,
+              0.010532
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "74": {
+      "id": 74,
+      "name": "Pine 09",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -47.707693,
+              44.696099,
+              -37.355235
+            ],
+            "rotation": [
+              0.0,
+              0.633909,
+              0.0,
+              -0.773408
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "75": {
+      "id": 75,
+      "name": "Pine 09 Trunk",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.746757,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              1.746757,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "76": {
+      "id": 76,
+      "name": "Pine 09 Canopy 1",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.034077,
+              3.1,
+              -0.081243
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "77": {
+      "id": 77,
+      "name": "Pine 09 Canopy 2",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.022964,
+              4.5,
+              0.039985
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "78": {
+      "id": 78,
+      "name": "Pine 09 Canopy 3",
+      "parent": 74,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.117247,
+              5.8,
+              -0.072294
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "79": {
+      "id": 79,
+      "name": "Pine 10",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              204.028359,
+              38.421178,
+              -83.552936
+            ],
+            "rotation": [
+              0.0,
+              0.023052,
+              0.0,
+              0.999734
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "80": {
+      "id": 80,
+      "name": "Pine 10 Trunk",
+      "parent": 79,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.652332,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              1.652332,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "81": {
+      "id": 81,
+      "name": "Pine 10 Canopy 1",
+      "parent": 79,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.108195,
+              3.1,
+              -0.000997
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "82": {
+      "id": 82,
+      "name": "Pine 10 Canopy 2",
+      "parent": 79,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.137151,
+              4.5,
+              0.143773
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "83": {
+      "id": 83,
+      "name": "Pine 10 Canopy 3",
+      "parent": 79,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.130096,
+              5.8,
+              0.143872
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "84": {
+      "id": 84,
+      "name": "Pine 11",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              213.593213,
+              32.476863,
+              83.301373
+            ],
+            "rotation": [
+              0.0,
+              0.994176,
+              0.0,
+              -0.107771
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "85": {
+      "id": 85,
+      "name": "Pine 11 Trunk",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.895963,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              1.895963,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "86": {
+      "id": 86,
+      "name": "Pine 11 Canopy 1",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.089489,
+              3.1,
+              0.124442
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "87": {
+      "id": 87,
+      "name": "Pine 11 Canopy 2",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.134855,
+              4.5,
+              0.111944
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "88": {
+      "id": 88,
+      "name": "Pine 11 Canopy 3",
+      "parent": 84,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.142352,
+              5.8,
+              -0.004093
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "89": {
+      "id": 89,
+      "name": "Pine 12",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              100.820454,
+              33.687036,
+              89.838876
+            ],
+            "rotation": [
+              0.0,
+              0.901267,
+              0.0,
+              0.433264
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "90": {
+      "id": 90,
+      "name": "Pine 12 Trunk",
+      "parent": 89,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.020033,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.22,
+              2.020033,
+              0.22
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "91": {
+      "id": 91,
+      "name": "Pine 12 Canopy 1",
+      "parent": 89,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.114698,
+              3.1,
+              0.144081
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.4,
+              1.15,
+              2.4
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "92": {
+      "id": 92,
+      "name": "Pine 12 Canopy 2",
+      "parent": 89,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.075531,
+              4.5,
+              -0.099439
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.85,
+              1.0,
+              1.85
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.17,
+              0.36,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "93": {
+      "id": 93,
+      "name": "Pine 12 Canopy 3",
+      "parent": 89,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.144167,
+              5.8,
+              0.128306
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.9,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.13,
+              0.3,
+              0.14,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "94": {
+      "id": 94,
+      "name": "Rocks",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "95": {
+      "id": 95,
+      "name": "Rock 01",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -124.282168,
+              39.232576,
+              -113.309507
+            ],
+            "rotation": [
+              0.0,
+              0.126401,
+              0.0,
+              0.991979
+            ],
+            "scale": [
+              1.036923,
+              0.531646,
+              0.992091
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "96": {
+      "id": 96,
+      "name": "Rock 02",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -86.396078,
+              49.821387,
+              -248.226961
+            ],
+            "rotation": [
+              0.0,
+              0.685933,
+              0.0,
+              0.727665
+            ],
+            "scale": [
+              1.02168,
+              0.581133,
+              0.930881
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "97": {
+      "id": 97,
+      "name": "Rock 03",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              249.281221,
+              34.319205,
+              154.256648
+            ],
+            "rotation": [
+              0.0,
+              0.967422,
+              0.0,
+              0.253169
+            ],
+            "scale": [
+              1.372004,
+              0.856733,
+              1.4425
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "98": {
+      "id": 98,
+      "name": "Rock 04",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -105.895348,
+              46.051629,
+              -163.626474
+            ],
+            "rotation": [
+              0.0,
+              0.999992,
+              0.0,
+              -0.004112
+            ],
+            "scale": [
+              0.834725,
+              0.587426,
+              0.655417
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "99": {
+      "id": 99,
+      "name": "Rock 05",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -236.119095,
+              47.678095,
+              -187.354141
+            ],
+            "rotation": [
+              0.0,
+              0.748389,
+              0.0,
+              -0.66326
+            ],
+            "scale": [
+              1.210438,
+              0.666735,
+              1.141386
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "100": {
+      "id": 100,
+      "name": "Rock 06",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              186.716866,
+              33.513061,
+              67.721556
+            ],
+            "rotation": [
+              0.0,
+              0.570448,
+              0.0,
+              -0.821334
+            ],
+            "scale": [
+              0.534177,
+              0.41802,
+              0.505074
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "101": {
+      "id": 101,
+      "name": "Rock 07",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -47.563682,
+              42.748929,
+              83.58209
+            ],
+            "rotation": [
+              0.0,
+              0.203851,
+              0.0,
+              -0.979002
+            ],
+            "scale": [
+              1.652135,
+              0.835968,
+              1.407814
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "102": {
+      "id": 102,
+      "name": "Rock 08",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              73.904744,
+              34.245593,
+              -162.230675
+            ],
+            "rotation": [
+              0.0,
+              0.972814,
+              0.0,
+              -0.231587
+            ],
+            "scale": [
+              0.678611,
+              0.502978,
+              0.516112
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "103": {
+      "id": 103,
+      "name": "Rock 09",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              98.099712,
+              39.025748,
+              156.040333
+            ],
+            "rotation": [
+              0.0,
+              0.919991,
+              0.0,
+              -0.39194
+            ],
+            "scale": [
+              1.512201,
+              0.887988,
+              1.223554
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "104": {
+      "id": 104,
+      "name": "Rock 10",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -146.008503,
+              42.068691,
+              144.493109
+            ],
+            "rotation": [
+              0.0,
+              0.86942,
+              0.0,
+              0.494073
+            ],
+            "scale": [
+              0.64227,
+              0.397849,
+              0.580031
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "105": {
+      "id": 105,
+      "name": "Rock 11",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              145.979716,
+              38.086417,
+              125.634409
+            ],
+            "rotation": [
+              0.0,
+              0.571726,
+              0.0,
+              -0.820444
+            ],
+            "scale": [
+              1.184507,
+              0.839668,
+              1.092372
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "106": {
+      "id": 106,
+      "name": "Rock 12",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              38.496294,
+              34.666946,
+              -244.850642
+            ],
+            "rotation": [
+              0.0,
+              0.617393,
+              0.0,
+              -0.786655
+            ],
+            "scale": [
+              0.543977,
+              0.380894,
+              0.385772
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "107": {
+      "id": 107,
+      "name": "Rock 13",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              40.619511,
+              29.036875,
+              159.35345
+            ],
+            "rotation": [
+              0.0,
+              0.726875,
+              0.0,
+              -0.68677
+            ],
+            "scale": [
+              0.939226,
+              0.555564,
+              0.825544
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.4,
+              0.41,
+              0.44,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.96,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "108": {
+      "id": 108,
+      "name": "Rock 14",
+      "parent": 94,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -225.040834,
+              47.05867,
+              42.064767
+            ],
+            "rotation": [
+              0.0,
+              0.859313,
+              0.0,
+              -0.511449
+            ],
+            "scale": [
+              0.808278,
+              0.433776,
+              0.607488
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.32,
+              0.33,
+              0.37,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    }
+  },
+  "nextEntityId": 109,
+  "environment": {
+    "sky": {
+      "mode": "atmosphere",
+      "solidColor": [
+        0.45,
+        0.55,
+        0.68
+      ],
+      "topColor": [
+        0.45,
+        0.55,
+        0.68
+      ],
+      "horizonColor": [
+        0.72,
+        0.78,
+        0.84
+      ],
+      "bottomColor": [
+        0.3,
+        0.36,
+        0.4
+      ],
+      "cloudCoverage": 0.75,
+      "atmosphereStrength": 16.0,
+      "mieAsymmetry": 0.85,
+      "cloudBrightness": 0.8,
+      "sunDiscIntensity": 6.0,
+      "iblIntensity": 0.85
+    },
+    "ambientColor": [
+      0.6,
+      0.66,
+      0.72
+    ],
+    "ambientIntensity": 0.5,
+    "exposure": 1.0,
+    "toneMapping": "aces",
+    "fogColor": [
+      0.66,
+      0.72,
+      0.78
+    ],
+    "fogDensity": 0.0022,
+    "fogSkyBlend": 0.6,
+    "fogHeightFalloff": 0.03,
+    "fogBaseHeight": 0.0
+  }
+}

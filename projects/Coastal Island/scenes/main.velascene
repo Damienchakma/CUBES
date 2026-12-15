@@ -1,0 +1,7552 @@
+{
+  "schemaVersion": 1,
+  "name": "Coastal Island",
+  "entities": {
+    "1": {
+      "id": 1,
+      "name": "Main Camera",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              10.0,
+              16.2,
+              205.0
+            ],
+            "rotation": [
+              -0.021757,
+              0.029047,
+              0.000632,
+              0.999341
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "camera": {
+          "type": "camera",
+          "properties": {
+            "projection": "perspective",
+            "verticalFovDegrees": 66.0,
+            "near": 0.1,
+            "far": 1500.0,
+            "clearColor": [
+              0.035,
+              0.047,
+              0.065,
+              1.0
+            ],
+            "controller": "fixed"
+          }
+        }
+      }
+    },
+    "2": {
+      "id": 2,
+      "name": "Directional Light",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              -0.394159,
+              -0.295619,
+              0.0,
+              0.8702
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "directional",
+            "color": [
+              1.0,
+              0.85,
+              0.65
+            ],
+            "intensity": 3.4,
+            "range": 20.0,
+            "castShadow": true
+          }
+        }
+      }
+    },
+    "3": {
+      "id": 3,
+      "name": "Main Terrain",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              -1.5,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              170.0,
+              40.0,
+              170.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "terrain",
+            "visible": true,
+            "castShadow": true,
+            "terrainSeed": 20261217,
+            "terrainResolution": 96,
+            "terrainIsland": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.52,
+              0.47,
+              0.24,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "terrainPaint": true
+          }
+        }
+      }
+    },
+    "4": {
+      "id": 4,
+      "name": "Sea",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              -0.1,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              420.0,
+              0.3,
+              420.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.08,
+              0.38,
+              0.48,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.06,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": true,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        },
+        "waterVolume": {
+          "type": "waterVolume",
+          "properties": {
+            "center": [
+              0.0,
+              0.0
+            ],
+            "radius": 420.0,
+            "level": 0.2
+          }
+        }
+      }
+    },
+    "5": {
+      "id": 5,
+      "name": "Sand Shore Ring",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.15,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              148.0,
+              0.3,
+              148.0
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.76,
+              0.66,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.98,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "6": {
+      "id": 6,
+      "name": "Coastal Village",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "7": {
+      "id": 7,
+      "name": "House 01",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              28.111744,
+              6.170252,
+              0.026463
+            ],
+            "rotation": [
+              0.0,
+              -0.690639,
+              0.0,
+              0.723199
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "8": {
+      "id": 8,
+      "name": "House 01 Body",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.257722,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.777361,
+              2.257722,
+              2.598714
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.82,
+              0.78,
+              0.68,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "9": {
+      "id": 9,
+      "name": "House 01 Roof Front",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.757191,
+              1.611203
+            ],
+            "rotation": [
+              0.322442,
+              0.0,
+              0.0,
+              0.946589
+            ],
+            "scale": [
+              3.471702,
+              0.09,
+              2.034185
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.3,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "10": {
+      "id": 10,
+      "name": "House 01 Roof Back",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.757191,
+              -1.611203
+            ],
+            "rotation": [
+              -0.322442,
+              0.0,
+              0.0,
+              0.946589
+            ],
+            "scale": [
+              3.471702,
+              0.09,
+              2.034185
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.3,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "11": {
+      "id": 11,
+      "name": "House 01 Roof Ridge",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.998938,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.471702,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.3,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "12": {
+      "id": 12,
+      "name": "House 01 Door",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.668714
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "13": {
+      "id": 13,
+      "name": "House 01 Window 1",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.555322,
+              2.618957,
+              2.648714
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "14": {
+      "id": 14,
+      "name": "House 01 Window 2",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.555322,
+              2.618957,
+              2.648714
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "15": {
+      "id": 15,
+      "name": "House 01 Chimney",
+      "parent": 7,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.499775,
+              6.05521,
+              -0.831589
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.275,
+              0.8,
+              0.275
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "16": {
+      "id": 16,
+      "name": "House 02",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              68.316253,
+              7.87331,
+              -29.813462
+            ],
+            "rotation": [
+              0.0,
+              -0.530673,
+              0.0,
+              0.847577
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "17": {
+      "id": 17,
+      "name": "House 02 Body",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.242513,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.585974,
+              2.242513,
+              2.570852
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.76,
+              0.64,
+              0.48,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.92,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "18": {
+      "id": 18,
+      "name": "House 02 Roof Front",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.718407,
+              1.593928
+            ],
+            "rotation": [
+              0.323362,
+              0.0,
+              0.0,
+              0.946275
+            ],
+            "scale": [
+              3.232468,
+              0.09,
+              2.0154
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.4,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "19": {
+      "id": 19,
+      "name": "House 02 Roof Back",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.718407,
+              -1.593928
+            ],
+            "rotation": [
+              -0.323362,
+              0.0,
+              0.0,
+              0.946275
+            ],
+            "scale": [
+              3.232468,
+              0.09,
+              2.0154
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.4,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "20": {
+      "id": 20,
+      "name": "House 02 Roof Ridge",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.951789,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.232468,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.4,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "21": {
+      "id": 21,
+      "name": "House 02 Door",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.640852
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "22": {
+      "id": 22,
+      "name": "House 02 Window 1",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.448146,
+              2.601315,
+              2.620852
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "23": {
+      "id": 23,
+      "name": "House 02 Window 2",
+      "parent": 16,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.448146,
+              2.601315,
+              2.620852
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "24": {
+      "id": 24,
+      "name": "House 03",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              3.801982,
+              5.39323,
+              17.800768
+            ],
+            "rotation": [
+              0.0,
+              -0.992709,
+              0.0,
+              0.120537
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "25": {
+      "id": 25,
+      "name": "House 03 Body",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.099467,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.014441,
+              2.099467,
+              2.524475
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.7,
+              0.66,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "26": {
+      "id": 26,
+      "name": "House 03 Roof Front",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.35364,
+              1.565175
+            ],
+            "rotation": [
+              0.312484,
+              0.0,
+              0.0,
+              0.949923
+            ],
+            "scale": [
+              3.768052,
+              0.09,
+              1.945024
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.34,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "27": {
+      "id": 27,
+      "name": "House 03 Roof Back",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.35364,
+              -1.565175
+            ],
+            "rotation": [
+              -0.312484,
+              0.0,
+              0.0,
+              0.949923
+            ],
+            "scale": [
+              3.768052,
+              0.09,
+              1.945024
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.34,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "28": {
+      "id": 28,
+      "name": "House 03 Roof Ridge",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.508346,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.768052,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.55,
+              0.34,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "29": {
+      "id": 29,
+      "name": "House 03 Door",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.594475
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "30": {
+      "id": 30,
+      "name": "House 03 Window 1",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.688087,
+              2.435381,
+              2.574475
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "31": {
+      "id": 31,
+      "name": "House 03 Window 2",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.688087,
+              2.435381,
+              2.574475
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "32": {
+      "id": 32,
+      "name": "House 03 Chimney",
+      "parent": 24,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.627798,
+              5.630769,
+              -0.807832
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.275,
+              0.8,
+              0.275
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "33": {
+      "id": 33,
+      "name": "House 04",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -12.183975,
+              9.050775,
+              -72.823091
+            ],
+            "rotation": [
+              0.0,
+              0.038439,
+              0.0,
+              0.999261
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "34": {
+      "id": 34,
+      "name": "House 04 Body",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              1.77733,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.728979,
+              1.77733,
+              2.718505
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.85,
+              0.72,
+              0.58,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.92,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "35": {
+      "id": 35,
+      "name": "House 04 Roof Front",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              4.532191,
+              1.685473
+            ],
+            "rotation": [
+              0.259768,
+              0.0,
+              0.0,
+              0.965671
+            ],
+            "scale": [
+              3.411224,
+              0.09,
+              1.948432
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.3,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "36": {
+      "id": 36,
+      "name": "House 04 Roof Back",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              4.532191,
+              -1.685473
+            ],
+            "rotation": [
+              -0.259768,
+              0.0,
+              0.0,
+              0.965671
+            ],
+            "scale": [
+              3.411224,
+              0.09,
+              1.948432
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.3,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "37": {
+      "id": 37,
+      "name": "House 04 Roof Ridge",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.509723,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.411224,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.62,
+              0.3,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.88,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "38": {
+      "id": 38,
+      "name": "House 04 Door",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.788505
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "39": {
+      "id": 39,
+      "name": "House 04 Window 1",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.528228,
+              2.061703,
+              2.768505
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "40": {
+      "id": 40,
+      "name": "House 04 Window 2",
+      "parent": 33,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.528228,
+              2.061703,
+              2.768505
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "41": {
+      "id": 41,
+      "name": "House 05",
+      "parent": 6,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              71.954949,
+              6.859,
+              41.113586
+            ],
+            "rotation": [
+              0.0,
+              -0.906488,
+              0.0,
+              0.422231
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "42": {
+      "id": 42,
+      "name": "House 05 Body",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              2.05345,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.839388,
+              2.05345,
+              2.660532
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.7,
+              0.66,
+              0.6,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "43": {
+      "id": 43,
+      "name": "House 05 Roof Front",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.236298,
+              1.64953
+            ],
+            "rotation": [
+              0.295696,
+              0.0,
+              0.0,
+              0.955282
+            ],
+            "scale": [
+              3.549234,
+              0.09,
+              1.999122
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.4,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "44": {
+      "id": 44,
+      "name": "House 05 Roof Back",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              5.236298,
+              -1.64953
+            ],
+            "rotation": [
+              -0.295696,
+              0.0,
+              0.0,
+              0.955282
+            ],
+            "scale": [
+              3.549234,
+              0.09,
+              1.999122
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.4,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "45": {
+      "id": 45,
+      "name": "House 05 Roof Ridge",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              6.365695,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              3.549234,
+              0.09,
+              0.175
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.16,
+              0.38,
+              0.4,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.85,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "46": {
+      "id": 46,
+      "name": "House 05 Door",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.85,
+              2.730532
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.475,
+              0.85,
+              0.07
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "47": {
+      "id": 47,
+      "name": "House 05 Window 1",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.590057,
+              2.382002,
+              2.710532
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "48": {
+      "id": 48,
+      "name": "House 05 Window 2",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.590057,
+              2.382002,
+              2.710532
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.375,
+              0.375,
+              0.05
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": false
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              0.78,
+              0.42,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.4,
+            "emissive": [
+              0.9,
+              0.55,
+              0.18
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "49": {
+      "id": 49,
+      "name": "House 05 Chimney",
+      "parent": 41,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.533269,
+              5.507353,
+              -0.85137
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.275,
+              0.8,
+              0.275
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.19,
+              0.1,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "50": {
+      "id": 50,
+      "name": "Pier",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              14.0,
+              1.1,
+              132.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "51": {
+      "id": 51,
+      "name": "Pier Deck Plank 1",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              2.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "52": {
+      "id": 52,
+      "name": "Pier Deck Plank 2",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              5.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "53": {
+      "id": 53,
+      "name": "Pier Deck Plank 3",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              8.8
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "54": {
+      "id": 54,
+      "name": "Pier Deck Plank 4",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              12.2
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "55": {
+      "id": 55,
+      "name": "Pier Deck Plank 5",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              15.6
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "56": {
+      "id": 56,
+      "name": "Pier Deck Plank 6",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              19.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "57": {
+      "id": 57,
+      "name": "Pier Deck Plank 7",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              22.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "58": {
+      "id": 58,
+      "name": "Pier Deck Plank 8",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              25.8
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              2.1,
+              0.09,
+              1.55
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.3,
+              0.17,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "59": {
+      "id": 59,
+      "name": "Pier Post 1",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.7,
+              -1.6,
+              3.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.14,
+              1.7,
+              0.14
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "60": {
+      "id": 60,
+      "name": "Pier Post 2",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.7,
+              -1.6,
+              3.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.14,
+              1.7,
+              0.14
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "61": {
+      "id": 61,
+      "name": "Pier Post 3",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.7,
+              -1.6,
+              10.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.14,
+              1.7,
+              0.14
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "62": {
+      "id": 62,
+      "name": "Pier Post 4",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.7,
+              -1.6,
+              10.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.14,
+              1.7,
+              0.14
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "63": {
+      "id": 63,
+      "name": "Pier Post 5",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.7,
+              -1.6,
+              17.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.14,
+              1.7,
+              0.14
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "64": {
+      "id": 64,
+      "name": "Pier Post 6",
+      "parent": 50,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.7,
+              -1.6,
+              17.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.14,
+              1.7,
+              0.14
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.3,
+              0.2,
+              0.12,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "65": {
+      "id": 65,
+      "name": "Palms",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "66": {
+      "id": 66,
+      "name": "Palm 01",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              50.634029,
+              6.332595,
+              32.397239
+            ],
+            "rotation": [
+              0.0,
+              0.75,
+              0.0,
+              0.661437
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "67": {
+      "id": 67,
+      "name": "Palm 01 Trunk",
+      "parent": 66,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.504376,
+              2.797858,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.08906,
+              0.996026
+            ],
+            "scale": [
+              0.21,
+              2.842957,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "68": {
+      "id": 68,
+      "name": "Palm 01 Canopy 1",
+      "parent": 66,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.097458,
+              6.437785,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "69": {
+      "id": 69,
+      "name": "Palm 01 Canopy 2",
+      "parent": 66,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -2.597458,
+              5.937785,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "70": {
+      "id": 70,
+      "name": "Palm 01 Canopy 3",
+      "parent": 66,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.302542,
+              6.037785,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "71": {
+      "id": 71,
+      "name": "Palm 02",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              34.571904,
+              6.568434,
+              -89.713892
+            ],
+            "rotation": [
+              0.0,
+              0.256076,
+              0.0,
+              -0.966657
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "72": {
+      "id": 72,
+      "name": "Palm 02 Trunk",
+      "parent": 71,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.425874,
+              3.569747,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.059335,
+              0.998238
+            ],
+            "scale": [
+              0.21,
+              3.595061,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "73": {
+      "id": 73,
+      "name": "Palm 02 Canopy 1",
+      "parent": 71,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.910978,
+              7.985973,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "74": {
+      "id": 74,
+      "name": "Palm 02 Canopy 2",
+      "parent": 71,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.589022,
+              7.485973,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "75": {
+      "id": 75,
+      "name": "Palm 02 Canopy 3",
+      "parent": 71,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.310978,
+              7.585973,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "76": {
+      "id": 76,
+      "name": "Palm 03",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -26.121163,
+              7.644604,
+              -30.365974
+            ],
+            "rotation": [
+              0.0,
+              0.680012,
+              0.0,
+              0.733201
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "77": {
+      "id": 77,
+      "name": "Palm 03 Trunk",
+      "parent": 76,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.614953,
+              3.526867,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.086206,
+              0.996277
+            ],
+            "scale": [
+              0.21,
+              3.580078,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "78": {
+      "id": 78,
+      "name": "Palm 03 Canopy 1",
+      "parent": 76,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.315791,
+              7.896303,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "79": {
+      "id": 79,
+      "name": "Palm 03 Canopy 2",
+      "parent": 76,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.184209,
+              7.396303,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "80": {
+      "id": 80,
+      "name": "Palm 03 Canopy 3",
+      "parent": 76,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.715791,
+              7.496303,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "81": {
+      "id": 81,
+      "name": "Palm 04",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              74.07098,
+              8.241959,
+              -48.247543
+            ],
+            "rotation": [
+              0.0,
+              0.929239,
+              0.0,
+              -0.369479
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "82": {
+      "id": 82,
+      "name": "Palm 04 Trunk",
+      "parent": 81,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.286939,
+              3.249252,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.044026,
+              0.99903
+            ],
+            "scale": [
+              0.21,
+              3.261897,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "83": {
+      "id": 83,
+      "name": "Palm 04 Canopy 1",
+      "parent": 81,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.617861,
+              7.346565,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "84": {
+      "id": 84,
+      "name": "Palm 04 Canopy 2",
+      "parent": 81,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.882139,
+              6.846565,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "85": {
+      "id": 85,
+      "name": "Palm 04 Canopy 3",
+      "parent": 81,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.017861,
+              6.946565,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "86": {
+      "id": 86,
+      "name": "Palm 05",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              102.890106,
+              4.740634,
+              14.377628
+            ],
+            "rotation": [
+              0.0,
+              0.84297,
+              0.0,
+              -0.53796
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "87": {
+      "id": 87,
+      "name": "Palm 05 Trunk",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.396233,
+              3.46109,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.056962,
+              0.998376
+            ],
+            "scale": [
+              0.21,
+              3.483697,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "88": {
+      "id": 88,
+      "name": "Palm 05 Canopy 1",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.849337,
+              7.768935,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "89": {
+      "id": 89,
+      "name": "Palm 05 Canopy 2",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -2.349337,
+              7.268935,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "90": {
+      "id": 90,
+      "name": "Palm 05 Canopy 3",
+      "parent": 86,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.550663,
+              7.368935,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "91": {
+      "id": 91,
+      "name": "Palm 06",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              4.191658,
+              9.870015,
+              55.808461
+            ],
+            "rotation": [
+              0.0,
+              0.571754,
+              0.0,
+              -0.820425
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "92": {
+      "id": 92,
+      "name": "Palm 06 Trunk",
+      "parent": 91,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.460086,
+              3.115309,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.073247,
+              0.997314
+            ],
+            "scale": [
+              0.21,
+              3.1491,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "93": {
+      "id": 93,
+      "name": "Palm 06 Canopy 1",
+      "parent": 91,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.993222,
+              7.075253,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "94": {
+      "id": 94,
+      "name": "Palm 06 Canopy 2",
+      "parent": 91,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.506778,
+              6.575253,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "95": {
+      "id": 95,
+      "name": "Palm 06 Canopy 3",
+      "parent": 91,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.393222,
+              6.675253,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "96": {
+      "id": 96,
+      "name": "Palm 07",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              100.994565,
+              4.197088,
+              46.096141
+            ],
+            "rotation": [
+              0.0,
+              0.599822,
+              0.0,
+              0.800133
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "97": {
+      "id": 97,
+      "name": "Palm 07 Trunk",
+      "parent": 96,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.57967,
+              2.779718,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.102614,
+              0.994721
+            ],
+            "scale": [
+              0.21,
+              2.839516,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "98": {
+      "id": 98,
+      "name": "Palm 07 Canopy 1",
+      "parent": 96,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -1.261412,
+              6.398906,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "99": {
+      "id": 99,
+      "name": "Palm 07 Canopy 2",
+      "parent": 96,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -2.761412,
+              5.898906,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "100": {
+      "id": 100,
+      "name": "Palm 07 Canopy 3",
+      "parent": 96,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.138588,
+              5.998906,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "101": {
+      "id": 101,
+      "name": "Palm 08",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -48.91142,
+              9.191436,
+              -37.034339
+            ],
+            "rotation": [
+              0.0,
+              0.775413,
+              0.0,
+              -0.631455
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "102": {
+      "id": 102,
+      "name": "Palm 08 Trunk",
+      "parent": 101,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.552631,
+              3.649444,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.075073,
+              0.997178
+            ],
+            "scale": [
+              0.21,
+              3.691049,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "103": {
+      "id": 103,
+      "name": "Palm 08 Canopy 1",
+      "parent": 101,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.180124,
+              8.143253,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "104": {
+      "id": 104,
+      "name": "Palm 08 Canopy 2",
+      "parent": 101,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.319876,
+              7.643253,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "105": {
+      "id": 105,
+      "name": "Palm 08 Canopy 3",
+      "parent": 101,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.580124,
+              7.743253,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "106": {
+      "id": 106,
+      "name": "Palm 09",
+      "parent": 65,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              27.724951,
+              5.924165,
+              -27.531672
+            ],
+            "rotation": [
+              0.0,
+              0.115814,
+              0.0,
+              0.993271
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "107": {
+      "id": 107,
+      "name": "Palm 09 Trunk",
+      "parent": 106,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.587739,
+              3.165831,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              -0.091652,
+              0.995791
+            ],
+            "scale": [
+              0.21,
+              3.219925,
+              0.21
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "cylinder",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.45,
+              0.34,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "108": {
+      "id": 108,
+      "name": "Palm 09 Canopy 1",
+      "parent": 106,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              1.266743,
+              7.173261,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.8,
+              0.75,
+              1.8
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "109": {
+      "id": 109,
+      "name": "Palm 09 Canopy 2",
+      "parent": 106,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -0.233257,
+              6.673261,
+              0.4
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.3,
+              0.55,
+              1.3
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.24,
+              0.48,
+              0.18,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "110": {
+      "id": 110,
+      "name": "Palm 09 Canopy 3",
+      "parent": 106,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              2.666743,
+              6.773261,
+              -0.5
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.15,
+              0.5,
+              1.15
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.18,
+              0.42,
+              0.16,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35,
+            "sway": true
+          }
+        }
+      }
+    },
+    "111": {
+      "id": 111,
+      "name": "Rocks",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    "112": {
+      "id": 112,
+      "name": "Rock 01",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -129.287098,
+              2.327733,
+              13.348117
+            ],
+            "rotation": [
+              0.0,
+              0.98745,
+              0.0,
+              0.157929
+            ],
+            "scale": [
+              0.906973,
+              0.495737,
+              0.837794
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "113": {
+      "id": 113,
+      "name": "Rock 02",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              108.505662,
+              3.668011,
+              31.636213
+            ],
+            "rotation": [
+              0.0,
+              0.96111,
+              0.0,
+              0.276166
+            ],
+            "scale": [
+              1.341548,
+              0.942346,
+              1.110109
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "114": {
+      "id": 114,
+      "name": "Rock 03",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              4.898593,
+              5.932066,
+              20.842736
+            ],
+            "rotation": [
+              0.0,
+              0.935142,
+              0.0,
+              0.354272
+            ],
+            "scale": [
+              1.123994,
+              0.681982,
+              1.104503
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "115": {
+      "id": 115,
+      "name": "Rock 04",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              53.785274,
+              3.956759,
+              104.195365
+            ],
+            "rotation": [
+              0.0,
+              0.419936,
+              0.0,
+              -0.907554
+            ],
+            "scale": [
+              1.038656,
+              0.742338,
+              1.100379
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "116": {
+      "id": 116,
+      "name": "Rock 05",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              32.338204,
+              6.229427,
+              6.247448
+            ],
+            "rotation": [
+              0.0,
+              0.901322,
+              0.0,
+              0.43315
+            ],
+            "scale": [
+              0.952564,
+              0.530893,
+              0.970015
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "117": {
+      "id": 117,
+      "name": "Rock 06",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              34.708645,
+              8.794173,
+              67.000035
+            ],
+            "rotation": [
+              0.0,
+              0.949352,
+              0.0,
+              0.314216
+            ],
+            "scale": [
+              1.314036,
+              0.698559,
+              1.030388
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "118": {
+      "id": 118,
+      "name": "Rock 07",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              26.133856,
+              9.075353,
+              59.149674
+            ],
+            "rotation": [
+              0.0,
+              0.994487,
+              0.0,
+              -0.104857
+            ],
+            "scale": [
+              1.239816,
+              0.665053,
+              1.135049
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "119": {
+      "id": 119,
+      "name": "Rock 08",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -70.319505,
+              7.709494,
+              55.581882
+            ],
+            "rotation": [
+              0.0,
+              0.053714,
+              0.0,
+              -0.998556
+            ],
+            "scale": [
+              0.466401,
+              0.252752,
+              0.439326
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "120": {
+      "id": 120,
+      "name": "Rock 09",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              46.25549,
+              7.296355,
+              -84.400909
+            ],
+            "rotation": [
+              0.0,
+              0.258907,
+              0.0,
+              0.965902
+            ],
+            "scale": [
+              0.526797,
+              0.265525,
+              0.518933
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "121": {
+      "id": 121,
+      "name": "Rock 10",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -52.031863,
+              6.911055,
+              33.843556
+            ],
+            "rotation": [
+              0.0,
+              0.088538,
+              0.0,
+              -0.996073
+            ],
+            "scale": [
+              0.947913,
+              0.73978,
+              0.678164
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "122": {
+      "id": 122,
+      "name": "Rock 11",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              39.125736,
+              8.202394,
+              43.060428
+            ],
+            "rotation": [
+              0.0,
+              0.321042,
+              0.0,
+              -0.947065
+            ],
+            "scale": [
+              0.803657,
+              0.616307,
+              0.870497
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.42,
+              0.4,
+              0.36,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.95,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "123": {
+      "id": 123,
+      "name": "Rock 12",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              127.303006,
+              -1.029045,
+              89.138524
+            ],
+            "rotation": [
+              0.0,
+              0.181698,
+              0.0,
+              0.983354
+            ],
+            "scale": [
+              1.130728,
+              0.79151,
+              1.017655
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "124": {
+      "id": 124,
+      "name": "Rock 13",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              93.6467,
+              -0.911563,
+              124.273369
+            ],
+            "rotation": [
+              0.0,
+              0.800393,
+              0.0,
+              0.599476
+            ],
+            "scale": [
+              0.993527,
+              0.695469,
+              0.894174
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    },
+    "125": {
+      "id": 125,
+      "name": "Rock 14",
+      "parent": 111,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              49.466564,
+              -0.6771,
+              143.661334
+            ],
+            "rotation": [
+              0.0,
+              0.197525,
+              0.0,
+              -0.980298
+            ],
+            "scale": [
+              0.907211,
+              0.635048,
+              0.81649
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": null,
+            "primitive": "sphere",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              0.34,
+              0.33,
+              0.31,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.97,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.35
+          }
+        }
+      }
+    }
+  },
+  "nextEntityId": 126,
+  "environment": {
+    "sky": {
+      "mode": "atmosphere",
+      "solidColor": [
+        0.12,
+        0.42,
+        0.68
+      ],
+      "topColor": [
+        0.12,
+        0.42,
+        0.68
+      ],
+      "horizonColor": [
+        0.7,
+        0.9,
+        0.95
+      ],
+      "bottomColor": [
+        0.05,
+        0.2,
+        0.3
+      ],
+      "cloudCoverage": 0.25,
+      "atmosphereStrength": 22.0,
+      "mieAsymmetry": 0.65,
+      "cloudBrightness": 1.1,
+      "sunDiscIntensity": 9.0,
+      "iblIntensity": 1.0
+    },
+    "ambientColor": [
+      0.5,
+      0.68,
+      0.8
+    ],
+    "ambientIntensity": 0.45,
+    "exposure": 1.15,
+    "toneMapping": "aces",
+    "fogColor": [
+      0.6,
+      0.78,
+      0.85
+    ],
+    "fogDensity": 0.0009,
+    "fogSkyBlend": 0.5,
+    "fogHeightFalloff": 0.04,
+    "fogBaseHeight": 0.0
+  }
+}
