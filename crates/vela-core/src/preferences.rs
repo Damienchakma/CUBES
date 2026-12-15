@@ -6,11 +6,14 @@
 
 use crate::{Error, Result, project::write_json_atomic};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const PREFERENCES_FILE: &str = "editor-preferences.json";
-const CURRENT_SCHEMA_VERSION: u32 = 2;
+/// Schema 3 adds `windowGeometry` and `beginnerMode` (UI_SPEC §1.3, §4);
+/// both carry serde defaults so schema-2 files load unchanged.
+const CURRENT_SCHEMA_VERSION: u32 = 3;
 const FIXED_DOCK_SCHEMA_VERSION: u32 = 1;
 const MAX_RECENT_PROJECTS: usize = 12;
 const MIN_UI_SCALE: f32 = 0.5;
@@ -152,6 +155,17 @@ impl Default for FixedDockLayout {
     }
 }
 
+/// Persisted geometry of one floating editor window, in egui points at save
+/// time (UI_SPEC §1.3). Restored geometry is clamped to the current screen
+/// by the editor before use, so a rectangle saved on a larger monitor can
+/// never reopen off-screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WindowGeometry {
+    pub pos: [f32; 2],
+    pub size: [f32; 2],
+}
+
 fn clamp_finite(value: f32, default: f32, minimum: f32, maximum: f32) -> f32 {
     if value.is_finite() {
         value.clamp(minimum, maximum)
@@ -240,6 +254,13 @@ pub struct EditorPreferences {
     pub invert_look_y: bool,
     #[serde(default, deserialize_with = "deserialize_fixed_dock_layout")]
     pub layout: FixedDockLayout,
+    /// Beginner density mode (UI_SPEC §4/§10): labelled tools and guided
+    /// sections when true. Defaults to true on first run; older preference
+    /// files gain the default above from `Default`, so they load unchanged.
+    pub beginner_mode: bool,
+    /// Floating-window geometry by window id (`"editorSettings"`, …),
+    /// UI_SPEC §1.3. Empty for windows the user has never moved or resized.
+    pub window_geometry: BTreeMap<String, WindowGeometry>,
     pub recent_projects: Vec<String>,
     pub mcp_servers: Vec<McpServerConfig>,
 }
@@ -269,6 +290,8 @@ impl Default for EditorPreferences {
             look_sensitivity: DEFAULT_LOOK_SENSITIVITY,
             invert_look_y: false,
             layout: FixedDockLayout::default(),
+            beginner_mode: true,
+            window_geometry: BTreeMap::new(),
             recent_projects: Vec::new(),
             mcp_servers: Vec::new(),
         }
@@ -357,6 +380,17 @@ impl EditorPreferences {
             .look_sensitivity
             .clamp(MIN_LOOK_SENSITIVITY, MAX_LOOK_SENSITIVITY);
         self.layout.validate();
+        // Window geometry is only ever written by the editor itself, but a
+        // hand-edited or partially written file must not hand the window
+        // system a non-finite or empty rectangle to restore from.
+        self.window_geometry.retain(|key, geometry| {
+            !key.is_empty()
+                && geometry.pos.iter().all(|value| value.is_finite())
+                && geometry
+                    .size
+                    .iter()
+                    .all(|value| value.is_finite() && *value > 0.0)
+        });
         let mut seen = Vec::new();
         self.recent_projects.retain(|path| {
             if path.is_empty() || seen.contains(path) {
@@ -732,6 +766,72 @@ mod tests {
             EditorPreferences::default()
         );
         assert_eq!(fs::read(&path).unwrap(), bytes);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn window_geometry_and_beginner_mode_survive_round_trip() {
+        let path = temp_path("window-geometry.json");
+        let mut preferences = EditorPreferences {
+            beginner_mode: false,
+            ..Default::default()
+        };
+        preferences.window_geometry.insert(
+            "editorSettings".to_owned(),
+            WindowGeometry {
+                pos: [120.0, 80.0],
+                size: [880.0, 600.0],
+            },
+        );
+        preferences.save_to(&path).unwrap();
+
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert!(!loaded.beginner_mode);
+        assert_eq!(
+            loaded.window_geometry.get("editorSettings"),
+            Some(&WindowGeometry {
+                pos: [120.0, 80.0],
+                size: [880.0, 600.0],
+            })
+        );
+
+        let value = serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            value["windowGeometry"]["editorSettings"]["pos"],
+            serde_json::json!([120.0, 80.0])
+        );
+        assert_eq!(value["schemaVersion"], CURRENT_SCHEMA_VERSION);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn schema_v2_file_gains_empty_geometry_beginner_default_and_drops_invalid_entries() {
+        let path = temp_path("schema-v2.json");
+        fs::write(
+            &path,
+            br#"{
+                "schemaVersion": 2,
+                "darkTheme": false,
+                "windowGeometry": {
+                    "editorSettings": { "pos": [10, 20], "size": [880, 600] },
+                    "broken": { "pos": [0, 0], "size": [0, 600] }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        let (preferences, migrated) = EditorPreferences::load_from_with_migration(&path).unwrap();
+        assert!(migrated);
+        assert_eq!(preferences.schema_version, CURRENT_SCHEMA_VERSION);
+        assert!(preferences.beginner_mode);
+        assert_eq!(preferences.window_geometry.len(), 1);
+        assert_eq!(
+            preferences.window_geometry.get("editorSettings"),
+            Some(&WindowGeometry {
+                pos: [10.0, 20.0],
+                size: [880.0, 600.0],
+            })
+        );
         fs::remove_file(path).unwrap();
     }
 }

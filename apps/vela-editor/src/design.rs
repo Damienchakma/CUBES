@@ -14,16 +14,56 @@ pub const SPACING_SM: f32 = 8.0;
 pub const SPACING_MD: f32 = 12.0;
 pub const SPACING_LG: f32 = 18.0;
 
-/// The two radii of the shape language: pill-soft for controls, smaller
-/// for window glass. Reduced-effects mode flattens the control radius.
+/// The radii of the shape language (tokens.json): pill-soft for controls,
+/// smaller for window glass, inset for thumbnails and reduced-effects
+/// controls. Reduced-effects mode flattens the control radius to inset.
 pub const CONTROL_RADIUS: u8 = 8;
 pub const SURFACE_RADIUS: u8 = 6;
+pub const RADIUS_INSET: u8 = 4;
 
-/// Type sizes outside the TextStyle roles, named once instead of literals.
+/// Stroke widths (tokens.json): hairlines everywhere, 2pt for focus rings,
+/// tab underlines and drag indicators.
+pub const HAIRLINE_PT: f32 = 1.0;
+pub const FOCUS_PT: f32 = 2.0;
+
+/// Selected-row fill alpha over the accent (tokens.json): 120 normally,
+/// 70 in reduced-effects mode so selected rows stay readable.
+pub const SELECTION_ALPHA: u8 = 120;
+pub const SELECTION_ALPHA_REDUCED: u8 = 70;
+
+/// Floating-window glass fill alpha over the panel colour (tokens.json
+/// tier 2): fully opaque in reduced-effects mode.
+pub const WINDOW_FILL_ALPHA_DARK: u8 = 242;
+pub const WINDOW_FILL_ALPHA_LIGHT: u8 = 245;
+
+/// Aero edge-light alpha: one 1px white line on the top edge of raised
+/// surfaces, stronger on the pale light theme (tokens.json glass).
+const EDGE_LIGHT_ALPHA_DARK: u8 = 90;
+const EDGE_LIGHT_ALPHA_LIGHT: u8 = 170;
+
+/// Type sizes outside the TextStyle roles, named once instead of literals
+/// (tokens.json type scale: caption 11 / small 12 / body 14 / section 13 /
+/// panel title 15 / dialog title 19 / wordmark 16).
+pub const FONT_CAPTION: f32 = 11.0;
+pub const FONT_SMALL: f32 = 12.0;
+pub const FONT_BODY: f32 = 14.0;
 pub const FONT_PANEL_TITLE: f32 = 15.0;
 pub const FONT_SECTION: f32 = 13.0;
 pub const FONT_BUTTON_SMALL: f32 = 12.0;
+pub const FONT_DIALOG_TITLE: f32 = 19.0;
 pub const FONT_APP_TITLE: f32 = 16.0;
+
+/// Settings pilot geometry (UI_SPEC §4, tokens.json spacing): the one
+/// window every other floating window copies.
+pub const SETTINGS_DEFAULT_SIZE: [f32; 2] = [880.0, 600.0];
+pub const SETTINGS_MIN_SIZE: [f32; 2] = [640.0, 420.0];
+pub const SETTINGS_SIDEBAR_WIDTH: f32 = 200.0;
+pub const SETTINGS_SEARCH_WIDTH: f32 = 220.0;
+
+/// Floating windows are sized to content but capped at 92% of screen
+/// width and 86% of screen height (UI_SPEC §1.2 rule 4).
+pub const DIALOG_MAX_WIDTH_FRACTION: f32 = 0.92;
+pub const DIALOG_MAX_HEIGHT_FRACTION: f32 = 0.86;
 
 /// The viewport toolbar chip: deep translucent ocean glass in both themes.
 pub fn chip_fill() -> Color32 {
@@ -34,13 +74,22 @@ pub const CHIP_ACCENT: Color32 = Color32::from_rgb(140, 224, 238);
 pub const CHIP_MUTED: Color32 = Color32::from_rgb(160, 200, 210);
 
 /// The Aero gloss band: one translucent white line along the top edge of a
-/// raised surface. Painted last in a panel so it sits over the fill.
+/// raised surface. Painted last in a panel so it sits over the fill. The
+/// light theme needs a stronger line over its pale fill (tokens.json).
 pub fn gloss_top_line(ui: &Ui) {
     let rect = ui.clip_rect();
+    let alpha = if ui.visuals().dark_mode {
+        EDGE_LIGHT_ALPHA_DARK
+    } else {
+        EDGE_LIGHT_ALPHA_LIGHT
+    };
     ui.painter().hline(
         rect.x_range(),
         rect.top() + 1.0,
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 90)),
+        Stroke::new(
+            HAIRLINE_PT,
+            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
+        ),
     );
 }
 
@@ -49,6 +98,9 @@ pub fn gloss_top_line(ui: &Ui) {
 pub const ACCENT: Color32 = Color32::from_rgb(18, 158, 190);
 /// The accent colour used for selected rows and active tabs.
 pub const ACCENT_MUTED: Color32 = Color32::from_rgb(10, 110, 140);
+/// Small accent text/links on dark panels (tokens.json): `#129EBE` itself
+/// is reserved for ≥14pt semibold text, icons and strokes on dark.
+pub const ACCENT_TEXT_ON_DARK: Color32 = Color32::from_rgb(87, 200, 232);
 pub const WARNING: Color32 = Color32::from_rgb(232, 168, 64);
 pub const ERROR: Color32 = Color32::from_rgb(226, 96, 110);
 pub const SUCCESS: Color32 = Color32::from_rgb(72, 182, 118);
@@ -61,29 +113,44 @@ const DARK_RAISED: Color32 = Color32::from_rgb(28, 66, 80);
 const DARK_HOVER: Color32 = Color32::from_rgb(38, 88, 104);
 /// The border between the panels.
 const DARK_BORDER: Color32 = Color32::from_rgb(58, 122, 140);
+/// Hovered/focused field stroke companion (tokens.json, proposed).
+const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(94, 163, 184);
 /// The background of the text fields and the tree.
 const DARK_INPUT: Color32 = Color32::from_rgb(14, 38, 48);
 const DARK_TEXT: Color32 = Color32::from_rgb(232, 248, 250);
 const DARK_MUTED: Color32 = Color32::from_rgb(148, 192, 202);
+/// Disabled control fill and labels, dark (tokens.json, proposed).
+const DARK_DISABLED_FILL: Color32 = Color32::from_rgb(22, 51, 63);
+const DARK_DISABLED_TEXT: Color32 = Color32::from_rgb(127, 168, 180);
+/// Application-bar fill, dark.
+const DARK_APP_BAR: Color32 = Color32::from_rgb(13, 92, 116);
 
 const LIGHT_PANEL: Color32 = Color32::from_rgb(230, 245, 248);
 const LIGHT_RAISED: Color32 = Color32::from_rgb(252, 254, 255);
 const LIGHT_HOVER: Color32 = Color32::from_rgb(200, 236, 242);
 const LIGHT_BORDER: Color32 = Color32::from_rgb(156, 208, 218);
+/// Hovered/focused field stroke companion, light (tokens.json, proposed).
+const LIGHT_BORDER_STRONG: Color32 = Color32::from_rgb(127, 190, 205);
 const LIGHT_INPUT: Color32 = Color32::from_rgb(255, 255, 255);
 const LIGHT_TEXT: Color32 = Color32::from_rgb(16, 50, 60);
 const LIGHT_MUTED: Color32 = Color32::from_rgb(82, 122, 132);
+/// Disabled control fill and labels, light (tokens.json, proposed).
+const LIGHT_DISABLED_FILL: Color32 = Color32::from_rgb(221, 238, 242);
+const LIGHT_DISABLED_TEXT: Color32 = Color32::from_rgb(138, 163, 171);
+/// Application-bar fill, light.
+const LIGHT_APP_BAR: Color32 = Color32::from_rgb(176, 224, 234);
 
 pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     let theme = if dark { Theme::Dark } else { Theme::Light };
     let mut style = (*context.style_of(theme)).clone();
 
-    let (panel, raised, hover, border, input, text, muted, accent_fill) = if dark {
+    let (panel, raised, hover, border, border_strong, input, text, muted, accent_fill) = if dark {
         (
             DARK_PANEL,
             DARK_RAISED,
             DARK_HOVER,
             DARK_BORDER,
+            DARK_BORDER_STRONG,
             DARK_INPUT,
             DARK_TEXT,
             DARK_MUTED,
@@ -95,6 +162,7 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
             LIGHT_RAISED,
             LIGHT_HOVER,
             LIGHT_BORDER,
+            LIGHT_BORDER_STRONG,
             LIGHT_INPUT,
             LIGHT_TEXT,
             LIGHT_MUTED,
@@ -103,35 +171,57 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     };
 
     style.visuals.panel_fill = panel;
-    style.visuals.window_fill = panel;
+    // Tier-2 glass: floating windows get the panel colour at token alpha
+    // (fully opaque in reduced-effects mode, tokens.json).
+    let window_alpha = if reduced_effects {
+        255
+    } else if dark {
+        WINDOW_FILL_ALPHA_DARK
+    } else {
+        WINDOW_FILL_ALPHA_LIGHT
+    };
+    style.visuals.window_fill =
+        Color32::from_rgba_unmultiplied(panel.r(), panel.g(), panel.b(), window_alpha);
     style.visuals.extreme_bg_color = input;
     style.visuals.faint_bg_color = raised;
     style.visuals.override_text_color = Some(text);
     style.visuals.weak_text_color = Some(muted);
-    style.visuals.hyperlink_color = ACCENT;
+    style.visuals.hyperlink_color = if dark { ACCENT_TEXT_ON_DARK } else { ACCENT };
     style.visuals.error_fg_color = ERROR;
     style.visuals.warn_fg_color = WARNING;
 
     style.visuals.widgets.noninteractive.bg_fill = raised;
     style.visuals.widgets.noninteractive.fg_stroke.color = muted;
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(HAIRLINE_PT, border);
     style.visuals.widgets.inactive.bg_fill = raised;
     style.visuals.widgets.inactive.fg_stroke.color = text;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(HAIRLINE_PT, border);
     style.visuals.widgets.hovered.bg_fill = hover;
     style.visuals.widgets.hovered.fg_stroke.color = text;
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(HAIRLINE_PT, border_strong);
     style.visuals.widgets.active.bg_fill = accent_fill;
     style.visuals.widgets.active.fg_stroke.color = text;
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    style.visuals.selection.bg_fill =
-        Color32::from_rgba_unmultiplied(18, 158, 190, if reduced_effects { 70 } else { 120 });
-    style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.active.bg_stroke = Stroke::new(HAIRLINE_PT, ACCENT);
+    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(
+        ACCENT.r(),
+        ACCENT.g(),
+        ACCENT.b(),
+        if reduced_effects {
+            SELECTION_ALPHA_REDUCED
+        } else {
+            SELECTION_ALPHA
+        },
+    );
+    style.visuals.selection.stroke = Stroke::new(HAIRLINE_PT, ACCENT);
 
     // Frutiger Aero controls are glossy and round-cornered, not sharp
     // developer-tool rectangles. Reduced-effects mode keeps the identity
     // colours but flattens the corners and tightens spacing for weak GPUs.
-    let corner = if reduced_effects { 4 } else { CONTROL_RADIUS };
+    let corner = if reduced_effects {
+        RADIUS_INSET
+    } else {
+        CONTROL_RADIUS
+    };
     for widgets in [
         &mut style.visuals.widgets.noninteractive,
         &mut style.visuals.widgets.inactive,
@@ -153,16 +243,16 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
 
     style
         .text_styles
-        .insert(TextStyle::Small, FontId::proportional(12.0));
+        .insert(TextStyle::Small, FontId::proportional(FONT_SMALL));
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(14.0));
+        .insert(TextStyle::Body, FontId::proportional(FONT_BODY));
     style
         .text_styles
-        .insert(TextStyle::Button, FontId::proportional(14.0));
+        .insert(TextStyle::Button, FontId::proportional(FONT_BODY));
     style
         .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(19.0));
+        .insert(TextStyle::Heading, FontId::proportional(FONT_DIALOG_TITLE));
 
     context.set_style_of(theme, style);
     context.set_theme(theme);
@@ -171,7 +261,7 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
 pub fn panel_frame() -> Frame {
     Frame::new()
         .inner_margin(egui::Margin::same(SPACING_MD as i8))
-        .corner_radius(6.0)
+        .corner_radius(SURFACE_RADIUS as f32)
 }
 
 /// The glossy application bar across the top: a deep aqua strip in the dark
@@ -180,23 +270,13 @@ pub fn panel_frame() -> Frame {
 pub fn menu_frame(dark: bool) -> Frame {
     Frame::new()
         .inner_margin(egui::Margin::symmetric(10, 4))
-        .fill(if dark {
-            Color32::from_rgb(13, 92, 116)
-        } else {
-            Color32::from_rgb(176, 224, 234)
-        })
-        .stroke(Stroke::new(1.0, ACCENT))
+        .fill(if dark { DARK_APP_BAR } else { LIGHT_APP_BAR })
+        .stroke(Stroke::new(HAIRLINE_PT, ACCENT))
 }
 
-pub fn surface_frame(dark: bool) -> Frame {
-    Frame::new()
-        .inner_margin(SPACING_SM)
-        .corner_radius(SURFACE_RADIUS as f32)
-        .stroke(Stroke::new(
-            1.0,
-            if dark { DARK_BORDER } else { LIGHT_BORDER },
-        ))
-}
+// NOTE: the old boxed `surface_frame` helper was removed with the Settings
+// pilot (UI_SPEC §4: flat content, no nested boxes). A summary-card slice
+// that needs a tier-1 card frame should reintroduce it from git history.
 
 pub fn panel_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
     ui.horizontal(|ui| {
@@ -230,7 +310,7 @@ pub fn category_header(ui: &mut Ui, title: &str) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().add(Shape::line_segment(
             [rect.left_center(), rect.right_center()],
-            Stroke::new(1.0, color),
+            Stroke::new(HAIRLINE_PT, color),
         ));
     });
 }
@@ -267,6 +347,30 @@ pub fn toolbar_button(
     .clicked()
 }
 
+/// The one primary action of a surface (UI_SPEC §1.2 rule 6): accent-filled,
+/// white semibold text, disabled with the token disabled fill/text instead
+/// of a fake-enabled button. Flat fill for now; the two-stop gradient
+/// painter in ART_DIRECTION §2.3 is a later slice (egui `Button` fills are
+/// flat, and the gradient needs a custom painter per button).
+pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    let dark = ui.visuals().dark_mode;
+    let (fill, text_color) = if enabled {
+        (ACCENT, Color32::WHITE)
+    } else if dark {
+        (DARK_DISABLED_FILL, DARK_DISABLED_TEXT)
+    } else {
+        // tokens.json primary disabled (light): border fill, muted text.
+        (LIGHT_DISABLED_FILL, LIGHT_DISABLED_TEXT)
+    };
+    ui.add_enabled(
+        enabled,
+        Button::new(RichText::new(label).strong().color(text_color))
+            .fill(fill)
+            .min_size(vec2(72.0, 28.0)),
+    )
+    .clicked()
+}
+
 /// A tab of a dock, in the style of the Godot editor: the active tab carries the
 /// accent colour and an underline.
 pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
@@ -282,7 +386,7 @@ pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
         let rect = response.rect;
         ui.painter_at(rect).line_segment(
             [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(2.0, ACCENT),
+            Stroke::new(FOCUS_PT, ACCENT),
         );
     }
     response.clicked()
@@ -311,7 +415,7 @@ pub fn status_pill(ui: &mut Ui, label: &str, color: Color32) {
     let response = ui.add(
         Button::new(RichText::new(label).small().strong().color(color))
             .fill(fill)
-            .stroke(Stroke::new(1.0, color))
+            .stroke(Stroke::new(HAIRLINE_PT, color))
             .min_size(vec2(0.0, 20.0)),
     );
     response.on_hover_text(label);
@@ -657,5 +761,16 @@ mod tests {
         assert_ne!(ACCENT, WARNING);
         assert_ne!(WARNING, ERROR);
         assert_ne!(ERROR, SUCCESS);
+    }
+
+    #[test]
+    fn glass_and_selection_tokens_match_tokens_json() {
+        assert_eq!(ACCENT_TEXT_ON_DARK, Color32::from_rgb(87, 200, 232));
+        assert_eq!(WINDOW_FILL_ALPHA_DARK, 242);
+        assert_eq!(WINDOW_FILL_ALPHA_LIGHT, 245);
+        assert_eq!(SELECTION_ALPHA, 120);
+        assert_eq!(SELECTION_ALPHA_REDUCED, 70);
+        assert_eq!(SETTINGS_DEFAULT_SIZE, [880.0, 600.0]);
+        assert_eq!(SETTINGS_MIN_SIZE, [640.0, 420.0]);
     }
 }

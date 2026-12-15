@@ -6188,7 +6188,7 @@ mod tests {
         state.save_preferences_now();
 
         let saved = EditorPreferences::load_from(&preferences_path).unwrap();
-        assert_eq!(saved.schema_version, 2);
+        assert_eq!(saved.schema_version, 3);
         assert!(!saved.show_hierarchy);
         assert_eq!(saved.layout, vela_core::FixedDockLayout::default());
         std::fs::remove_dir_all(root).unwrap();

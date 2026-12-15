@@ -7,16 +7,17 @@ use crate::state::{
     TransformSnapshot, TransformTool,
 };
 use egui::{
-    Align, Align2, Color32, Context, Frame, Key, PointerButton, Pos2, Rect, RichText, Sense, Shape,
-    Stroke, Ui, vec2,
+    Align, Align2, Color32, Context, Frame, Id, Key, Modifiers, PointerButton, Pos2, Rect,
+    RichText, Sense, Shape, Stroke, Ui, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use vela_core::preferences::WindowGeometry;
 use vela_core::{
-    BottomDockTab, FixedDockLayout, GraphicsBackend, GraphicsPreset, InspectorDockTab,
-    RenderSettings,
+    BottomDockTab, EditorPreferences, FixedDockLayout, GraphicsBackend, GraphicsPreset,
+    InspectorDockTab, RenderSettings,
 };
 use vela_input::{
     AxisBinding, AxisTarget, Binding, ButtonBinding, GamepadAxis, GamepadButton, InputMap,
@@ -287,8 +288,10 @@ fn editor_toolbar(root: &mut Ui, state: &mut EditorState) {
 ///
 /// A workspace is a saved arrangement of the existing docks, not a separate
 /// product: switching one shows or hides panels and selects the dock tabs
-/// its work lives in. The active workspace is read back from the dock state,
-/// so manually rearranging panels simply leaves no workspace highlighted.
+/// its work lives in. The active workspace is read back from the dock state;
+/// an arrangement matching no workspace reads back as `None` and the tab
+/// strip shows an honest `Custom` pill for it (UI_SPEC §3/§10) instead of
+/// silently highlighting nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Workspace {
     Studio,
@@ -359,6 +362,24 @@ fn workspace_tabs(ui: &mut Ui, state: &mut EditorState) {
         if design::pill_tab_button(ui, label, active == Some(workspace)) {
             apply_workspace(state, workspace);
         }
+    }
+    if active.is_none() {
+        // Custom arrangement: manually rearranged docks matching no named
+        // workspace. Clicking it changes nothing (switching a named
+        // workspace above is the way back); Reset Workspace Layout in
+        // Settings → Interface restores the factory arrangement.
+        // TODO(ui-slice): muted pill style + "doesn't match a workspace"
+        // tooltip per UI_SPEC §3 need a pill variant with a tooltip param.
+        let _ = design::pill_tab_button(ui, "Custom", true);
+    }
+}
+
+fn workspace_label(workspace: Workspace) -> &'static str {
+    match workspace {
+        Workspace::Studio => "Studio",
+        Workspace::WorldLab => "World Lab",
+        Workspace::RenderLab => "Render Lab",
+        Workspace::GameStudio => "Game Studio",
     }
 }
 
@@ -3610,6 +3631,202 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
         });
 }
 
+/// Persistence key for the Settings window's saved geometry (UI_SPEC §1.3:
+/// `windowGeometry.editorSettings`).
+const SETTINGS_GEOMETRY_KEY: &str = "editorSettings";
+/// Title-bar strip, in points, that must stay on-screen after clamping a
+/// restored window rectangle (UI_SPEC §1.3 clamp rule).
+const TITLE_BAR_VISIBLE_PT: f32 = 48.0;
+
+/// Clamps a floating-window rectangle for restore/recording (UI_SPEC
+/// §1.2 rule 4 and §1.3): size into `[min, 92%×86% of screen]` (the max
+/// wins where the screen is smaller than the minimum, so the window still
+/// fits), position keeps at least `TITLE_BAR_VISIBLE_PT` of the title bar
+/// on-screen. A non-finite or empty screen rect (headless test input)
+/// keeps the requested size (floored at the minimum) and a zero position.
+fn clamp_window_geometry(
+    pos: Pos2,
+    size: egui::Vec2,
+    screen: Rect,
+    min_size: egui::Vec2,
+) -> (Pos2, egui::Vec2) {
+    let finite = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    if !screen.is_finite() || screen.width() <= 0.0 || screen.height() <= 0.0 {
+        return (
+            Pos2::ZERO,
+            egui::Vec2::new(
+                finite(size.x, min_size.x).max(min_size.x),
+                finite(size.y, min_size.y).max(min_size.y),
+            ),
+        );
+    }
+    let max_size = egui::Vec2::new(
+        screen.width() * design::DIALOG_MAX_WIDTH_FRACTION,
+        screen.height() * design::DIALOG_MAX_HEIGHT_FRACTION,
+    );
+    let effective_min = egui::Vec2::new(min_size.x.min(max_size.x), min_size.y.min(max_size.y));
+    let size = egui::Vec2::new(
+        finite(size.x, effective_min.x).clamp(effective_min.x, max_size.x),
+        finite(size.y, effective_min.y).clamp(effective_min.y, max_size.y),
+    );
+    let clamp_pos = |value: f32, low: f32, high: f32, fallback: f32| {
+        if !value.is_finite() || low > high {
+            fallback
+        } else {
+            value.clamp(low, high)
+        }
+    };
+    let x = clamp_pos(
+        pos.x,
+        screen.min.x - size.x + TITLE_BAR_VISIBLE_PT,
+        screen.max.x - TITLE_BAR_VISIBLE_PT,
+        screen.min.x,
+    );
+    let y = clamp_pos(
+        pos.y,
+        screen.min.y,
+        screen.max.y - TITLE_BAR_VISIBLE_PT,
+        screen.min.y,
+    );
+    (Pos2::new(x, y), size)
+}
+
+/// Where a floating window opens: its persisted geometry clamped to the
+/// current screen, or the default size centred on screen when the window
+/// has never been moved (UI_SPEC §1.3).
+fn floating_window_placement(
+    preferences: &EditorPreferences,
+    key: &str,
+    default_size: egui::Vec2,
+    min_size: egui::Vec2,
+    screen: Rect,
+) -> (Pos2, egui::Vec2) {
+    if let Some(stored) = preferences.window_geometry.get(key) {
+        return clamp_window_geometry(
+            Pos2::new(stored.pos[0], stored.pos[1]),
+            vec2(stored.size[0], stored.size[1]),
+            screen,
+            min_size,
+        );
+    }
+    let (_, size) = clamp_window_geometry(Pos2::ZERO, default_size, screen, min_size);
+    let centred = Pos2::new(
+        screen.center().x - size.x / 2.0,
+        screen.center().y - size.y / 2.0,
+    );
+    clamp_window_geometry(centred, size, screen, min_size)
+}
+
+/// Records a window rectangle, ignoring sub-point jitter from egui frame
+/// layout so settled windows do not churn the preferences file. Returns
+/// true when the stored rectangle actually changed.
+fn store_window_geometry(
+    geometry: &mut BTreeMap<String, WindowGeometry>,
+    key: &str,
+    pos: Pos2,
+    size: egui::Vec2,
+) -> bool {
+    if let Some(existing) = geometry.get(key)
+        && (existing.pos[0] - pos.x).abs() < 0.5
+        && (existing.pos[1] - pos.y).abs() < 0.5
+        && (existing.size[0] - size.x).abs() < 0.5
+        && (existing.size[1] - size.y).abs() < 0.5
+    {
+        return false;
+    }
+    geometry.insert(
+        key.to_owned(),
+        WindowGeometry {
+            pos: [pos.x, pos.y],
+            size: [size.x, size.y],
+        },
+    );
+    true
+}
+
+/// One floating editor window (UI_SPEC §1.2): movable by its title bar
+/// (never anchored — the command palette is the sole anchored exception),
+/// resizable with a minimum size, capped at 92%×86% of the screen, with a
+/// title-bar × via `open`. The caller owns `open` and the close semantics:
+/// Settings passes a fresh `true` each frame keyed off its draft, so ×,
+/// Esc and Cancel all funnel into discarding the draft exactly once.
+/// Geometry persistence stays with the caller because close semantics
+/// (discard vs keep) differ per window.
+fn floating_window<R>(
+    context: &Context,
+    title: &str,
+    open: &mut bool,
+    placement: (Pos2, egui::Vec2),
+    min_size: egui::Vec2,
+    screen: Rect,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<egui::InnerResponse<Option<R>>> {
+    let (pos, size) = placement;
+    let max_size = if screen.width() > 0.0 && screen.height() > 0.0 {
+        vec2(
+            screen.width() * design::DIALOG_MAX_WIDTH_FRACTION,
+            screen.height() * design::DIALOG_MAX_HEIGHT_FRACTION,
+        )
+    } else {
+        egui::Vec2::INFINITY
+    };
+    egui::Window::new(title)
+        .open(open)
+        .collapsible(false)
+        .resizable(true)
+        .movable(true)
+        // Motion tokens: no animation on window open/close in v1.
+        .fade_out(false)
+        .default_pos(pos)
+        .default_size(size)
+        .min_size(min_size)
+        .max_size(max_size)
+        .show(context, add_contents)
+}
+
+/// Whether the Settings draft differs from what is applied, for the
+/// "Unsaved changes" indicator and the Apply enable state (UI_SPEC §4).
+/// Window geometry is placement, not a setting edit, so it never counts:
+/// dragging the window must not light the indicator. Render/input drafts
+/// compare against the open project's manifest values when both exist.
+fn settings_draft_is_dirty(
+    draft: &EditorPreferences,
+    applied: &EditorPreferences,
+    render_draft: &Option<RenderSettings>,
+    project_render: &Option<RenderSettings>,
+    input_draft: &Option<InputMap>,
+    project_input: &Option<InputMap>,
+) -> bool {
+    let mut draft_cmp = draft.clone();
+    draft_cmp.window_geometry.clear();
+    let mut applied_cmp = applied.clone();
+    applied_cmp.window_geometry.clear();
+    draft_cmp != applied_cmp
+        || matches!((render_draft, project_render), (Some(d), Some(p)) if d != p)
+        || matches!((input_draft, project_input), (Some(d), Some(p)) if d != p)
+}
+
+/// Saves the applied preferences (now carrying fresh window geometry) after
+/// a drag/resize settles.
+///
+/// shortcut: `EditorState::preferences_path` and its dirty flag are private
+/// to `state.rs`, which is outside this slice's owned files, so the public
+/// `record_*_width` setters cannot schedule this save. The path choice
+/// replicates `EditorState::default` exactly, and Apply already persists
+/// the same geometry through the draft, so this only covers the
+/// move-then-Cancel path. Upgrade path: a `record_window_geometry` setter
+/// in `state.rs` on the existing dirty-flag/scheduled-save pattern.
+fn save_window_geometry_preferences(state: &mut EditorState) {
+    let path =
+        EditorPreferences::path().unwrap_or_else(|_| PathBuf::from("editor-preferences.json"));
+    if let Err(error) = state.preferences.save_to(&path) {
+        state.log(
+            LogLevel::Error,
+            format!("Editor window position could not be saved: {error:#}"),
+        );
+    }
+}
+
 fn settings_window(context: &Context, state: &mut EditorState) {
     let Some(mut draft) = state.settings_draft.clone() else {
         return;
@@ -3620,89 +3837,281 @@ fn settings_window(context: &Context, state: &mut EditorState) {
     let mut apply = false;
     let mut cancel = false;
     let mut reset = false;
+    let mut reset_layout = false;
 
-    let response = egui::Window::new("Editor Settings")
-        .collapsible(false)
-        .resizable(true)
-        .default_size(egui::vec2(920.0, 640.0))
-        .min_size(egui::vec2(520.0, 380.0))
-        .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .show(context, |ui| {
-            design::panel_heading(
-                ui,
-                "Editor settings",
-                Some("Personal preferences and project configuration"),
-            );
-            design::search_field(ui, &mut search, "Search settings...");
+    // Esc stack (UI_SPEC §1.6): the command palette (rendered after this
+    // window) and inline rename consume Escape first, so Settings only
+    // takes it when neither layer is active. Esc = Cancel (discard draft).
+    if !state.command_palette_open
+        && state.rename_target.is_none()
+        && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+    {
+        cancel = true;
+    }
+
+    let project_render = state
+        .project
+        .as_ref()
+        .map(|project| project.manifest().render.clone());
+    let project_input = state
+        .project
+        .as_ref()
+        .map(|project| project.manifest().input_map.clone());
+    let dirty = settings_draft_is_dirty(
+        &draft,
+        &state.preferences,
+        &render,
+        &project_render,
+        &state.input_map_draft,
+        &project_input,
+    );
+
+    let screen = context.viewport_rect();
+    let min_size = vec2(design::SETTINGS_MIN_SIZE[0], design::SETTINGS_MIN_SIZE[1]);
+    let placement = floating_window_placement(
+        &state.preferences,
+        SETTINGS_GEOMETRY_KEY,
+        vec2(
+            design::SETTINGS_DEFAULT_SIZE[0],
+            design::SETTINGS_DEFAULT_SIZE[1],
+        ),
+        min_size,
+        screen,
+    );
+    let mut window_open = true;
+    // Two-step Reset confirmation (UI_SPEC §4 footer), kept in egui temp
+    // data so it survives frames without an EditorState field.
+    let reset_armed_id = Id::unique("settings-reset-armed");
+    let mut reset_armed = context
+        .data(|data| data.get_temp::<bool>(reset_armed_id))
+        .unwrap_or(false);
+    // Latch set while the pointer is down over a drag/resize, so geometry
+    // is saved once on release and never from pointer-less frames.
+    let pointer_was_down_id = Id::unique("settings-window-pointer-was-down");
+
+    let response = floating_window(
+        context,
+        "Editor Settings",
+        &mut window_open,
+        placement,
+        min_size,
+        screen,
+        |ui| {
+            // Header (UI_SPEC §4): title left; unsaved indicator + search
+            // right. No nested frame.
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Editor settings")
+                            .strong()
+                            .size(design::FONT_PANEL_TITLE),
+                    );
+                    ui.label(
+                        RichText::new("Personal preferences and project configuration")
+                            .weak()
+                            .small(),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut search)
+                            .hint_text("Search settings...")
+                            .desired_width(design::SETTINGS_SEARCH_WIDTH),
+                    );
+                    if dirty {
+                        ui.label(RichText::new("●").color(WARNING).size(design::FONT_CAPTION))
+                            .on_hover_text("Discard with Cancel, keep with Apply");
+                        ui.label(
+                            RichText::new("Unsaved changes")
+                                .color(WARNING)
+                                .size(design::FONT_CAPTION),
+                        );
+                    }
+                });
+            });
             design::separator(ui);
 
-            let available = ui.available_width();
-            let sidebar_width = (available * 0.22).clamp(140.0, 176.0);
-            let content_width = (available - sidebar_width - design::SPACING_MD).max(280.0);
-            let body_height = (ui.available_height() - 64.0).max(240.0);
+            // Body: fixed 200pt flat sidebar, hairline, flat content. The
+            // reserve leaves room for the footer separator + button row;
+            // each tab scrolls internally instead of overflowing.
+            let body_height = (ui.available_height() - 44.0).max(160.0);
 
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(sidebar_width, body_height),
+                    egui::vec2(design::SETTINGS_SIDEBAR_WIDTH, body_height),
                     egui::Layout::top_down(Align::LEFT),
                     |ui| {
-                        design::surface_frame(state.dark_theme).show(ui, |ui| {
-                            for (value, label) in [
-                                (SettingsTab::Appearance, "Appearance"),
-                                (SettingsTab::Interface, "Interface"),
-                                (SettingsTab::Project, "Project"),
-                                (SettingsTab::Input, "Input Map"),
-                                (SettingsTab::Mcp, "AI & Automation"),
-                            ] {
+                        // Filled nav rows (never underline tabs here).
+                        // Icons are interim existing glyphs only where one
+                        // maps cleanly.
+                        // TODO(icon-slice): settings-layout / render-quality /
+                        // settings-input / ai-plug glyphs for these rows,
+                        // plus the AI status dot on the last row (UI_SPEC §4).
+                        for (value, label, icon) in [
+                            (
+                                SettingsTab::Appearance,
+                                "Appearance",
+                                Some(design::Icon::Theme),
+                            ),
+                            (SettingsTab::Interface, "Interface", None),
+                            (SettingsTab::Project, "Project", None),
+                            (SettingsTab::Input, "Input Map", None),
+                            (SettingsTab::Mcp, "AI & Automation", None),
+                        ] {
+                            ui.horizontal(|ui| {
+                                if let Some(icon) = icon {
+                                    let color = if tab == value {
+                                        ACCENT
+                                    } else {
+                                        ui.visuals().text_color()
+                                    };
+                                    design::draw_icon(ui, icon, color);
+                                }
                                 if design::nav_row_button(ui, label, tab == value) {
                                     tab = value;
                                 }
-                            }
-                            ui.add_space((sidebar_width - ui.min_rect().width()).max(0.0));
-                        });
+                            });
+                        }
                     },
                 );
 
+                let (hairline, _) =
+                    ui.allocate_exact_size(vec2(design::HAIRLINE_PT, body_height), Sense::hover());
+                ui.painter_at(hairline).vline(
+                    hairline.center().x,
+                    hairline.y_range(),
+                    Stroke::new(
+                        design::HAIRLINE_PT,
+                        ui.visuals().widgets.noninteractive.bg_stroke.color,
+                    ),
+                );
                 ui.add_space(design::SPACING_MD);
+                let content_width = ui.available_width().max(200.0);
                 ui.allocate_ui_with_layout(
                     egui::vec2(content_width, body_height),
                     egui::Layout::top_down(Align::LEFT),
-                    |ui| {
-                        design::surface_frame(state.dark_theme).show(ui, |ui| {
-                            match tab {
-                                SettingsTab::Appearance => {
-                                    appearance_settings(ui, &mut draft, &search)
-                                }
-                                SettingsTab::Interface => {
-                                    interface_settings(ui, &mut draft, &search)
-                                }
-                                SettingsTab::Project => {
-                                    project_settings(ui, state, &mut draft, &mut render, &search)
-                                }
-                                SettingsTab::Input => input_settings(ui, state, &search),
-                                SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
-                            }
-                            ui.add_space((content_width - ui.min_rect().width()).max(0.0));
-                        });
+                    |ui| match tab {
+                        SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
+                        SettingsTab::Interface => {
+                            interface_settings(ui, &mut draft, &search, &mut reset_layout)
+                        }
+                        SettingsTab::Project => {
+                            project_settings(ui, state, &mut draft, &mut render, &search)
+                        }
+                        SettingsTab::Input => input_settings(ui, state, &search),
+                        SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
                     },
                 );
             });
 
             design::separator(ui);
             ui.horizontal(|ui| {
-                if ui.button("Reset preferences").clicked() {
-                    reset = true;
+                // Reset sits bottom-left, visually separated (UI_SPEC §4):
+                // first click arms, second click resets the draft only.
+                let reset_label = if reset_armed {
+                    "Reset? Click again"
+                } else {
+                    "Reset preferences"
+                };
+                if ui
+                    .button(reset_label)
+                    .on_hover_text(
+                        "Reset the draft to editor defaults. Nothing is saved until you press Apply.",
+                    )
+                    .clicked()
+                {
+                    if reset_armed {
+                        reset = true;
+                        reset_armed = false;
+                    } else {
+                        reset_armed = true;
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if design::primary_button(ui, "Apply", dirty) {
+                        apply = true;
+                    }
                     if ui.button("Cancel").clicked() {
                         cancel = true;
                     }
-                    if ui.button("Apply").clicked() {
-                        apply = true;
-                    }
                 });
             });
-        });
+        },
+    );
+
+    // Record the settled window rectangle into the applied preferences
+    // (and the draft, so Apply persists it too), then save once the
+    // drag/resize ends — see `save_window_geometry_preferences`.
+    let pointer_down = context.input(|input| input.pointer.any_down());
+    let pointer_was_down = pointer_down
+        || context
+            .data(|data| data.get_temp::<bool>(pointer_was_down_id))
+            .unwrap_or(false);
+    context.data_mut(|data| {
+        data.insert_temp(pointer_was_down_id, pointer_down);
+    });
+    let mut geometry_changed = false;
+    if let Some(inner) = &response {
+        let rect = inner.response.rect;
+        let (geometry_pos, geometry_size) =
+            clamp_window_geometry(rect.min, rect.size(), screen, min_size);
+        geometry_changed = store_window_geometry(
+            &mut state.preferences.window_geometry,
+            SETTINGS_GEOMETRY_KEY,
+            geometry_pos,
+            geometry_size,
+        );
+        if geometry_changed {
+            draft.window_geometry.insert(
+                SETTINGS_GEOMETRY_KEY.to_owned(),
+                WindowGeometry {
+                    pos: [geometry_pos.x, geometry_pos.y],
+                    size: [geometry_size.x, geometry_size.y],
+                },
+            );
+        }
+    }
+    if geometry_changed && pointer_was_down && !pointer_down {
+        save_window_geometry_preferences(state);
+    }
+    // Persist the two-step Reset arm for the next frame unless this frame
+    // ended the window or consumed the reset.
+    let reset_armed_next =
+        reset_armed && !apply && !cancel && !reset && window_open && response.is_some();
+    context.data_mut(|data| {
+        data.insert_temp(reset_armed_id, reset_armed_next);
+    });
+
+    if reset_layout && !apply && !cancel && !reset {
+        // Reset Workspace Layout (UI_SPEC §1.7), Settings → Interface:
+        // factory arrangement for the active workspace, saved window
+        // geometry cleared, outliner expansion cleared. Theme, scale,
+        // projects and MCP servers are untouched. The confirm modal is
+        // deferred with the modal-window slice (TODO).
+        let active = current_workspace(state).unwrap_or(Workspace::Studio);
+        apply_workspace(state, active);
+        // apply_workspace syncs the stored draft; resync this frame's
+        // local draft clone or the store-back below resurrects the old layout.
+        draft.layout = state.preferences.layout.clone();
+        draft.show_hierarchy = state.preferences.show_hierarchy;
+        draft.show_inspector = state.preferences.show_inspector;
+        draft.show_bottom_panel = state.preferences.show_bottom_panel;
+        draft.show_status_bar = state.preferences.show_status_bar;
+        let removed = state
+            .preferences
+            .window_geometry
+            .remove(SETTINGS_GEOMETRY_KEY)
+            .is_some();
+        draft.window_geometry.remove(SETTINGS_GEOMETRY_KEY);
+        state.expanded_entities.clear();
+        state.log(
+            LogLevel::Info,
+            format!("Layout reset ({})", workspace_label(active)),
+        );
+        if removed {
+            save_window_geometry_preferences(state);
+        }
+    }
 
     state.settings_search = search;
     state.settings_tab = tab;
@@ -3710,7 +4119,7 @@ fn settings_window(context: &Context, state: &mut EditorState) {
     if apply {
         state.settings_draft = Some(draft);
         state.apply_settings();
-    } else if cancel || response.is_none() {
+    } else if cancel || !window_open || response.is_none() {
         state.cancel_settings();
     } else if reset {
         state.reset_settings_draft();
@@ -3728,8 +4137,10 @@ fn setting_visible(query: &str, labels: &[&str]) -> bool {
 }
 
 fn appearance_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, query: &str) {
+    let scroll_height = ui.available_height();
     egui::ScrollArea::vertical()
-        .max_height(480.0)
+        .max_height(scroll_height)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             if setting_visible(query, &["theme", "dark", "light", "appearance"]) {
                 design::section(ui, "appearance-theme", "Theme", |ui| {
@@ -3742,6 +4153,13 @@ fn appearance_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, qu
                             "Flatter corners and tighter spacing for weaker hardware. \
                              Applied when you press Apply.",
                         );
+                    ui.label(
+                        RichText::new(
+                            "Flatter corners, tighter spacing and no glass gloss, for weaker hardware.",
+                        )
+                        .weak()
+                        .small(),
+                    );
                 });
             }
             if setting_visible(query, &["ui scale", "interface scale", "zoom"]) {
@@ -3753,14 +4171,40 @@ fn appearance_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, qu
                                 .show_value(true),
                         )
                     });
+                    // Preset chips set the same field as the slider (UI_SPEC §4).
+                    ui.horizontal(|ui| {
+                        for (label, value) in [
+                            ("100%", 1.0_f32),
+                            ("125%", 1.25),
+                            ("150%", 1.5),
+                            ("200%", 2.0),
+                        ] {
+                            let selected = (draft.ui_scale - value).abs() < 0.001;
+                            if ui.selectable_label(selected, label).clicked() {
+                                draft.ui_scale = value;
+                            }
+                        }
+                    });
+                    ui.label(
+                        RichText::new("Project UI scale combines with this setting.")
+                            .weak()
+                            .small(),
+                    );
                 });
             }
         });
 }
 
-fn interface_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, query: &str) {
+fn interface_settings(
+    ui: &mut Ui,
+    draft: &mut vela_core::EditorPreferences,
+    query: &str,
+    reset_layout: &mut bool,
+) {
+    let scroll_height = ui.available_height();
     egui::ScrollArea::vertical()
-        .max_height(480.0)
+        .max_height(scroll_height)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             if setting_visible(query, &["panels", "dock", "visibility"]) {
                 design::section(ui, "interface-panels", "Panels", |ui| {
@@ -3790,6 +4234,45 @@ fn interface_settings(ui: &mut Ui, draft: &mut vela_core::EditorPreferences, que
                         ui.checkbox(value, label).on_hover_text(description);
                     }
                 }
+                });
+            }
+            if setting_visible(query, &["beginner", "mode", "labels", "guidance"]) {
+                design::section(ui, "interface-beginner", "Beginner mode", |ui| {
+                    // TODO(density-slice): the pref is recorded here; rail
+                    // labels, inspector section defaults and tour copy
+                    // consume it in the density slice (UI_SPEC §10).
+                    ui.checkbox(&mut draft.beginner_mode, "Beginner mode")
+                        .on_hover_text(
+                            "Labelled tools and guided sections for a first-run friendly layout. \
+                             Applied when you press Apply.",
+                        );
+                    ui.label(
+                        RichText::new(
+                            "Labels primary tools and guides new users through sections; Pro keeps every place reachable with a compact layout.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                });
+            }
+            if setting_visible(query, &["reset", "layout", "workspace"]) {
+                design::section(ui, "interface-layout", "Layout", |ui| {
+                    if ui
+                        .button("Reset Workspace Layout")
+                        .on_hover_text(
+                            "Restore the active workspace arrangement and clear saved window positions.",
+                        )
+                        .clicked()
+                    {
+                        *reset_layout = true;
+                    }
+                    ui.label(
+                        RichText::new(
+                            "Restore the active workspace arrangement and clear saved window positions. Does not change theme, scale, projects, or MCP servers.",
+                        )
+                        .weak()
+                        .small(),
+                    );
                 });
             }
             if setting_visible(query, &["mouse", "look", "sensitivity", "invert", "play"]) {
@@ -3829,8 +4312,10 @@ fn project_settings(
     render: &mut Option<RenderSettings>,
     query: &str,
 ) {
+    let scroll_height = ui.available_height();
     egui::ScrollArea::vertical()
-        .max_height(480.0)
+        .max_height(scroll_height)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             if setting_visible(query, &["graphics", "gpu", "backend", "renderer", "quality"]) {
                 design::section(ui, "project-graphics-status", "Graphics status", |ui| {
@@ -3949,6 +4434,7 @@ fn project_settings(
                                 for (preset, label) in [
                                     (GraphicsPreset::Legacy, "Legacy"),
                                     (GraphicsPreset::Low, "Low"),
+                                    (GraphicsPreset::Balanced, "Balanced"),
                                     (GraphicsPreset::Medium, "Medium"),
                                     (GraphicsPreset::High, "High"),
                                     (GraphicsPreset::Ultra, "Ultra"),
@@ -4057,6 +4543,114 @@ fn project_settings(
                             .weak()
                             .small(),
                     );
+                    design::separator(ui);
+                    // Output/UI-scale fields are not preset-owned (presets
+                    // never overwrite them), so editing them does not flip
+                    // the preset to Custom — same rule as wind strength above.
+                    ui.label(RichText::new("Output resolution (exported games)").strong());
+                    design::labelled_field(ui, "Width", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut render.width)
+                                .range(1..=16384)
+                                .suffix(" px"),
+                        )
+                    });
+                    design::labelled_field(ui, "Height", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut render.height)
+                                .range(1..=16384)
+                                .suffix(" px"),
+                        )
+                    });
+                    design::labelled_field(ui, "Window width", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut render.window_width)
+                                .range(320..=7680)
+                                .suffix(" px"),
+                        )
+                    });
+                    design::labelled_field(ui, "Window height", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut render.window_height)
+                                .range(240..=4320)
+                                .suffix(" px"),
+                        )
+                    });
+                    design::separator(ui);
+                    ui.label(RichText::new("Quality detail").strong());
+                    design::labelled_field(ui, "MSAA samples", |ui| {
+                        egui::ComboBox::from_id_salt("project-graphics-msaa")
+                            .selected_text(format!("{}x", render.msaa_samples))
+                            .show_ui(ui, |ui| {
+                                for samples in [1_u32, 2, 4] {
+                                    if ui
+                                        .selectable_label(
+                                            render.msaa_samples == samples,
+                                            format!("{samples}x"),
+                                        )
+                                        .clicked()
+                                    {
+                                        render.msaa_samples = samples;
+                                        render.preset = GraphicsPreset::Custom;
+                                    }
+                                }
+                            })
+                            .response
+                    });
+                    if ui
+                        .checkbox(&mut render.ambient_occlusion, "Ambient occlusion")
+                        .changed()
+                    {
+                        render.preset = GraphicsPreset::Custom;
+                    }
+                    design::labelled_field(ui, "AO radius", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.ambient_occlusion_radius)
+                                .range(0.05..=100.0)
+                                .suffix(" m"),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
+                    design::separator(ui);
+                    ui.label(RichText::new("Reserved").strong());
+                    design::labelled_field(ui, "Internal render scale", |ui| {
+                        ui.add_enabled(
+                            false,
+                            egui::DragValue::new(&mut render.internal_render_scale)
+                                .range(0.25..=2.0),
+                        )
+                        .on_hover_text("Reserved — not applied by the current editor or runtime")
+                    });
+                    design::labelled_field(ui, "Dynamic resolution scale", |ui| {
+                        ui.add_enabled(
+                            false,
+                            egui::DragValue::new(&mut render.dynamic_resolution_scale)
+                                .range(0.25..=2.0),
+                        )
+                        .on_hover_text("Reserved — not applied by the current editor or runtime")
+                    });
+                    ui.label(
+                        RichText::new(
+                            "Reserved fields are stored in the project format but are not applied by the current editor or runtime.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                    design::labelled_field(ui, "Project UI scale", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut render.ui_scale)
+                                .range(0.5..=3.0)
+                                .suffix("x"),
+                        )
+                    });
+                    ui.label(
+                        RichText::new("Combines with the editor UI scale in Appearance.")
+                            .weak()
+                            .small(),
+                    );
                 });
             }
             if setting_visible(query, &["autosave", "backup", "save"]) {
@@ -4130,7 +4724,8 @@ fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
         return;
     };
 
-    design::panel_heading(ui, "Input Map", Some("project data"));
+    // No nested panel heading/frames: the Settings header owns the title
+    // and the content column is flat (UI_SPEC §4).
     ui.label(
         RichText::new(
             "Changes are validated for conflicts and saved with Apply. Capture uses the next \
@@ -4153,7 +4748,7 @@ fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
 
     let mut reset = false;
     let available = ui.available_width();
-    let panel_height = (ui.available_height() - 56.0).max(200.0);
+    let panel_height = (ui.available_height() - 4.0).max(160.0);
     let list_width = (available * 0.32).clamp(140.0, 220.0);
     let detail_width = (available - list_width - design::SPACING_MD).max(240.0);
 
@@ -4161,131 +4756,122 @@ fn input_settings(ui: &mut Ui, state: &mut EditorState, query: &str) {
         ui.vertical(|ui| {
             ui.set_width(list_width);
             ui.set_height(panel_height);
-            design::surface_frame(state.dark_theme).show(ui, |ui| {
-                ui.label(RichText::new("Actions").strong());
-                egui::ScrollArea::vertical()
-                    .id_salt("input-actions-scroll")
-                    .max_height((panel_height - 32.0).max(120.0))
-                    .show(ui, |ui| {
-                        if !map.actions.iter().any(|action| {
-                            setting_visible(query, &[&action.name, "input", "action"])
-                        }) {
-                            design::empty_state(ui, "No matching actions", "Clear the search.");
+            ui.label(RichText::new("Actions").strong());
+            egui::ScrollArea::vertical()
+                .id_salt("input-actions-scroll")
+                .max_height((panel_height - 32.0).max(120.0))
+                .show(ui, |ui| {
+                    if !map
+                        .actions
+                        .iter()
+                        .any(|action| setting_visible(query, &[&action.name, "input", "action"]))
+                    {
+                        design::empty_state(ui, "No matching actions", "Clear the search.");
+                    }
+                    for (index, action) in map.actions.iter().enumerate() {
+                        if !setting_visible(query, &[&action.name, "input", "action"]) {
+                            continue;
                         }
-                        for (index, action) in map.actions.iter().enumerate() {
-                            if !setting_visible(query, &[&action.name, "input", "action"]) {
-                                continue;
-                            }
-                            if ui
-                                .selectable_label(state.input_action_index == index, &action.name)
-                                .clicked()
-                            {
-                                state.input_action_index = index;
-                                state.input_binding_index = 0;
-                                state.input_validation = None;
-                                state.input_capture = false;
-                            }
+                        if ui
+                            .selectable_label(state.input_action_index == index, &action.name)
+                            .clicked()
+                        {
+                            state.input_action_index = index;
+                            state.input_binding_index = 0;
+                            state.input_validation = None;
+                            state.input_capture = false;
                         }
-                    });
-            });
+                    }
+                });
         });
 
         ui.add_space(design::SPACING_MD);
         ui.vertical(|ui| {
             ui.set_width(detail_width);
-            design::surface_frame(state.dark_theme).show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("input-detail-scroll")
-                    .max_height((panel_height - 32.0).max(160.0))
-                    .show(ui, |ui| {
-                        let action_index = state
-                            .input_action_index
-                            .min(map.actions.len().saturating_sub(1));
-                        let Some(action) = map.actions.get_mut(action_index) else {
-                            design::empty_state(
-                                ui,
-                                "No actions",
-                                "Reset defaults to restore actions.",
-                            );
-                            return;
-                        };
-                        ui.label(RichText::new(&action.name).strong().size(14.0));
-                        ui.label(RichText::new(format!("{:?}", action.kind)).weak().small());
-                        design::separator(ui);
-                        design::labelled_field(ui, "Deadzone", |ui| {
-                            ui.add(egui::Slider::new(&mut action.deadzone, 0.0..=1.0))
-                        });
-                        design::labelled_field(ui, "Sensitivity", |ui| {
-                            ui.add(egui::Slider::new(&mut action.sensitivity, 0.01..=8.0))
-                        });
-                        design::separator(ui);
-                        ui.label(RichText::new("Bindings").strong());
-                        let binding_index = state
-                            .input_binding_index
-                            .min(action.bindings.len().saturating_sub(1));
-                        egui::ScrollArea::vertical()
-                            .id_salt("input-bindings-scroll")
-                            .max_height(104.0)
-                            .show(ui, |ui| {
-                                if action.bindings.is_empty() {
-                                    design::empty_state(
-                                        ui,
-                                        "No bindings",
-                                        "Restore input defaults to add bindings.",
-                                    );
+            egui::ScrollArea::vertical()
+                .id_salt("input-detail-scroll")
+                .max_height((panel_height - 32.0).max(160.0))
+                .show(ui, |ui| {
+                    let action_index = state
+                        .input_action_index
+                        .min(map.actions.len().saturating_sub(1));
+                    let Some(action) = map.actions.get_mut(action_index) else {
+                        design::empty_state(ui, "No actions", "Reset defaults to restore actions.");
+                        return;
+                    };
+                    ui.label(RichText::new(&action.name).strong().size(14.0));
+                    ui.label(RichText::new(format!("{:?}", action.kind)).weak().small());
+                    design::separator(ui);
+                    design::labelled_field(ui, "Deadzone", |ui| {
+                        ui.add(egui::Slider::new(&mut action.deadzone, 0.0..=1.0))
+                    });
+                    design::labelled_field(ui, "Sensitivity", |ui| {
+                        ui.add(egui::Slider::new(&mut action.sensitivity, 0.01..=8.0))
+                    });
+                    design::separator(ui);
+                    ui.label(RichText::new("Bindings").strong());
+                    let binding_index = state
+                        .input_binding_index
+                        .min(action.bindings.len().saturating_sub(1));
+                    egui::ScrollArea::vertical()
+                        .id_salt("input-bindings-scroll")
+                        .max_height(104.0)
+                        .show(ui, |ui| {
+                            if action.bindings.is_empty() {
+                                design::empty_state(
+                                    ui,
+                                    "No bindings",
+                                    "Restore input defaults to add bindings.",
+                                );
+                            }
+                            for (index, binding) in action.bindings.iter().enumerate() {
+                                if ui
+                                    .selectable_label(
+                                        binding_index == index,
+                                        binding_label(binding),
+                                    )
+                                    .clicked()
+                                {
+                                    state.input_binding_index = index;
+                                    state.input_capture = false;
                                 }
-                                for (index, binding) in action.bindings.iter().enumerate() {
-                                    if ui
-                                        .selectable_label(
-                                            binding_index == index,
-                                            binding_label(binding),
-                                        )
-                                        .clicked()
-                                    {
-                                        state.input_binding_index = index;
-                                        state.input_capture = false;
-                                    }
-                                }
-                            });
-                        let selected_binding = action.bindings.get(binding_index).cloned();
-                        let action_name = action.name.clone();
-                        let has_bindings = !action.bindings.is_empty();
-                        let can_capture =
-                            selected_binding.as_ref().is_some_and(is_keyboard_binding);
-                        design::separator(ui);
-                        ui.horizontal_wrapped(|ui| {
-                            if ui
-                                .add_enabled(can_capture, egui::Button::new("Capture key"))
-                                .on_hover_text(if can_capture {
-                                    "Press the next physical keyboard key"
-                                } else {
-                                    "Capture only replaces keyboard bindings"
-                                })
-                                .clicked()
-                            {
-                                state.input_capture = true;
-                                state.input_validation = None;
-                            }
-                            if ui
-                                .add_enabled(has_bindings, egui::Button::new("Remove"))
-                                .clicked()
-                            {
-                                let result = map.remove_binding(&action_name, binding_index);
-                                state.input_validation =
-                                    result.err().map(|error| error.to_string());
-                                state.input_binding_index =
-                                    state.input_binding_index.saturating_sub(1);
-                            }
-                            if ui.button("Restore defaults").clicked() {
-                                reset = true;
                             }
                         });
-                        if let Some(binding) = selected_binding {
-                            design::separator(ui);
-                            input_binding_editor(ui, &mut map, state, &binding);
+                    let selected_binding = action.bindings.get(binding_index).cloned();
+                    let action_name = action.name.clone();
+                    let has_bindings = !action.bindings.is_empty();
+                    let can_capture = selected_binding.as_ref().is_some_and(is_keyboard_binding);
+                    design::separator(ui);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(can_capture, egui::Button::new("Capture key"))
+                            .on_hover_text(if can_capture {
+                                "Press the next physical keyboard key"
+                            } else {
+                                "Capture only replaces keyboard bindings"
+                            })
+                            .clicked()
+                        {
+                            state.input_capture = true;
+                            state.input_validation = None;
+                        }
+                        if ui
+                            .add_enabled(has_bindings, egui::Button::new("Remove"))
+                            .clicked()
+                        {
+                            let result = map.remove_binding(&action_name, binding_index);
+                            state.input_validation = result.err().map(|error| error.to_string());
+                            state.input_binding_index = state.input_binding_index.saturating_sub(1);
+                        }
+                        if ui.button("Restore defaults").clicked() {
+                            reset = true;
                         }
                     });
-            });
+                    if let Some(binding) = selected_binding {
+                        design::separator(ui);
+                        input_binding_editor(ui, &mut map, state, &binding);
+                    }
+                });
         });
     });
     if reset {
@@ -4512,8 +5098,10 @@ fn mcp_settings(
     draft: &mut vela_core::EditorPreferences,
     query: &str,
 ) {
+    let scroll_height = ui.available_height();
     egui::ScrollArea::vertical()
-        .max_height(480.0)
+        .max_height(scroll_height)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.label(
                 RichText::new(
@@ -5109,6 +5697,206 @@ mod tests {
         assert_eq!(files[1].name, "b-second.png");
         assert!(files[0].bytes > 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn window_geometry_clamps_to_screen_and_keeps_title_bar_visible() {
+        let screen = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1920.0, 1080.0));
+        let min = vec2(640.0, 420.0);
+
+        let (_, size) =
+            clamp_window_geometry(Pos2::new(0.0, 0.0), vec2(4000.0, 3000.0), screen, min);
+        assert_eq!(size, vec2(1920.0 * 0.92, 1080.0 * 0.86));
+
+        let (_, size) = clamp_window_geometry(Pos2::new(0.0, 0.0), vec2(100.0, 100.0), screen, min);
+        assert_eq!(size, min);
+
+        let (pos, size) =
+            clamp_window_geometry(Pos2::new(5000.0, 5000.0), vec2(880.0, 600.0), screen, min);
+        assert_eq!(size, vec2(880.0, 600.0));
+        assert_eq!(pos, Pos2::new(1920.0 - 48.0, 1080.0 - 48.0));
+
+        let (pos, _) =
+            clamp_window_geometry(Pos2::new(-5000.0, -500.0), vec2(880.0, 600.0), screen, min);
+        assert_eq!(pos, Pos2::new(-880.0 + 48.0, 0.0));
+
+        let (pos, size) =
+            clamp_window_geometry(Pos2::new(100.0, 50.0), vec2(880.0, 600.0), screen, min);
+        assert_eq!(pos, Pos2::new(100.0, 50.0));
+        assert_eq!(size, vec2(880.0, 600.0));
+
+        let (pos, size) = clamp_window_geometry(
+            Pos2::new(f32::NAN, f32::INFINITY),
+            vec2(880.0, 600.0),
+            screen,
+            min,
+        );
+        assert!(pos.x.is_finite() && pos.y.is_finite());
+        assert!(size.x.is_finite() && size.y.is_finite());
+    }
+
+    #[test]
+    fn window_geometry_max_wins_on_tiny_screens() {
+        // 640x360pt workspace (200% scale on 1280x720): the 92%x86% cap is
+        // below the 640x420 minimum, and the window must still fit.
+        let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(640.0, 360.0));
+        let (_, size) =
+            clamp_window_geometry(Pos2::ZERO, vec2(880.0, 600.0), screen, vec2(640.0, 420.0));
+        assert_eq!(size, vec2(640.0 * 0.92, 360.0 * 0.86));
+    }
+
+    #[test]
+    fn floating_window_placement_centres_default_and_restores_stored() {
+        let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(1920.0, 1080.0));
+        let preferences = EditorPreferences::default();
+        let (pos, size) = floating_window_placement(
+            &preferences,
+            "editorSettings",
+            vec2(880.0, 600.0),
+            vec2(640.0, 420.0),
+            screen,
+        );
+        assert_eq!(size, vec2(880.0, 600.0));
+        assert_eq!(pos, Pos2::new(1920.0 / 2.0 - 440.0, 1080.0 / 2.0 - 300.0));
+
+        let mut preferences = EditorPreferences::default();
+        preferences.window_geometry.insert(
+            "editorSettings".to_owned(),
+            WindowGeometry {
+                pos: [100.0, 80.0],
+                size: [700.0, 500.0],
+            },
+        );
+        let (pos, size) = floating_window_placement(
+            &preferences,
+            "editorSettings",
+            vec2(880.0, 600.0),
+            vec2(640.0, 420.0),
+            screen,
+        );
+        assert_eq!(pos, Pos2::new(100.0, 80.0));
+        assert_eq!(size, vec2(700.0, 500.0));
+
+        // Saved on a bigger monitor: must come back on-screen here.
+        preferences.window_geometry.insert(
+            "editorSettings".to_owned(),
+            WindowGeometry {
+                pos: [99_999.0, 99_999.0],
+                size: [880.0, 600.0],
+            },
+        );
+        let (pos, _) = floating_window_placement(
+            &preferences,
+            "editorSettings",
+            vec2(880.0, 600.0),
+            vec2(640.0, 420.0),
+            screen,
+        );
+        assert_eq!(pos, Pos2::new(1920.0 - 48.0, 1080.0 - 48.0));
+    }
+
+    #[test]
+    fn store_window_geometry_ignores_sub_point_jitter() {
+        let mut geometry = BTreeMap::new();
+        assert!(store_window_geometry(
+            &mut geometry,
+            "editorSettings",
+            Pos2::new(10.0, 10.0),
+            vec2(880.0, 600.0),
+        ));
+        assert!(!store_window_geometry(
+            &mut geometry,
+            "editorSettings",
+            Pos2::new(10.2, 10.1),
+            vec2(880.2, 599.8),
+        ));
+        assert!(store_window_geometry(
+            &mut geometry,
+            "editorSettings",
+            Pos2::new(50.0, 10.0),
+            vec2(880.0, 600.0),
+        ));
+    }
+
+    #[test]
+    fn settings_dirty_ignores_window_geometry_only() {
+        let applied = EditorPreferences::default();
+        let mut draft = applied.clone();
+        draft.window_geometry.insert(
+            "editorSettings".to_owned(),
+            WindowGeometry {
+                pos: [1.0, 2.0],
+                size: [880.0, 600.0],
+            },
+        );
+        assert!(!settings_draft_is_dirty(
+            &draft, &applied, &None, &None, &None, &None
+        ));
+
+        draft.dark_theme = false;
+        assert!(settings_draft_is_dirty(
+            &draft, &applied, &None, &None, &None, &None
+        ));
+
+        let mut beginner = applied.clone();
+        beginner.beginner_mode = false;
+        assert!(settings_draft_is_dirty(
+            &beginner, &applied, &None, &None, &None, &None
+        ));
+
+        let project_render = RenderSettings::default();
+        assert!(!settings_draft_is_dirty(
+            &applied,
+            &applied,
+            &Some(project_render.clone()),
+            &Some(project_render.clone()),
+            &None,
+            &None
+        ));
+        let mut render = project_render.clone();
+        render.vsync = false;
+        assert!(settings_draft_is_dirty(
+            &applied,
+            &applied,
+            &Some(render),
+            &Some(project_render),
+            &None,
+            &None
+        ));
+
+        let project_input = InputMap::default();
+        assert!(!settings_draft_is_dirty(
+            &applied,
+            &applied,
+            &None,
+            &None,
+            &Some(project_input.clone()),
+            &Some(project_input.clone())
+        ));
+        let mut input = project_input.clone();
+        if !input.actions.is_empty() {
+            input.actions.remove(0);
+            assert!(settings_draft_is_dirty(
+                &applied,
+                &applied,
+                &None,
+                &None,
+                &Some(input),
+                &Some(project_input)
+            ));
+        }
+    }
+
+    #[test]
+    fn unmatched_arrangement_has_no_named_workspace() {
+        let mut state = EditorState::default();
+        assert_eq!(current_workspace(&state), Some(Workspace::Studio));
+        state.set_inspector_tab(InspectorDockTab::World);
+        state.set_bottom_tab(BottomDockTab::Script);
+        // No named workspace matches: workspace_tabs shows the Custom pill.
+        assert_eq!(current_workspace(&state), None);
+        state.set_inspector_tab(InspectorDockTab::Object);
+        assert_eq!(current_workspace(&state), Some(Workspace::GameStudio));
     }
 
     #[test]

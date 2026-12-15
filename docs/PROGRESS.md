@@ -107,4 +107,24 @@ docs/reports/. Levels: see EVIDENCE.md.
   renderer.rs:34): no content lever without clipping the Presence
   silhouettes. Engine setting tracked as TASKS 2.8.
 - Runtime captures to verify bloom/dither/shadows on the new values
-  are owed (TASKS 1.5 acceptance). UI pilot (1.1) in progress.
+  are owed (TASKS 1.5 acceptance).
+
+## 2026-12-15 (late) — Gate 1 UI pilot implemented (visual check owed)
+
+- Window system per UI_SPEC §1: `floating_window` helper (movable,
+  resizable, `.open()` × + labelled Cancel + Esc, 92%×86% cap),
+  geometry persisted in `EditorPreferences.window_geometry`
+  (schema bumped 2→3 with serde defaults; legacy-load test updated),
+  clamped on restore. Settings rebuilt per §4 (880×600/640×420,
+  200pt filled nav, flat content, footer Reset/Cancel/Apply,
+  unsaved indicator, draft semantics preserved exactly). Note:
+  egui 0.37 has no `ctx.screen_rect()` — worker probed registry
+  source and used `viewport_rect()`.
+- Custom-workspace pill bug fixed (+test). New unit tests: geometry
+  clamp/title-bar visibility, tiny-screen max-wins, round-trip,
+  legacy schema load. Lead-verified: 132 editor + 21 core tests
+  pass, clippy `-D warnings` clean on both crates.
+- NOT yet visually verified — no GUI was launched. User screenshot
+  pass (drag/resize Settings, close via ×/Esc, reopen = restored
+  geometry) is the Gate 1 acceptance. Deferred slices tracked in
+  TASKS 1.1 (other windows, Reset-layout menu entry, nav icons).
