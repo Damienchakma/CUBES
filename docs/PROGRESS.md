@@ -772,3 +772,16 @@ docs/reports/. Levels: see EVIDENCE.md.
   Select→Move with Next correctly gated (tour-card.png);
   steps 5–8 unit-tested only. Internal walkthrough recorded in
   docs/evidence/BEGINNER_WALKTHROUGH.md (honestly labelled).
+
+## 2026-12-16 — editor bloom/post parity (2.6)
+
+- Editor now mirrors runtime: bloom-enabled projects render into
+  an MSAA HDR PostTarget + shared post pass (exposure/threshold/
+  intensity from effective settings) confined to the viewport;
+  bloom-off keeps the byte-identical direct path (worker-verified
+  PNG-identical). Live settings toggle rebuilds the renderer;
+  SSR history source follows HDR/direct mode like runtime.
+- Worker GPU A/B: viewport luminance +5.9%, warm window pixels
+  0→372 in house region, low-threshold diagnostic proves bloom
+  taps live; lead recaptured editor-parity-after.png confirming
+  the lifted grade. Suites: editor 200, renderer 119, clippy clean.

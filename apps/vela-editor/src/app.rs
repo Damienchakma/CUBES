@@ -7,12 +7,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use vela_core::RenderSettings;
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine, PointLight,
-    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, SpotLight,
-    camera_from_entity, directional_light_from_entity, load_gltf_primitive,
-    point_light_from_entity, split_asset_key, spot_light_from_entity, write_rgba_png,
+    BackendPolicy, Camera, GpuContext, HDR_FORMAT, ImportedTexture, MaterialTextures, OverlayLine,
+    PointLight, PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext,
+    SceneRenderer, SpotLight, camera_from_entity, directional_light_from_entity,
+    load_gltf_primitive, point_light_from_entity, split_asset_key, spot_light_from_entity,
+    write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -132,6 +134,23 @@ fn look_from_mouse(mouse: egui::Vec2, sensitivity: f32, invert_y: bool) -> glam:
     glam::Vec3::new(mouse.x * sensitivity, mouse.y * sensitivity * vertical, 0.0)
 }
 
+/// Whether the editor viewport takes the HDR + post path, mirroring the
+/// runtime's look for the same project settings.
+///
+/// The runtime always renders into an HDR target and runs the shared post
+/// pass: the project's `exposure` and `bloom_threshold`, and its
+/// `bloom_intensity` when `bloom` is on (zero otherwise), drive the ACES
+/// tone mapping, gamma and bloom. The editor keeps its older
+/// direct-to-swapchain path — whose scene shader applies the scene
+/// environment's own tone mapping — only when bloom is off, so projects
+/// that never asked for post keep the exact look they had. An enabled
+/// bloom with zero intensity still takes the post path, because the
+/// runtime applies exposure and ACES there too; sending it direct would
+/// silently keep the environment's tone mapping instead.
+fn viewport_post_enabled(render: &RenderSettings) -> bool {
+    render.bloom
+}
+
 /// The mouse state of the play-mode camera.
 ///
 /// The play preview grabs the mouse, exactly like a game does, so the camera follows
@@ -159,9 +178,23 @@ pub struct EditorApp {
     msaa_samples: u32,
     /// The multisampled colour target the scene pass resolves from, when
     /// `msaa_samples > 1`. The depth texture above carries the same sample
-    /// count, as the pipelines require.
+    /// count, as the pipelines require. Unused in HDR/post mode, where the
+    /// post target owns the multisampled HDR colour instead.
     msaa_color_texture: Option<wgpu::Texture>,
     msaa_color_view: Option<wgpu::TextureView>,
+    /// Whether the scene renderer was built for the HDR target, so the
+    /// viewport runs the shared post pass like the runtime instead of
+    /// drawing straight to the swapchain. Decided by
+    /// [`viewport_post_enabled`] from the project render settings; the
+    /// renderer is rebuilt when that decision changes (a bloom toggle or
+    /// opening another project), because the colour format it is built
+    /// for is baked into its pipelines.
+    viewport_hdr: bool,
+    /// The shared post processor, created when HDR mode first becomes
+    /// active and kept afterwards so toggling bloom back on is cheap.
+    post_processor: Option<PostProcessor>,
+    /// The HDR target sized to the whole surface, recreated on resize.
+    post_target: Option<PostTarget>,
     scene_renderer: SceneRenderer,
     egui_context: egui::Context,
     egui_state: egui_winit::State,
@@ -299,7 +332,14 @@ impl EditorApp {
             depth_format,
             msaa_samples,
         );
-        let (msaa_color_texture, msaa_color_view) = if msaa_samples > 1 {
+        // Like the runtime, a project that enables bloom renders the scene
+        // into an HDR target and runs the shared post pass; otherwise the
+        // editor keeps its direct-to-swapchain path. The scene renderer's
+        // colour format is baked into its pipelines (and decides whether
+        // the scene shader skips its own tone mapping), so this is chosen
+        // once here and only revisited by `rebuild_scene_renderer`.
+        let viewport_hdr = viewport_post_enabled(&project_render);
+        let (msaa_color_texture, msaa_color_view) = if msaa_samples > 1 && !viewport_hdr {
             let (texture, view) = create_msaa_color_texture(
                 &gpu.device,
                 size.width.max(1),
@@ -316,12 +356,13 @@ impl EditorApp {
         let scene_renderer = SceneRenderer::new(
             &gpu.device,
             &gpu.queue,
-            format,
+            if viewport_hdr { HDR_FORMAT } else { format },
             depth_format,
             shadow_resolution,
             shadow_distance,
             msaa_samples,
         );
+        let post_processor = viewport_hdr.then(|| PostProcessor::new(&gpu.device, format));
 
         let egui_context = egui::Context::default();
         // Fira Sans/Mono with egui built-ins as fallback (ART_DIRECTION §3).
@@ -395,6 +436,9 @@ impl EditorApp {
             msaa_samples,
             msaa_color_texture,
             msaa_color_view,
+            viewport_hdr,
+            post_processor,
+            post_target: None,
             scene_renderer,
             egui_context,
             egui_state,
@@ -442,7 +486,11 @@ impl EditorApp {
                     );
                     self.depth_texture = texture;
                     self.depth_view = view;
-                    if self.msaa_samples > 1 {
+                    // The HDR target is surface-sized; drop it here and let
+                    // the next draw recreate it at the new size, exactly
+                    // like the depth and MSAA targets above.
+                    self.post_target = None;
+                    if self.msaa_samples > 1 && !self.viewport_hdr {
                         let (texture, view) = create_msaa_color_texture(
                             &self.gpu.device,
                             size.width,
@@ -562,6 +610,85 @@ impl EditorApp {
         }
     }
 
+    /// Rebuilds the scene renderer for the other colour path, after the
+    /// project settings' bloom decision changed (a toggle in the project
+    /// settings, or opening a project with the opposite decision).
+    ///
+    /// The colour format a renderer is built for is baked into its
+    /// pipelines — and decides whether the scene shader tone maps itself
+    /// or leaves linear HDR for the post pass — so the path cannot be
+    /// flipped per frame. Everything uploaded into the old renderer
+    /// (meshes and textures) is dropped with it; clearing the load
+    /// caches makes this frame's asset loading upload them into the new
+    /// one. The sample count deliberately stays the one chosen at
+    /// startup, like it always has: the depth texture was created with
+    /// it, and changing MSAA in the settings takes effect on restart,
+    /// bloom or not.
+    fn rebuild_scene_renderer(&mut self, hdr: bool, render: &RenderSettings) {
+        self.scene_renderer = SceneRenderer::new(
+            &self.gpu.device,
+            &self.gpu.queue,
+            if hdr {
+                HDR_FORMAT
+            } else {
+                self.surface_config.format
+            },
+            wgpu::TextureFormat::Depth24Plus,
+            render.shadow_resolution,
+            render.shadow_distance,
+            self.msaa_samples,
+        );
+        self.viewport_hdr = hdr;
+        self.post_target = None;
+        if hdr {
+            if self.post_processor.is_none() {
+                self.post_processor = Some(PostProcessor::new(
+                    &self.gpu.device,
+                    self.surface_config.format,
+                ));
+            }
+            self.msaa_color_texture = None;
+            self.msaa_color_view = None;
+        } else if self.msaa_samples > 1 {
+            let (texture, view) = create_msaa_color_texture(
+                &self.gpu.device,
+                self.surface_config.width.max(1),
+                self.surface_config.height.max(1),
+                self.surface_config.format,
+                self.msaa_samples,
+            );
+            self.msaa_color_texture = Some(texture);
+            self.msaa_color_view = Some(view);
+        }
+        self.loaded_assets.clear();
+        self.loaded_project_root = None;
+        self.scene_assets_loaded = false;
+        self.authored_textures_loaded = false;
+    }
+
+    /// Makes sure the HDR target exists at the size of the surface, like
+    /// the runtime does: it is created on first use and recreated when
+    /// the surface size no longer matches, independently of the resize
+    /// handler having dropped it. The multisample colour the scene pass
+    /// resolves from carries the project's sample count, the same value
+    /// the depth texture was created with.
+    fn ensure_post_target(&mut self) {
+        if !self.viewport_hdr {
+            return;
+        }
+        let width = self.surface_config.width.max(1);
+        let height = self.surface_config.height.max(1);
+        let needs_target = self.post_target.as_ref().is_none_or(|target| {
+            let extents = target.hdr_view.texture().size();
+            extents.width != width || extents.height != height
+        });
+        if needs_target && let Some(post_processor) = self.post_processor.as_ref() {
+            let target =
+                post_processor.create_target(&self.gpu.device, width, height, self.msaa_samples);
+            self.post_target = Some(target);
+        }
+    }
+
     pub fn draw(&mut self) -> Result<()> {
         // A device that was lost cannot be used any more. Drawing on it anyway would
         // submit work to a driver that has already given up, which turns a single
@@ -674,6 +801,14 @@ impl EditorApp {
                 .as_ref()
                 .map(|project| project.manifest().render.effective_values())
                 .unwrap_or_default();
+            // The bloom decision is structural (see `rebuild_scene_renderer`):
+            // when the settings now ask for the other path, rebuild before
+            // anything is loaded into the renderer for this frame.
+            let want_hdr = viewport_post_enabled(&render_settings);
+            if want_hdr != self.viewport_hdr {
+                self.rebuild_scene_renderer(want_hdr, &render_settings);
+            }
+            self.ensure_post_target();
             let context = SceneRenderContext {
                 environment: self.state.scene.effective_environment(),
                 directional_light: self
@@ -762,9 +897,22 @@ impl EditorApp {
             // With multisampling the pass draws into the MSAA colour target
             // and resolves into the surface view; the depth texture carries
             // the same sample count. At one sample both are the surface.
-            let (scene_color_view, resolve_target) = match &self.msaa_color_view {
-                Some(view) => (view, Some(&surface_view)),
-                None => (&surface_view, None),
+            // In HDR mode the resolve lands in the single-sample HDR
+            // texture the post pass reads instead, exactly like the
+            // runtime, and the MSAA colour is the post target's own.
+            let (scene_color_view, resolve_target) = if self.viewport_hdr {
+                match self.post_target.as_ref() {
+                    Some(target) => match target.msaa_view.as_ref() {
+                        Some(view) => (view, Some(&target.hdr_view)),
+                        None => (&target.hdr_view, None),
+                    },
+                    None => (&surface_view, None),
+                }
+            } else {
+                match &self.msaa_color_view {
+                    Some(view) => (view, Some(&surface_view)),
+                    None => (&surface_view, None),
+                }
             };
             let mut scene_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-editor-viewport"),
@@ -797,17 +945,82 @@ impl EditorApp {
             scene_pass.set_viewport(x, y, width, height, 0.0, 1.0);
             scene_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
             self.metrics = self.scene_renderer.draw_scene(&mut scene_pass, &context);
+            drop(scene_pass);
+            if self.viewport_hdr
+                && let (Some(post_processor), Some(target)) =
+                    (self.post_processor.as_ref(), self.post_target.as_ref())
+            {
+                // The shared post pass, with the project's own values —
+                // the same ones the runtime feeds it — confined to the
+                // viewport rectangle. The HDR target is surface-sized and
+                // the scene was drawn into it with the same viewport, so
+                // the post shader's position-over-texture-size sampling
+                // lands on the matching HDR pixels. The clear fills the
+                // whole surface with the colour the direct path clears
+                // to, so everything outside the rectangle (under the
+                // panels) keeps that colour instead of stale contents.
+                post_processor.set_params(
+                    &self.gpu.queue,
+                    render_settings.exposure,
+                    render_settings.bloom_threshold,
+                    if render_settings.bloom {
+                        render_settings.bloom_intensity
+                    } else {
+                        0.0
+                    },
+                    self.surface_config.width,
+                    self.surface_config.height,
+                );
+                let mut post_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("vela-editor-viewport-post"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &surface_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.018,
+                                g: 0.026,
+                                b: 0.039,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                post_pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                post_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
+                post_processor.render(&mut post_pass, target);
+            }
         }
 
         // The viewport rectangle just drawn becomes next frame's reflection
         // colour. This happens before the interface pass below, so panels
-        // never appear in the water.
-        self.scene_renderer.copy_ssr_history(
-            &mut encoder,
-            &frame.texture,
-            (x as u32, top as u32),
-            (width as u32, height as u32),
-        );
+        // never appear in the water. In HDR mode the finished HDR frame is
+        // the source, like in the runtime; the post pass and the interface
+        // have not touched it, so the panels still stay out.
+        if self.viewport_hdr {
+            if let Some(target) = self.post_target.as_ref() {
+                let source = target.hdr_view.texture().clone();
+                self.scene_renderer.copy_ssr_history(
+                    &mut encoder,
+                    &source,
+                    (x as u32, top as u32),
+                    (width as u32, height as u32),
+                );
+            }
+        } else {
+            self.scene_renderer.copy_ssr_history(
+                &mut encoder,
+                &frame.texture,
+                (x as u32, top as u32),
+                (width as u32, height as u32),
+            );
+        }
 
         let clipped_primitives = self
             .egui_context
@@ -1856,6 +2069,60 @@ mod tests {
             PresentMode::FifoRelaxed
         );
         assert_eq!(presentation_mode(false, &[]), PresentMode::Fifo);
+    }
+
+    #[test]
+    fn viewport_post_follows_the_project_bloom_setting() {
+        // The truth table the editor and the runtime now share: bloom on
+        // means the HDR + post path (with the project's exposure,
+        // threshold and intensity), bloom off keeps the direct path.
+        let mut render = RenderSettings::default();
+        assert!(!viewport_post_enabled(&render));
+        render.bloom = true;
+        assert!(viewport_post_enabled(&render));
+        // Zero intensity still posts: the runtime applies exposure and
+        // ACES even then, which the direct path would not.
+        render.bloom_intensity = 0.0;
+        assert!(viewport_post_enabled(&render));
+        render.bloom = false;
+        render.bloom_intensity = 0.6;
+        assert!(!viewport_post_enabled(&render));
+    }
+
+    #[test]
+    fn viewport_post_decision_uses_effective_preset_values() {
+        // Named presets are expanded before the decision, exactly as the
+        // runtime expands them: Balanced and up enable bloom, Legacy and
+        // Low do not, and Custom keeps the stored values.
+        for (preset, bloom) in [
+            (vela_core::GraphicsPreset::Legacy, false),
+            (vela_core::GraphicsPreset::Low, false),
+            (vela_core::GraphicsPreset::Balanced, true),
+            (vela_core::GraphicsPreset::High, true),
+            (vela_core::GraphicsPreset::Ultra, true),
+            (vela_core::GraphicsPreset::Cinematic, true),
+        ] {
+            let render = RenderSettings {
+                preset,
+                ..RenderSettings::default()
+            }
+            .effective_values();
+            assert_eq!(viewport_post_enabled(&render), bloom, "{preset:?}");
+        }
+        let custom_on = RenderSettings {
+            preset: vela_core::GraphicsPreset::Custom,
+            bloom: true,
+            ..RenderSettings::default()
+        }
+        .effective_values();
+        assert!(viewport_post_enabled(&custom_on));
+        let custom_off = RenderSettings {
+            preset: vela_core::GraphicsPreset::Custom,
+            bloom: false,
+            ..RenderSettings::default()
+        }
+        .effective_values();
+        assert!(!viewport_post_enabled(&custom_off));
     }
 
     #[test]
