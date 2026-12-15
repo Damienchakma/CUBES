@@ -515,3 +515,15 @@ docs/reports/. Levels: see EVIDENCE.md.
   gen-materials cargo step) — scene hash 82975774… identical,
   manifest/textures/audio byte-identical; objective scripting
   tests (3) green. Visual outliner/walk check owed.
+
+## 2026-12-16 — third-party licence inventory generated
+
+- `tools/gen_third_party_notices.py` (cargo metadata, stdlib-only,
+  atomic write, deterministic) → THIRD_PARTY_NOTICES.md: 540 packages
+  total, 525 third-party (471 normal / 54 build-only incl. resvg
+  stack), licence strings verbatim — 0 missing. Lead spot-checked
+  egui/wgpu/resvg rows against metadata: exact matches.
+- Copyleft flags: exactly 2 (`r-efi`, `self_cell`), both permissive
+  OR expressions. Lead determination recorded in LICENSES.md: CUBES
+  takes the MIT/Apache-2.0 alternatives; no GPL/LGPL accepted.
+  Remaining at packaging: copy NOTICES into submission zip (PLAN G5).
