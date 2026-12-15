@@ -2,9 +2,10 @@ use crate::hierarchy::HierarchyIndex;
 use crate::properties::PropertyKey;
 use anyhow::{Context, Result};
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use vela_core::{
     BottomDockTab, EditorPreferences, EntityId, InspectorDockTab, McpServerConfig, Project,
@@ -429,6 +430,11 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmAction {
     ResetLayout,
+    /// Deletes the PNG named by `EditorState::pending_delete_render`.
+    /// The payload stays outside this copyable enum on purpose: the
+    /// generic confirm (and its existing tests) treat `PendingConfirm`
+    /// as a plain copyable value.
+    DeleteRender,
 }
 
 /// A pending generic confirm modal (UI_SPEC §1.2/§1.7): static copy so
@@ -454,6 +460,335 @@ impl PendingConfirm {
             confirm_label: "Reset layout",
             action: ConfirmAction::ResetLayout,
         }
+    }
+
+    /// The gallery Delete confirmation (UI_SPEC §9): the same generic
+    /// modal as Reset Layout, with the destructive verb as its label.
+    /// The file to delete travels in `EditorState::pending_delete_render`.
+    pub fn delete_render() -> Self {
+        Self {
+            title: "Delete render?",
+            message: "Delete this PNG from assets/renders? This cannot be undone.",
+            confirm_label: "Delete render",
+            action: ConfirmAction::DeleteRender,
+        }
+    }
+}
+
+/// Default CPU proof size queued from the Render Lab (UI_SPEC §9/§10):
+/// the same modest size the synchronous proof used, now on a worker.
+pub const RENDER_PROOF_DEFAULT_WIDTH: u32 = 640;
+pub const RENDER_PROOF_DEFAULT_HEIGHT: u32 = 360;
+/// Bounds for the editor camera's vertical FOV (the proof renderer uses
+/// the same value, so the shot you frame is the shot you queue).
+pub const CAMERA_FOV_MIN_DEGREES: f32 = 5.0;
+pub const CAMERA_FOV_MAX_DEGREES: f32 = 120.0;
+/// Shot-recipe lens chips for the Render Lab (UI_SPEC §10 Beginner row):
+/// `(label, focal length in mm)`. Only the two named recipes ship.
+pub const LENS_PRESETS: [(&str, f32); 2] = [("Vista 24mm", 24.0), ("Still 48mm", 48.0)];
+/// Full-frame sensor height the lens focal lengths are judged against.
+const FULL_FRAME_SENSOR_HEIGHT_MM: f32 = 24.0;
+
+/// Vertical FOV in degrees for a focal length on a full-frame sensor:
+/// `2·atan(sensor_height / (2·focal))`. Non-finite or non-positive focal
+/// lengths fall back to the editor's default FOV instead of poisoning
+/// the camera projection.
+pub fn lens_vertical_fov_degrees(focal_mm: f32) -> f32 {
+    if !focal_mm.is_finite() || focal_mm <= 0.0 {
+        return EDITOR_VERTICAL_FOV_DEGREES;
+    }
+    let vfov = 2.0
+        * (FULL_FRAME_SENSOR_HEIGHT_MM / (2.0 * focal_mm))
+            .atan()
+            .to_degrees();
+    vfov.clamp(CAMERA_FOV_MIN_DEGREES, CAMERA_FOV_MAX_DEGREES)
+}
+
+/// Formats a Unix timestamp (UTC) as `YYYYMMDD-HHMMSS` for proof file
+/// names (UI_SPEC §9: `proof-YYYYMMDD-HHMMSS.png`, never overwritten).
+/// Pure civil-date arithmetic so the naming is unit-testable without a
+/// clock or a date crate.
+pub fn proof_timestamp_name(unix_seconds: i64) -> String {
+    let days = unix_seconds.div_euclid(86_400);
+    let seconds_of_day = unix_seconds.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days (proleptic Gregorian calendar).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    };
+    if month <= 2 {
+        year += 1;
+    }
+    let hour = seconds_of_day / 3600;
+    let minute = (seconds_of_day % 3600) / 60;
+    let second = seconds_of_day % 60;
+    format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+/// The first `dir/stem.png`, `dir/stem-1.png`, … that does not exist yet:
+/// a queued proof never overwrites an earlier render on disk.
+pub fn unique_render_path(dir: &Path, stem: &str) -> PathBuf {
+    let mut candidate = dir.join(format!("{stem}.png"));
+    let mut suffix = 1_u32;
+    while candidate.exists() {
+        candidate = dir.join(format!("{stem}-{suffix}.png"));
+        suffix += 1;
+    }
+    candidate
+}
+
+/// Lifecycle of one queued CPU landscape proof (UI_SPEC §9 queue model).
+/// `Rendering` covers the spec's "Running": exactly one job at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderJobState {
+    Queued,
+    Rendering,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl RenderJobState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Queued => "Queued",
+            Self::Rendering => "Rendering",
+            Self::Done => "Done",
+            Self::Failed => "Failed",
+            Self::Cancelled => "Cancelled",
+        }
+    }
+
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// How a worker run ended, reported back to the editor thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenderFinish {
+    Done(PathBuf),
+    Failed(String),
+    Cancelled,
+}
+
+/// One message from the render worker thread to the editor thread.
+#[derive(Clone, Debug)]
+pub enum RenderWorkerEvent {
+    /// Real progress: finished row bands over the job height (0..=1).
+    Progress {
+        job_id: u64,
+        fraction: f32,
+    },
+    Finished {
+        job_id: u64,
+        outcome: RenderFinish,
+    },
+}
+
+/// One queued CPU landscape proof. The offline payload is taken out when
+/// the job starts running, so a queued job that is cancelled first never
+/// pays for (or keeps) its terrain copy.
+#[derive(Debug)]
+pub struct RenderJob {
+    pub id: u64,
+    pub label: String,
+    pub width: u32,
+    pub height: u32,
+    /// Real progress in `0.0..=1.0` (finished rows / height); 1.0 when done.
+    pub progress: f32,
+    pub state: RenderJobState,
+    pub output: Option<PathBuf>,
+    pub error: Option<String>,
+    /// Wired straight into the offline renderer's cancel flag.
+    pub cancel: Arc<AtomicBool>,
+    payload: Option<vela_scene::OfflineRenderJob>,
+}
+
+impl RenderJob {
+    pub fn new(id: u64, label: String, job: vela_scene::OfflineRenderJob, output: PathBuf) -> Self {
+        Self {
+            width: job.width,
+            height: job.height,
+            id,
+            label,
+            progress: 0.0,
+            state: RenderJobState::Queued,
+            output: Some(output),
+            error: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            payload: Some(job),
+        }
+    }
+
+    pub fn cancel_requested(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// The payload a worker thread needs for one started job.
+#[derive(Debug)]
+pub struct RenderJobStart {
+    pub job_id: u64,
+    pub job: vela_scene::OfflineRenderJob,
+    pub output: PathBuf,
+    pub cancel: Arc<AtomicBool>,
+}
+
+/// The Render Lab's render queue (UI_SPEC §9): FIFO, one running job at
+/// a time. Pure state machine — the worker thread only consumes
+/// [`RenderQueue::start_next`] payloads and reports back through
+/// [`RenderQueue::apply_progress`] / [`RenderQueue::finish`], so every
+/// transition is unit-testable without spawning anything.
+#[derive(Debug, Default)]
+pub struct RenderQueue {
+    jobs: VecDeque<RenderJob>,
+    next_id: u64,
+}
+
+impl RenderQueue {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.jobs.len()
+    }
+
+    pub fn jobs(&self) -> &VecDeque<RenderJob> {
+        &self.jobs
+    }
+
+    pub fn get(&self, job_id: u64) -> Option<&RenderJob> {
+        self.jobs.iter().find(|job| job.id == job_id)
+    }
+
+    pub fn running(&self) -> Option<&RenderJob> {
+        self.jobs
+            .iter()
+            .find(|job| job.state == RenderJobState::Rendering)
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running().is_some()
+    }
+
+    /// Appends a queued job and returns its id (ids start at 1 and never
+    /// repeat within a session, so worker events can be matched safely
+    /// even after earlier jobs were cleared).
+    pub fn enqueue(
+        &mut self,
+        label: String,
+        job: vela_scene::OfflineRenderJob,
+        output: PathBuf,
+    ) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.jobs.push_back(RenderJob::new(id, label, job, output));
+        id
+    }
+
+    /// Cancels one job. A queued job finishes as `Cancelled` at once; a
+    /// running job only gets its cancel flag set — it becomes `Cancelled`
+    /// when the worker reports back, because only the worker knows
+    /// whether the flag landed before the last band.
+    pub fn cancel(&mut self, job_id: u64) -> bool {
+        let Some(job) = self.jobs.iter_mut().find(|job| job.id == job_id) else {
+            return false;
+        };
+        match job.state {
+            RenderJobState::Queued => {
+                job.cancel.store(true, Ordering::Relaxed);
+                job.payload = None;
+                job.state = RenderJobState::Cancelled;
+                true
+            }
+            RenderJobState::Rendering => {
+                job.cancel.store(true, Ordering::Relaxed);
+                true
+            }
+            RenderJobState::Done | RenderJobState::Failed | RenderJobState::Cancelled => false,
+        }
+    }
+
+    /// Starts the oldest queued job if nothing is running, handing its
+    /// payload to the caller (the worker thread).
+    pub fn start_next(&mut self) -> Option<RenderJobStart> {
+        if self.is_running() {
+            return None;
+        }
+        let job = self
+            .jobs
+            .iter_mut()
+            .find(|job| job.state == RenderJobState::Queued)?;
+        let payload = job.payload.take()?;
+        let output = job.output.clone()?;
+        job.state = RenderJobState::Rendering;
+        job.progress = 0.0;
+        Some(RenderJobStart {
+            job_id: job.id,
+            job: payload,
+            output,
+            cancel: Arc::clone(&job.cancel),
+        })
+    }
+
+    /// Applies one worker progress report. Progress never moves backwards
+    /// and never leaves `0.0..=1.0`; reports for jobs that are not the
+    /// running one are ignored.
+    pub fn apply_progress(&mut self, job_id: u64, fraction: f32) -> bool {
+        let Some(job) = self.jobs.iter_mut().find(|job| job.id == job_id) else {
+            return false;
+        };
+        if job.state != RenderJobState::Rendering || !fraction.is_finite() {
+            return false;
+        }
+        job.progress = job.progress.max(fraction.clamp(0.0, 1.0));
+        true
+    }
+
+    /// Applies a worker finish report and frees the running slot.
+    pub fn finish(&mut self, job_id: u64, outcome: RenderFinish) -> bool {
+        let Some(job) = self.jobs.iter_mut().find(|job| job.id == job_id) else {
+            return false;
+        };
+        job.payload = None;
+        match outcome {
+            RenderFinish::Done(path) => {
+                job.state = RenderJobState::Done;
+                job.progress = 1.0;
+                job.output = Some(path);
+                job.error = None;
+            }
+            RenderFinish::Failed(message) => {
+                job.state = RenderJobState::Failed;
+                job.error = Some(message);
+            }
+            RenderFinish::Cancelled => {
+                job.state = RenderJobState::Cancelled;
+            }
+        }
+        true
+    }
+
+    /// Drops finished jobs (the gallery keeps the files; only the queue
+    /// rows go away).
+    pub fn clear_finished(&mut self) {
+        self.jobs.retain(|job| !job.state.is_terminal());
     }
 }
 
@@ -668,6 +1003,60 @@ pub fn outliner_key(root: &Path, main_scene: &Path) -> String {
     text.strip_prefix("//?/").unwrap_or(&text).to_owned()
 }
 
+/// The render worker body: runs the existing CPU landscape renderer on
+/// a background thread, forwards real per-row-band progress (throttled
+/// to whole percents so the channel stays small), then writes the PNG
+/// into `assets/renders/` and reports the finish. Pure CPU + filesystem:
+/// no GPU path is ever touched from here.
+fn run_render_job(
+    job: vela_scene::OfflineRenderJob,
+    output: PathBuf,
+    cancel: Arc<AtomicBool>,
+    job_id: u64,
+    tx: mpsc::Sender<RenderWorkerEvent>,
+) {
+    let height = job.height.max(1);
+    let last_percent = std::cell::Cell::new(-1_i32);
+    let result = vela_scene::render_landscape(&job, &cancel, &|row| {
+        let percent = ((row as i64 * 100) / height as i64).min(100) as i32;
+        if percent != last_percent.get() {
+            last_percent.set(percent);
+            let _ = tx.send(RenderWorkerEvent::Progress {
+                job_id,
+                fraction: row as f32 / height as f32,
+            });
+        }
+    });
+    let outcome = match result {
+        Ok(pixels) => {
+            let write_result: Result<(), String> = (|| {
+                if let Some(dir) = output.parent() {
+                    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+                }
+                image::save_buffer(
+                    &output,
+                    &pixels,
+                    job.width,
+                    job.height,
+                    image::ColorType::Rgba8,
+                )
+                .map_err(|error| error.to_string())
+            })();
+            match write_result {
+                Ok(()) => RenderFinish::Done(output),
+                Err(error) => {
+                    RenderFinish::Failed(format!("could not write {}: {error}", output.display()))
+                }
+            }
+        }
+        Err(vela_scene::OfflineRenderError::Cancelled) => RenderFinish::Cancelled,
+        Err(vela_scene::OfflineRenderError::TooLarge) => RenderFinish::Failed(
+            "image exceeds the offline render budget (16,384² / 64 Mpx)".to_owned(),
+        ),
+    };
+    let _ = tx.send(RenderWorkerEvent::Finished { job_id, outcome });
+}
+
 pub struct EditorState {
     pub scene: Scene,
     /// The index of the hierarchy of the scene.
@@ -701,6 +1090,11 @@ pub struct EditorState {
     pub rename_buffer: String,
     pub camera: EditorCamera,
     pub camera_target: Vec3,
+    /// Vertical FOV of the editor camera in degrees. The Render Lab's
+    /// numeric field and lens chips write here, and the CPU proof reads
+    /// the same value, so framing in the viewport is framing in the
+    /// queued render.
+    pub camera_vertical_fov_degrees: f32,
     pub play_mode: PlayMode,
     pub hierarchy_search: String,
     pub inspector_search: String,
@@ -823,8 +1217,26 @@ pub struct EditorState {
     preferences_dirty: bool,
     layout_save_at: Option<Instant>,
     asset_bounds: HashMap<String, LocalBounds>,
-    /// Decoded gallery thumbnails, bounded (cleared wholesale past 64).
+    /// Decoded gallery thumbnails, bounded by `gallery_thumbnail_cache`.
     gallery_textures: HashMap<PathBuf, egui::TextureHandle>,
+    /// Pure LRU bookkeeping for `gallery_textures` (design.rs): the
+    /// insert/touch/remove calls there decide which texture handles
+    /// stay alive.
+    gallery_thumbnail_cache: crate::design::ThumbnailCache,
+    /// The Render Lab queue (UI_SPEC §9). Lives here, not in a panel, so
+    /// jobs keep running across workspace switches.
+    pub render_queue: RenderQueue,
+    /// Size of the next queued CPU proof.
+    pub render_width: u32,
+    pub render_height: u32,
+    /// Events from the one running render worker, drained by
+    /// `poll_render_queue` each frame.
+    render_event_rx: Option<mpsc::Receiver<RenderWorkerEvent>>,
+    render_worker_handle: Option<std::thread::JoinHandle<()>>,
+    /// Gallery selection: the file shown in the preview strip.
+    pub selected_render_path: Option<PathBuf>,
+    /// The PNG a Delete confirmation will remove (see `ConfirmAction`).
+    pending_delete_render: Option<PathBuf>,
     viewport_press_origin: Option<egui::Pos2>,
     viewport_last_pointer: Option<egui::Pos2>,
     viewport_dragging: bool,
@@ -880,6 +1292,7 @@ impl Default for EditorState {
                 distance: 10.0,
             },
             camera_target: Vec3::ZERO,
+            camera_vertical_fov_degrees: EDITOR_VERTICAL_FOV_DEGREES,
             play_mode: PlayMode::Editing,
             hierarchy_search: String::new(),
             inspector_search: String::new(),
@@ -970,6 +1383,14 @@ impl Default for EditorState {
             layout_save_at: None,
             asset_bounds: HashMap::new(),
             gallery_textures: HashMap::new(),
+            gallery_thumbnail_cache: crate::design::ThumbnailCache::default(),
+            render_queue: RenderQueue::new(),
+            render_width: RENDER_PROOF_DEFAULT_WIDTH,
+            render_height: RENDER_PROOF_DEFAULT_HEIGHT,
+            render_event_rx: None,
+            render_worker_handle: None,
+            selected_render_path: None,
+            pending_delete_render: None,
             viewport_press_origin: None,
             viewport_last_pointer: None,
             viewport_dragging: false,
@@ -1238,6 +1659,7 @@ impl EditorState {
     /// title-bar × and Esc all funnel here).
     pub fn cancel_confirm(&mut self) {
         self.pending_confirm = None;
+        self.pending_delete_render = None;
     }
 
     /// Runs the pending confirm's action and clears it. The confirmed
@@ -1251,6 +1673,11 @@ impl EditorState {
         match pending.action {
             ConfirmAction::ResetLayout => {
                 self.reset_workspace_layout();
+            }
+            ConfirmAction::DeleteRender => {
+                if let Some(path) = self.pending_delete_render.take() {
+                    self.delete_render_file(&path);
+                }
             }
         }
     }
@@ -1708,12 +2135,70 @@ impl EditorState {
         self.modal_name = "CUBES Game".to_owned();
     }
 
+    /// The editor camera's vertical FOV, normalised for projection: a
+    /// non-finite stored value (only reachable by writing the field
+    /// directly) falls back to the default instead of breaking the
+    /// projection math.
+    pub fn camera_fov_degrees(&self) -> f32 {
+        if self.camera_vertical_fov_degrees.is_finite() {
+            self.camera_vertical_fov_degrees
+                .clamp(CAMERA_FOV_MIN_DEGREES, CAMERA_FOV_MAX_DEGREES)
+        } else {
+            EDITOR_VERTICAL_FOV_DEGREES
+        }
+    }
+
+    /// Sets the editor camera's vertical FOV, clamped to the supported
+    /// range. Non-finite input is ignored.
+    pub fn set_camera_vertical_fov_degrees(&mut self, degrees: f32) {
+        if degrees.is_finite() {
+            self.camera_vertical_fov_degrees =
+                degrees.clamp(CAMERA_FOV_MIN_DEGREES, CAMERA_FOV_MAX_DEGREES);
+        }
+    }
+
+    /// Applies one Render Lab lens preset (`LENS_PRESETS` focal lengths)
+    /// and returns the vertical FOV it set.
+    pub fn apply_lens_preset(&mut self, focal_mm: f32) -> f32 {
+        let vfov = lens_vertical_fov_degrees(focal_mm);
+        self.set_camera_vertical_fov_degrees(vfov);
+        self.camera_fov_degrees()
+    }
+
+    /// Rebuilds the orbit camera from an explicit position/target pair
+    /// (the Render Lab's numeric camera fields). Yaw/pitch/distance are
+    /// derived from `position - target` under the same clamps `orbit`
+    /// uses interactively, so the numeric editor and the viewport can
+    /// never disagree about where the camera is. A degenerate or
+    /// non-finite offset keeps the current orbit angles.
+    pub fn set_editor_camera_position_target(&mut self, position: Vec3, target: Vec3) {
+        if !position.is_finite() || !target.is_finite() {
+            return;
+        }
+        self.camera_target = target;
+        let offset = position - target;
+        let distance = offset.length();
+        if distance < 1e-4 {
+            return;
+        }
+        let pitch = (offset.y / distance)
+            .clamp(-1.0, 1.0)
+            .asin()
+            .clamp(-1.45, 1.45);
+        let yaw = offset.z.atan2(offset.x);
+        self.camera = EditorCamera::Orbit {
+            yaw,
+            pitch,
+            distance: distance.clamp(0.5, 100.0),
+        };
+    }
+
     pub fn editor_camera(&self) -> Camera {
         Camera {
             position: self.camera.position(self.camera_target),
             target: self.camera_target,
             projection: CameraProjection::Perspective {
-                vertical_fov_degrees: EDITOR_VERTICAL_FOV_DEGREES,
+                vertical_fov_degrees: self.camera_fov_degrees(),
             },
             near: 0.05,
             far: 500.0,
@@ -3064,20 +3549,30 @@ impl EditorState {
     }
 
     /// Loads (once per path) a gallery thumbnail texture for the Renders
-    /// tab. Bounded: the cache clears wholesale past 64 entries.
+    /// tab, downscaled through `design::thumbnail_dimensions` and kept
+    /// under the pure `ThumbnailCache` bounds: evicted entries lose
+    /// their texture handles here.
     pub fn gallery_texture(
         &mut self,
         path: &std::path::Path,
         ctx: &egui::Context,
     ) -> Option<egui::TextureHandle> {
         if let Some(texture) = self.gallery_textures.get(path) {
-            return Some(texture.clone());
-        }
-        if self.gallery_textures.len() > 64 {
-            self.gallery_textures.clear();
+            let handle = texture.clone();
+            self.gallery_thumbnail_cache.touch(path);
+            return Some(handle);
         }
         let image = image::ImageReader::open(path).ok()?.decode().ok()?;
-        let thumb = image.thumbnail(160, 90);
+        let (max_w, max_h) = (
+            crate::design::THUMBNAIL_MAX_WIDTH,
+            crate::design::THUMBNAIL_MAX_HEIGHT,
+        );
+        let (thumb_w, thumb_h) =
+            crate::design::thumbnail_dimensions(image.width(), image.height(), max_w, max_h);
+        if thumb_w == 0 || thumb_h == 0 {
+            return None;
+        }
+        let thumb = image.thumbnail(thumb_w, thumb_h);
         let rgba = thumb.as_rgba8()?;
         let color = egui::ColorImage::from_rgba_unmultiplied(
             [thumb.width() as usize, thumb.height() as usize],
@@ -3088,9 +3583,256 @@ impl EditorState {
             color,
             egui::TextureOptions::default(),
         );
-        self.gallery_textures
-            .insert(path.to_path_buf(), handle.clone());
+        let decoded_bytes = thumb.width() as usize * thumb.height() as usize * 4;
+        let evicted = self
+            .gallery_thumbnail_cache
+            .insert(path.to_path_buf(), decoded_bytes);
+        for victim in &evicted {
+            self.gallery_textures.remove(victim);
+        }
+        if self.gallery_thumbnail_cache.contains(path) {
+            self.gallery_textures
+                .insert(path.to_path_buf(), handle.clone());
+        }
         Some(handle)
+    }
+
+    /// Drops one cached gallery texture (after its file was deleted or a
+    /// fresh render replaced it), keeping the cache accounting in sync.
+    pub fn forget_gallery_texture(&mut self, path: &Path) {
+        self.gallery_textures.remove(path);
+        self.gallery_thumbnail_cache.remove(path);
+    }
+
+    /// Arms the generic confirm modal for deleting one gallery render
+    /// (UI_SPEC §9). Nothing is removed until `confirm_pending`.
+    pub fn request_delete_render(&mut self, path: PathBuf) {
+        self.pending_delete_render = Some(path);
+        self.request_confirm(PendingConfirm::delete_render());
+    }
+
+    /// Deletes one gallery render file and every cache/selection entry
+    /// that names it. Returns false (and logs) when the removal fails.
+    pub fn delete_render_file(&mut self, path: &Path) -> bool {
+        match std::fs::remove_file(path) {
+            Ok(()) => {
+                self.forget_gallery_texture(path);
+                if self.selected_render_path.as_deref() == Some(path) {
+                    self.selected_render_path = None;
+                }
+                self.log(LogLevel::Info, format!("Deleted render {}", path.display()));
+                true
+            }
+            Err(error) => {
+                self.log(
+                    LogLevel::Error,
+                    format!("Could not delete {}: {error}", path.display()),
+                );
+                false
+            }
+        }
+    }
+
+    /// Selects one gallery file for the preview strip.
+    pub fn select_render(&mut self, path: PathBuf) {
+        self.selected_render_path = Some(path);
+    }
+
+    /// Whether the scene has a terrain the CPU proof can render.
+    pub fn has_landscape_terrain(&self) -> bool {
+        self.scene.entities.values().any(|entity| {
+            matches!(
+                entity.components.get(&ComponentKind::Mesh),
+                Some(Component::Mesh(mesh)) if mesh.primitive == PrimitiveKind::Terrain
+            )
+        })
+    }
+
+    /// Whether a proof can be queued right now: an open project (the
+    /// output folder) and a terrain (the only subject the offline
+    /// renderer draws).
+    pub fn can_queue_landscape_proof(&self) -> bool {
+        self.project.is_some() && self.has_landscape_terrain()
+    }
+
+    /// Sets the size of the next queued proof, clamped to the sizes the
+    /// offline renderer accepts comfortably (its hard budget is
+    /// 16,384² / 64 Mpx, far above these bounds).
+    pub fn set_render_size(&mut self, width: u32, height: u32) {
+        self.render_width = width.clamp(16, 3840);
+        self.render_height = height.clamp(16, 2160);
+    }
+
+    /// Queues one CPU terrain study at the current render size and
+    /// camera FOV, writing `proof-YYYYMMDD-HHMMSS.png` (never
+    /// overwriting) into `assets/renders/` when it finishes. The job
+    /// runs on a background thread; see `poll_render_queue`. Returns
+    /// the job id, or `None` (with a console reason) when no project is
+    /// open or the scene has no terrain.
+    pub fn enqueue_landscape_proof(&mut self) -> Option<u64> {
+        let Some(project) = self.project.as_ref() else {
+            self.log(
+                LogLevel::Warning,
+                "Open a project before queueing a CPU terrain study.",
+            );
+            return None;
+        };
+        let Some(job) = self.landscape_proof_job(self.render_width, self.render_height) else {
+            self.log(
+                LogLevel::Warning,
+                "Add a terrain before queueing a CPU terrain study — the offline renderer draws terrain, sky and water only.",
+            );
+            return None;
+        };
+        let dir = project.paths().root().join("assets").join("renders");
+        let stem = format!(
+            "proof-{}",
+            proof_timestamp_name(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs() as i64)
+                    .unwrap_or_default()
+            )
+        );
+        let mut output = unique_render_path(&dir, &stem);
+        let mut suffix = 1_u32;
+        while self
+            .render_queue
+            .jobs()
+            .iter()
+            .any(|queued| queued.output.as_deref() == Some(output.as_path()))
+        {
+            output = dir.join(format!("{stem}-{suffix}.png"));
+            suffix += 1;
+        }
+        let label = format!("Terrain study {}×{}", job.width, job.height);
+        let job = self.render_queue.enqueue(label.clone(), job, output);
+        self.log(
+            LogLevel::Info,
+            format!("Queued CPU terrain study ({label}) — terrain + sky + water only"),
+        );
+        self.start_next_render_job();
+        Some(job)
+    }
+
+    /// Cancels one queued/running job (see `RenderQueue::cancel`).
+    pub fn cancel_render_job(&mut self, job_id: u64) -> bool {
+        self.render_queue.cancel(job_id)
+    }
+
+    /// The currently running job, if any (status-bar / queue-strip mirror).
+    pub fn running_render_job(&self) -> Option<&RenderJob> {
+        self.render_queue.running()
+    }
+
+    pub fn clear_finished_render_jobs(&mut self) {
+        self.render_queue.clear_finished();
+    }
+
+    /// Starts the next queued job on a worker thread when the slot is
+    /// free. The worker runs the existing CPU `render_landscape` (no GPU
+    /// path), reports real per-row progress over a channel, and writes
+    /// the PNG itself so the editor thread never blocks on it.
+    fn start_next_render_job(&mut self) {
+        if self.render_worker_handle.is_some() || self.render_queue.is_running() {
+            return;
+        }
+        let Some(start) = self.render_queue.start_next() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel::<RenderWorkerEvent>();
+        self.render_event_rx = Some(rx);
+        let job_id = start.job_id;
+        match std::thread::Builder::new()
+            .name("cubes-render-proof".to_owned())
+            .spawn(move || {
+                run_render_job(start.job, start.output, start.cancel, job_id, tx);
+            }) {
+            Ok(handle) => {
+                self.render_worker_handle = Some(handle);
+            }
+            Err(error) => {
+                self.render_event_rx = None;
+                self.render_queue.finish(
+                    job_id,
+                    RenderFinish::Failed(format!("Could not start the render worker: {error}")),
+                );
+                self.log(
+                    LogLevel::Error,
+                    format!("CPU terrain study failed to start: {error}"),
+                );
+            }
+        }
+    }
+
+    /// Drains worker events (progress + finish), logs the outcome, and
+    /// starts the next queued job. Called once per frame from `ui::show`
+    /// so the queue survives workspace switches and play mode alike.
+    pub fn poll_render_queue(&mut self) {
+        self.start_next_render_job();
+        let Some(rx) = self.render_event_rx.take() else {
+            return;
+        };
+        let mut terminal: Option<(u64, RenderFinish)> = None;
+        let mut disconnected = false;
+        loop {
+            match rx.try_recv() {
+                Ok(RenderWorkerEvent::Progress { job_id, fraction }) => {
+                    self.render_queue.apply_progress(job_id, fraction);
+                }
+                Ok(RenderWorkerEvent::Finished { job_id, outcome }) => {
+                    terminal = Some((job_id, outcome));
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+        if terminal.is_none() && !disconnected {
+            self.render_event_rx = Some(rx);
+            return;
+        }
+        // The worker is done (or gone): drop this receiver, join the
+        // thread, then apply the outcome before starting the next job.
+        drop(rx);
+        if let Some(handle) = self.render_worker_handle.take() {
+            let _ = handle.join();
+        }
+        let outcome = match terminal {
+            Some((job_id, outcome)) => Some((job_id, outcome)),
+            None => self.render_queue.running().map(|job| {
+                (
+                    job.id,
+                    RenderFinish::Failed("the render worker stopped unexpectedly".to_owned()),
+                )
+            }),
+        };
+        if let Some((job_id, outcome)) = outcome {
+            self.render_queue.finish(job_id, outcome.clone());
+            match &outcome {
+                RenderFinish::Done(path) => {
+                    self.forget_gallery_texture(path);
+                    self.selected_render_path = Some(path.clone());
+                    self.log(
+                        LogLevel::Info,
+                        format!("Rendered CPU terrain study to {}", path.display()),
+                    );
+                }
+                RenderFinish::Failed(message) => {
+                    self.log(
+                        LogLevel::Error,
+                        format!("CPU terrain study failed: {message}"),
+                    );
+                }
+                RenderFinish::Cancelled => {
+                    self.log(LogLevel::Warning, "CPU terrain study cancelled");
+                }
+            }
+        }
+        self.start_next_render_job();
     }
 
     /// Builds the CPU proof-render job for the Render Lab: the selected
@@ -3169,7 +3911,7 @@ impl EditorState {
             height: height.max(2),
             camera_position: camera.position.to_array(),
             camera_forward: (camera.target - camera.position).to_array(),
-            vertical_fov_degrees: EDITOR_VERTICAL_FOV_DEGREES,
+            vertical_fov_degrees: self.camera_fov_degrees(),
             terrain,
             water_level,
             water_color: [0.035, 0.10, 0.115],
@@ -3186,32 +3928,6 @@ impl EditorState {
             ],
             exposure: environment.exposure.max(0.05),
         })
-    }
-
-    /// Renders the CPU landscape proof at a modest size and writes it into
-    /// the project's asset browser (`assets/renders/`). Synchronous: a
-    /// 640x360 proof takes on the order of a second on a desktop CPU.
-    pub fn render_landscape_proof(&mut self) -> Option<PathBuf> {
-        let job = self.landscape_proof_job(640, 360)?;
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let pixels = vela_scene::render_landscape(&job, &cancel, &|_| {}).ok()?;
-        let project = self.project.as_ref()?;
-        let dir = project.paths().root().join("assets").join("renders");
-        std::fs::create_dir_all(&dir).ok()?;
-        let path = dir.join("landscape-proof.png");
-        image::save_buffer(
-            &path,
-            &pixels,
-            job.width,
-            job.height,
-            image::ColorType::Rgba8,
-        )
-        .ok()?;
-        self.log(
-            LogLevel::Info,
-            format!("Rendered CPU landscape proof to {}", path.display()),
-        );
-        Some(path)
     }
 
     /// Saves the selected subtree as a reusable prefab scene under
@@ -7782,5 +8498,275 @@ mod tests {
         assert!(draft.show_status_bar);
         assert!(draft.window_geometry.is_empty());
         assert!(!draft.dark_theme);
+    }
+
+    fn tiny_offline_job() -> vela_scene::OfflineRenderJob {
+        vela_scene::OfflineRenderJob {
+            width: 64,
+            height: 36,
+            ..vela_scene::OfflineRenderJob::default()
+        }
+    }
+
+    #[test]
+    fn render_queue_runs_one_job_at_a_time_to_done() {
+        let mut queue = RenderQueue::new();
+        let first = queue.enqueue(
+            "first".to_owned(),
+            tiny_offline_job(),
+            PathBuf::from("proof-1.png"),
+        );
+        let second = queue.enqueue(
+            "second".to_owned(),
+            tiny_offline_job(),
+            PathBuf::from("proof-2.png"),
+        );
+        assert_eq!(queue.get(first).unwrap().state, RenderJobState::Queued);
+
+        let start = queue.start_next().expect("first job starts");
+        assert_eq!(start.job_id, first);
+        assert_eq!(queue.get(first).unwrap().state, RenderJobState::Rendering);
+        assert!(queue.start_next().is_none(), "one running job at a time");
+
+        assert!(queue.apply_progress(first, 0.5));
+        assert!(queue.apply_progress(first, 0.25), "reports still apply");
+        assert_eq!(
+            queue.get(first).unwrap().progress,
+            0.5,
+            "progress never moves backwards"
+        );
+        assert!(queue.finish(first, RenderFinish::Done(start.output.clone())));
+        let done = queue.get(first).unwrap();
+        assert_eq!(done.state, RenderJobState::Done);
+        assert_eq!(done.progress, 1.0);
+        assert_eq!(done.output.as_deref(), Some(start.output.as_path()));
+
+        let next = queue.start_next().expect("second job starts after done");
+        assert_eq!(next.job_id, second);
+    }
+
+    #[test]
+    fn render_queue_cancel_queued_is_terminal_and_running_sets_the_flag() {
+        let mut queue = RenderQueue::new();
+        let queued = queue.enqueue(
+            "queued".to_owned(),
+            tiny_offline_job(),
+            PathBuf::from("proof-q.png"),
+        );
+        let running = queue.enqueue(
+            "running".to_owned(),
+            tiny_offline_job(),
+            PathBuf::from("proof-r.png"),
+        );
+        // Cancel the second job while it is still queued: terminal now,
+        // and its payload is dropped without ever starting.
+        assert!(queue.cancel(running));
+        assert_eq!(queue.get(running).unwrap().state, RenderJobState::Cancelled);
+        assert!(queue.get(running).unwrap().cancel_requested());
+        assert!(!queue.cancel(running), "terminal jobs cannot re-cancel");
+
+        let start = queue.start_next().expect("the remaining job starts");
+        assert_eq!(start.job_id, queued);
+        // Cancelling the running job only sets the flag the offline
+        // renderer polls between row bands; the worker's finish report
+        // is what lands the Cancelled state.
+        assert!(queue.cancel(queued));
+        assert!(start.cancel.load(Ordering::Relaxed));
+        assert_eq!(
+            vela_scene::render_landscape(&start.job, &start.cancel, &|_| {}),
+            Err(vela_scene::OfflineRenderError::Cancelled),
+            "the mid-run cancel terminates the CPU render"
+        );
+        assert!(queue.finish(queued, RenderFinish::Cancelled));
+        assert_eq!(queue.get(queued).unwrap().state, RenderJobState::Cancelled);
+    }
+
+    #[test]
+    fn render_queue_failure_keeps_the_error_and_frees_the_slot() {
+        let mut queue = RenderQueue::new();
+        let failing = queue.enqueue(
+            "failing".to_owned(),
+            tiny_offline_job(),
+            PathBuf::from("proof-f.png"),
+        );
+        let next = queue.enqueue(
+            "next".to_owned(),
+            tiny_offline_job(),
+            PathBuf::from("proof-n.png"),
+        );
+        let _ = queue.start_next().unwrap();
+        assert!(queue.finish(
+            failing,
+            RenderFinish::Failed("could not write proof-f.png: disk full".to_owned()),
+        ));
+        let failed = queue.get(failing).unwrap();
+        assert_eq!(failed.state, RenderJobState::Failed);
+        assert_eq!(
+            failed.error.as_deref(),
+            Some("could not write proof-f.png: disk full")
+        );
+        assert_eq!(queue.start_next().expect("next job starts").job_id, next);
+        // Clearing finished rows keeps queued/running work.
+        queue.clear_finished();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.jobs()[0].id, next);
+    }
+
+    #[test]
+    fn proof_timestamp_and_unique_path_never_overwrite() {
+        assert_eq!(proof_timestamp_name(0), "19700101-000000");
+        assert_eq!(proof_timestamp_name(1_735_689_600), "20250101-000000");
+        assert_eq!(
+            proof_timestamp_name(1_735_689_600 + 3_661),
+            "20250101-010101"
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "cubes-proof-name-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("proof-x.png"), b"first").unwrap();
+        std::fs::write(dir.join("proof-x-1.png"), b"second").unwrap();
+        assert_eq!(
+            unique_render_path(&dir, "proof-x"),
+            dir.join("proof-x-2.png")
+        );
+        assert_eq!(std::fs::read(dir.join("proof-x.png")).unwrap(), b"first");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn render_lab_camera_fields_round_trip_position_target_and_fov() {
+        let mut state = EditorState::default();
+        assert_eq!(state.camera_fov_degrees(), EDITOR_VERTICAL_FOV_DEGREES);
+        state.set_editor_camera_position_target(Vec3::new(10.0, 5.0, 0.0), Vec3::ZERO);
+        let camera = state.editor_camera();
+        assert!(camera.position.distance(Vec3::new(10.0, 5.0, 0.0)) < 1e-3);
+        assert_eq!(camera.target, Vec3::ZERO);
+        // Moving the target keeps the position the numeric field showed.
+        state.set_editor_camera_position_target(
+            state.editor_camera().position,
+            Vec3::new(0.0, 0.0, 4.0),
+        );
+        assert_eq!(state.camera_target, Vec3::new(0.0, 0.0, 4.0));
+
+        state.set_camera_vertical_fov_degrees(999.0);
+        assert_eq!(state.camera_fov_degrees(), CAMERA_FOV_MAX_DEGREES);
+        state.set_camera_vertical_fov_degrees(f32::NAN);
+        assert_eq!(state.camera_fov_degrees(), CAMERA_FOV_MAX_DEGREES);
+
+        let vista = state.apply_lens_preset(24.0);
+        assert!((vista - 53.13).abs() < 0.05, "Vista 24mm vfov: {vista}");
+        let still = state.apply_lens_preset(48.0);
+        assert!((still - 28.07).abs() < 0.05, "Still 48mm vfov: {still}");
+        assert_eq!(
+            state.editor_camera().projection,
+            CameraProjection::Perspective {
+                vertical_fov_degrees: still,
+            }
+        );
+        assert_eq!(lens_vertical_fov_degrees(0.0), EDITOR_VERTICAL_FOV_DEGREES);
+    }
+
+    #[test]
+    fn render_lab_preset_picker_changes_the_queued_proof_job() {
+        // The Atmosphere picker applies through `set_environment`, the
+        // same discrete path as the World inspector; the queued proof
+        // job must then carry that preset's sky/fog/exposure.
+        let mut state = EditorState::default();
+        state.add_entity(NewEntityKind::Terrain);
+        let presets = vela_scene::artistic_presets();
+        state.set_environment(presets[6].1);
+        assert_eq!(state.environment_snapshot(), presets[6].1);
+        let job = state.landscape_proof_job(320, 180).unwrap();
+        assert_eq!(job.fog_density, presets[6].1.fog_density);
+        assert_eq!(job.sky_top, presets[6].1.sky.top_color);
+        assert_eq!(job.sky_horizon, presets[6].1.sky.horizon_color);
+        assert_eq!(job.exposure, presets[6].1.exposure.max(0.05));
+
+        state.set_environment(presets[0].1);
+        let job = state.landscape_proof_job(320, 180).unwrap();
+        assert_eq!(job.fog_density, presets[0].1.fog_density);
+        assert_eq!(job.sky_top, presets[0].1.sky.top_color);
+    }
+
+    #[test]
+    fn queued_proof_runs_on_the_worker_and_survives_workspace_switches() {
+        let (root, mut state) = open_drop_test_project("render-queue");
+        state.add_entity(NewEntityKind::Terrain);
+        state.set_render_size(64, 36);
+        assert!(state.can_queue_landscape_proof());
+        let job_id = state.enqueue_landscape_proof().expect("proof queued");
+
+        // The queue lives in EditorState, not the panel: switching
+        // workspaces (away and back) must not drop or restart it.
+        state.apply_workspace(Workspace::Studio);
+        assert_eq!(state.render_queue.len(), 1);
+        state.apply_workspace(Workspace::RenderLab);
+        assert_eq!(state.current_workspace(), Some(Workspace::RenderLab));
+
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            state.poll_render_queue();
+            let job = state.render_queue.get(job_id).expect("job stays queued");
+            if job.state.is_terminal() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker did not finish: {:?}",
+                job.state
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let job = state.render_queue.get(job_id).unwrap();
+        assert_eq!(job.state, RenderJobState::Done);
+        assert_eq!(job.progress, 1.0);
+        let output = job.output.clone().expect("done job names its output");
+        assert!(
+            output
+                .to_string_lossy()
+                .replace('\\', "/")
+                .contains("assets/renders/proof-"),
+            "output lands in assets/renders: {output:?}"
+        );
+        assert_eq!(output.extension().and_then(|ext| ext.to_str()), Some("png"));
+        assert!(output.exists(), "worker wrote {output:?}");
+        let decoded = image::ImageReader::open(&output).unwrap().decode().unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (64, 36));
+        assert_eq!(
+            state.selected_render_path.as_deref(),
+            Some(output.as_path())
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn deleting_a_render_requires_the_confirm_before_the_file_goes() {
+        let (root, mut state) = open_drop_test_project("render-delete");
+        let dir = root.join("assets/renders");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("proof-delete-me.png");
+        std::fs::write(&path, b"png").unwrap();
+        state.select_render(path.clone());
+
+        state.request_delete_render(path.clone());
+        assert_eq!(
+            state.pending_confirm.map(|pending| pending.action),
+            Some(ConfirmAction::DeleteRender)
+        );
+        assert!(path.exists(), "arming the confirm deletes nothing");
+        state.cancel_confirm();
+        assert!(path.exists(), "cancelling keeps the file");
+
+        state.request_delete_render(path.clone());
+        state.confirm_pending();
+        assert!(!path.exists());
+        assert_eq!(state.selected_render_path, None);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

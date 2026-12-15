@@ -4,7 +4,7 @@ use crate::hierarchy::HierarchyIndex;
 use crate::properties;
 use crate::state::{
     EditorModal, EditorState, EntityKindPriority, GizmoAxis, GizmoDrag, GroupingRule, LogEntry,
-    LogLevel, PlayMode, SettingsTab, TransformSnapshot, TransformTool, Workspace,
+    LogLevel, PlayMode, RenderJobState, SettingsTab, TransformSnapshot, TransformTool, Workspace,
     entity_is_group_like,
 };
 use egui::{
@@ -13,7 +13,7 @@ use egui::{
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vela_core::preferences::WindowGeometry;
 use vela_core::{
@@ -35,9 +35,20 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     let context = root.ctx().clone();
     design::apply(&context, state.dark_theme, state.reduced_effects);
     commands::handle_shortcuts(&context, state);
+    // The Render Lab queue lives in EditorState and runs on a worker
+    // thread: drain its (real, per-row-band) progress every frame and
+    // keep repainting while a job is running so the bars stay live
+    // without any animation-only percentages.
+    state.poll_render_queue();
+    if state.render_queue.is_running() {
+        context.request_repaint();
+    }
     if state.play_mode == PlayMode::Editing {
         menu_bar(root, state);
         tool_rail_panel(root, state);
+        if current_workspace(state) == Some(Workspace::RenderLab) {
+            render_lab_panel(root, state);
+        }
         if state.preferences.show_hierarchy {
             hierarchy_panel(root, state);
         }
@@ -1248,6 +1259,232 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState) {
     if width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_inspector_width(width);
     }
+}
+
+/// The honesty label for every CPU proof surface (UI_SPEC §9/§10,
+/// RENDERER audit §6): the offline renderer raymarches terrain with a
+/// sky, fog and a reflective water plane — it is not a path tracer and
+/// it does not draw the full scene.
+const CPU_PROOF_HONESTY: &str = "CPU terrain study: renders terrain + sky + water only. Props, trees \
+     and other meshes are not in this image. No GPU is used.";
+
+/// The Render Lab's left control column (UI_SPEC §10, Bryce steps 7-8):
+/// camera framing bound to the existing editor-camera state, the
+/// atmosphere preset picker bound to `artistic_presets()`, and the
+/// proof size + queue action. Shown only in the Render Lab workspace;
+/// Studio and World Lab keep their existing panels untouched, and the
+/// centre viewport is unchanged. Beginner mode (§10.1 density rule)
+/// keeps every place visible but hides the exact pixel-size fields —
+/// the size presets stay.
+fn render_lab_panel(root: &mut Ui, state: &mut EditorState) {
+    egui::Panel::left("render_lab_controls")
+        .resizable(true)
+        .default_size(284.0)
+        .min_size(230.0)
+        .max_size(420.0)
+        .frame(design::panel_frame())
+        .show(root, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("render-lab-controls")
+                .show(ui, |ui| {
+                    design::panel_heading(ui, "Render Lab", Some("CPU terrain study"));
+                    ui.label(RichText::new(CPU_PROOF_HONESTY).weak().small());
+                    design::property_section(ui, "render-lab-camera", "Camera", |ui| {
+                        let mut position = state.editor_camera().position.to_array();
+                        let (position_changed, _) = vector3_editor(ui, "Position", &mut position);
+                        if position_changed {
+                            state.set_editor_camera_position_target(
+                                Vec3::from_array(position),
+                                state.camera_target,
+                            );
+                        }
+                        let mut target = state.camera_target.to_array();
+                        let (target_changed, _) = vector3_editor(ui, "Target", &mut target);
+                        if target_changed {
+                            let kept_position = state.editor_camera().position;
+                            state.set_editor_camera_position_target(
+                                kept_position,
+                                Vec3::from_array(target),
+                            );
+                        }
+                        let distance =
+                            (state.editor_camera().position - state.camera_target).length();
+                        ui.label(
+                            RichText::new(format!("Camera distance {distance:.1} m"))
+                                .weak()
+                                .small(),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label("Vertical FOV");
+                            let mut fov = state.camera_fov_degrees();
+                            let response = ui.add(
+                                egui::DragValue::new(&mut fov)
+                                    .range(
+                                        crate::state::CAMERA_FOV_MIN_DEGREES
+                                            ..=crate::state::CAMERA_FOV_MAX_DEGREES,
+                                    )
+                                    .speed(0.5)
+                                    .suffix("°"),
+                            );
+                            if response.changed() {
+                                state.set_camera_vertical_fov_degrees(fov);
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, focal_mm) in crate::state::LENS_PRESETS {
+                                let active = (state.camera_fov_degrees()
+                                    - crate::state::lens_vertical_fov_degrees(focal_mm))
+                                .abs()
+                                    < 0.5;
+                                if design::pill_tab_button(ui, label, active) {
+                                    state.apply_lens_preset(focal_mm);
+                                }
+                            }
+                        });
+                        ui.label(
+                            RichText::new(
+                                "Shot recipes: Vista 24mm and Still 48mm set the \
+                                 full-frame vertical FOV (viewport and proof).",
+                            )
+                            .weak()
+                            .small(),
+                        );
+                    });
+                    design::property_section(ui, "render-lab-atmosphere", "Atmosphere", |ui| {
+                        let environment = state.environment_snapshot();
+                        ui.horizontal_wrapped(|ui| {
+                            for (name, preset) in vela_scene::artistic_presets() {
+                                let active = environment == preset;
+                                if design::pill_tab_button(ui, name, active) {
+                                    state.set_environment(preset);
+                                }
+                            }
+                        });
+                        let active_name = vela_scene::artistic_presets()
+                            .iter()
+                            .find(|(_, preset)| *preset == environment)
+                            .map(|(name, _)| *name)
+                            .unwrap_or("Custom sky");
+                        ui.label(
+                            RichText::new(format!(
+                                "Active: {active_name}. The picker sets sky, fog and \
+                                 exposure for the viewport and the queued proof."
+                            ))
+                            .weak()
+                            .small(),
+                        );
+                    });
+                    design::property_section(
+                        ui,
+                        "render-lab-render-settings",
+                        "Render settings",
+                        |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                for (label, width, height) in [
+                                    ("Proof 640×360", 640_u32, 360_u32),
+                                    ("HD 1280×720", 1280, 720),
+                                    ("Full HD 1920×1080", 1920, 1080),
+                                ] {
+                                    let active = state.render_width == width
+                                        && state.render_height == height;
+                                    if design::pill_tab_button(ui, label, active) {
+                                        state.set_render_size(width, height);
+                                    }
+                                }
+                            });
+                            if state.preferences.beginner_mode {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Output {}×{} px (exact size in Pro mode)",
+                                        state.render_width, state.render_height
+                                    ))
+                                    .weak()
+                                    .small(),
+                                );
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.label("Width");
+                                    let mut width = state.render_width;
+                                    if ui
+                                        .add(
+                                            egui::DragValue::new(&mut width)
+                                                .range(16..=3840)
+                                                .suffix(" px"),
+                                        )
+                                        .changed()
+                                    {
+                                        state.set_render_size(width, state.render_height);
+                                    }
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("Height");
+                                    let mut height = state.render_height;
+                                    if ui
+                                        .add(
+                                            egui::DragValue::new(&mut height)
+                                                .range(16..=2160)
+                                                .suffix(" px"),
+                                        )
+                                        .changed()
+                                    {
+                                        state.set_render_size(state.render_width, height);
+                                    }
+                                });
+                            }
+                            if let Some(project) = state.project.as_ref() {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Project real-time quality: {:?} — applies to \
+                                         the viewport/runtime, not to CPU proof \
+                                         sampling (the proof uses the scene's \
+                                         exposure and fog).",
+                                        project.manifest().render.preset
+                                    ))
+                                    .weak()
+                                    .small(),
+                                );
+                            }
+                            ui.label(
+                                RichText::new(
+                                    "Offline budget: up to 16,384² / 64 Mpx. Larger \
+                                     requests fail in the queue with the reason shown.",
+                                )
+                                .weak()
+                                .small(),
+                            );
+                            let can_queue = state.can_queue_landscape_proof();
+                            if design::primary_button(ui, "Queue terrain proof (CPU)", can_queue) {
+                                state.enqueue_landscape_proof();
+                            }
+                            if !can_queue {
+                                let reason = if state.project.is_none() {
+                                    "Open a project to choose the assets/renders folder."
+                                } else {
+                                    "Add a terrain — the offline renderer draws \
+                                     terrain, sky and water only."
+                                };
+                                ui.label(RichText::new(reason).weak().small());
+                            }
+                            if let Some((job_id, progress)) =
+                                state.running_render_job().map(|job| (job.id, job.progress))
+                            {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Rendering… {:.0}%",
+                                            progress * 100.0
+                                        ))
+                                        .small(),
+                                    );
+                                    if ui.small_button("Cancel").clicked() {
+                                        state.cancel_render_job(job_id);
+                                    }
+                                });
+                            }
+                        },
+                    );
+                });
+        });
 }
 
 /// An icon+label quick-action button for the empty-state card (UI_SPEC
@@ -2534,11 +2771,11 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
     if ui
         .button("Render landscape proof (CPU)")
         .on_hover_text(
-            "Raymarch the selected terrain on the CPU and save a PNG into assets/renders (no GPU)",
+            "Queue a CPU terrain study on a worker thread and save a timestamped PNG into assets/renders (terrain + sky + water only, no GPU)",
         )
         .clicked()
     {
-        state.render_landscape_proof();
+        state.enqueue_landscape_proof();
     }
     if ui.button("Reset to daylight").clicked() {
         commands::execute(CommandRequest::new(CommandId::ResetWorld), state, ui.ctx());
@@ -2746,12 +2983,271 @@ pub fn list_render_files(dir: &std::path::Path) -> Vec<RenderFile> {
     files
 }
 
+/// Whether a gallery file is one of this editor's CPU terrain studies
+/// (queued proofs are `proof-*.png`; the legacy synchronous proof wrote
+/// `landscape-proof.png`). Anything else is treated as a real-time
+/// `shot` for the kind chip (UI_SPEC §9).
+fn is_cpu_proof_name(name: &str) -> bool {
+    name.starts_with("proof-") || name == "landscape-proof.png"
+}
+
+/// The gallery kind chip for one file (UI_SPEC §9).
+fn render_kind_label(name: &str) -> &'static str {
+    if is_cpu_proof_name(name) {
+        "terrain study — CPU proof"
+    } else {
+        "shot"
+    }
+}
+
+/// Opens a file in the OS viewer. Failures log to the console and never
+/// panic (UI_SPEC §9 double-click behaviour).
+fn open_render_in_os_viewer(state: &mut EditorState, path: &Path) {
+    let result = open_os_command(path, false).and_then(|mut command| command.spawn().map(|_| ()));
+    if let Err(error) = result {
+        state.log(
+            LogLevel::Error,
+            format!("Could not open {}: {error}", path.display()),
+        );
+    }
+}
+
+/// Reveals a file in the OS file manager (UI_SPEC §9 context menu).
+fn reveal_render_in_os(state: &mut EditorState, path: &Path) {
+    let result = open_os_command(path, true).and_then(|mut command| command.spawn().map(|_| ()));
+    if let Err(error) = result {
+        state.log(
+            LogLevel::Error,
+            format!("Could not reveal {}: {error}", path.display()),
+        );
+    }
+}
+
+fn open_os_command(path: &Path, reveal: bool) -> std::io::Result<std::process::Command> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = if reveal {
+            let mut command = std::process::Command::new("explorer");
+            command.arg(format!("/select,{}", path.display()));
+            command
+        } else {
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/C", "start", "", &path.to_string_lossy()]);
+            command
+        };
+        command.stdout(std::process::Stdio::null());
+        command.stderr(std::process::Stdio::null());
+        Ok(command)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = std::process::Command::new("open");
+        if reveal {
+            command.arg("-R");
+        }
+        command.arg(path);
+        Ok(command)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let mut command = std::process::Command::new("xdg-open");
+        if reveal {
+            if let Some(parent) = path.parent() {
+                command.arg(parent);
+            } else {
+                command.arg(path);
+            }
+        } else {
+            command.arg(path);
+        }
+        Ok(command)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (path, reveal);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "opening files is not supported on this platform",
+        ))
+    }
+}
+
+/// The queue strip at the top of the Renders dock (UI_SPEC §9): one row
+/// per job with its real state and progress, Cancel wired to the
+/// renderer's flag. Height zero (nothing drawn) when the queue is empty.
+fn render_queue_strip(ui: &mut Ui, state: &mut EditorState) {
+    if state.render_queue.is_empty() {
+        return;
+    }
+    // Snapshot the rows first: Cancel / Clear mutate the state.
+    let rows: Vec<(u64, String, RenderJobState, f32, u32, u32, bool)> = state
+        .render_queue
+        .jobs()
+        .iter()
+        .map(|job| {
+            (
+                job.id,
+                job.label.clone(),
+                job.state,
+                job.progress,
+                job.width,
+                job.height,
+                job.cancel_requested(),
+            )
+        })
+        .collect();
+    let any_terminal = rows
+        .iter()
+        .any(|(_, _, state, _, _, _, _)| state.is_terminal());
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("Render queue ({})", state.render_queue.len()))
+                .strong()
+                .small(),
+        );
+        ui.label(RichText::new(CPU_PROOF_HONESTY).weak().small());
+        if any_terminal && ui.small_button("Clear finished").clicked() {
+            state.clear_finished_render_jobs();
+        }
+    });
+    for (job_id, label, job_state, progress, width, height, cancelling) in &rows {
+        ui.horizontal(|ui| {
+            let color = match job_state {
+                RenderJobState::Queued => None,
+                RenderJobState::Rendering => Some(ACCENT),
+                RenderJobState::Done => Some(SUCCESS),
+                RenderJobState::Failed => Some(ERROR),
+                RenderJobState::Cancelled => Some(WARNING),
+            };
+            let text = if *job_state == RenderJobState::Rendering && *cancelling {
+                "Cancelling"
+            } else {
+                job_state.label()
+            };
+            let state_label = RichText::new(text).small().strong();
+            let state_label = match color {
+                Some(color) => state_label.color(color),
+                None => state_label.weak(),
+            };
+            ui.label(state_label);
+            ui.label(RichText::new(label.clone()).small());
+            ui.label(RichText::new(format!("{width}×{height}")).weak().small());
+            if matches!(
+                job_state,
+                RenderJobState::Rendering | RenderJobState::Queued
+            ) {
+                ui.add(
+                    egui::ProgressBar::new(*progress)
+                        .desired_width(170.0)
+                        .text(format!("{:.0}%", progress * 100.0)),
+                );
+            }
+            if let Some(job) = state.render_queue.get(*job_id)
+                && let Some(error) = &job.error
+            {
+                ui.label(RichText::new(error.clone()).color(ERROR).small());
+            }
+            if matches!(
+                job_state,
+                RenderJobState::Queued | RenderJobState::Rendering
+            ) && ui
+                .small_button("Cancel")
+                .on_hover_text("Sets the renderer's cancel flag; stops at the next row band")
+                .clicked()
+            {
+                state.cancel_render_job(*job_id);
+            }
+        });
+    }
+    design::separator(ui);
+}
+
+/// The preview strip under the gallery grid (UI_SPEC §9: click selects,
+/// the strip shows the larger image and full metadata including the
+/// path, with Open / Reveal / Copy path / Delete actions).
+fn render_preview_strip(ui: &mut Ui, state: &mut EditorState, files: &[RenderFile]) {
+    design::separator(ui);
+    let Some(selected) = state.selected_render_path.clone() else {
+        ui.label(
+            RichText::new("Select a render to preview it here.")
+                .weak()
+                .small(),
+        );
+        return;
+    };
+    let Some(file) = files.iter().find(|file| file.path == selected) else {
+        ui.label(
+            RichText::new("Select a render to preview it here.")
+                .weak()
+                .small(),
+        );
+        return;
+    };
+    let file = file.clone();
+    ui.horizontal(|ui| {
+        match state.gallery_texture(&file.path, ui.ctx()) {
+            Some(texture) => {
+                ui.image((texture.id(), egui::vec2(256.0, 144.0)));
+            }
+            None => {
+                design::draw_icon(ui, design::Icon::Folder, ACCENT);
+            }
+        }
+        ui.vertical(|ui| {
+            ui.label(RichText::new(&file.name).strong());
+            ui.label(RichText::new(render_kind_label(&file.name)).weak().small());
+            if file.width > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{}×{} · {:.1} KiB",
+                        file.width,
+                        file.height,
+                        file.bytes as f64 / 1024.0
+                    ))
+                    .weak()
+                    .small(),
+                );
+            } else {
+                ui.label(
+                    RichText::new(format!("{:.1} KiB", file.bytes as f64 / 1024.0))
+                        .weak()
+                        .small(),
+                );
+            }
+            ui.label(
+                RichText::new(file.path.display().to_string())
+                    .weak()
+                    .font(design::fira_monospace(design::FONT_CAPTION)),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Open").clicked() {
+                    open_render_in_os_viewer(state, &file.path);
+                }
+                if ui.button("Reveal in folder").clicked() {
+                    reveal_render_in_os(state, &file.path);
+                }
+                if ui.button("Copy path").clicked() {
+                    ui.ctx().copy_text(file.path.display().to_string());
+                }
+                if ui
+                    .button(RichText::new("Delete").color(ERROR))
+                    .on_hover_text("Asks first: the generic confirm modal deletes the PNG")
+                    .clicked()
+                {
+                    state.request_delete_render(file.path.clone());
+                }
+            });
+        });
+    });
+}
+
 fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
+    render_queue_strip(ui, state);
     let Some(project) = &state.project else {
         design::empty_state(
             ui,
             "No project open",
-            "Open a project to browse its rendered landscapes.",
+            "Open a project to browse and queue rendered landscapes.",
         );
         return;
     };
@@ -2761,31 +3257,144 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
         design::empty_state(
             ui,
             "No renders yet",
-            "Use “Render landscape proof (CPU)” in the World inspector, or cubes render-land, to create one.",
+            "Queue a CPU terrain study to create one, or run cubes render-land.",
         );
+        ui.vertical_centered(|ui| {
+            let can_queue = state.can_queue_landscape_proof();
+            if design::primary_button(ui, "Render terrain proof", can_queue) {
+                state.enqueue_landscape_proof();
+            }
+            if !can_queue {
+                ui.label(
+                    RichText::new(
+                        "Needs an open project with a terrain (the offline renderer \
+                         draws terrain, sky and water only).",
+                    )
+                    .weak()
+                    .small(),
+                );
+            }
+        });
         return;
     }
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for file in &files {
-            ui.horizontal(|ui| {
-                match state.gallery_texture(&file.path, ui.ctx()) {
-                    Some(texture) => {
-                        ui.image((texture.id(), egui::vec2(96.0, 54.0)));
-                    }
-                    None => {
-                        design::draw_icon(ui, design::Icon::Folder, ACCENT);
-                    }
+    // A stale selection (file deleted outside the editor) clears itself.
+    if let Some(selected) = &state.selected_render_path
+        && !files.iter().any(|file| &file.path == selected)
+    {
+        state.selected_render_path = None;
+    }
+    let mut clicked_path: Option<PathBuf> = None;
+    let mut opened_path: Option<PathBuf> = None;
+    egui::ScrollArea::vertical()
+        .id_salt("render-gallery-scroll")
+        .show(ui, |ui| {
+            ui.label(RichText::new(CPU_PROOF_HONESTY).weak().small());
+            ui.horizontal_wrapped(|ui| {
+                for file in &files {
+                    let texture = state.gallery_texture(&file.path, ui.ctx());
+                    let selected =
+                        state.selected_render_path.as_deref() == Some(file.path.as_path());
+                    ui.vertical(|ui| {
+                        ui.set_width(168.0);
+                        let (rect, response) =
+                            ui.allocate_exact_size(egui::vec2(160.0, 90.0), egui::Sense::click());
+                        match &texture {
+                            Some(texture) => {
+                                ui.put(
+                                    rect,
+                                    egui::Image::new((texture.id(), egui::vec2(160.0, 90.0))),
+                                );
+                            }
+                            None => {
+                                let painter = ui.painter_at(rect);
+                                painter.rect_filled(
+                                    rect,
+                                    design::SURFACE_RADIUS as f32,
+                                    ui.visuals().widgets.noninteractive.bg_fill,
+                                );
+                                painter.text(
+                                    rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    "No preview",
+                                    egui::FontId::proportional(design::FONT_SMALL),
+                                    ui.visuals().weak_text_color(),
+                                );
+                            }
+                        }
+                        if selected {
+                            ui.painter_at(rect).rect_stroke(
+                                rect,
+                                design::SURFACE_RADIUS as f32,
+                                Stroke::new(2.0, ACCENT),
+                                egui::StrokeKind::Inside,
+                            );
+                        } else if response.hovered() {
+                            ui.painter_at(rect).rect_stroke(
+                                rect,
+                                design::SURFACE_RADIUS as f32,
+                                Stroke::new(design::HAIRLINE_PT, ACCENT),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if response.clicked() {
+                            clicked_path = Some(file.path.clone());
+                        }
+                        if response.double_clicked() {
+                            opened_path = Some(file.path.clone());
+                        }
+                        let menu_path = file.path.clone();
+                        response.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                ui.close();
+                                open_render_in_os_viewer(state, &menu_path);
+                            }
+                            if ui.button("Reveal in folder").clicked() {
+                                ui.close();
+                                reveal_render_in_os(state, &menu_path);
+                            }
+                            if ui.button("Copy path").clicked() {
+                                ui.close();
+                                ui.ctx().copy_text(menu_path.display().to_string());
+                            }
+                            if ui.button("Delete").clicked() {
+                                ui.close();
+                                state.request_delete_render(menu_path.clone());
+                            }
+                        });
+                        ui.add(
+                            egui::Label::new(RichText::new(&file.name).strong().small()).truncate(),
+                        );
+                        if file.width > 0 {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}×{} · {:.1} KiB",
+                                    file.width,
+                                    file.height,
+                                    file.bytes as f64 / 1024.0
+                                ))
+                                .weak()
+                                .small(),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(format!("{:.1} KiB", file.bytes as f64 / 1024.0))
+                                    .weak()
+                                    .small(),
+                            );
+                        }
+                        ui.label(RichText::new(render_kind_label(&file.name)).weak().small());
+                    });
                 }
-                ui.label(RichText::new(&file.name).strong());
-                if file.width > 0 {
-                    ui.label(RichText::new(format!("{}×{}", file.width, file.height)).weak());
-                }
-                ui.label(RichText::new(format!("{:.1} KiB", file.bytes as f64 / 1024.0)).weak());
-            })
-            .response
-            .on_hover_text(format!("assets/renders/{}", file.name));
-        }
-    });
+            });
+        });
+    if let Some(path) = clicked_path {
+        state.select_render(path);
+    }
+    if let Some(path) = opened_path {
+        state.select_render(path.clone());
+        open_render_in_os_viewer(state, &path);
+    }
+    render_preview_strip(ui, state, &files);
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
@@ -4138,7 +4747,7 @@ fn fps_status_color(fps: f32) -> Color32 {
     }
 }
 
-fn status_bar(root: &mut Ui, state: &EditorState) {
+fn status_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::bottom("status_bar")
         .exact_size(26.0)
         .frame(design::panel_frame())
@@ -4196,11 +4805,25 @@ fn status_bar(root: &mut Ui, state: &EditorState) {
                         design::status_pill(ui, "modified", WARNING);
                     }
                 }
-                // Centre: the render-queue indicator (UI_SPEC §3.1/§9) is
-                // omitted until a queue with real progress exists — there
-                // is no such state today, and a fabricated percentage
-                // would be worse than none. Memory is likewise omitted:
-                // `PerformanceStats` has no memory source yet (§3.1).
+                // Centre: the render-queue indicator (UI_SPEC §3.1/§9).
+                // Shown only while a CPU proof actually runs, with the
+                // worker's real row-band progress and a working Cancel.
+                // Memory is likewise omitted: `PerformanceStats` has no
+                // memory source yet (§3.1).
+                if let Some((job_id, progress)) =
+                    state.running_render_job().map(|job| (job.id, job.progress))
+                {
+                    ui.label(
+                        RichText::new(format!("Rendering proof… {:.0}%", progress * 100.0))
+                            .weak()
+                            .small(),
+                    );
+                    ui.add(egui::ProgressBar::new(progress).desired_width(90.0));
+                    if ui.small_button("Cancel").clicked() {
+                        state.cancel_render_job(job_id);
+                    }
+                    ui.ctx().request_repaint();
+                }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     let fps = state.performance.frames_per_second;
                     design::status_pill(ui, &format!("{fps:.0} FPS"), fps_status_color(fps));
@@ -6944,6 +7567,18 @@ mod tests {
         assert_eq!(files[1].name, "b-second.png");
         assert!(files[0].bytes > 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gallery_kind_chip_marks_cpu_proofs_honestly() {
+        assert!(is_cpu_proof_name("proof-20250101-000000.png"));
+        assert!(is_cpu_proof_name("landscape-proof.png"));
+        assert!(!is_cpu_proof_name("screenshot.png"));
+        assert_eq!(
+            render_kind_label("proof-20250101-000000.png"),
+            "terrain study — CPU proof"
+        );
+        assert_eq!(render_kind_label("screenshot.png"), "shot");
     }
 
     #[test]

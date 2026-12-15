@@ -8,7 +8,8 @@ use egui::{
     Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame,
     Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, TextStyle, Theme, Ui, vec2,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
 pub const SPACING_XS: f32 = 4.0;
@@ -1300,6 +1301,147 @@ pub fn primary_icon_button(ui: &mut Ui, id: &'static str, label: &str, enabled: 
     .clicked()
 }
 
+/// Gallery thumbnail bounds (UI_SPEC §9: 160×90 cards for the 16:9 proof
+/// renders). The pure cache below decides eviction; uploading decoded
+/// thumbnails as egui textures stays on the caller side.
+pub const THUMBNAIL_MAX_WIDTH: u32 = 160;
+pub const THUMBNAIL_MAX_HEIGHT: u32 = 90;
+/// Default thumbnail-cache entry bound (the pre-existing gallery bound).
+pub const THUMBNAIL_CACHE_MAX_ENTRIES: usize = 64;
+/// Default decoded-thumbnail byte bound: a full cache of 160×90 RGBA8.
+pub const THUMBNAIL_CACHE_MAX_BYTES: usize =
+    THUMBNAIL_CACHE_MAX_ENTRIES * THUMBNAIL_MAX_WIDTH as usize * THUMBNAIL_MAX_HEIGHT as usize * 4;
+
+/// The downscaled size for a `source_width`×`source_height` image inside a
+/// `max_width`×`max_height` box: aspect preserved, never upscaled, at least
+/// 1×1 for a non-empty source and box. Any zero input yields `(0, 0)` so a
+/// caller can skip decoding instead of uploading an empty texture.
+pub fn thumbnail_dimensions(
+    source_width: u32,
+    source_height: u32,
+    max_width: u32,
+    max_height: u32,
+) -> (u32, u32) {
+    if source_width == 0 || source_height == 0 || max_width == 0 || max_height == 0 {
+        return (0, 0);
+    }
+    let scale = (max_width as f32 / source_width as f32)
+        .min(max_height as f32 / source_height as f32)
+        .min(1.0);
+    let width = ((source_width as f32 * scale).round() as u32)
+        .clamp(1, max_width)
+        .min(source_width);
+    let height = ((source_height as f32 * scale).round() as u32)
+        .clamp(1, max_height)
+        .min(source_height);
+    (width, height)
+}
+
+/// Pure LRU bookkeeping for decoded gallery thumbnails: entry count plus
+/// decoded byte size, least-recently-used first. It stores no pixels and no
+/// egui textures — [`ThumbnailCache::insert`] returns the evicted keys so
+/// the caller can drop the matching texture handles. Re-inserting a key
+/// replaces its size and makes it most-recently-used; `touch` promotes a
+/// hit the same way. An entry larger than the whole byte budget evicts
+/// itself (and everything older first).
+#[derive(Clone, Debug)]
+pub struct ThumbnailCache {
+    max_entries: usize,
+    max_bytes: usize,
+    order: VecDeque<PathBuf>,
+    sizes: HashMap<PathBuf, usize>,
+    total_bytes: usize,
+}
+
+impl Default for ThumbnailCache {
+    fn default() -> Self {
+        Self::new(THUMBNAIL_CACHE_MAX_ENTRIES, THUMBNAIL_CACHE_MAX_BYTES)
+    }
+}
+
+impl ThumbnailCache {
+    pub fn new(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            max_entries,
+            max_bytes,
+            order: VecDeque::new(),
+            sizes: HashMap::new(),
+            total_bytes: 0,
+        }
+    }
+
+    // Diagnostics/tests: the bounds themselves are private by design.
+    #[allow(dead_code)]
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    #[allow(dead_code)]
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    #[allow(dead_code)]
+    pub fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    pub fn contains(&self, key: &Path) -> bool {
+        self.sizes.contains_key(key)
+    }
+
+    /// Records `key` as most-recently-used with `bytes` decoded bytes and
+    /// evicts least-recently-used entries until both bounds hold. Returns
+    /// the evicted keys in eviction order (oldest first).
+    pub fn insert(&mut self, key: PathBuf, bytes: usize) -> Vec<PathBuf> {
+        if let Some(old) = self.sizes.insert(key.clone(), bytes) {
+            self.total_bytes -= old;
+            if let Some(position) = self.order.iter().position(|entry| entry == &key) {
+                self.order.remove(position);
+            }
+        }
+        self.total_bytes += bytes;
+        self.order.push_back(key);
+        let mut evicted = Vec::new();
+        while !self.order.is_empty()
+            && (self.order.len() > self.max_entries || self.total_bytes > self.max_bytes)
+        {
+            let Some(victim) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(size) = self.sizes.remove(&victim) {
+                self.total_bytes -= size;
+            }
+            evicted.push(victim);
+        }
+        evicted
+    }
+
+    /// Marks `key` most-recently-used. Returns false when it is not cached.
+    pub fn touch(&mut self, key: &Path) -> bool {
+        let Some(position) = self.order.iter().position(|entry| entry == key) else {
+            return false;
+        };
+        if let Some(entry) = self.order.remove(position) {
+            self.order.push_back(entry);
+        }
+        true
+    }
+
+    /// Drops `key`, keeping the byte accounting honest. Returns false when
+    /// it was not cached.
+    pub fn remove(&mut self, key: &Path) -> bool {
+        let Some(size) = self.sizes.remove(key) else {
+            return false;
+        };
+        self.total_bytes -= size;
+        if let Some(position) = self.order.iter().position(|entry| entry == key) {
+            self.order.remove(position);
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1545,5 +1687,62 @@ mod tests {
         assert_eq!(fallback_icon("tool-select"), None);
         assert_eq!(fallback_icon("sky-moon"), None);
         assert_eq!(fallback_icon("settings-layout"), None);
+    }
+
+    #[test]
+    fn thumbnail_dimensions_downscale_inside_the_box_without_upscaling() {
+        assert_eq!(thumbnail_dimensions(1920, 1080, 160, 90), (160, 90));
+        assert_eq!(thumbnail_dimensions(640, 360, 160, 90), (160, 90));
+        assert_eq!(thumbnail_dimensions(100, 100, 160, 90), (90, 90));
+        assert_eq!(thumbnail_dimensions(80, 45, 160, 90), (80, 45));
+        assert_eq!(thumbnail_dimensions(1, 1, 160, 90), (1, 1));
+        assert_eq!(thumbnail_dimensions(0, 45, 160, 90), (0, 0));
+        assert_eq!(thumbnail_dimensions(80, 0, 160, 90), (0, 0));
+        assert_eq!(thumbnail_dimensions(80, 45, 0, 90), (0, 0));
+    }
+
+    #[test]
+    fn thumbnail_cache_evicts_least_recently_used_by_count() {
+        let mut cache = ThumbnailCache::new(2, usize::MAX);
+        let a = PathBuf::from("a.png");
+        let b = PathBuf::from("b.png");
+        let c = PathBuf::from("c.png");
+        assert!(cache.insert(a.clone(), 10).is_empty());
+        assert!(cache.insert(b.clone(), 10).is_empty());
+        assert!(cache.touch(&a), "a is cached and promotes to newest");
+        assert_eq!(cache.insert(c.clone(), 10), vec![b.clone()]);
+        assert!(cache.contains(&a) && cache.contains(&c) && !cache.contains(&b));
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.total_bytes(), 20);
+    }
+
+    #[test]
+    fn thumbnail_cache_evicts_by_bytes_and_rejects_oversized_entries() {
+        let mut cache = ThumbnailCache::new(10, 100);
+        let a = PathBuf::from("a.png");
+        let b = PathBuf::from("b.png");
+        let big = PathBuf::from("big.png");
+        assert!(cache.insert(a.clone(), 60).is_empty());
+        assert_eq!(cache.insert(b.clone(), 60), vec![a.clone()]);
+        assert_eq!(cache.total_bytes(), 60);
+        // An entry bigger than the whole budget evicts everything older,
+        // then itself: caching it would break the bound it exists to keep.
+        assert_eq!(cache.insert(big.clone(), 150), vec![b.clone(), big.clone()]);
+        assert!(cache.is_empty());
+        assert_eq!(cache.total_bytes(), 0);
+    }
+
+    #[test]
+    fn thumbnail_cache_reinsert_replaces_size_and_remove_forgets() {
+        let mut cache = ThumbnailCache::new(4, 1_000);
+        let a = PathBuf::from("a.png");
+        assert!(cache.insert(a.clone(), 10).is_empty());
+        assert!(cache.insert(a.clone(), 25).is_empty());
+        assert_eq!(cache.len(), 1, "re-insert must not duplicate the key");
+        assert_eq!(cache.total_bytes(), 25);
+        assert!(cache.remove(&a));
+        assert!(!cache.remove(&a));
+        assert!(cache.is_empty());
+        assert_eq!(cache.total_bytes(), 0);
     }
 }

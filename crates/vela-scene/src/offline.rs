@@ -491,6 +491,61 @@ mod tests {
     }
 
     #[test]
+    fn progress_hook_reports_every_row_band_monotonically_to_one() {
+        // The existing `on_row` callback is the Render Lab queue's progress
+        // hook: it fires once per finished row band with the next row to
+        // render, so `row / height` is real progress, never an animation.
+        let job = OfflineRenderJob {
+            width: 64,
+            height: 36,
+            ..small_job()
+        };
+        let cancel = AtomicBool::new(false);
+        let rows = std::cell::RefCell::new(Vec::new());
+        let pixels = render_landscape(&job, &cancel, &|row| {
+            rows.borrow_mut().push(row);
+        })
+        .unwrap();
+        assert_eq!(pixels.len(), 64 * 36 * 4);
+        let rows = rows.borrow();
+        assert_eq!(rows.len(), 36);
+        assert_eq!(*rows.first().unwrap(), 1);
+        assert_eq!(*rows.last().unwrap(), 36);
+        let mut previous = 0.0_f32;
+        for &row in rows.iter() {
+            let fraction = row as f32 / job.height as f32;
+            assert!(fraction > previous, "progress must advance: {fraction}");
+            assert!((0.0..=1.0).contains(&fraction));
+            previous = fraction;
+        }
+        assert_eq!(previous, 1.0);
+    }
+
+    #[test]
+    fn progress_hook_can_cancel_mid_render() {
+        // A queue's Cancel button sets the same flag this hook sets: the
+        // render stops at the next band boundary and reports Cancelled
+        // instead of a partial image.
+        let job = OfflineRenderJob {
+            width: 64,
+            height: 36,
+            ..small_job()
+        };
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let rows = std::cell::RefCell::new(Vec::new());
+        let hook_cancel = std::sync::Arc::clone(&cancel);
+        let result = render_landscape(&job, &cancel, &|row| {
+            rows.borrow_mut().push(row);
+            if row >= 3 {
+                hook_cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(result, Err(OfflineRenderError::Cancelled));
+        let rows = rows.borrow();
+        assert_eq!(*rows, vec![1, 2, 3], "cancel lands between bands");
+    }
+
+    #[test]
     fn cancellation_stops_between_bands() {
         let job = small_job();
         let cancel = AtomicBool::new(true);

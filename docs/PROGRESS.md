@@ -370,3 +370,25 @@ docs/reports/. Levels: see EVIDENCE.md.
   green. Visual check owed: snowline on bright peaks (known
   multiplier limit — yellow-green risk), moor knoll frost at night,
   band-edge banding, sculpted-terrain saturation.
+
+## 2026-12-15 (late) — Render Lab workspace + render queue (3.3)
+
+- Left control column (Render Lab only): camera position/target +
+  FOV field with Vista 24/Still 48mm lens chips (new VFOV state used
+  by editor camera and proof jobs), atmosphere preset picker via
+  existing set_environment path, proof size chips + Pro exact W×H
+  (Beginner hides exact fields), realtime quality shown read-only
+  with honest CPU-sampling caption.
+- Queue is a pure FIFO state machine in EditorState on a worker
+  thread: real per-row progress from the existing offline hook,
+  AtomicBool cancel (queued jobs drop payload; running job lands
+  Cancelled), writes assets/renders/proof-*.png, survives workspace
+  switches. Old synchronous proof render deleted — World inspector
+  button now enqueues. Gallery: cached thumbnails, preview strip,
+  context menu (Open/Reveal/Copy path/Delete via confirm modal).
+  offline.rs unchanged except additive tests.
+- Suites: editor 178 (+13), scene 94 (+2), clippy clean (CPU only;
+  worker resumed after provider crash). Lead spot-ran queue tests
+  (5) green. Visual check owed: layout at 720p/150–200%, gallery
+  clipping in bottom dock, status-bar overflow. Deferred: camera
+  bookmarks, panel-width persistence, full-res preview texture.
