@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, ImportedTexture, MaterialTextures, OverlayLine, PointLight,
-    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, SpotLight, camera_from_entity,
-    directional_light_from_entity, load_gltf_primitive, point_light_from_entity, split_asset_key,
-    spot_light_from_entity, write_rgba_png,
+    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, SpotLight,
+    camera_from_entity, directional_light_from_entity, load_gltf_primitive,
+    point_light_from_entity, split_asset_key, spot_light_from_entity, write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -277,7 +277,8 @@ impl EditorApp {
         // reflection history for the next frame.
         surface_config.usage =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
-        surface_config.present_mode = presentation_mode(project_render.vsync);
+        surface_config.present_mode =
+            presentation_mode(project_render.vsync, &capabilities.present_modes);
         surface_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
         surface_config.view_formats = vec![format];
         surface.configure(&gpu.device, &surface_config);
@@ -1712,11 +1713,27 @@ fn autosave_due(
         && elapsed >= Duration::from_secs(interval_seconds.into())
 }
 
-fn presentation_mode(vsync: bool) -> wgpu::PresentMode {
+/// The swapchain present mode for the project's vsync setting.
+///
+/// `vsync: false` must not use `AutoNoVsync`: wgpu 30 resolves it to
+/// `Immediate` first (wgpu-core `surface_config.rs` fallbacks are
+/// `[Immediate, Mailbox, Fifo]`). Measured on this Windows/Vulkan
+/// path (RTX 3060 Ti, wgpu 30.0.2): frames submit and present
+/// successfully in `Immediate` and in explicit `Mailbox`, but the
+/// window never composites them — it stayed blank white indefinitely
+/// (Emerald Horizons / Dark Fantasy Village, both `vsync: false`).
+/// `Fifo` and `FifoRelaxed` display correctly. So the no-vsync
+/// choice is `FifoRelaxed` when the surface offers it (it only
+/// tears when the app outruns the refresh, and the editor paces
+/// itself to the project's target FPS anyway), else `Fifo`.
+/// `Immediate` and `Mailbox` are never chosen.
+fn presentation_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu::PresentMode {
     if vsync {
         wgpu::PresentMode::Fifo
+    } else if supported.contains(&wgpu::PresentMode::FifoRelaxed) {
+        wgpu::PresentMode::FifoRelaxed
     } else {
-        wgpu::PresentMode::AutoNoVsync
+        wgpu::PresentMode::Fifo
     }
 }
 
@@ -1797,8 +1814,48 @@ mod tests {
 
     #[test]
     fn editor_presentation_mode_follows_project_vsync() {
-        assert_eq!(presentation_mode(true), wgpu::PresentMode::Fifo);
-        assert_eq!(presentation_mode(false), wgpu::PresentMode::AutoNoVsync);
+        use wgpu::PresentMode;
+        assert_eq!(
+            presentation_mode(true, &[PresentMode::Mailbox]),
+            PresentMode::Fifo
+        );
+        // Regression (blank-white editor on vsync:false projects):
+        // never AutoNoVsync (wgpu 30 resolves it to Immediate first)
+        // and never Mailbox either — both submit+present fine on
+        // Windows/Vulkan but never composite there. FifoRelaxed is
+        // the no-vsync choice; without it, fall back to Fifo.
+        assert_eq!(
+            presentation_mode(
+                false,
+                &[
+                    PresentMode::Immediate,
+                    PresentMode::Mailbox,
+                    PresentMode::Fifo
+                ]
+            ),
+            PresentMode::Fifo
+        );
+        assert_eq!(
+            presentation_mode(
+                false,
+                &[
+                    PresentMode::Immediate,
+                    PresentMode::Mailbox,
+                    PresentMode::FifoRelaxed,
+                    PresentMode::Fifo
+                ]
+            ),
+            PresentMode::FifoRelaxed
+        );
+        assert_eq!(
+            presentation_mode(false, &[PresentMode::Immediate, PresentMode::Fifo]),
+            PresentMode::Fifo
+        );
+        assert_eq!(
+            presentation_mode(false, &[PresentMode::FifoRelaxed, PresentMode::Fifo]),
+            PresentMode::FifoRelaxed
+        );
+        assert_eq!(presentation_mode(false, &[]), PresentMode::Fifo);
     }
 
     #[test]

@@ -701,3 +701,16 @@ docs/reports/. Levels: see EVIDENCE.md.
   Live-fire verify owed at next release-build rehearsal. Editor
   --project hang diagnosis continues in app.rs (presentation-mode
   fix in flight by that worker, not yet integrated).
+
+## 2026-12-16 — editor --project blank-window root-caused + fixed (1.18)
+
+- Root cause was present-mode selection, not a deadlock: editor
+  frames presented 600/600 yet never composited. vsync:false →
+  AutoNoVsync → wgpu 30 resolves Immediate-first; measured
+  Immediate AND explicit Mailbox stay blank on this Windows/Vulkan
+  path, Fifo/FifoRelaxed paint. (Starter scene used vsync:true.)
+- Fix: capability-aware presentation_mode (FifoRelaxed if offered
+  else Fifo; never AutoNoVsync/Mailbox) + regression tests.
+  Lead-verified on screen: editor-village-fixed.png — DFV loads
+  (328 entities in summary card), full shell paints. Runtime twin
+  (same mapping in vela-runtime) launched as the follow-up.
