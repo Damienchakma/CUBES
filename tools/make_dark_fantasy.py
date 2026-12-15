@@ -769,10 +769,20 @@ def build_manifest():
             "msaaSamples": 4,
             "shadowsEnabled": True,
             # Per-project RenderSettings.shadowResolution (clamped 256..4096);
-            # 2048 halves the texel size vs 1024 at village scale. Shadow
-            # *reach* has no such field: it is the renderer's hardcoded
-            # SHADOW_DISTANCE cap (300 m), not settable from content.
+            # 2048 halves the texel size vs 1024 at village scale.
             "shadowResolution": 2048,
+            # Per-project RenderSettings.shadowDistance (clamped 30..1000 m).
+            # 200 m rather than the 300 m default: the authored subjects span
+            # the street from the entrance camera (z=64) to the tower
+            # (z=-80), ~145 m end to end, so 200 m keeps every house and the
+            # tower inside the shadow reach from any in-village viewpoint
+            # while making the far-cascade texels ~1.5x denser than at 300 m.
+            # The Presence heads sit ~245-275 m from the entrance (centres
+            # z=-178/-205) and cast no shadows (castShadow=False); as
+            # receivers beyond the reach they simply miss theirs -- the
+            # renderer fades shadows out over the last fifth of the reach
+            # and draws beyond it lit, which suits skyline silhouettes.
+            "shadowDistance": 200.0,
             "dynamicResolutionScale": 1.0,
             "exposure": 1.0,
             "bloom": True,

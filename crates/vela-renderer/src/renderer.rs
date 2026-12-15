@@ -25,12 +25,14 @@ const SHADOW_WORLD_MARGIN: f32 = 0.03;
 /// detail on the inside of the head of the player.
 const SHADOW_MIN_DISTANCE: f32 = 0.5;
 
-/// How far away the shadows reach.
+/// The default distance at which the shadows reach, in metres.
 ///
 /// The far plane of a camera can be a kilometre, but a shadow map that reaches
 /// that far has a texel of a metre and the shadow of a tree is a blob. The
 /// shadows therefore stop at a distance where they are still worth drawing, and
-/// they fade away over the last fifth of it.
+/// they fade away over the last fifth of it. Projects carry their own reach in
+/// `RenderSettings::shadow_distance` (see `vela-core`); this constant is the
+/// reach they default to, and the fallback for a non-finite value.
 const SHADOW_DISTANCE: f32 = 300.0;
 
 #[repr(C)]
@@ -482,6 +484,8 @@ pub struct SceneRenderer {
     /// One view per cascade. Every cascade has its own map.
     shadow_views: Vec<wgpu::TextureView>,
     shadow_map_size: u32,
+    /// How far the shadows reach from the camera, in metres.
+    shadow_distance: f32,
     shadow_bind_group: wgpu::BindGroup,
     shadow_cascade_bind_group: wgpu::BindGroup,
     /// The matrices of the cascades, one per slot.
@@ -541,9 +545,18 @@ impl SceneRenderer {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         shadow_map_size: u32,
+        shadow_distance: f32,
         sample_count: u32,
     ) -> Self {
         let shadow_map_size = shadow_map_size.clamp(256, 4_096);
+        // The reach the project asked for, clamped to the same range
+        // `RenderSettings::validate` enforces; a non-finite value falls back
+        // to the historical default.
+        let shadow_distance = if shadow_distance.is_finite() {
+            shadow_distance.clamp(30.0, 1000.0)
+        } else {
+            SHADOW_DISTANCE
+        };
         // Only 1, 2 and 4 samples are supported by every backend.
         let sample_count = match sample_count {
             2 => 2,
@@ -1560,6 +1573,7 @@ impl SceneRenderer {
             _shadow_texture: shadow_texture,
             shadow_views,
             shadow_map_size,
+            shadow_distance,
             shadow_bind_group,
             shadow_cascade_bind_group,
             shadow_cascade_buffer,
@@ -2081,7 +2095,7 @@ impl SceneRenderer {
         // view and has a map of its own, so the ground near the camera has a
         // sharp shadow and the trees far away have a coarse one.
         let shadow_near = camera.near.max(SHADOW_MIN_DISTANCE);
-        let shadow_far = camera.far.min(SHADOW_DISTANCE).max(shadow_near + 0.01);
+        let shadow_far = camera.far.min(self.shadow_distance).max(shadow_near + 0.01);
         let splits = cascade_splits(shadow_near, shadow_far, CASCADE_COUNT);
         let mut cascades = [Cascade::default(); CASCADE_COUNT];
         if shadows_requested && !bounds.is_empty() {

@@ -32,7 +32,7 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 | 1.2 | Renderer quality: sky dither DONE (post.wgsl display-space + env floor, 2026-12-15 — matches ART_DIRECTION §6.3 recipe); shadow stability check remains | Renderer agent | before/after captures of village hero shot (runtime path) | DOING |
 | 1.3 | Material system v1: procedural strata/stone/timber recipes in shaders | Renderer + World Lab | village surfaces textured, no flat colour in hero shot | TODO |
 | 1.4 | Intent Layer v1: create_world / place_village / set_mood semantic ops | AI/MCP agent | MCP + CLI parity, dry-run, tests | TODO |
-| 1.5 | Renderer Phase 0 capture fixes (audit RENDERER.md §7): post display-space dither DONE in post.wgsl + exposure-independent env dither; village shadowResolution 1024→2048 DONE (generator); amber emissives doubled (all >1.79× bloom threshold) DONE, violet eye ×3 / halo ×4 DONE (generator + regenerated scene, 176 entities, deterministic); shorter reach NOT content-configurable (hardcoded 300 m) → task 2.8; judge stills from runtime, never editor | Lead (dither) + Showcase (config) | before/after runtime captures; banding/glow visible in reply | DOING (capture verification owed) |
+| 1.5 | Renderer Phase 0 capture fixes (audit RENDERER.md §7): post display-space dither DONE in post.wgsl + exposure-independent env dither; village shadowResolution 1024→2048 DONE (generator); amber emissives doubled (all >1.79× bloom threshold) DONE, violet eye ×3 / halo ×4 DONE (generator + regenerated scene, 176 entities, deterministic); shadow reach now per-project `shadowDistance` (village 200 m, task 2.8 DONE); judge stills from runtime, never editor | Lead (dither) + Showcase (config) | before/after runtime captures; banding/glow visible in reply | DOING (capture verification BLOCKED — GPU device-lost) |
 
 ## Phase 2 — renderer build-out
 
@@ -45,7 +45,7 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 | 2.5 | Vegetation wind/translucency by component/material flag, not asset-filename substring (scatter/primitive trees currently static+opaque) | Renderer + World Lab | primitive trees sway; filename-independent | TODO |
 | 2.6 | Editor render parity: editor has no bloom/post today (viewport ≠ runtime look) — either wire post into editor or badge the difference in UI | Renderer + UI agents | editor hero matches runtime grade within tolerance, or explicit UI notice | TODO |
 | 2.7 | POST-COMPETITION debt (audit §7 Phase 2): fold shadow submit into frame encoder; 2-level bloom; budgeted cache eviction (2 GiB constant unsafe on shared-memory HW); delete-or-wire `vela-ecs` (zero dependents) | Renderer/Lead | after Dec 30 freeze only | TODO (deferred) |
-| 2.8 | `RenderSettings.shadow_distance` (serde default 300, clamped) plumbed vela-core → renderer (today hardcoded `SHADOW_DISTANCE` at renderer.rs:34, used :2084); village set shorter for capture density | Renderer agent | setting honoured in runtime+editor; village shadows denser at 30–80 m | TODO (after UI pilot lands) |
+| 2.8 | `RenderSettings.shadow_distance` (serde default 300, clamped 30–1000) plumbed vela-core → renderer/runtime/editor/bench; village set 200 m in generator | Renderer agent | setting honoured in runtime+editor; village shadows denser at 30–80 m | DONE implemented+tested 2026-12-15 (255 tests across core/editor/renderer/runtime, clippy clean). Visual density check owed — GPU device-lost, see docs/reports/gpu-lost-2026-12-15.txt |
 
 ## Phase 3 — World Lab / Render Lab completion
 

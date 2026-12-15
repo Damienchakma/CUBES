@@ -141,3 +141,21 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Blocked until user recovers the device: runtime capture
   verification (TASKS 1.5), editor GUI visual pass (1.1). CPU work
   (docs, unit tests, content generation) unaffected.
+
+## 2026-12-15 (late) — shadow distance is now a project setting (2.8)
+
+- `RenderSettings.shadowDistance` (serde default 300 m, clamped
+  30–1000, NaN→300) plumbed core → renderer (`shadow_far =
+  camera.far.min(shadow_distance)`), runtime, editor (new
+  "Shadow distance" field, restart-to-apply like shadow_resolution),
+  and bench. Cascade splits untouched. Old projects load unchanged:
+  missing-field and legacy-manifest tests pass (300 m = old behaviour).
+- Village manifest sets 200 m from the generator (justified: authored
+  span ~145 m; 1.5× denser far-cascade texels at 2048 maps; Presence
+  silhouettes at ~250 m+ cast no shadows by design). Scene hash
+  unchanged (c7d7b545…), 176 entities.
+- Lead-verified scope: 8 files, +138/−8. Worker ran 255 tests
+  (core 24, editor 132, renderer 81, runtime 18) + clippy clean —
+  CPU only; no GPU/editor/runtime launched while device is lost.
+  User correction recorded: never power off/reset/disable the GPU
+  or reboot to recover it; recovery is the user's decision.

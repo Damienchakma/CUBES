@@ -479,6 +479,7 @@ impl RuntimeSession {
             vela_renderer::HDR_FORMAT,
             depth_format,
             render.shadow_resolution,
+            render.shadow_distance,
             sample_count,
         );
         let gamepad = match GamepadBackend::new() {

@@ -110,6 +110,16 @@ pub struct RenderSettings {
     /// Renderer-wide shadow toggle. Scene lights still choose whether they cast shadows.
     pub shadows_enabled: bool,
     pub shadow_resolution: u32,
+    /// How far the shadows reach from the camera, in metres.
+    ///
+    /// The renderer splits this reach into cascades and fades shadows out over
+    /// the last fifth of it, so surfaces beyond the reach are simply lit: they
+    /// miss their shadows gracefully instead of showing a hard cut. A shorter
+    /// reach concentrates the same shadow maps on the subjects that matter;
+    /// 300 m (the default, and what projects written before this field existed
+    /// load as) matches the renderer's historical hardcoded reach.
+    #[serde(default = "default_shadow_distance")]
+    pub shadow_distance: f32,
     /// Reserved dynamic resolution factor; not applied by the current editor or runtime.
     pub dynamic_resolution_scale: f32,
     /// HDR exposure multiplier used by the post-processing pass.
@@ -157,6 +167,7 @@ impl Default for RenderSettings {
             msaa_samples: 1,
             shadows_enabled: true,
             shadow_resolution: 1024,
+            shadow_distance: default_shadow_distance(),
             dynamic_resolution_scale: 1.0,
             exposure: default_exposure(),
             bloom: false,
@@ -270,12 +281,20 @@ impl RenderSettings {
             _ => 1,
         };
         self.shadow_resolution = self.shadow_resolution.clamp(256, 4_096);
+        self.shadow_distance =
+            finite_scale(self.shadow_distance, default_shadow_distance()).clamp(30.0, 1000.0);
         self.ambient_occlusion_radius =
             finite_scale(self.ambient_occlusion_radius, 1.0).clamp(0.05, 100.0);
         self.dynamic_resolution_scale =
             finite_scale(self.dynamic_resolution_scale, 1.0).clamp(0.25, 2.0);
         self.wind_strength = finite_scale(self.wind_strength, 1.0).clamp(0.0, 8.0);
     }
+}
+
+/// The default reach of the shadows from the camera, in metres: the value the
+/// renderer used before the reach became a project setting.
+fn default_shadow_distance() -> f32 {
+    300.0
 }
 
 fn default_exposure() -> f32 {
@@ -642,6 +661,7 @@ mod tests {
         assert_eq!(project.manifest().render.backend, GraphicsBackend::Auto);
         assert_eq!(project.manifest().render.preset, GraphicsPreset::Balanced);
         assert!(project.manifest().render.shadows_enabled);
+        assert_eq!(project.manifest().render.shadow_distance, 300.0);
         assert_eq!(
             project.manifest().input_map,
             vela_input::InputMap::default()
@@ -794,5 +814,69 @@ mod tests {
         };
         settings.validate();
         assert_eq!(settings.wind_strength, 8.0);
+    }
+
+    #[test]
+    fn a_manifest_without_the_shadow_distance_still_loads() {
+        // The shadow reach was hardcoded in the renderer before it became a
+        // project setting, so an old manifest has to keep working unchanged.
+        let settings: RenderSettings =
+            serde_json::from_str(r#"{"preset":"high"}"#).expect("render settings");
+        assert_eq!(settings.shadow_distance, 300.0);
+        assert_eq!(RenderSettings::default().shadow_distance, 300.0);
+    }
+
+    #[test]
+    fn the_shadow_distance_is_clamped_to_a_sane_range() {
+        let mut settings = RenderSettings {
+            shadow_distance: 5.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.shadow_distance, 30.0);
+
+        let mut settings = RenderSettings {
+            shadow_distance: f32::NAN,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.shadow_distance, 300.0);
+
+        let mut settings = RenderSettings {
+            shadow_distance: 5000.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.shadow_distance, 1000.0);
+
+        let mut settings = RenderSettings {
+            shadow_distance: 200.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.shadow_distance, 200.0);
+    }
+
+    #[test]
+    fn named_presets_keep_the_default_shadow_distance() {
+        // Named presets never touched the reach while it was hardcoded, so
+        // applying one must not change it away from the 300 m default.
+        for preset in [
+            GraphicsPreset::Legacy,
+            GraphicsPreset::Low,
+            GraphicsPreset::Balanced,
+            GraphicsPreset::Medium,
+            GraphicsPreset::High,
+            GraphicsPreset::Ultra,
+            GraphicsPreset::Cinematic,
+            GraphicsPreset::Custom,
+        ] {
+            let mut settings = RenderSettings {
+                preset,
+                ..RenderSettings::default()
+            };
+            settings.apply_preset();
+            assert_eq!(settings.shadow_distance, 300.0, "{preset:?}");
+        }
     }
 }

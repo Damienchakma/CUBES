@@ -308,12 +308,14 @@ impl EditorApp {
             (None, None)
         };
         let shadow_resolution = project_render.shadow_resolution;
+        let shadow_distance = project_render.shadow_distance;
         let scene_renderer = SceneRenderer::new(
             &gpu.device,
             &gpu.queue,
             format,
             depth_format,
             shadow_resolution,
+            shadow_distance,
             msaa_samples,
         );
 

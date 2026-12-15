@@ -18,6 +18,7 @@
     "msaaSamples": 4,
     "shadowsEnabled": true,
     "shadowResolution": 2048,
+    "shadowDistance": 200.0,
     "dynamicResolutionScale": 1.0,
     "exposure": 1.0,
     "bloom": true,

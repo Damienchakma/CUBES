@@ -4469,6 +4469,17 @@ fn project_settings(
                         }
                         response
                     });
+                    design::labelled_field(ui, "Shadow distance", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.shadow_distance)
+                                .range(30.0..=1000.0)
+                                .suffix(" m"),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response
+                    });
                     design::labelled_field(ui, "Target FPS", |ui| {
                         let response = ui.add(
                             egui::DragValue::new(&mut render.target_fps)
