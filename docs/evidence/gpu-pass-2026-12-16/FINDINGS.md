@@ -102,6 +102,15 @@ don't hide the window during benchmarks/screenshots.
 - Full chain (square → E lanterns → ending) not yet driven by
   automation; needs a human/recorded playthrough with mouse-look.
 
+## Offline parity (offline-village.png, CPU render-scene)
+- 960x540, samples 4 + 4 bounce, 21 s release CPU: framing matches
+  realtime hero (scene camera), 220 textured materials sampled,
+  tower stone texture reads BETTER than realtime (bounce/ambient).
+- Differences: visible per-pixel grain at 4 samples (denoise/more
+  samples for finals), thinner fog, greener ground cast, lantern
+  pool stronger. Qualitative parity is real; numeric comparison
+  test still owed (task 2.2 remainder).
+
 ## Next captures owed
 - Emerald establishing shot (elevated camera override).
 - Village street-level + rooftop + close-up material shots after
