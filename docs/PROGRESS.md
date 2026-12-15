@@ -836,3 +836,7 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Lead recapture: river foreground still shows dappled spots
   (now likely water sparkle/segment seams, not poke-through) —
   accepted as documented template limit; village remains hero.
+- Demo video assembled (58 s, cubes-demo.mp4): title/end cards in
+  Fira + village cinematic poses + clean editor segments
+  (welcome-closed Game Studio, palette, AI settings) + Emerald/
+  Coastal/Alpine, slow zooms/fades, frame-verified at 26 s.

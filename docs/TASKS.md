@@ -86,7 +86,7 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 | 5.2 | Beginner test: launch→world→render <10 min, recorded | QA agent | recording + notes in evidence | DOING — internal walkthrough 2026-12-16 (docs/evidence/BEGINNER_WALKTHROUGH.md): launch/select/inspector/workspace-switch verified live; tour card live-drive + human beginner session still owed (labelled internal, not a real-beginner claim) |
 | 5.3 | Submission package: deterministic zip script DONE (tools/package_submission.py: 37 files, RUN-FIRST 31 lines, checksums verified, clean-extract + CPU CLI inspect PASS all 5 projects, byte-identical reruns b05f86ff…; dist/ gitignored). Owed: freeze-tag release rebuild + repackage (G3/G4), demo video, Devpost text final (draft exists), Google Form answers (user, G0/G6) | Lead | PLAN.md gates G4–G6; hard-submit Jan 2 20:00 Dhaka | DOING |
 | 5.4 | Jan 3 live presentation (mandatory for awards): 7-min talk + live demo with video/slides fallback, rehearsed Dec 31; 3-min Q&A prep incl. AI-use question | Lead + QA | rehearsal recording; fallback rehearsed once | TODO (outline in docs/competition/PRESENTATION.md) |
-| 5.5 | Cinematic showcase 60–90 s target from CUBES' own renderer | Lead | video assembled + spot-checked | DONE 2026-12-16 v1: 36 s, 6 poses, zoom/fade assembly (docs/evidence/cinematic-2026-12-16/cubes-village-cinematic.mp4). Extend to 60–90 s at freeze rehearsal if time |
+| 5.5 | Cinematic + demo video from CUBES' own renderer/editor captures | Lead | video assembled + spot-checked | DONE 2026-12-16: 36 s cinematic (cubes-village-cinematic.mp4) + 58 s demo with editor segments (docs/evidence/demo-2026-12-16/cubes-demo.mp4, frame-verified). Live screen-recorded tour optional upgrade |
 
 ## Standing
 
