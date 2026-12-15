@@ -111,6 +111,14 @@ don't hide the window during benchmarks/screenshots.
   pool stronger. Qualitative parity is real; numeric comparison
   test still owed (task 2.2 remainder).
 
+## Small-window defects (editor-small-window.png, 1100x650 physical)
+- App bar right cluster OVERLAPS workspace pills; Game Studio pill
+  clipped off-edge (estimate-based pill spacer under-measures).
+- Viewport squeezed to a sliver; inspector mostly off-screen;
+  bottom dock below fold. §2.2 panel-collapse breakpoints were
+  deferred in the app-bar slice — fix launched (measured fit +
+  breakpoint clamping without mutating persisted widths).
+
 ## Next captures owed
 - Emerald establishing shot (elevated camera override).
 - Village street-level + rooftop + close-up material shots after
