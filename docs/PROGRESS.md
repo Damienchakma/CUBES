@@ -662,3 +662,18 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Accepted as template proofs with documented limits; one more
   saturation pass only if time remains after editor-hang fix and
   packaging. Evidence: docs/evidence/gpu-pass-2026-12-16/*-v2.png.
+
+## 2026-12-16 — submission packaging script (5.3 part 1)
+
+- tools/package_submission.py: deterministic zip (1980 timestamps,
+  sorted, deflate-9) with both release exes, 5 projects (caches/
+  archives/secrets excluded by asserts incl. Nature Forest paths),
+  RUN-FIRST (31 lines; honestly states Windows+Vulkan required — no
+  --software flag exists, manifest backend is the only software path),
+  README (verified-only features + known limitations), LICENSES
+  (ledger + NOTICES), VERSION (git HEAD + toolchain), checksums.
+- Verified: run twice byte-identical (SHA256 b05f86ff…68810c, lead
+  reran identical), clean-extract checksum recompute 0 mismatches,
+  debug CLI inspect PASS on all 5 extracted projects (328/100/125/
+  110/108 entities). Stale Dec-15 release CLI fails DFV load
+  (half_extents) — vintage trap documented; repackage at freeze G3/G4.

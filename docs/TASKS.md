@@ -80,7 +80,7 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 |---|---|---|---|---|
 | 5.1 | AI benchmark: 10 executed tasks (CLI/MCP intent ops, dry-run, rejections, pipeline, export) with reproducible harness | AI/MCP agent | docs/ai-benchmark/RESULTS.md honest rates | DONE 2026-12-16: 10/10 twice, byte-identical hashes; findings F1 (village primitive quality, visually unverified) + F2 (export sibling-runtime requirement) documented, not spun |
 | 5.2 | Beginner test: launch→world→render <10 min, recorded | QA agent | recording + notes in evidence | TODO |
-| 5.3 | Submission package: build zip (RUN-FIRST, checksums, THIRD_PARTY_NOTICES), demo video, README, Devpost text, Google Form answers | Lead | PLAN.md gates G4–G6; hard-submit Jan 2 20:00 Dhaka | TODO |
+| 5.3 | Submission package: deterministic zip script DONE (tools/package_submission.py: 37 files, RUN-FIRST 31 lines, checksums verified, clean-extract + CPU CLI inspect PASS all 5 projects, byte-identical reruns b05f86ff…; dist/ gitignored). Owed: freeze-tag release rebuild + repackage (G3/G4), demo video, Devpost text final (draft exists), Google Form answers (user, G0/G6) | Lead | PLAN.md gates G4–G6; hard-submit Jan 2 20:00 Dhaka | DOING |
 | 5.4 | Jan 3 live presentation (mandatory for awards): 7-min talk + live demo with video/slides fallback, rehearsed Dec 31; 3-min Q&A prep incl. AI-use question | Lead + QA | rehearsal recording; fallback rehearsed once | TODO |
 
 ## Standing

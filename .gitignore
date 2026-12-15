@@ -15,3 +15,6 @@ projects/*/docs/reports/benchmark-latest.txt
 # Per-project editor caches are generated state (the removed
 # Nature Forest cache stayed tracked historically; do not add new ones).
 projects/Emerald Horizons/.vela/
+
+# Submission packaging output (tools/package_submission.py).
+/dist/
