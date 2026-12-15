@@ -126,6 +126,20 @@ workspace suite green at each commit (420+ tests).
 Still unverified: editor visual layout, flicker in motion, sculpt/scatter/
 particles/audio on screen, Emerald Horizons composition judgement.
 
+## Complete-product mission additions (2026-12-15 night, later directive)
+
+- Nature Forest removed entirely (project, importer tools, screenshots,
+  forest-specific reports; see `docs/reports/nature-forest-removal-2026-12-15.txt`).
+  Emerald Horizons is the showcase; the Dark Fantasy Village project was
+  generated the same night (176 entities, primitives only) and measured
+  1.03 ms/frame with its Lua ritual firing in-engine. Five cinematic
+  stills were captured with the new `--camera-position/target/fov`
+  runtime flags after correcting the village night grade to authored
+  Gradient values (Atmosphere mode had rendered bright day sky).
+- Design research landed in `docs/design/` (six briefs). Implemented from
+  it: AI Studio removed from the workspace tabs (now Settings → AI &\n  Automation; MCP button stays contextual in the toolbar), pill workspace\n  tabs, filled status pills, settings nav rows, gloss top-edge lines,\n  named radius/type tokens, single tool home (rail), reduced-effects mode\n  (Settings → Appearance), gallery thumbnails, Retro Dark Fantasy preset.
+- Reviewer pass #2 (renderer/audio/runtime) landed eight majors, fixed in\n  `a731390`. Editor launches clean on Emerald Horizons and on no-project\n  after the UI slice; visual judgement still belongs to the user.
+
 ## Remaining / next
 
 1. Launch the editor when the GPU is free; walk every workspace tab, the
