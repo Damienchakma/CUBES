@@ -596,3 +596,19 @@ docs/reports/. Levels: see EVIDENCE.md.
 - GPU re-authorized by user (read-only health check: RTX 3060 Ti,
   driver 621.47, 38.6°C, 1.17/8 GiB — healthy). Visual verification
   pass begins: runtime captures + editor screenshots next.
+
+## 2026-12-16 — GPU visual pass begins: first captures + defects
+
+- Emerald runtime capture (78,820 tris): renders correctly; default
+  camera composition poor (low, washed by fog/terrain paint) —
+  establishing shot owed. Village hero (39,040 tris, 279 instances,
+  16 textures): textures/lighting/fog/sky all read, but Presence
+  heads (pink discs slicing spheres), floaty houses on black
+  ground, weak lantern pools, cropped foreground roof keep it
+  below the 4/5 gate. Evidence: docs/evidence/gpu-pass-2026-12-16/.
+- BUG: runtime --benchmark-hidden hangs (hidden window gets no
+  redraws; killed our own spun process after 10 min, GPU stayed
+  38°C/0%). Visible captures work (~seconds). Fix launched.
+- Art iteration launched from FINDINGS.md defects 1–4 (presence
+  geometry, grounding skirts from terrain sampling, light lifts,
+  street-level camera). Editor screenshot matrix still owed.

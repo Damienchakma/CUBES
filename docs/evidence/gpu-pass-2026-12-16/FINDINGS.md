@@ -1,0 +1,47 @@
+# GPU visual pass — 2026-12-16 (first actual-screen captures)
+
+Health: RTX 3060 Ti detected, driver 621.47, 38.6 °C idle, 1.17/8 GiB.
+No power/driver/settings changes made. Release runtime rebuilt from
+HEAD `028d112` tree (includes ColliderShape fix, point/spot lights).
+
+## emerald-runtime.png (Emerald Horizons, default camera, 78,820 tris)
+- Renders correctly (Vulkan, shadows, fog) but the default camera is
+  low and far: composition is flat, ground washed pale by fog +
+  terrain paint, mountains are white fog silhouettes, horizon has a
+  dark sea band. Sky gradient smooth (no obvious banding).
+- Verdict: functional, not a hero shot. Needs an establishing camera.
+
+## village-hero.png (Dark Fantasy Village, cam (0,7,60)→(5,14,-60), 55°, 39,040 tris, 279 inst, 16 textures/21.3 MiB)
+What works: procedural textures clearly visible (stone voronoi walls,
+shingle roofs, timber), amber windows glow, fog/atmosphere reads,
+tower centred between the two Presence heads, sky gradient smooth.
+
+Defects (visual gate < 4/5 until fixed):
+1. Presence heads: black spheres with flat pink discs — eyes are
+   small offset dots, halos slice through the sphere like caps.
+   Needs symmetric eye placement on the front surface + halo ring
+   oriented facing the village, behind/around the head.
+2. Houses look floaty: foundation skirts vanish into near-black
+   ground; downhill sides hover. Ground/street is featureless dark
+   purple (terrain paint invisible at this exposure).
+3. Foreground roof (bottom centre) crops the frame — camera too
+   close to a roofline. Street-level hero would compose better.
+4. Lantern pools are faint pinpricks (point intensity 14 reads weak
+   at this exposure/distance); centre street light pool barely reads.
+5. Tower windows tiny; spire finial pink dot competes with eyes.
+
+Rough scores (0–5): composition 3.5, lighting 3, materials 3.5,
+architecture 2.5, atmosphere 4, originality 4, renderer demo 3.
+
+## Runtime bench bug found
+`--benchmark-hidden` hangs forever (CPU spin, 0% GPU): hidden window
+never receives redraws, benchmark frame counter never advances.
+Visible mode works. Fix owed: request redraws in benchmark mode or
+don't hide the window during benchmarks/screenshots.
+
+## Next captures owed
+- Emerald establishing shot (elevated camera override).
+- Village street-level + rooftop + close-up material shots after
+  art iteration; editor viewport (parity + UI screenshot matrix).
+- Templates (Coastal/Canyon/Alpine) runtime loads.
+- Gameplay: HUD + lantern interaction + audio (audible check by user).
