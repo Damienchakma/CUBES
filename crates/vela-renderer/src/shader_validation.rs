@@ -123,6 +123,43 @@ fn the_scene_shader_keeps_the_water_path() {
 }
 
 #[test]
+fn the_scene_shader_paints_flagged_terrain_by_slope_and_height() {
+    // Terrain painting is gated on the material flag in material.z, reads
+    // the sheet-normalised height varying and the geometric-normal slope,
+    // and mirrors the offline band edges. Losing any of these would
+    // silently unpaint (or wrongly paint) the terrain sheets.
+    let scene = include_str!("shaders/scene.wgsl");
+    assert!(
+        scene.contains("fn terrain_paint_color("),
+        "the scene shader lost its terrain painting"
+    );
+    assert!(
+        scene.contains("input.material.z > 0.5"),
+        "terrain painting is no longer gated on the material flag"
+    );
+    assert!(
+        scene.contains("@location(10) terrain_height: f32"),
+        "the scene shader no longer carries the sheet-normalised height"
+    );
+    assert!(
+        scene.contains("terrain_paint_color(base_color, input.terrain_height, slope)"),
+        "the terrain paint is no longer applied to the base colour"
+    );
+    for band in [
+        "smoothstep(0.10, 0.55, local_height)",
+        "smoothstep(0.35, 0.75, slope)",
+        "smoothstep(0.72, 0.95, local_height)",
+        "smoothstep(0.90, 1.0, local_height)",
+        "smoothstep(0.25, 0.55, slope)",
+    ] {
+        assert!(
+            scene.contains(band),
+            "the scene shader lost the offline band {band}"
+        );
+    }
+}
+
+#[test]
 fn the_vegetation_moves_with_the_wind_in_both_passes() {
     // The shadow of a tree has to stay under the tree while it moves, so the scene pass
     // and the shadow pass have to apply the same displacement.

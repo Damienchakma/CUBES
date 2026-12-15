@@ -353,3 +353,20 @@ docs/reports/. Levels: see EVIDENCE.md.
   clippy clean. Lead spot-ran wind tests (8) green. Visual check
   owed: canopy bend anchor (sphere centre) + translucency on solid
   spheres in motion. Inspector toggle for the flag is a later slice.
+
+## 2026-12-15 (late) — terrain height/slope painting (3.2)
+
+- Additive `terrainPaint` material flag threaded both hosts into
+  previously-constant InstanceVertex.material.z (no vertex-layout
+  change). WGSL smoothstep bands use offline.rs edges verbatim
+  (valley→meadow, rock-on-steep, rock-near-peak, snowline+facing);
+  colours are multipliers on the authored base (derived from
+  offline palette ratios, blue damped) so night/day grades survive.
+  CPU mirror `terrain_paint.rs` with parity tests pins GPU/CPU logic.
+- Generators flag Emerald (5 terrains) + village moor (1) only;
+  counts/hashes deterministic (Emerald 100, Village 185 entities).
+- Suites: 390 across renderer/scene/editor/runtime incl. naga
+  validation; clippy clean. Lead spot-ran terrain_paint tests (11)
+  green. Visual check owed: snowline on bright peaks (known
+  multiplier limit — yellow-green risk), moor knoll frost at night,
+  band-edge banding, sculpted-terrain saturation.

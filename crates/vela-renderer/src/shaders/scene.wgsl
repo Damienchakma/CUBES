@@ -33,6 +33,11 @@ struct VertexOutput {
     /// The sway of the instance. Only the vegetation sways, so this is also
     /// the mark of a leaf.
     @location(9) wind: f32,
+    /// The sheet-normalised height of the vertex (0 at the instance base,
+    /// 1 at the top of the canonical terrain relief), from which the
+    /// fragment stage reads the terrain height bands. Only meaningful on
+    /// surfaces whose material carries the terrain-paint gate.
+    @location(10) terrain_height: f32,
 };
 
 @group(1) @binding(0) var base_color_texture: texture_2d<f32>;
@@ -82,6 +87,53 @@ const LEAF_TRANSLUCENCY: f32 = 0.35;
 /// a few degrees to the side.
 const LEAF_TRANSLUCENCY_SHARPNESS: f32 = 4.0;
 
+// ---------------------------------------------------------------------------
+// Terrain painting
+//
+// The realtime mirror of the offline landscape path's height/slope albedo
+// (`terrain_albedo` in offline.rs): valley grass on low ground, rock on
+// steep slopes and near the peak, snow only at the very top where the
+// surface still faces up. The band edges are the offline ones exactly
+// (valley 0.10..0.55 and snowline 0.90..1.0 in sheet-normalised height,
+// rock slope 0.35..0.75 in `1 - normal.y`, peak rock 0.72..0.95 at 70%,
+// snow facing 0.25..0.55 inverted — WGSL forbids the offline path's
+// descending smoothstep edges, so the facing factor is written as one
+// minus an ascending band).
+//
+// One deliberate divergence: the offline path replaces the albedo with
+// absolute colours, but the authored base colour is the scene's palette
+// (and, at night, its grade), so here the authored colour is the meadow
+// reference and every band is a fixed multiplier of it, derived from the
+// offline colours: valley grass/meadow, rock/meadow with the blue ratio
+// damped 1.88 -> 1.50, snow/meadow flattened to (2.60, 2.30, 2.20) so
+// snow brightens the authored hue instead of clipping blue. The CPU
+// mirror is `terrain_paint_color` in terrain_paint.rs; keep the two in
+// step.
+// ---------------------------------------------------------------------------
+
+/// The valley darkening at the bottom of the height band: the offline
+/// grass colour as a multiplier of its meadow colour.
+const TERRAIN_GRASS_MULT: vec3<f32> = vec3<f32>(0.53, 0.81, 0.75);
+
+/// The rock tint as a multiplier of the authored (meadow) colour.
+const TERRAIN_ROCK_MULT: vec3<f32> = vec3<f32>(1.20, 0.79, 1.50);
+
+/// The snow tint as a multiplier of the authored (meadow) colour.
+const TERRAIN_SNOW_MULT: vec3<f32> = vec3<f32>(2.60, 2.30, 2.20);
+
+/// Paints one authored terrain base colour by its sheet-normalised height
+/// and its slope (`1 - normal.y` of the geometric normal).
+fn terrain_paint_color(base_color: vec3<f32>, local_height: f32, slope: f32) -> vec3<f32> {
+    let valley = smoothstep(0.10, 0.55, local_height);
+    var color = base_color * mix(TERRAIN_GRASS_MULT, vec3<f32>(1.0), valley);
+    let rock = base_color * TERRAIN_ROCK_MULT;
+    color = mix(color, rock, smoothstep(0.35, 0.75, slope));
+    color = mix(color, rock, smoothstep(0.72, 0.95, local_height) * 0.7);
+    let snow = base_color * TERRAIN_SNOW_MULT;
+    let facing_up = 1.0 - smoothstep(0.25, 0.55, slope);
+    return mix(color, snow, smoothstep(0.90, 1.0, local_height) * facing_up);
+}
+
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
     let model = mat4x4<f32>(
@@ -91,6 +143,13 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
         input.model_3,
     );
     var world_position = (model * vec4<f32>(input.position, 1.0)).xyz;
+    // The sheet-normalised height the terrain bands read, mirroring the
+    // offline path's `local`: (world height above the instance base) over
+    // the instance's Y scale times the canonical sheet relief (0.42 m).
+    // The wind displacement below never moves a vertex in Y, so this reads
+    // the same before and after it.
+    let sheet_height_range = max(length(model[1].xyz) * 0.42, 0.001);
+    let terrain_height = (world_position.y - model[3].y) / sheet_height_range;
     // The vegetation moves with the wind. The shadow pass applies the same
     // displacement, so the shadow of a tree stays under the tree.
     world_position += wind_offset(
@@ -112,6 +171,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     output.water_mode = input.water_mode;
     output.emissive_color = input.emissive_color.rgb;
     output.wind = input.wind;
+    output.terrain_height = terrain_height;
     return output;
 }
 
@@ -848,7 +908,18 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
         let l3 = textureSample(layer3_texture, base_color_sampler, uv).rgb;
         albedo = texel.rgb * w0 + l1 * weights.r + l2 * weights.g + l3 * weights.b;
     }
-    let base_color = input.base_color.rgb * albedo;
+    var base_color = input.base_color.rgb * albedo;
+    if (input.material.z > 0.5) {
+        // Terrain painting, gated on the material's terrain_paint flag
+        // (carried in the previously unused material.z component): rock
+        // on steep slopes and snow near the sheet top, over the authored
+        // colour. The slope reads the geometric vertex normal, before the
+        // normal map above perturbs it, exactly as the offline path reads
+        // its finite-difference normal. Unflagged surfaces — everything
+        // that shares this shader — keep their authored colour untouched.
+        let slope = 1.0 - clamp(normalize(input.normal).y, 0.0, 1.0);
+        base_color = terrain_paint_color(base_color, input.terrain_height, slope);
+    }
     let f0 = mix(vec3<f32>(0.04), base_color, metallic);
 
     let light_length = length(globals.light_direction.xyz);

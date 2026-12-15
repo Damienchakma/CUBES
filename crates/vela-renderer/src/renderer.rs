@@ -280,6 +280,11 @@ pub struct RenderInstance {
     /// The world height of the mesh. The wind grows with the height above the base of
     /// the instance, so this is what turns the sway into a bend.
     pub wind_height: f32,
+    /// Paint this surface as terrain in the scene shader (rock on steeps,
+    /// snow near the sheet top, over the authored colour). Threaded from
+    /// the material's `terrain_paint` flag by both hosts; `false` leaves
+    /// the surface exactly as authored.
+    pub terrain_paint: bool,
 }
 
 impl Default for RenderInstance {
@@ -304,6 +309,7 @@ impl Default for RenderInstance {
             water: false,
             wind: 0.0,
             wind_height: 0.0,
+            terrain_paint: false,
         }
     }
 }
@@ -2280,7 +2286,11 @@ impl SceneRenderer {
                 material: [
                     instance.metallic,
                     instance.roughness.clamp(0.04, 1.0),
-                    0.0,
+                    // The terrain-paint gate. This component carried a
+                    // constant 0.0 before (no shader read it), so the flag
+                    // rides here instead of growing the instance vertex
+                    // layout every pipeline shares.
+                    f32::from(instance.terrain_paint),
                     if instance.alpha_cutout {
                         instance.alpha_threshold.max(0.01)
                     } else {

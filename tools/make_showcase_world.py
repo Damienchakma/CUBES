@@ -522,20 +522,23 @@ def transform(translation, scale=None, rotation=None) -> dict:
     }
 
 
-def material(base_color, metallic=0.0, roughness=0.6, water=False, emissive=None) -> dict:
-    return {
-        "type": "material",
-        "properties": {
-            "baseColor": rounded(base_color),
-            "metallic": metallic,
-            "roughness": roughness,
-            "emissive": list(emissive if emissive is not None else [0.0, 0.0, 0.0]),
-            "emissiveFactor": [0.0, 0.0, 0.0],
-            "water": water,
-            "alphaCutout": False,
-            "alphaThreshold": 0.35,
-        },
+def material(base_color, metallic=0.0, roughness=0.6, water=False, emissive=None,
+             terrain_paint=False) -> dict:
+    properties = {
+        "baseColor": rounded(base_color),
+        "metallic": metallic,
+        "roughness": roughness,
+        "emissive": list(emissive if emissive is not None else [0.0, 0.0, 0.0]),
+        "emissiveFactor": [0.0, 0.0, 0.0],
+        "water": water,
+        "alphaCutout": False,
+        "alphaThreshold": 0.35,
     }
+    if terrain_paint:
+        # Only the terrain sheets carry the flag; every other material
+        # stays byte-identical to before (the field defaults to false).
+        properties["terrainPaint"] = True
+    return {"type": "material", "properties": properties}
 
 
 def mesh(primitive: str, terrain: TerrainSpec | None = None) -> dict:
@@ -676,7 +679,7 @@ def build_world():
         {
             "transform": transform(main.translation, scale=main.scale),
             "mesh": mesh("terrain", main),
-            "material": material(main.base_color, roughness=main.roughness),
+            "material": material(main.base_color, roughness=main.roughness, terrain_paint=True),
         },
     )
     for spec in mountains:
@@ -685,7 +688,7 @@ def build_world():
             {
                 "transform": transform(spec.translation, scale=spec.scale),
                 "mesh": mesh("terrain", spec),
-                "material": material(spec.base_color, roughness=spec.roughness),
+                "material": material(spec.base_color, roughness=spec.roughness, terrain_paint=True),
             },
         )
     add(

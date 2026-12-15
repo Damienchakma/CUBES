@@ -17,7 +17,8 @@ use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
     PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
     camera_from_entity, directional_light_from_entity, load_gltf_primitive,
-    point_light_from_entity, split_asset_key, wind_from_material, wind_height_for, write_rgba_png,
+    point_light_from_entity, split_asset_key, terrain_paint_from_material, wind_from_material,
+    wind_height_for, write_rgba_png,
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
@@ -363,6 +364,9 @@ struct CachedInstance {
     wind: f32,
     /// The world height of the mesh, used to normalise the wind.
     wind_height: f32,
+    /// Paint this surface as terrain in the scene shader; threaded from
+    /// the material's `terrain_paint` flag when the cache is built.
+    terrain_paint: bool,
 }
 
 impl CachedInstance {
@@ -389,6 +393,7 @@ impl CachedInstance {
             alpha_threshold: self.alpha_threshold,
             wind: self.wind,
             wind_height: self.wind_height,
+            terrain_paint: self.terrain_paint,
         }
     }
 }
@@ -1946,6 +1951,9 @@ impl RuntimeSession {
                 alpha_threshold: material.alpha_threshold,
                 wind,
                 wind_height,
+                // The material's terrain_paint flag decides whether the
+                // scene shader bands this surface by slope and height.
+                terrain_paint: terrain_paint_from_material(&material),
             });
         }
         // Flatten the build-time hash map into a dense row-major array. The

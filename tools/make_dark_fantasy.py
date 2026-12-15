@@ -200,7 +200,7 @@ def mesh_comp(primitive, cast_shadow=True, terrain=None):
 
 
 def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 0.0),
-                  textures=None):
+                  textures=None, terrain_paint=False):
     props = {
         "baseColor": r6(base_color),
         "metallic": metallic,
@@ -213,6 +213,12 @@ def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 
         "alphaCutout": False,
         "alphaThreshold": 0.35,
     }
+    if terrain_paint:
+        # Only the moor terrain sheet carries the flag; every other
+        # material stays byte-identical to before (the field defaults
+        # to false). The paint is a multiplier of this authored colour,
+        # so the night grade is preserved.
+        props["terrainPaint"] = True
     if textures:
         # Serialized field names of MaterialComponent's optional map slots
         # (vela-scene components.rs). Paths are project-relative; the
@@ -312,7 +318,7 @@ TIMBER_TEX = material_textures("timber")
 PLASTER_TEX = material_textures("plaster")
 SHINGLE_TEX = material_textures("shingle")
 
-MOOR = material_comp([0.09, 0.19, 0.14, 1.0], roughness=0.95)
+MOOR = material_comp([0.09, 0.19, 0.14, 1.0], roughness=0.95, terrain_paint=True)
 TOWER_STONE = [
     material_comp([0.30, 0.29, 0.37, 1.0], roughness=0.92, textures=STONE_TEX),
     material_comp([0.26, 0.25, 0.33, 1.0], roughness=0.95, textures=STONE_TEX),

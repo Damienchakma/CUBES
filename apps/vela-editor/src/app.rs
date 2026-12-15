@@ -1513,6 +1513,9 @@ impl EditorApp {
             alpha_threshold: material.alpha_threshold,
             wind,
             wind_height,
+            // The material's terrain_paint flag decides whether the scene
+            // shader bands this surface by slope and sheet height.
+            terrain_paint: vela_renderer::terrain_paint_from_material(&material),
         })
     }
 

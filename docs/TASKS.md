@@ -57,7 +57,7 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 | # | Task | Owner | Acceptance | Status |
 |---|---|---|---|---|
 | 3.1 | Kit-based village generator v2 (foundations, framing, grouped outliner) | Showcase agent | grouped hierarchy in editor; deterministic | TODO |
-| 3.2 | Terrain material painting (height/slope layers in realtime shader) | Renderer + World Lab | no flat terrain colour in hero shot | TODO |
+| 3.2 | Terrain material painting: `terrainPaint` material flag (serde default false) → instance material.z → WGSL smoothstep bands (valley/meadow/rock/snow) mirroring offline.rs edges; CPU mirror + parity tests; flagged on Emerald (5) + village moor (1) terrains via generators | Renderer + World Lab | no flat terrain colour in hero shot | DONE implemented+tested 2026-12-15 (390 tests across 4 crates incl. shader validation; deterministic generators). VISUAL verification owed (snowline tint on bright authored peaks is a known v1 multiplier limit) |
 | 3.3 | Render Lab workspace: camera/lens, queue, progress+cancel, gallery thumbs | UI agent | screenshot vs rubric ≥4 | TODO |
 | 3.4 | Three extra world templates (coastal island, canyon, alpine) | Showcase agent | each loads + renders; saved in evidence | TODO |
 

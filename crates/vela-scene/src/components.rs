@@ -242,6 +242,20 @@ pub struct MaterialComponent {
     /// amount in metres still lives on the render instance, not here.
     #[serde(default)]
     pub sway: bool,
+    /// Paint this surface as terrain in the realtime scene shader: rock on
+    /// steep slopes and snow near the top of the sheet, blended over the
+    /// authored base colour by smoothstep bands that mirror the offline
+    /// renderer's height/slope albedo (`offline.rs` `terrain_albedo`).
+    /// `false` (the default, and every legacy scene saved before this field
+    /// existed) leaves the surface exactly as authored — the flag is opt-in
+    /// per material, so a terrain sheet and a house wall can share the mesh
+    /// path without either inheriting the other's shading. The rock/snow
+    /// tints are fixed multipliers of the authored colour (see
+    /// `terrain_paint_color` in `vela-renderer`), so a dark night-grade
+    /// palette stays dark under the paint instead of being replaced by the
+    /// offline path's absolute grass/rock/snow colours.
+    #[serde(default)]
+    pub terrain_paint: bool,
     /// Terrain splatmap: R=layer1, G=layer2, B=layer3, implicit layer0 = 1 - sum.
     #[serde(default)]
     pub splat_texture: Option<String>,
@@ -270,6 +284,7 @@ impl Default for MaterialComponent {
             alpha_cutout: false,
             alpha_threshold: default_alpha_threshold(),
             sway: false,
+            terrain_paint: false,
             splat_texture: None,
             layer1_texture: None,
             layer2_texture: None,
@@ -610,6 +625,29 @@ mod tests {
         assert_eq!(value["sway"], serde_json::Value::Bool(true));
         let restored: MaterialComponent = serde_json::from_value(value).unwrap();
         assert!(restored.sway);
+    }
+
+    #[test]
+    fn legacy_materials_without_terrain_paint_default_to_unpainted() {
+        // A scene saved before `terrainPaint` existed carries no such key;
+        // it must load unpainted (the authored colour, exactly as saved),
+        // not suddenly gain rock and snow bands.
+        let mut value = serde_json::to_value(MaterialComponent::default()).unwrap();
+        value.as_object_mut().unwrap().remove("terrainPaint");
+        let material: MaterialComponent = serde_json::from_value(value).unwrap();
+        assert!(!material.terrain_paint);
+    }
+
+    #[test]
+    fn terrain_paint_round_trips_through_serde() {
+        let material = MaterialComponent {
+            terrain_paint: true,
+            ..MaterialComponent::default()
+        };
+        let value = serde_json::to_value(material).unwrap();
+        assert_eq!(value["terrainPaint"], serde_json::Value::Bool(true));
+        let restored: MaterialComponent = serde_json::from_value(value).unwrap();
+        assert!(restored.terrain_paint);
     }
 
     #[test]

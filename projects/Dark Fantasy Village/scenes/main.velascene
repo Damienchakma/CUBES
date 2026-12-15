@@ -155,7 +155,8 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.35
+            "alphaThreshold": 0.35,
+            "terrainPaint": true
           }
         }
       }

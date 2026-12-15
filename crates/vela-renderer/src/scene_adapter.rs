@@ -272,6 +272,19 @@ pub fn wind_from_material(material: &MaterialComponent, asset: Option<&str>) -> 
     crate::wind::vegetation_wind_for(material.sway, asset)
 }
 
+/// Whether this material's surface is painted as terrain (rock on steeps,
+/// snow near the sheet top) by the scene shader: the material's
+/// `terrain_paint` flag, and nothing else. Unlike the wind there is no
+/// filename fallback — the flag is the whole signal, so an unflagged
+/// legacy terrain keeps its authored colour exactly. Both hosts build
+/// their render instances through this so the editor viewport and the
+/// runtime paint the same surfaces; the flag reaches the shader in the
+/// previously unused `material.z` component of the instance vertex
+/// (see `prepare` in `renderer.rs`).
+pub fn terrain_paint_from_material(material: &MaterialComponent) -> bool {
+    material.terrain_paint
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -653,6 +666,20 @@ mod tests {
             wind_from_material(&plain, Some("assets/models/rock1.glb")),
             0.0
         );
+    }
+
+    #[test]
+    fn terrain_paint_reaches_the_instance_only_when_flagged() {
+        // The flag is the whole signal: flagged paints, the default (and
+        // every legacy material) keeps its authored colour untouched.
+        let flagged = MaterialComponent {
+            terrain_paint: true,
+            ..MaterialComponent::default()
+        };
+        assert!(terrain_paint_from_material(&flagged));
+        let plain = MaterialComponent::default();
+        assert!(!plain.terrain_paint);
+        assert!(!terrain_paint_from_material(&plain));
     }
 
     #[test]
