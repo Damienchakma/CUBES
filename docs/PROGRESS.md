@@ -811,3 +811,18 @@ docs/reports/. Levels: see EVIDENCE.md.
 - Showcase cinematic extended to 54 s (title/end cards in Fira,
   village 6 poses + Emerald/Coastal/Alpine segments, slow zooms +
   fades): cubes-showcase-60s.mp4, frame spot-checks pass.
+
+## 2026-12-16 — small-window layout fixed and verified (1.19)
+
+- Root causes: app bar used estimate constants (88pt/pill + 360pt
+  reserve, slack floored at 0) so pills+right cluster overlapped
+  at 1100pt; dock recorded egui's content-expanded PanelState rect
+  (hierarchy rows compounded +1pt/frame to 960pt), squeezing
+  viewport/inspector and persisting the damage into prefs.
+- Fix: allocation-ahead measured fit with tiered degradation
+  (pills→Workspace menu→truncate→hide descriptor→icon Play→hide
+  menus→dirty dot; right cluster never degraded); §2.2 breakpoints
+  via per-frame effective_dock_layout (persisted widths untouched
+  while clamped, restored on widen). 203 editor tests + clippy clean.
+- Lead-verified at 1100×650 (editor-small-fixed.png): collapsed
+  Workspace pill, no overlaps, all panels reachable.

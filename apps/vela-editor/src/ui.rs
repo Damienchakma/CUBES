@@ -50,23 +50,44 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     if state.play_mode == PlayMode::Editing {
         menu_bar(root, state);
         tool_rail_panel(root, state);
-        if current_workspace(state) == Some(Workspace::RenderLab) {
-            render_lab_panel(root, state);
+        // Panel-collapse breakpoints (UI_SPEC §2.2): derived effective
+        // visibility/widths for this frame's window size. The stored
+        // preferences are never mutated by clamping (see
+        // `effective_dock_layout`), so resizing back up restores them.
+        let screen = context.viewport_rect();
+        let effective = effective_dock_layout(
+            state.preferences.show_hierarchy,
+            state.preferences.show_inspector,
+            state.preferences.show_bottom_panel,
+            state.preferences.layout.hierarchy_width,
+            state.preferences.layout.inspector_width,
+            state.preferences.layout.bottom_height,
+            screen.width(),
+            screen.height(),
+            tool_rail_width_pt(state.preferences.beginner_mode),
+        );
+        if current_workspace(state) == Some(Workspace::RenderLab) && !effective.minimal_mode {
+            render_lab_panel(root, state, &effective);
         }
-        if state.preferences.show_hierarchy {
-            hierarchy_panel(root, state);
+        if effective.show_hierarchy {
+            hierarchy_panel(root, state, &effective);
         }
-        if state.preferences.show_inspector {
-            inspector_panel(root, state);
+        if effective.show_inspector {
+            inspector_panel(root, state, &effective);
         }
         if state.preferences.show_status_bar {
             // Added first so egui places it at the bottom-most edge of the window.
             status_bar(root, state);
         }
-        if state.preferences.show_bottom_panel {
-            bottom_panel(root, state);
+        if effective.show_bottom {
+            bottom_panel(root, state, &effective);
         }
         viewport_panel(root, state);
+        // Tier-3 overlays for panels the breakpoints hid (UI_SPEC §2.2):
+        // rendered after the viewport so they float over it.
+        hierarchy_overlay(root, state, &effective);
+        inspector_overlay(root, state, &effective);
+        bottom_overlay(root, state, &effective);
         project_modal(&context, state);
         settings_window(&context, state);
         // The generic confirm renders after Settings so Reset
@@ -105,113 +126,247 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
             // frame contributes 4pt top/bottom margins).
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let bar_width = ui.available_width();
-                // The application identity leads the bar, so the product name
-                // is never mistaken for another tool.
-                app_identity(ui);
-                design::separator(ui);
-                // The project name's only occurrence in top chrome (D1);
-                // the status bar no longer repeats it.
-                let project_name = state
+                // Measured fit, allocation-ahead: every segment width is
+                // measured from the live fonts (and the dock breakpoints
+                // from the screen size) BEFORE anything is drawn, so the
+                // pill/menu/truncation decision uses real numbers — the
+                // estimate-based spacer this replaced let the right
+                // cluster paint over the pills at small widths.
+                let total_width = ui.available_width();
+                let project_name: String = state
                     .project
                     .as_ref()
-                    .map(|project| project.manifest().name.as_str())
-                    .unwrap_or("Untitled Scene");
-                ui.add(egui::Label::new(RichText::new(project_name).strong()).truncate());
+                    .map(|project| project.manifest().name.clone())
+                    .unwrap_or_else(|| "Untitled Scene".to_owned());
+                let active_workspace = current_workspace(state);
+                let screen = ui.ctx().viewport_rect();
+                let dock = effective_dock_layout(
+                    state.preferences.show_hierarchy,
+                    state.preferences.show_inspector,
+                    state.preferences.show_bottom_panel,
+                    state.preferences.layout.hierarchy_width,
+                    state.preferences.layout.inspector_width,
+                    state.preferences.layout.bottom_height,
+                    screen.width(),
+                    screen.height(),
+                    tool_rail_width_pt(state.preferences.beginner_mode),
+                );
+                let spacing_x = ui.spacing().item_spacing.x;
+                let mut toggles_labelled_pt = 0.0;
+                let mut toggles_icon_pt = 0.0;
+                if dock.hierarchy_overlay_available {
+                    toggles_labelled_pt += button_width_for_text(ui, "Scene", true) + spacing_x;
+                    toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
+                }
+                if dock.inspector_overlay_available {
+                    toggles_labelled_pt += button_width_for_text(ui, "Inspector", true) + spacing_x;
+                    toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
+                }
+                if dock.bottom_overlay_available {
+                    toggles_labelled_pt += button_width_for_text(ui, "Bottom", true) + spacing_x;
+                    toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
+                }
+                let segments = app_bar_segments(
+                    ui,
+                    &project_name,
+                    state.dirty,
+                    state.preferences.beginner_mode,
+                    active_workspace,
+                    toggles_labelled_pt,
+                    toggles_icon_pt,
+                );
+                let fit = app_bar_fit(total_width, &segments);
+                // The application identity leads the bar, so the product name
+                // is never mistaken for another tool.
+                app_identity(ui, fit.show_descriptor);
+                design::separator(ui);
+                // The project name's only occurrence in top chrome (D1);
+                // the status bar no longer repeats it. Its allocation is
+                // the measured budget, so the label truncates to exactly
+                // the room the fit reserved for it.
+                if fit.show_project_label {
+                    // The budget includes the dirty dot and the trailing
+                    // item gap; the label allocation is what remains.
+                    let project_label_width =
+                        (fit.project_width_pt - segments.dirty_extra_pt - spacing_x).max(40.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(project_label_width, 28.0),
+                        egui::Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(project_name.as_str()).strong())
+                                    .truncate(),
+                            );
+                        },
+                    );
+                }
                 if state.dirty {
                     ui.label(RichText::new("●").color(WARNING).small())
                         .on_hover_text("Unsaved changes");
                 }
-                ui.menu_button("File", |ui| {
-                    menu_command(ui, state, CommandId::NewProject);
-                    menu_command(ui, state, CommandId::OpenProject);
-                    menu_command(ui, state, CommandId::SaveScene);
-                    ui.menu_button("Open recent", |ui| {
-                        let recent = state.preferences.recent_projects.clone();
-                        if recent.is_empty() {
-                            ui.label("No recent projects");
-                        } else {
-                            for path in recent {
-                                let source = PathBuf::from(&path);
-                                let label = source
-                                    .file_name()
-                                    .map(|name| name.to_string_lossy().into_owned())
-                                    .unwrap_or(path.clone());
-                                if ui.button(label).on_hover_text(&path).clicked() {
-                                    commands::execute(
-                                        CommandRequest::with_path(
-                                            CommandId::OpenRecentProject,
-                                            source,
-                                        ),
-                                        state,
-                                        ui.ctx(),
-                                    );
-                                    ui.close();
+                // Menus hide only in the fit's last-resort tiers (the
+                // palette still reaches their commands); at every
+                // width down to ~900pt they render as before.
+                if fit.show_menus {
+                    ui.menu_button("File", |ui| {
+                        menu_command(ui, state, CommandId::NewProject);
+                        menu_command(ui, state, CommandId::OpenProject);
+                        menu_command(ui, state, CommandId::SaveScene);
+                        ui.menu_button("Open recent", |ui| {
+                            let recent = state.preferences.recent_projects.clone();
+                            if recent.is_empty() {
+                                ui.label("No recent projects");
+                            } else {
+                                for path in recent {
+                                    let source = PathBuf::from(&path);
+                                    let label = source
+                                        .file_name()
+                                        .map(|name| name.to_string_lossy().into_owned())
+                                        .unwrap_or(path.clone());
+                                    if ui.button(label).on_hover_text(&path).clicked() {
+                                        commands::execute(
+                                            CommandRequest::with_path(
+                                                CommandId::OpenRecentProject,
+                                                source,
+                                            ),
+                                            state,
+                                            ui.ctx(),
+                                        );
+                                        ui.close();
+                                    }
                                 }
                             }
-                        }
+                        });
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::OpenSettings);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::CloseEditor);
                     });
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::OpenSettings);
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::CloseEditor);
-                });
-                ui.menu_button("Edit", |ui| {
-                    menu_command(ui, state, CommandId::CommandPalette);
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::Undo);
-                    menu_command(ui, state, CommandId::Redo);
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::RenameSelected);
-                    menu_command(ui, state, CommandId::DuplicateSelected);
-                    menu_command(ui, state, CommandId::DeleteSelected);
-                    menu_command(ui, state, CommandId::FocusSelected);
-                });
-                ui.menu_button("Project", |ui| {
-                    // Project-level actions only; file operations live in File.
-                    menu_command(ui, state, CommandId::Basic3DStarter);
-                });
-                ui.menu_button("View", |ui| {
-                    menu_command(ui, state, CommandId::ToggleHierarchy);
-                    menu_command(ui, state, CommandId::ToggleInspector);
-                    menu_command(ui, state, CommandId::ToggleBottomPanel);
-                    menu_command(ui, state, CommandId::ToggleStatusBar);
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::SelectAssetsTab);
-                    menu_command(ui, state, CommandId::SelectConsoleTab);
-                    menu_command(ui, state, CommandId::SelectProfilerTab);
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::ResetLayout);
-                });
-                ui.menu_button("Debug", |ui| {
-                    menu_command(ui, state, CommandId::PlayStart);
-                    menu_command(ui, state, CommandId::PlayPause);
-                    menu_command(ui, state, CommandId::PlayResume);
-                    menu_command(ui, state, CommandId::PlayStop);
-                    design::separator(ui);
-                    menu_command(ui, state, CommandId::OpenMcpSettings);
-                });
-                ui.menu_button("Help", |ui| {
-                    menu_command(ui, state, CommandId::Welcome);
-                    menu_command(ui, state, CommandId::QuickStart);
-                    // Tour restart (UI_SPEC §10.1, Help entry per task):
-                    // a direct state call, since the command registry in
-                    // commands.rs is outside this slice's owned files.
-                    if ui
-                        .button("First-run tour")
-                        .on_hover_text("Restart the 8-step first-run tour")
-                        .clicked()
-                    {
-                        state.start_tour();
-                        ui.close();
+                    ui.menu_button("Edit", |ui| {
+                        menu_command(ui, state, CommandId::CommandPalette);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::Undo);
+                        menu_command(ui, state, CommandId::Redo);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::RenameSelected);
+                        menu_command(ui, state, CommandId::DuplicateSelected);
+                        menu_command(ui, state, CommandId::DeleteSelected);
+                        menu_command(ui, state, CommandId::FocusSelected);
+                    });
+                    ui.menu_button("Project", |ui| {
+                        // Project-level actions only; file operations live in File.
+                        menu_command(ui, state, CommandId::Basic3DStarter);
+                    });
+                    ui.menu_button("View", |ui| {
+                        menu_command(ui, state, CommandId::ToggleHierarchy);
+                        menu_command(ui, state, CommandId::ToggleInspector);
+                        menu_command(ui, state, CommandId::ToggleBottomPanel);
+                        menu_command(ui, state, CommandId::ToggleStatusBar);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::SelectAssetsTab);
+                        menu_command(ui, state, CommandId::SelectConsoleTab);
+                        menu_command(ui, state, CommandId::SelectProfilerTab);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::ResetLayout);
+                    });
+                    ui.menu_button("Debug", |ui| {
+                        menu_command(ui, state, CommandId::PlayStart);
+                        menu_command(ui, state, CommandId::PlayPause);
+                        menu_command(ui, state, CommandId::PlayResume);
+                        menu_command(ui, state, CommandId::PlayStop);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::OpenMcpSettings);
+                    });
+                    ui.menu_button("Help", |ui| {
+                        menu_command(ui, state, CommandId::Welcome);
+                        menu_command(ui, state, CommandId::QuickStart);
+                        // Tour restart (UI_SPEC §10.1, Help entry per task):
+                        // a direct state call, since the command registry in
+                        // commands.rs is outside this slice's owned files.
+                        if ui
+                            .button("First-run tour")
+                            .on_hover_text("Restart the 8-step first-run tour")
+                            .clicked()
+                        {
+                            state.start_tour();
+                            ui.close();
+                        }
+                        menu_command(ui, state, CommandId::About);
+                    });
+                }
+                // Narrow-window panel toggles (§2.2): panels the
+                // breakpoints hid dock-wise are reachable here as
+                // overlays; their widths were reserved in the fit above.
+                if dock.hierarchy_overlay_available {
+                    let clicked = if fit.toggles_icon_only {
+                        design::svg_icon_button(
+                            ui,
+                            "entity-empty",
+                            "Scene panel overlay (hidden at this width)",
+                            state.hierarchy_overlay_open,
+                            true,
+                        )
+                    } else {
+                        overlay_toggle_button(
+                            ui,
+                            "Scene",
+                            state.hierarchy_overlay_open,
+                            "Scene panel overlay (hidden at this width)",
+                        )
+                    };
+                    if clicked {
+                        state.hierarchy_overlay_open = !state.hierarchy_overlay_open;
                     }
-                    menu_command(ui, state, CommandId::About);
-                });
-                // Workspace pills (§3 item 5): full pills above the
-                // breakpoint, one Workspace menu below it, so the
-                // right-hand clusters keep their room in narrow windows.
-                if workspace_pills_collapsed(bar_width) {
-                    let active = current_workspace(state);
+                }
+                if dock.inspector_overlay_available {
+                    let clicked = if fit.toggles_icon_only {
+                        design::svg_icon_button(
+                            ui,
+                            "settings-layout",
+                            "Inspector overlay (hidden at this width)",
+                            state.inspector_overlay_open,
+                            true,
+                        )
+                    } else {
+                        overlay_toggle_button(
+                            ui,
+                            "Inspector",
+                            state.inspector_overlay_open,
+                            "Inspector overlay (hidden at this width)",
+                        )
+                    };
+                    if clicked {
+                        state.inspector_overlay_open = !state.inspector_overlay_open;
+                    }
+                }
+                if dock.bottom_overlay_available {
+                    let clicked = if fit.toggles_icon_only {
+                        design::svg_icon_button(
+                            ui,
+                            "folder",
+                            "Bottom dock overlay (hidden at this width)",
+                            state.bottom_overlay_open,
+                            true,
+                        )
+                    } else {
+                        overlay_toggle_button(
+                            ui,
+                            "Bottom",
+                            state.bottom_overlay_open,
+                            "Bottom dock overlay (hidden at this width)",
+                        )
+                    };
+                    if clicked {
+                        state.bottom_overlay_open = !state.bottom_overlay_open;
+                    }
+                }
+                // Workspace pills (§3 item 5): full pills only when the
+                // measured fit says they genuinely fit beside the right
+                // cluster; otherwise one `Workspace` menu with the same
+                // commands (Custom preserved), so the right-hand
+                // clusters keep their room in narrow windows.
+                if fit.pills_collapsed {
+                    let active = active_workspace;
                     ui.menu_button("Workspace", |ui| {
                         for workspace in [
                             Workspace::Studio,
@@ -237,14 +392,12 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                     });
                 } else {
                     // Centre the pill strip between the menus and the
-                    // right-hand clusters. Widths are estimates (pill
-                    // min-width plus label slack); the spacer floors at
-                    // zero so narrow windows degrade to in-flow pills.
-                    let pill_count = workspace_pills(current_workspace(state)).len() as f32;
-                    let pills_width = pill_count * WORKSPACE_PILL_ESTIMATE_PT
-                        + ui.spacing().item_spacing.x * (pill_count - 1.0).max(0.0);
+                    // right-hand clusters. The fit already proved
+                    // measured pills + right cluster fit in the
+                    // remaining width, so the slack is real room.
                     let slack =
-                        (ui.available_width() - APP_BAR_RIGHT_RESERVE_PT - pills_width).max(0.0);
+                        (ui.available_width() - segments.right_cluster_pt - segments.pills_pt)
+                            .max(0.0);
                     ui.add_space(slack / 2.0);
                     workspace_tabs(ui, state);
                 }
@@ -252,7 +405,7 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 // is added first (rightmost) and undo/redo last (leftmost
                 // of the cluster). Disabled states come from the registry.
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    transport_cluster(ui, state);
+                    transport_cluster(ui, state, fit.play_icon_only);
                     design::separator(ui);
                     // The theme glyph names the mode being switched to:
                     // a sun in the dark theme, a moon in the light one.
@@ -333,7 +486,7 @@ fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
         .show(root, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                app_identity(ui);
+                app_identity(ui, true);
                 design::separator(ui);
                 design::status_pill(
                     ui,
@@ -345,7 +498,7 @@ fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
                     ACCENT,
                 );
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    transport_cluster(ui, state);
+                    transport_cluster(ui, state, false);
                 });
                 design::gloss_top_line(ui);
             });
@@ -353,7 +506,9 @@ fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
 }
 
 /// `CUBES` wordmark + weak product descriptor, leading the app bar.
-fn app_identity(ui: &mut Ui) {
+/// The descriptor is the measured fit's first sacrifice at narrow
+/// widths (`app_bar_fit`), never below the wordmark itself.
+fn app_identity(ui: &mut Ui, show_descriptor: bool) {
     design::draw_svg_icon(ui, "entity-cube", 16.0, ACCENT);
     ui.label(
         RichText::new("CUBES")
@@ -361,7 +516,9 @@ fn app_identity(ui: &mut Ui) {
             .font(design::fira_bold(design::FONT_WORDMARK))
             .color(ACCENT),
     );
-    ui.label(RichText::new("Creative Studio").weak().small());
+    if show_descriptor {
+        ui.label(RichText::new("Creative Studio").weak().small());
+    }
 }
 
 /// Transport cluster (UI_SPEC §3 item 7) for the right-hand end of the app
@@ -370,7 +527,10 @@ fn app_identity(ui: &mut Ui) {
 /// labelled primary button in Beginner mode and icon-only in Pro; in play
 /// mode Stop takes the primary role. Enabled states come from the command
 /// registry, so F6/F8 keep their locked meanings (UI_SPEC §11).
-fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
+/// `play_icon_only` is the measured fit's last degradation (extreme
+/// widths): Play stays fully visible as an icon button with its
+/// shortcut tooltip instead of the Beginner label.
+fn transport_cluster(ui: &mut Ui, state: &mut EditorState, play_icon_only: bool) {
     match state.play_mode {
         PlayMode::Editing => {
             if design::svg_icon_button(
@@ -392,7 +552,7 @@ fn transport_cluster(ui: &mut Ui, state: &mut EditorState) {
                 commands::execute(CommandRequest::new(CommandId::PlayPause), state, ui.ctx());
             }
             let play_enabled = commands::is_enabled(CommandId::PlayStart, state);
-            if state.preferences.beginner_mode {
+            if state.preferences.beginner_mode && !play_icon_only {
                 if design::primary_icon_button(ui, "transport-play", "Play", play_enabled) {
                     commands::execute(CommandRequest::new(CommandId::PlayStart), state, ui.ctx());
                 }
@@ -447,20 +607,375 @@ fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
     state.apply_workspace(workspace);
 }
 
-/// Below this bar width the workspace pills collapse to one `Workspace`
-/// menu button (UI_SPEC §3 item 5).
+/// Pills never show below this bar width (UI_SPEC §3 item 5 floor);
+/// above it they show only when the measured fit says they genuinely
+/// fit beside the right cluster (see `app_bar_fit`).
 const WORKSPACE_MENU_BREAKPOINT_PT: f32 = 900.0;
-/// Estimated pill width for centring the strip: the 76pt min-width token
-/// plus label slack at the Button text size.
-const WORKSPACE_PILL_ESTIMATE_PT: f32 = 88.0;
-/// Width reserved for the right-hand clusters when centring the pills.
-const APP_BAR_RIGHT_RESERVE_PT: f32 = 360.0;
 /// Why the `Custom` pill shows (UI_SPEC §3 item 5); Reset Workspace
 /// Layout lives in Settings → Interface today.
 const CUSTOM_WORKSPACE_TOOLTIP: &str = "Arrangement doesn't match a workspace — Reset Workspace Layout to restore (Settings → Interface)";
+/// The project segment (name + dirty dot) never truncates below this.
+const APP_BAR_MIN_PROJECT_PT: f32 = 80.0;
+/// One icon button of the right cluster (`design::svg_icon_button_inner`
+/// allocates exactly 26×26pt).
+const APP_BAR_ICON_BUTTON_PT: f32 = 26.0;
+/// `design::separator` in a horizontal row: 2pt spaces + hairline, with
+/// the item-spacing gaps counted separately at each call site.
+const APP_BAR_SEPARATOR_PT: f32 = 6.0;
+/// Strong (bold) text measured with the regular font is a few percent
+/// narrower than painted; widen measurements by this factor.
+const STRONG_TEXT_SAFETY: f32 = 1.06;
 
-fn workspace_pills_collapsed(bar_width_pt: f32) -> bool {
-    bar_width_pt < WORKSPACE_MENU_BREAKPOINT_PT
+/// Live-font text width (points) for one string at one font size — the
+/// measured half of the app-bar fit. Allocation-ahead: callers measure
+/// every segment before drawing any of them.
+fn measured_text_width(ui: &Ui, text: &str, font_id: egui::FontId) -> f32 {
+    ui.ctx().fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(text.to_owned(), font_id, Color32::WHITE)
+            .rect
+            .width()
+    })
+}
+
+fn style_font_id(ui: &Ui, style: egui::TextStyle) -> egui::FontId {
+    ui.style()
+        .text_styles
+        .get(&style)
+        .cloned()
+        .unwrap_or_else(|| egui::FontId::proportional(14.0))
+}
+
+/// Width of an egui `Button` carrying `text`: measured glyphs plus the
+/// style's button padding on both sides. The fixed allowance covers
+/// stroke/rounding the glyph measurement cannot see (menu buttons
+/// measured ~7pt wider than glyphs+padding in the 800pt capture).
+fn button_width_for_text(ui: &Ui, text: &str, strong: bool) -> f32 {
+    let font_id = style_font_id(ui, egui::TextStyle::Button);
+    let mut width = measured_text_width(ui, text, font_id);
+    if strong {
+        width *= STRONG_TEXT_SAFETY;
+    }
+    width + 2.0 * ui.spacing().button_padding.x + 4.0
+}
+
+/// Measured width of the workspace pill strip (76pt min-width token per
+/// pill, `design::pill_tab_button_tooltipped`), gaps included.
+fn workspace_pills_width(ui: &Ui, active: Option<Workspace>) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    let mut total = 0.0;
+    for (index, pill) in workspace_pills(active).iter().enumerate() {
+        let label = match pill {
+            WorkspacePill::Named(workspace) => workspace_label(*workspace),
+            WorkspacePill::Custom => "Custom",
+        };
+        total += button_width_for_text(ui, label, true).max(76.0);
+        if index > 0 {
+            total += spacing;
+        }
+    }
+    total
+}
+
+/// Measured widths of every app-bar segment, trailing gaps included
+/// (except the right cluster, which ends the bar).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AppBarSegments {
+    /// Cube + CUBES wordmark + separator, up to the project name.
+    identity_core_pt: f32,
+    /// The weak `Creative Studio` descriptor (leading gap included).
+    descriptor_pt: f32,
+    /// Project name at full length, dirty dot + trailing gap included.
+    project_full_pt: f32,
+    /// Dirty-dot width inside `project_full_pt` (0 when clean).
+    dirty_extra_pt: f32,
+    /// File…Help menus only (trailing gap included).
+    menus_pt: f32,
+    /// Narrow-window overlay toggles as labelled buttons (gaps included).
+    toggles_labelled_pt: f32,
+    /// The same toggles as icon-only buttons (gaps included).
+    toggles_icon_pt: f32,
+    /// Workspace pill strip.
+    pills_pt: f32,
+    /// Collapsed `Workspace ▾` menu button.
+    workspace_menu_pt: f32,
+    /// Undo/redo + AI/MCP + theme + transport, Play labelled (Beginner).
+    right_cluster_pt: f32,
+    /// Amount the right cluster shrinks when Play goes icon-only.
+    play_extra_pt: f32,
+}
+
+fn app_bar_segments(
+    ui: &Ui,
+    project_name: &str,
+    dirty: bool,
+    beginner_mode: bool,
+    active: Option<Workspace>,
+    toggles_labelled_pt: f32,
+    toggles_icon_pt: f32,
+) -> AppBarSegments {
+    let spacing = ui.spacing().item_spacing.x;
+    let padding_x = ui.spacing().button_padding.x;
+    let small_font = style_font_id(ui, egui::TextStyle::Small);
+    let body_font = style_font_id(ui, egui::TextStyle::Body);
+    let button_font = style_font_id(ui, egui::TextStyle::Button);
+
+    let cubes_width = measured_text_width(ui, "CUBES", design::fira_bold(design::FONT_WORDMARK));
+    let identity_core_pt = 16.0 + spacing + cubes_width + spacing + APP_BAR_SEPARATOR_PT + spacing;
+    let descriptor_pt = spacing + measured_text_width(ui, "Creative Studio", small_font.clone());
+    let dirty_extra_pt = if dirty {
+        spacing + measured_text_width(ui, "●", small_font)
+    } else {
+        0.0
+    };
+    // The trailing item gap after the project segment is part of it:
+    // the layout adds it between the allocation and the first menu.
+    let project_full_pt = measured_text_width(ui, project_name, body_font) * STRONG_TEXT_SAFETY
+        + dirty_extra_pt
+        + spacing;
+
+    let mut menus_pt = 0.0;
+    for (index, label) in ["File", "Edit", "Project", "View", "Debug", "Help"]
+        .iter()
+        .enumerate()
+    {
+        menus_pt += button_width_for_text(ui, label, false);
+        if index > 0 {
+            menus_pt += spacing;
+        }
+    }
+    menus_pt += spacing;
+
+    let pills_pt = workspace_pills_width(ui, active) + spacing;
+    let workspace_menu_pt = button_width_for_text(ui, "Workspace", false) + 14.0 + spacing;
+
+    // Beginner Play is the labelled primary button (min 72pt,
+    // `design::primary_icon_button`); Pro Play is a plain icon button.
+    let play_labelled_pt = if beginner_mode {
+        (measured_text_width(ui, "Play", button_font) * STRONG_TEXT_SAFETY
+            + 16.0
+            + spacing
+            + 2.0 * padding_x)
+            .max(72.0)
+    } else {
+        APP_BAR_ICON_BUTTON_PT
+    };
+    // Transport (Play/Pause/Stop) + theme + MCP + undo/redo: six 26pt
+    // icon buttons besides Play, two separators, eight item gaps.
+    let right_cluster_pt = play_labelled_pt
+        + 6.0 * APP_BAR_ICON_BUTTON_PT
+        + 2.0 * APP_BAR_SEPARATOR_PT
+        + 8.0 * spacing;
+    let play_extra_pt = if beginner_mode {
+        play_labelled_pt - APP_BAR_ICON_BUTTON_PT
+    } else {
+        0.0
+    };
+
+    AppBarSegments {
+        identity_core_pt,
+        descriptor_pt,
+        project_full_pt,
+        dirty_extra_pt,
+        menus_pt,
+        toggles_labelled_pt,
+        toggles_icon_pt,
+        pills_pt,
+        workspace_menu_pt,
+        right_cluster_pt,
+        play_extra_pt,
+    }
+}
+
+/// The measured-fit outcome for one bar width: which degradations the
+/// bar needs so the right cluster is always fully visible.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AppBarFit {
+    show_descriptor: bool,
+    /// Project segment budget (name + dirty dot + trailing gap).
+    project_width_pt: f32,
+    /// False only in the last-resort tier: the name hides entirely and
+    /// only the dirty dot (if any) renders.
+    show_project_label: bool,
+    pills_collapsed: bool,
+    play_icon_only: bool,
+    /// False only when even the collapsed bar cannot fit the menus;
+    /// the command palette (Ctrl+K) still reaches every menu command.
+    show_menus: bool,
+    toggles_icon_only: bool,
+}
+
+/// Pure measured-fit decision (UI_SPEC §3 item 5 + the small-window
+/// fix): priority is identity + project (truncating, min §80pt) → menus
+/// → pills or the collapsed `Workspace` menu → the right cluster
+/// ALWAYS fully visible, never overlapping. Pills show only at/above
+/// the 900pt spec floor AND when every segment fits. Degradation
+/// order: collapse pills (same commands, Custom preserved) → truncate
+/// project → hide the weak descriptor → icon-only Play/toggles →
+/// hide menus → hide the project label. The last two tiers exist
+/// because a 640–800pt bar mathematically cannot hold menus + right
+/// cluster + collapsed menu at once; the window's own 960pt logical
+/// minimum (app.rs) keeps them unreachable at 100% user scale.
+fn app_bar_fit(total_width_pt: f32, segments: &AppBarSegments) -> AppBarFit {
+    let total = if total_width_pt.is_finite() && total_width_pt > 0.0 {
+        total_width_pt
+    } else {
+        1920.0
+    };
+    let right_width = |icon_only: bool| {
+        segments.right_cluster_pt
+            - if icon_only {
+                segments.play_extra_pt
+            } else {
+                0.0
+            }
+    };
+    let toggles_width = |icon_only: bool| {
+        if icon_only {
+            segments.toggles_icon_pt
+        } else {
+            segments.toggles_labelled_pt
+        }
+    };
+    #[allow(clippy::too_many_arguments)]
+    let fits = |descriptor: bool,
+                project_pt: f32,
+                menus: bool,
+                middle_pt: f32,
+                toggles_icon: bool,
+                play_icon: bool| {
+        total
+            >= segments.identity_core_pt
+                + if descriptor {
+                    segments.descriptor_pt
+                } else {
+                    0.0
+                }
+                + project_pt
+                + if menus { segments.menus_pt } else { 0.0 }
+                + toggles_width(toggles_icon)
+                + middle_pt
+                + right_width(play_icon)
+    };
+    #[allow(clippy::too_many_arguments)]
+    let project_budget =
+        |descriptor: bool, menus: bool, middle_pt: f32, toggles_icon: bool, play_icon: bool| {
+            let others = segments.identity_core_pt
+                + if descriptor {
+                    segments.descriptor_pt
+                } else {
+                    0.0
+                }
+                + if menus { segments.menus_pt } else { 0.0 }
+                + toggles_width(toggles_icon)
+                + middle_pt
+                + right_width(play_icon);
+            (total - others).clamp(
+                APP_BAR_MIN_PROJECT_PT,
+                segments.project_full_pt.max(APP_BAR_MIN_PROJECT_PT),
+            )
+        };
+    let ws = segments.workspace_menu_pt;
+
+    if total >= WORKSPACE_MENU_BREAKPOINT_PT
+        && fits(
+            true,
+            segments.project_full_pt,
+            true,
+            segments.pills_pt,
+            false,
+            false,
+        )
+    {
+        // Comfortably wide: the pre-fix rendering, unchanged.
+        AppBarFit {
+            show_descriptor: true,
+            project_width_pt: segments.project_full_pt,
+            show_project_label: true,
+            pills_collapsed: false,
+            play_icon_only: false,
+            show_menus: true,
+            toggles_icon_only: false,
+        }
+    } else if fits(true, segments.project_full_pt, true, ws, false, false) {
+        AppBarFit {
+            show_descriptor: true,
+            project_width_pt: segments.project_full_pt,
+            show_project_label: true,
+            pills_collapsed: true,
+            play_icon_only: false,
+            show_menus: true,
+            toggles_icon_only: false,
+        }
+    } else if fits(true, APP_BAR_MIN_PROJECT_PT, true, ws, false, false) {
+        AppBarFit {
+            show_descriptor: true,
+            project_width_pt: project_budget(true, true, ws, false, false),
+            show_project_label: true,
+            pills_collapsed: true,
+            play_icon_only: false,
+            show_menus: true,
+            toggles_icon_only: false,
+        }
+    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, ws, false, false) {
+        AppBarFit {
+            show_descriptor: false,
+            project_width_pt: project_budget(false, true, ws, false, false),
+            show_project_label: true,
+            pills_collapsed: true,
+            play_icon_only: false,
+            show_menus: true,
+            toggles_icon_only: false,
+        }
+    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, ws, true, true) {
+        AppBarFit {
+            show_descriptor: false,
+            project_width_pt: project_budget(false, true, ws, true, true),
+            show_project_label: true,
+            pills_collapsed: true,
+            play_icon_only: true,
+            show_menus: true,
+            toggles_icon_only: true,
+        }
+    } else if fits(false, APP_BAR_MIN_PROJECT_PT, false, ws, false, true) {
+        // Menus go before the project name (priority order kept); the
+        // palette still reaches every menu command at these widths.
+        AppBarFit {
+            show_descriptor: false,
+            project_width_pt: project_budget(false, false, ws, false, true),
+            show_project_label: true,
+            pills_collapsed: true,
+            play_icon_only: true,
+            show_menus: false,
+            toggles_icon_only: false,
+        }
+    } else {
+        // Last resort (below ~650pt): project label hidden too, only
+        // its dirty dot renders; identity + toggles + Workspace menu +
+        // right cluster still fit and never overlap.
+        AppBarFit {
+            show_descriptor: false,
+            project_width_pt: segments.dirty_extra_pt,
+            show_project_label: false,
+            pills_collapsed: true,
+            play_icon_only: true,
+            show_menus: false,
+            toggles_icon_only: true,
+        }
+    }
+}
+
+/// A narrow-window panel toggle in the app bar (UI_SPEC §2.2): filled
+/// accent while its overlay is open, quiet button otherwise.
+fn overlay_toggle_button(ui: &mut Ui, label: &str, open: bool, tooltip: &str) -> bool {
+    let text_color = if open {
+        Color32::WHITE
+    } else {
+        ui.visuals().text_color()
+    };
+    let button = egui::Button::new(RichText::new(label).strong().color(text_color));
+    let button = if open { button.fill(ACCENT) } else { button };
+    ui.add(button).on_hover_text(tooltip).clicked()
 }
 
 /// Beginner density for an inspector section (UI_SPEC §10.1): Pro is
@@ -773,132 +1288,380 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
         });
 }
 
-fn hierarchy_panel(root: &mut Ui, state: &mut EditorState) {
+/// Layout-computation-time dock state for one window size (UI_SPEC §2.2).
+///
+/// Derived per frame from the stored preferences and the current window
+/// size; it is never written back. Widths that differ from the stored
+/// widths carry their `*_clamped` flag so the panels skip recording them
+/// (persisted-layout safety: resizing back up restores the user widths).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EffectiveDockLayout {
+    show_hierarchy: bool,
+    hierarchy_width: f32,
+    hierarchy_min_width: f32,
+    hierarchy_clamped: bool,
+    show_inspector: bool,
+    inspector_width: f32,
+    inspector_min_width: f32,
+    inspector_clamped: bool,
+    show_bottom: bool,
+    bottom_tab_bar_only: bool,
+    bottom_height: f32,
+    bottom_clamped: bool,
+    minimal_mode: bool,
+    hierarchy_overlay_available: bool,
+    inspector_overlay_available: bool,
+    bottom_overlay_available: bool,
+}
+
+/// Breakpoints (points) from UI_SPEC §2.2, evaluated per frame.
+const DOCK_WIDE_MIN_PT: f32 = 1280.0;
+const DOCK_MID_MIN_PT: f32 = 900.0;
+const DOCK_MINIMAL_BELOW_PT: f32 = 640.0;
+/// Hierarchy floor below the 900–1280pt band (the task fallback's 200pt
+/// scene-tree minimum; the band itself enforces the spec's 232pt).
+const HIERARCHY_MIN_PT: f32 = 200.0;
+/// §2.2: hierarchy min-width 232pt enforced in the 900–1280pt band.
+const HIERARCHY_BAND_MIN_PT: f32 = 232.0;
+/// Inspector floor in narrow bands (task fallback minimum).
+const INSPECTOR_MIN_PT: f32 = 240.0;
+/// §2.1 display clamp: panels must not stretch absurdly on huge screens
+/// (the storage clamp in `FixedDockLayout` stays 960pt).
+const INSPECTOR_DISPLAY_MAX_PT: f32 = 480.0;
+/// §2.2: bottom dock capped at 160pt in the 900–1280pt band.
+const BOTTOM_BAND_CAP_PT: f32 = 160.0;
+/// §2.2 height rule: below 480pt of window height the bottom dock's
+/// content hides (here: collapses to its tab bar, see below).
+const BOTTOM_HIDDEN_BELOW_HEIGHT_PT: f32 = 480.0;
+/// Height of the tab-bar-only bottom dock (tabs row alone).
+const BOTTOM_TAB_BAR_HEIGHT_PT: f32 = 36.0;
+/// The viewport keeps at least this fraction of the window width (§2.2
+/// priority: panels shrink to their minima before the viewport does).
+const VIEWPORT_MIN_FRACTION: f32 = 0.4;
+/// App bar + status bar heights the bottom-dock height clamp reserves.
+const APP_BAR_HEIGHT_PT: f32 = 52.0;
+const STATUS_BAR_HEIGHT_PT: f32 = 26.0;
+/// Viewport height the bottom dock must leave behind when it can.
+const VIEWPORT_MIN_HEIGHT_PT: f32 = 200.0;
+
+/// UI_SPEC §2.2 panel-collapse breakpoints as a pure function of the
+/// stored visibility/widths and the current window size (points).
+///
+/// Deviation notes, per the task brief's fallback where §2.2 is silent:
+/// - §2.2's <480pt-height "bottom dock defaults hidden" is implemented
+///   as tab-bar-only (tabs stay reachable, content hides) rather than
+///   removing the panel entirely; the stored flag is untouched either way.
+/// - §2.2's minimal-mode (<640pt) and 640–900pt hierarchy overlays are
+///   the app-bar toggle overlays in `hierarchy_overlay` etc., not stored
+///   visibility flips.
+/// - At ≥1280pt §2.2 says "everything as stored", subject to the §2.1
+///   480pt inspector display clamp and the viewport-width floor, without
+///   which stored 960pt panels would squeeze the viewport off-screen.
+#[allow(clippy::too_many_arguments)]
+fn effective_dock_layout(
+    stored_show_hierarchy: bool,
+    stored_show_inspector: bool,
+    stored_show_bottom: bool,
+    stored_hierarchy_width: f32,
+    stored_inspector_width: f32,
+    stored_bottom_height: f32,
+    window_width: f32,
+    window_height: f32,
+    rail_width: f32,
+) -> EffectiveDockLayout {
+    let width = if window_width.is_finite() && window_width > 0.0 {
+        window_width
+    } else {
+        1920.0
+    };
+    let height = if window_height.is_finite() && window_height > 0.0 {
+        window_height
+    } else {
+        1080.0
+    };
+    let rail = if rail_width.is_finite() && rail_width > 0.0 {
+        rail_width
+    } else {
+        0.0
+    };
+    let minimal_mode = width < DOCK_MINIMAL_BELOW_PT;
+    let in_band_900_1280 = (DOCK_MID_MIN_PT..DOCK_WIDE_MIN_PT).contains(&width);
+
+    // Side-panel widths: spec floors/caps first, then shrink toward the
+    // floors in priority order (hierarchy, then inspector) so the
+    // viewport keeps >= VIEWPORT_MIN_FRACTION of the window width. The
+    // floors win over the exact fraction at the 900pt edge (232+240 at
+    // 900pt leaves a 356pt / 39.6% viewport) — §2.2's band minima are
+    // normative there.
+    let hierarchy_floor = if in_band_900_1280 {
+        HIERARCHY_BAND_MIN_PT
+    } else {
+        HIERARCHY_MIN_PT
+    };
+    let mut hierarchy_width = stored_hierarchy_width.clamp(
+        FixedDockLayout::MIN_PANEL_WIDTH,
+        FixedDockLayout::MAX_PANEL_WIDTH,
+    );
+    if width < DOCK_WIDE_MIN_PT {
+        hierarchy_width = hierarchy_width.max(hierarchy_floor);
+    }
+    let mut inspector_width = stored_inspector_width.clamp(
+        FixedDockLayout::MIN_PANEL_WIDTH,
+        FixedDockLayout::MAX_PANEL_WIDTH,
+    );
+    if width < DOCK_WIDE_MIN_PT {
+        inspector_width = inspector_width.clamp(INSPECTOR_MIN_PT, INSPECTOR_DISPLAY_MAX_PT);
+    } else {
+        inspector_width = inspector_width.min(INSPECTOR_DISPLAY_MAX_PT);
+    }
+    let panel_budget = (width - rail - width * VIEWPORT_MIN_FRACTION).max(0.0);
+    let mut excess = hierarchy_width + inspector_width - panel_budget;
+    if excess > 0.0 {
+        let shrink_hierarchy = excess.min((hierarchy_width - hierarchy_floor).max(0.0));
+        hierarchy_width -= shrink_hierarchy;
+        excess -= shrink_hierarchy;
+    }
+    if excess > 0.0 {
+        let shrink_inspector = excess.min((inspector_width - INSPECTOR_MIN_PT).max(0.0));
+        inspector_width -= shrink_inspector;
+    }
+
+    // Bottom dock: §2.2 band cap, then the height rules.
+    let mut bottom_height = stored_bottom_height.clamp(
+        FixedDockLayout::MIN_BOTTOM_HEIGHT,
+        FixedDockLayout::MAX_BOTTOM_HEIGHT,
+    );
+    let mut bottom_tab_bar_only = false;
+    if stored_show_bottom && !minimal_mode {
+        if height < BOTTOM_HIDDEN_BELOW_HEIGHT_PT {
+            bottom_tab_bar_only = true;
+            bottom_height = BOTTOM_TAB_BAR_HEIGHT_PT;
+        } else {
+            if in_band_900_1280 {
+                bottom_height = bottom_height.min(BOTTOM_BAND_CAP_PT);
+            }
+            let max_bottom =
+                (height - APP_BAR_HEIGHT_PT - STATUS_BAR_HEIGHT_PT - VIEWPORT_MIN_HEIGHT_PT)
+                    .max(0.0);
+            if bottom_height > max_bottom {
+                if max_bottom < FixedDockLayout::MIN_BOTTOM_HEIGHT {
+                    bottom_tab_bar_only = true;
+                    bottom_height = BOTTOM_TAB_BAR_HEIGHT_PT;
+                } else {
+                    bottom_height = max_bottom;
+                }
+            }
+        }
+    }
+
+    EffectiveDockLayout {
+        // §2.2: hierarchy hidden (effective) below 900pt; reachable via
+        // the app-bar overlay toggle (`hierarchy_overlay_available`).
+        show_hierarchy: stored_show_hierarchy && width >= DOCK_MID_MIN_PT,
+        hierarchy_width,
+        hierarchy_min_width: if width < DOCK_WIDE_MIN_PT {
+            hierarchy_floor
+        } else {
+            FixedDockLayout::MIN_PANEL_WIDTH
+        },
+        hierarchy_clamped: (hierarchy_width - stored_hierarchy_width).abs() > 0.5,
+        // §2.2 minimal mode (<640pt): viewport + app bar + status bar
+        // only; inspector/bottom become app-bar toggle overlays.
+        show_inspector: stored_show_inspector && !minimal_mode,
+        inspector_width,
+        inspector_min_width: if width < DOCK_WIDE_MIN_PT {
+            INSPECTOR_MIN_PT
+        } else {
+            FixedDockLayout::MIN_PANEL_WIDTH
+        },
+        inspector_clamped: (inspector_width - stored_inspector_width).abs() > 0.5,
+        show_bottom: stored_show_bottom && !minimal_mode,
+        bottom_tab_bar_only,
+        bottom_height,
+        bottom_clamped: bottom_tab_bar_only || (bottom_height - stored_bottom_height).abs() > 0.5,
+        minimal_mode,
+        hierarchy_overlay_available: width < DOCK_MID_MIN_PT,
+        inspector_overlay_available: minimal_mode,
+        bottom_overlay_available: minimal_mode,
+    }
+}
+
+/// Drive an egui panel's persisted size state to `size` before showing
+/// it. egui 0.37 panels remember their outer size in `PanelState` (ctx
+/// data) and after the first frame that stored size — clamped only to
+/// the current range — wins over `default_size`. A size squeezed by a
+/// small window therefore sticks (and previously recorded itself into
+/// the stored preferences at the next wide frame). Overwriting the
+/// state with the layout-computed size every frame makes the panel
+/// size deterministic: the effective (possibly clamped) width while
+/// small, the stored width again once the window recovers. Dragging
+/// still works: a drag recomputes the size from the pointer inside
+/// `Panel::show`, and the record calls track the dragged size into the
+/// stored preferences, which is what we write back here next frame.
+fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size: f32) {
+    let ctx = root.ctx();
+    // Mirror `Panel::new`'s id derivation exactly (scope + IdSalt of the
+    // same string the panel was constructed with).
+    let id = root.scope_id().with_salt(egui::IdSalt::new(id_salt));
+    let Some(mut panel_state) = egui::PanelState::load(ctx, id) else {
+        return;
+    };
+    let rect = panel_state.outer_rect;
+    panel_state.outer_rect = if axis == 0 {
+        if align_end {
+            Rect::from_min_max(Pos2::new(rect.max.x - size, rect.min.y), rect.max)
+        } else {
+            Rect::from_min_max(rect.min, Pos2::new(rect.min.x + size, rect.max.y))
+        }
+    } else if align_end {
+        Rect::from_min_max(Pos2::new(rect.min.x, rect.max.y - size), rect.max)
+    } else {
+        Rect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.min.y + size))
+    };
+    ctx.data_mut(|data| data.insert_persisted(id, panel_state));
+}
+
+fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    drive_panel_size(root, "hierarchy", 0, false, effective.hierarchy_width);
     let response = egui::Panel::left("hierarchy")
         .resizable(true)
-        .default_size(state.preferences.layout.hierarchy_width)
-        .min_size(FixedDockLayout::MIN_PANEL_WIDTH)
+        .default_size(effective.hierarchy_width)
+        .min_size(effective.hierarchy_min_width)
         .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
         .frame(design::panel_frame())
-        .show(root, |ui| {
-            design::panel_heading(ui, "Scene", Some("scene tree"));
-            // Search with a clear button (UI_SPEC §5.3); the match count
-            // rides in the counts line below and hides at zero.
-            let mut search_focused = false;
-            ui.horizontal(|ui| {
-                let query_active = !state.hierarchy_search.trim().is_empty();
-                let clear_width = if query_active { 30.0 } else { 0.0 };
-                let response = ui.add(
-                    egui::TextEdit::singleline(&mut state.hierarchy_search)
-                        .hint_text("Filter nodes...")
-                        .desired_width((ui.available_width() - clear_width).max(48.0)),
-                );
-                search_focused = response.has_focus();
-                if query_active && design::svg_icon_button(ui, "close", "Clear filter", false, true)
-                {
-                    state.hierarchy_search.clear();
-                }
-            });
-
-            // Rows are collected once, before the scroll area, so the
-            // counts line and the Ctrl+A handler share this frame's list
-            // instead of rebuilding the (cached) index walk per widget.
-            let (rows, total, matches) = hierarchy_rows(state);
-            let mut counts = format!(
-                "{} nodes · {} selected",
-                state.scene.entities.len(),
-                state.selected_count()
-            );
-            if matches > 0 {
-                counts.push_str(&format!(" · {matches} matches"));
-            }
-            ui.label(RichText::new(counts).weak().small());
-
-            // Ctrl+A selects the visible rows while the pointer is over
-            // this panel and no text field owns the keyboard (UI_SPEC
-            // §5.3). The search field and inline rename keep native
-            // select-all-text behaviour.
-            let pointer_over_panel = ui
-                .ctx()
-                .pointer_hover_pos()
-                .is_some_and(|pos| ui.available_rect_before_wrap().contains(pos));
-            if !search_focused
-                && state.rename_target.is_none()
-                && pointer_over_panel
-                && ui.input(|input| {
-                    (input.modifiers.ctrl || input.modifiers.command)
-                        && input.key_pressed(egui::Key::A)
-                })
-            {
-                let visible: Vec<vela_core::EntityId> = rows.iter().map(|row| row.id).collect();
-                state.select_all_visible(&visible);
-            }
-            design::separator(ui);
-
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Add").weak());
-                egui::ComboBox::from_id_salt("add-entity")
-                    .selected_text("Object")
-                    .show_ui(ui, |ui| {
-                        for (label, command) in [
-                            // The manual group creator (UI_SPEC §5.1).
-                            ("Group (empty parent)", CommandId::AddEmpty),
-                            ("Mesh cube", CommandId::AddCube),
-                            ("Mesh plane", CommandId::AddPlane),
-                            ("Camera", CommandId::AddCamera),
-                            ("Light", CommandId::AddLight),
-                            ("Terrain island", CommandId::AddTerrain),
-                        ] {
-                            if ui.selectable_label(false, label).clicked() {
-                                commands::execute(CommandRequest::new(command), state, ui.ctx());
-                            }
-                        }
-                    });
-                command_button(ui, state, CommandId::MakePrefab, "Make prefab");
-                outliner_group_menu(ui, state);
-                ui.label(
-                    RichText::new("Drag nodes onto a parent to reparent")
-                        .weak()
-                        .small(),
-                );
-            });
-            design::separator(ui);
-
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let root_response = ui.selectable_label(false, "Scene (root)");
-                if root_response
-                    .dnd_release_payload::<Vec<vela_core::EntityId>>()
-                    .is_some()
-                {
-                    reparent_payload(state, None);
-                }
-                design::separator(ui);
-
-                if rows.is_empty() {
-                    design::empty_state(ui, "No nodes found", "Add a node or clear the filter.");
-                }
-                for row in &rows {
-                    hierarchy_row(ui, state, row);
-                }
-                if total > HIERARCHY_VISIBLE_ROWS {
-                    ui.label(
-                        RichText::new(format!(
-                            "Showing {} of {total} nodes — use the filter to narrow the list",
-                            HIERARCHY_VISIBLE_ROWS
-                        ))
-                        .weak()
-                        .small(),
-                    );
-                }
-            });
-            // The old Rename/Duplicate/Delete/Focus footer row is deleted
-            // (UI_SPEC §5.3): those actions live in the row context menu,
-            // the Edit menu and shortcuts; the reclaimed height goes to rows.
-        });
+        .show(root, |ui| hierarchy_content(ui, state));
     let width = response.response.rect.width();
-    if width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    // Persisted-layout safety (§2.2): a clamped width is derived at
+    // layout time only — recording it would overwrite the user's stored
+    // width on every small-window frame.
+    if !effective.hierarchy_clamped && width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_hierarchy_width(width);
     }
+}
+
+fn hierarchy_content(ui: &mut Ui, state: &mut EditorState) {
+    design::panel_heading(ui, "Scene", Some("scene tree"));
+    // Search with a clear button (UI_SPEC §5.3); the match count
+    // rides in the counts line below and hides at zero.
+    let mut search_focused = false;
+    ui.horizontal(|ui| {
+        let query_active = !state.hierarchy_search.trim().is_empty();
+        let clear_width = if query_active { 30.0 } else { 0.0 };
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut state.hierarchy_search)
+                .hint_text("Filter nodes...")
+                .desired_width((ui.available_width() - clear_width).max(48.0)),
+        );
+        search_focused = response.has_focus();
+        if query_active && design::svg_icon_button(ui, "close", "Clear filter", false, true) {
+            state.hierarchy_search.clear();
+        }
+    });
+
+    // Rows are collected once, before the scroll area, so the
+    // counts line and the Ctrl+A handler share this frame's list
+    // instead of rebuilding the (cached) index walk per widget.
+    let (rows, total, matches) = hierarchy_rows(state);
+    let mut counts = format!(
+        "{} nodes · {} selected",
+        state.scene.entities.len(),
+        state.selected_count()
+    );
+    if matches > 0 {
+        counts.push_str(&format!(" · {matches} matches"));
+    }
+    ui.label(RichText::new(counts).weak().small());
+
+    // Ctrl+A selects the visible rows while the pointer is over
+    // this panel and no text field owns the keyboard (UI_SPEC
+    // §5.3). The search field and inline rename keep native
+    // select-all-text behaviour.
+    let pointer_over_panel = ui
+        .ctx()
+        .pointer_hover_pos()
+        .is_some_and(|pos| ui.available_rect_before_wrap().contains(pos));
+    if !search_focused
+        && state.rename_target.is_none()
+        && pointer_over_panel
+        && ui.input(|input| {
+            (input.modifiers.ctrl || input.modifiers.command) && input.key_pressed(egui::Key::A)
+        })
+    {
+        let visible: Vec<vela_core::EntityId> = rows.iter().map(|row| row.id).collect();
+        state.select_all_visible(&visible);
+    }
+    design::separator(ui);
+
+    // Wrapped: at spec-minimum panel widths the buttons alone exceed
+    // the panel, and a horizontal row allocating past the panel edge
+    // expands the panel frame rect (see the gutter note in
+    // `hierarchy_row`).
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Add").weak());
+        egui::ComboBox::from_id_salt("add-entity")
+            .selected_text("Object")
+            .show_ui(ui, |ui| {
+                for (label, command) in [
+                    // The manual group creator (UI_SPEC §5.1).
+                    ("Group (empty parent)", CommandId::AddEmpty),
+                    ("Mesh cube", CommandId::AddCube),
+                    ("Mesh plane", CommandId::AddPlane),
+                    ("Camera", CommandId::AddCamera),
+                    ("Light", CommandId::AddLight),
+                    ("Terrain island", CommandId::AddTerrain),
+                ] {
+                    if ui.selectable_label(false, label).clicked() {
+                        commands::execute(CommandRequest::new(command), state, ui.ctx());
+                    }
+                }
+            });
+        command_button(ui, state, CommandId::MakePrefab, "Make prefab");
+        outliner_group_menu(ui, state);
+        // Truncating: in a horizontal row an untruncated label allocates
+        // its natural width past the panel edge, which expands the
+        // panel ui's rect — and every scroll row after it then fills
+        // the grown width, inflating the panel frame to its max size.
+        ui.add(
+            egui::Label::new(
+                RichText::new("Drag nodes onto a parent to reparent")
+                    .weak()
+                    .small(),
+            )
+            .truncate(),
+        );
+    });
+    design::separator(ui);
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let root_response = ui.selectable_label(false, "Scene (root)");
+        if root_response
+            .dnd_release_payload::<Vec<vela_core::EntityId>>()
+            .is_some()
+        {
+            reparent_payload(state, None);
+        }
+        design::separator(ui);
+
+        if rows.is_empty() {
+            design::empty_state(ui, "No nodes found", "Add a node or clear the filter.");
+        }
+        for row in &rows {
+            hierarchy_row(ui, state, row);
+        }
+        if total > HIERARCHY_VISIBLE_ROWS {
+            ui.label(
+                RichText::new(format!(
+                    "Showing {} of {total} nodes — use the filter to narrow the list",
+                    HIERARCHY_VISIBLE_ROWS
+                ))
+                .weak()
+                .small(),
+            );
+        }
+    });
+    // The old Rename/Duplicate/Delete/Focus footer row is deleted
+    // (UI_SPEC §5.3): those actions live in the row context menu,
+    // the Edit menu and shortcuts; the reclaimed height goes to rows.
 }
 
 struct HierarchyRow {
@@ -1238,7 +2001,16 @@ fn hierarchy_row(ui: &mut Ui, state: &mut EditorState, row: &HierarchyRow) {
         }
         // Fixed right gutter: the eye/lock boxes always occupy their 20pt
         // slots, glyphs paint per the hover/selected/hidden/locked rule.
-        ui.add_space((ui.available_width() - 40.0).max(0.0));
+        // Bounded by this row's own rect, not `available_width()`: inside
+        // the scroll area that reported screen-wide space, which expanded
+        // the panel's frame rect to its max and squeezed the inspector
+        // off-screen (the small-window defect's dock half).
+        let consumed = ui.cursor().min.x - ui.max_rect().min.x;
+        // One item-spacing of slack at the edge: filling flush to
+        // max_rect grew the scroll content rect by a spacing per row.
+        let gutter =
+            (ui.max_rect().width() - consumed - 40.0 - ui.spacing().item_spacing.x).max(0.0);
+        ui.add_space(gutter);
         let (eye_rect, eye_response) =
             ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
         let (lock_rect, lock_response) =
@@ -1365,51 +2137,55 @@ fn reparent_payload(state: &mut EditorState, parent: Option<vela_core::EntityId>
     }
 }
 
-fn inspector_panel(root: &mut Ui, state: &mut EditorState) {
+fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    drive_panel_size(root, "inspector", 0, true, effective.inspector_width);
     let response = egui::Panel::right("inspector")
         .resizable(true)
-        .default_size(state.preferences.layout.inspector_width)
-        .min_size(FixedDockLayout::MIN_PANEL_WIDTH)
+        .default_size(effective.inspector_width)
+        .min_size(effective.inspector_min_width)
         .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
         .frame(design::panel_frame())
-        .show(root, |ui| {
-            design::panel_heading(ui, "Inspector", None);
-            ui.horizontal(|ui| {
-                if design::tab_button(
-                    ui,
-                    "Object",
-                    state.preferences.layout.inspector_tab == InspectorDockTab::Object,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::InspectorObject),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                if design::tab_button(
-                    ui,
-                    "World",
-                    state.preferences.layout.inspector_tab == InspectorDockTab::World,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::InspectorWorld),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-            });
-            design::separator(ui);
-            egui::ScrollArea::vertical()
-                .id_salt("inspector-body-scroll")
-                .show(ui, |ui| match state.preferences.layout.inspector_tab {
-                    InspectorDockTab::Object => object_inspector(ui, state),
-                    InspectorDockTab::World => world_inspector(ui, state),
-                });
-        });
+        .show(root, |ui| inspector_content(ui, state));
     let width = response.response.rect.width();
-    if width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    // Persisted-layout safety (§2.2): see `hierarchy_panel`.
+    if !effective.inspector_clamped && width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_inspector_width(width);
     }
+}
+
+fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
+    design::panel_heading(ui, "Inspector", None);
+    ui.horizontal(|ui| {
+        if design::tab_button(
+            ui,
+            "Object",
+            state.preferences.layout.inspector_tab == InspectorDockTab::Object,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::InspectorObject),
+                state,
+                ui.ctx(),
+            );
+        }
+        if design::tab_button(
+            ui,
+            "World",
+            state.preferences.layout.inspector_tab == InspectorDockTab::World,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::InspectorWorld),
+                state,
+                ui.ctx(),
+            );
+        }
+    });
+    design::separator(ui);
+    egui::ScrollArea::vertical()
+        .id_salt("inspector-body-scroll")
+        .show(ui, |ui| match state.preferences.layout.inspector_tab {
+            InspectorDockTab::Object => object_inspector(ui, state),
+            InspectorDockTab::World => world_inspector(ui, state),
+        });
 }
 
 /// The honesty label for every CPU proof surface (UI_SPEC §9/§10,
@@ -1427,10 +2203,25 @@ const CPU_PROOF_HONESTY: &str = "CPU terrain study: renders terrain + sky + wate
 /// centre viewport is unchanged. Beginner mode (§10.1 density rule)
 /// keeps every place visible but hides the exact pixel-size fields —
 /// the size presets stay.
-fn render_lab_panel(root: &mut Ui, state: &mut EditorState) {
+fn render_lab_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    // §2.2 viewport priority: the column shrinks toward its 230pt
+    // minimum (and below it only via Panel squeezing at minimal widths,
+    // where `show()` hides it) instead of pushing the inspector out.
+    let screen_width = root.ctx().viewport_rect().width();
+    let rail_width = tool_rail_width_pt(state.preferences.beginner_mode);
+    let inspector_width = if effective.show_inspector {
+        effective.inspector_width
+    } else {
+        0.0
+    };
+    let budget =
+        (screen_width - rail_width - inspector_width - screen_width * VIEWPORT_MIN_FRACTION)
+            .max(230.0);
+    let width = 284.0f32.min(budget);
+    drive_panel_size(root, "render_lab_controls", 0, false, width);
     egui::Panel::left("render_lab_controls")
         .resizable(true)
-        .default_size(284.0)
+        .default_size(width)
         .min_size(230.0)
         .max_size(420.0)
         .frame(design::panel_frame())
@@ -3711,161 +4502,287 @@ fn vector3_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool
     (changed, drag_started)
 }
 
-fn bottom_panel(root: &mut Ui, state: &mut EditorState) {
+fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    // §2.2 height rule: below 480pt of window height the dock collapses
+    // to its tab bar (the task fallback for the spec's "defaults
+    // hidden"); the stored height/visibility are untouched.
+    if effective.bottom_tab_bar_only {
+        egui::Panel::bottom("assets_console")
+            .exact_size(BOTTOM_TAB_BAR_HEIGHT_PT)
+            .resizable(false)
+            .frame(design::panel_frame())
+            .show(root, |ui| bottom_tabs_row(ui, state));
+        return;
+    }
+    drive_panel_size(root, "assets_console", 1, true, effective.bottom_height);
     let response = egui::Panel::bottom("assets_console")
         .resizable(true)
-        .default_size(state.preferences.layout.bottom_height)
+        .default_size(effective.bottom_height)
         .min_size(FixedDockLayout::MIN_BOTTOM_HEIGHT)
         .max_size(FixedDockLayout::MAX_BOTTOM_HEIGHT)
         .frame(design::panel_frame())
-        .show(root, |ui| {
-            ui.horizontal(|ui| {
-                // Tabs carry their §4.2 glyph where one exists (Console and
-                // Debugger have no §4.2 glyph and stay text-only); the text
-                // label always remains, so the icon is never load-bearing.
-                design::draw_svg_icon(
-                    ui,
-                    "folder",
-                    16.0,
-                    if state.preferences.layout.bottom_tab == BottomDockTab::Assets {
-                        ACCENT
-                    } else {
-                        ui.visuals().text_color()
-                    },
-                );
-                if design::tab_button(
-                    ui,
-                    "Assets",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Assets,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectAssetsTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                if design::tab_button(
-                    ui,
-                    "Console",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Console,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectConsoleTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                design::draw_svg_icon(
-                    ui,
-                    "ai-activity",
-                    16.0,
-                    if state.preferences.layout.bottom_tab == BottomDockTab::Profiler {
-                        ACCENT
-                    } else {
-                        ui.visuals().text_color()
-                    },
-                );
-                if design::tab_button(
-                    ui,
-                    "Profiler",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Profiler,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectProfilerTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                design::draw_svg_icon(
-                    ui,
-                    "transport-loop",
-                    16.0,
-                    if state.preferences.layout.bottom_tab == BottomDockTab::Animation {
-                        ACCENT
-                    } else {
-                        ui.visuals().text_color()
-                    },
-                );
-                if design::tab_button(
-                    ui,
-                    "Animation",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Animation,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectAnimationTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                design::draw_svg_icon(
-                    ui,
-                    "entity-script",
-                    16.0,
-                    if state.preferences.layout.bottom_tab == BottomDockTab::Script {
-                        ACCENT
-                    } else {
-                        ui.visuals().text_color()
-                    },
-                );
-                if design::tab_button(
-                    ui,
-                    "Script",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Script,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectScriptTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                if design::tab_button(
-                    ui,
-                    "Debugger",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Debugger,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectDebuggerTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-                design::draw_svg_icon(
-                    ui,
-                    "render-gallery",
-                    16.0,
-                    if state.preferences.layout.bottom_tab == BottomDockTab::Renders {
-                        ACCENT
-                    } else {
-                        ui.visuals().text_color()
-                    },
-                );
-                if design::tab_button(
-                    ui,
-                    "Renders",
-                    state.preferences.layout.bottom_tab == BottomDockTab::Renders,
-                ) {
-                    commands::execute(
-                        CommandRequest::new(CommandId::SelectRendersTab),
-                        state,
-                        ui.ctx(),
-                    );
-                }
-            });
-            design::separator(ui);
-            match state.preferences.layout.bottom_tab {
-                BottomDockTab::Assets => asset_browser(ui, state),
-                BottomDockTab::Console => console(ui, state),
-                BottomDockTab::Profiler => profiler(ui, state),
-                BottomDockTab::Animation => animation_timeline(ui, state),
-                BottomDockTab::Script => script_editor(ui, state),
-                BottomDockTab::Debugger => debugger_panel(ui, state),
-                BottomDockTab::Renders => render_gallery(ui, state),
-            }
-        });
+        .show(root, |ui| bottom_content(ui, state));
     let height = response.response.rect.height();
-    if height >= FixedDockLayout::MIN_BOTTOM_HEIGHT {
+    // Persisted-layout safety (§2.2): never record a clamped height.
+    if !effective.bottom_clamped && height >= FixedDockLayout::MIN_BOTTOM_HEIGHT {
         state.record_bottom_height(height);
     }
+}
+
+/// One narrow-window toggle overlay (UI_SPEC §2.2 <640pt minimal mode
+/// and the 640–900pt hierarchy rule): the panel's own content function
+/// hosted in a tier-3 `Area` anchored to a viewport edge, sized to at
+/// most 92% of the screen (§1.2 rule 4). The app-bar toggle that opened
+/// it closes it; the × row is the in-overlay exit.
+fn panel_overlay(
+    root: &mut Ui,
+    state: &mut EditorState,
+    id: &str,
+    anchor: egui::Align2,
+    offset: egui::Vec2,
+    size: egui::Vec2,
+    content: impl FnOnce(&mut Ui, &mut EditorState),
+) -> bool {
+    let mut close_clicked = false;
+    egui::Area::new(egui::Id::unique(id))
+        .anchor(anchor, offset)
+        .show(root.ctx(), |ui| {
+            egui::Frame::window(ui.style()).show(ui, |ui| {
+                ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Panel").weak().small());
+                        if design::svg_icon_button(ui, "close", "Close panel", false, true) {
+                            close_clicked = true;
+                        }
+                    });
+                    design::separator(ui);
+                    content(ui, state);
+                });
+            });
+        });
+    close_clicked
+}
+
+fn hierarchy_overlay(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    if !effective.hierarchy_overlay_available || !state.hierarchy_overlay_open {
+        return;
+    }
+    let screen = root.ctx().viewport_rect();
+    let size = egui::vec2(
+        320.0f32.min(screen.width() * 0.92),
+        (screen.height() * 0.8).min(720.0),
+    );
+    if panel_overlay(
+        root,
+        state,
+        "hierarchy-overlay",
+        egui::Align2::LEFT_TOP,
+        egui::vec2(8.0, APP_BAR_HEIGHT_PT + 8.0),
+        size,
+        hierarchy_content,
+    ) {
+        state.hierarchy_overlay_open = false;
+    }
+}
+
+fn inspector_overlay(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    if !effective.inspector_overlay_available || !state.inspector_overlay_open {
+        return;
+    }
+    let screen = root.ctx().viewport_rect();
+    let size = egui::vec2(
+        340.0f32.min(screen.width() * 0.92),
+        (screen.height() * 0.8).min(720.0),
+    );
+    if panel_overlay(
+        root,
+        state,
+        "inspector-overlay",
+        egui::Align2::RIGHT_TOP,
+        egui::vec2(-8.0, APP_BAR_HEIGHT_PT + 8.0),
+        size,
+        inspector_content,
+    ) {
+        state.inspector_overlay_open = false;
+    }
+}
+
+fn bottom_overlay(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    if !effective.bottom_overlay_available || !state.bottom_overlay_open {
+        return;
+    }
+    let screen = root.ctx().viewport_rect();
+    let height = state
+        .preferences
+        .layout
+        .bottom_height
+        .min(screen.height() * 0.7)
+        .max(120.0);
+    let size = egui::vec2(720.0f32.min(screen.width() * 0.92), height);
+    if panel_overlay(
+        root,
+        state,
+        "bottom-overlay",
+        egui::Align2::RIGHT_BOTTOM,
+        egui::vec2(-8.0, -(STATUS_BAR_HEIGHT_PT + 8.0)),
+        size,
+        bottom_content,
+    ) {
+        state.bottom_overlay_open = false;
+    }
+}
+
+fn bottom_tabs_row(ui: &mut Ui, state: &mut EditorState) {
+    ui.horizontal(|ui| {
+        // Tabs carry their §4.2 glyph where one exists (Console and
+        // Debugger have no §4.2 glyph and stay text-only); the text
+        // label always remains, so the icon is never load-bearing.
+        design::draw_svg_icon(
+            ui,
+            "folder",
+            16.0,
+            if state.preferences.layout.bottom_tab == BottomDockTab::Assets {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            },
+        );
+        if design::tab_button(
+            ui,
+            "Assets",
+            state.preferences.layout.bottom_tab == BottomDockTab::Assets,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectAssetsTab),
+                state,
+                ui.ctx(),
+            );
+        }
+        if design::tab_button(
+            ui,
+            "Console",
+            state.preferences.layout.bottom_tab == BottomDockTab::Console,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectConsoleTab),
+                state,
+                ui.ctx(),
+            );
+        }
+        design::draw_svg_icon(
+            ui,
+            "ai-activity",
+            16.0,
+            if state.preferences.layout.bottom_tab == BottomDockTab::Profiler {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            },
+        );
+        if design::tab_button(
+            ui,
+            "Profiler",
+            state.preferences.layout.bottom_tab == BottomDockTab::Profiler,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectProfilerTab),
+                state,
+                ui.ctx(),
+            );
+        }
+        design::draw_svg_icon(
+            ui,
+            "transport-loop",
+            16.0,
+            if state.preferences.layout.bottom_tab == BottomDockTab::Animation {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            },
+        );
+        if design::tab_button(
+            ui,
+            "Animation",
+            state.preferences.layout.bottom_tab == BottomDockTab::Animation,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectAnimationTab),
+                state,
+                ui.ctx(),
+            );
+        }
+        design::draw_svg_icon(
+            ui,
+            "entity-script",
+            16.0,
+            if state.preferences.layout.bottom_tab == BottomDockTab::Script {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            },
+        );
+        if design::tab_button(
+            ui,
+            "Script",
+            state.preferences.layout.bottom_tab == BottomDockTab::Script,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectScriptTab),
+                state,
+                ui.ctx(),
+            );
+        }
+        if design::tab_button(
+            ui,
+            "Debugger",
+            state.preferences.layout.bottom_tab == BottomDockTab::Debugger,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectDebuggerTab),
+                state,
+                ui.ctx(),
+            );
+        }
+        design::draw_svg_icon(
+            ui,
+            "render-gallery",
+            16.0,
+            if state.preferences.layout.bottom_tab == BottomDockTab::Renders {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            },
+        );
+        if design::tab_button(
+            ui,
+            "Renders",
+            state.preferences.layout.bottom_tab == BottomDockTab::Renders,
+        ) {
+            commands::execute(
+                CommandRequest::new(CommandId::SelectRendersTab),
+                state,
+                ui.ctx(),
+            );
+        }
+    });
+}
+
+fn bottom_body(ui: &mut Ui, state: &mut EditorState) {
+    match state.preferences.layout.bottom_tab {
+        BottomDockTab::Assets => asset_browser(ui, state),
+        BottomDockTab::Console => console(ui, state),
+        BottomDockTab::Profiler => profiler(ui, state),
+        BottomDockTab::Animation => animation_timeline(ui, state),
+        BottomDockTab::Script => script_editor(ui, state),
+        BottomDockTab::Debugger => debugger_panel(ui, state),
+        BottomDockTab::Renders => render_gallery(ui, state),
+    }
+}
+
+fn bottom_content(ui: &mut Ui, state: &mut EditorState) {
+    bottom_tabs_row(ui, state);
+    design::separator(ui);
+    bottom_body(ui, state);
 }
 
 /// One rendered image found in the project's renders folder.
@@ -8887,11 +9804,180 @@ mod tests {
         assert_eq!(custom.last(), Some(&WorkspacePill::Custom));
     }
 
+    /// Synthetic segments sized like the real bar at 100% scale:
+    /// core 120 + descriptor 90 + project 140 (min 80) + menus 300 +
+    /// toggles 60 labelled / 34 icon-only + pills 340 / collapsed menu
+    /// 110 + right cluster 310 (Play extra 46). Full-pills total: 1360.
+    fn fit_segments() -> AppBarSegments {
+        AppBarSegments {
+            identity_core_pt: 120.0,
+            descriptor_pt: 90.0,
+            project_full_pt: 140.0,
+            dirty_extra_pt: 0.0,
+            menus_pt: 300.0,
+            toggles_labelled_pt: 60.0,
+            toggles_icon_pt: 34.0,
+            pills_pt: 340.0,
+            workspace_menu_pt: 110.0,
+            right_cluster_pt: 310.0,
+            play_extra_pt: 46.0,
+        }
+    }
+
     #[test]
     fn workspace_pills_collapse_below_the_breakpoint() {
-        assert!(workspace_pills_collapsed(899.0));
-        assert!(!workspace_pills_collapsed(900.0));
-        assert!(!workspace_pills_collapsed(1920.0));
+        let segments = fit_segments();
+        // Below the 900pt spec floor the pills collapse even when the
+        // arithmetic would fit a short-named project.
+        assert!(app_bar_fit(899.0, &segments).pills_collapsed);
+        // At/above 900pt they show exactly when measured segments fit:
+        // this set totals 1360pt, so 1359 collapses and 1360+ does not.
+        assert!(app_bar_fit(1359.0, &segments).pills_collapsed);
+        assert!(!app_bar_fit(1360.0, &segments).pills_collapsed);
+        assert!(!app_bar_fit(1920.0, &segments).pills_collapsed);
+        // The comfortably-wide rendering is unchanged (full project,
+        // descriptor shown, labelled Play, menus shown).
+        let wide = app_bar_fit(1920.0, &segments);
+        assert!(wide.show_descriptor);
+        assert_eq!(wide.project_width_pt, 140.0);
+        assert!(!wide.play_icon_only);
+        assert!(wide.show_menus && wide.show_project_label);
+        assert!(!wide.toggles_icon_only);
+    }
+
+    #[test]
+    fn app_bar_fit_degrades_in_priority_order() {
+        let segments = fit_segments();
+        // Pills don't fit (1360), collapsed menu + full project +
+        // descriptor do (1130): collapse pills first, keep the rest.
+        let collapsed = app_bar_fit(1150.0, &segments);
+        assert!(collapsed.pills_collapsed);
+        assert!(collapsed.show_descriptor);
+        assert_eq!(collapsed.project_width_pt, 140.0);
+        assert!(!collapsed.play_icon_only);
+        assert!(collapsed.show_menus);
+        // Full project no longer fits (1130 needed): the name truncates
+        // toward its 80pt floor, filling the leftover budget
+        // (1100 - 990 others = 110) while the descriptor still fits.
+        let truncated = app_bar_fit(1100.0, &segments);
+        assert!(truncated.pills_collapsed);
+        assert!(truncated.show_descriptor);
+        assert_eq!(truncated.project_width_pt, 110.0);
+        assert!(!truncated.play_icon_only);
+        // At the descriptor's limit (1070 = others 990 + 80 floor) the
+        // project sits exactly at its floor.
+        let at_floor = app_bar_fit(1070.0, &segments);
+        assert!(at_floor.show_descriptor);
+        assert_eq!(at_floor.project_width_pt, 80.0);
+        // Below that, dropping the weak descriptor (90pt) frees budget
+        // for the name again (1000 - 900 others = 100pt of name).
+        let no_descriptor = app_bar_fit(1000.0, &segments);
+        assert!(!no_descriptor.show_descriptor);
+        assert_eq!(no_descriptor.project_width_pt, 100.0);
+        assert!(!no_descriptor.play_icon_only);
+        assert!(no_descriptor.show_menus);
+        // 920pt still doesn't fit the labelled toggles/Play (980
+        // needed): icon-only toggles + Play keep menus and project.
+        let icon_only = app_bar_fit(920.0, &segments);
+        assert!(!icon_only.show_descriptor);
+        assert!(icon_only.play_icon_only);
+        assert!(icon_only.toggles_icon_only);
+        assert!(icon_only.show_menus);
+        assert_eq!(icon_only.project_width_pt, 92.0);
+        // Menus go before the project name: at 800pt the bar drops the
+        // menus (palette still reaches them) and keeps the full name,
+        // labelled toggles, collapsed Workspace menu and right cluster.
+        let no_menus = app_bar_fit(800.0, &segments);
+        assert!(!no_menus.show_menus);
+        assert!(no_menus.show_project_label);
+        assert_eq!(no_menus.project_width_pt, 140.0);
+        assert!(no_menus.play_icon_only);
+        assert!(!no_menus.toggles_icon_only);
+        // Extreme widths: last resort hides the project label too
+        // (dirty dot only); identity, icon toggles, Workspace menu and
+        // the right cluster still fit without overlapping.
+        let extreme = app_bar_fit(500.0, &segments);
+        assert!(extreme.pills_collapsed);
+        assert!(!extreme.show_descriptor);
+        assert!(!extreme.show_menus);
+        assert!(!extreme.show_project_label);
+        assert!(extreme.play_icon_only);
+        assert!(extreme.toggles_icon_only);
+        assert_eq!(extreme.project_width_pt, segments.dirty_extra_pt);
+    }
+
+    #[test]
+    fn effective_dock_layout_follows_the_spec_breakpoints() {
+        // Stored defaults: hierarchy 270, inspector 320, bottom 190.
+        let at = |width: f32, height: f32| {
+            effective_dock_layout(true, true, true, 270.0, 320.0, 190.0, width, height, 72.0)
+        };
+        // ≥1280pt: everything as stored.
+        let wide = at(1920.0, 1080.0);
+        assert!(wide.show_hierarchy && wide.show_inspector && wide.show_bottom);
+        assert_eq!(wide.hierarchy_width, 270.0);
+        assert_eq!(wide.inspector_width, 320.0);
+        assert_eq!(wide.bottom_height, 190.0);
+        assert!(!wide.hierarchy_clamped && !wide.inspector_clamped && !wide.bottom_clamped);
+        assert!(!wide.minimal_mode);
+        // 900–1280pt: bottom capped at 160 (§2.2); viewport keeps 40%:
+        // budget 1100-72-440=588 < 270+320, so hierarchy shrinks first.
+        let mid = at(1100.0, 650.0);
+        assert!(mid.show_hierarchy && mid.show_inspector && mid.show_bottom);
+        assert_eq!(mid.bottom_height, 160.0);
+        assert!(mid.bottom_clamped);
+        assert_eq!(mid.hierarchy_width, 268.0);
+        assert_eq!(mid.inspector_width, 320.0);
+        assert!(mid.hierarchy_clamped && !mid.inspector_clamped);
+        // 640–900pt: hierarchy effectively hidden (overlay available),
+        // inspector shown, bottom uncapped by the band rule.
+        let narrow = at(800.0, 500.0);
+        assert!(!narrow.show_hierarchy && narrow.hierarchy_overlay_available);
+        assert!(narrow.show_inspector);
+        assert_eq!(narrow.bottom_height, 190.0);
+        assert!(!narrow.bottom_clamped);
+        // Height <480pt: bottom content hides (tab-bar-only), docked
+        // side panels per their width bands.
+        let short = at(700.0, 400.0);
+        assert!(short.bottom_tab_bar_only);
+        assert_eq!(short.bottom_height, BOTTOM_TAB_BAR_HEIGHT_PT);
+        assert!(short.bottom_clamped);
+        assert!(short.show_inspector);
+        // <640pt minimal mode: viewport + app bar + status bar only,
+        // all three panels reachable as app-bar overlays.
+        let minimal = at(600.0, 400.0);
+        assert!(minimal.minimal_mode);
+        assert!(!minimal.show_hierarchy && !minimal.show_inspector && !minimal.show_bottom);
+        assert!(minimal.hierarchy_overlay_available);
+        assert!(minimal.inspector_overlay_available);
+        assert!(minimal.bottom_overlay_available);
+        // Stored-hidden panels stay hidden at every width.
+        let hidden = effective_dock_layout(
+            false, false, false, 270.0, 320.0, 190.0, 1920.0, 1080.0, 72.0,
+        );
+        assert!(!hidden.show_hierarchy && !hidden.show_inspector && !hidden.show_bottom);
+    }
+
+    #[test]
+    fn effective_dock_layout_enforces_floors_and_restores_stored_widths() {
+        // §2.2 band floor: a stored 150pt hierarchy is enforced to 232pt
+        // (clamped, so the stored value is never overwritten).
+        let floored =
+            effective_dock_layout(true, true, true, 150.0, 320.0, 190.0, 1100.0, 650.0, 72.0);
+        assert_eq!(floored.hierarchy_width, 232.0);
+        assert!(floored.hierarchy_clamped);
+        // §2.1 display clamp: a stored 700pt inspector shows at 480pt
+        // even on a huge screen, still without touching storage.
+        let capped =
+            effective_dock_layout(true, true, true, 270.0, 700.0, 190.0, 2560.0, 1440.0, 72.0);
+        assert_eq!(capped.inspector_width, 480.0);
+        assert!(capped.inspector_clamped);
+        // Resize-up restores: the same stored widths at a wide size come
+        // back untouched (the function is pure — clamping never mutates).
+        let restored =
+            effective_dock_layout(true, true, true, 150.0, 700.0, 190.0, 2560.0, 1440.0, 52.0);
+        assert_eq!(restored.hierarchy_width, 150.0);
+        assert!(!restored.hierarchy_clamped);
     }
 
     #[test]

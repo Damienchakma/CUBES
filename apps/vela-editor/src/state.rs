@@ -1315,6 +1315,14 @@ pub struct EditorState {
     /// First-run tour session state (UI_SPEC §10.1); progress is never
     /// persisted, only `preferences.tour_completed` is.
     pub tour: TourState,
+    /// Narrow-window panel overlays (UI_SPEC §2.2): in the 640–900pt band
+    /// the hierarchy dock is effectively hidden and in minimal mode
+    /// (<640pt) the inspector and bottom dock too; these session-only
+    /// flags open the same panel content as a tier-3 overlay from the
+    /// app bar. They never touch persisted visibility or widths.
+    pub hierarchy_overlay_open: bool,
+    pub inspector_overlay_open: bool,
+    pub bottom_overlay_open: bool,
     pub gizmo_axis: Option<GizmoAxis>,
     pub gizmo_drag: Option<GizmoDrag>,
     pub transform_tool: TransformTool,
@@ -1480,6 +1488,9 @@ impl Default for EditorState {
             show_templates: false,
             show_about: false,
             tour: TourState::default(),
+            hierarchy_overlay_open: false,
+            inspector_overlay_open: false,
+            bottom_overlay_open: false,
             gizmo_axis: None,
             gizmo_drag: None,
             transform_tool,
