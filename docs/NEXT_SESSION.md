@@ -67,3 +67,33 @@ docs/product/CURRENT_CAPABILITY_AUDIT.md.
 Gate 1 Dec 22 (visuals) · Gate 2 Dec 27 · FREEZE Dec 30 ·
 submission-ready Jan 1 evening Dhaka · deadline Jan 2, 12:00 EST ·
 live presentation Jan 3.
+
+## Overnight 2026-12-17 (autonomous)
+
+- Starting commit: f60b712 (recovery tag recovery/pre-v3-2026-12-17).
+- Ending commit after this entry: see the last commit on main.
+- Agents: three implementers were dispatched (Settings root cause, crash
+  diagnostics, forest iteration 5). ALL THREE died immediately with
+  "Free usage limit reached. Connect a provider or subscribe to OpenCode Go
+  to keep going, or switch models." No parallel capacity was available, so
+  the work continued solo. Retry subagents once a provider is connected.
+- DONE solo: Settings window growth root-caused and fixed (8e70c08). It was
+  not the window margin, tab content, body reserve or geometry feedback: a
+  bottom-up layout with a footer overshoots egui's resize area by 4 pt per
+  frame (minimal repro: one button row in Layout::bottom_up). The footer is
+  now a bottom Panel, which reserves exactly its height. Regression test
+  asserts idle stability and that the drag still resizes and sticks.
+- DONE solo: forest iteration 5 (af52669). Closer camera, relocated
+  clearing, denser stand (80/50/28), a carved stream channel authored as
+  real MeshComponent terrainDeltas (the engine applies them), 13 water
+  surfaces, larger cabin, brighter exposure. Captured v5.png and scored it
+  honestly in docs/showcase/EMERALD_HORIZONS_ITERATIONS.md.
+- Tests: cargo test -p vela-editor 207 passed; clippy -D warnings clean;
+  cargo fmt clean. Runtime capture on the debug build, bounded, one run.
+- Unfinished: the cabin still does not read from the hero camera; the
+  stream is not obvious; bookmark captures (3 ground + 2 aerial) not done;
+  independent visual review not done. Crash 0xc0000409 remains unproven.
+- Next exact actions: (1) capture the 5 bookmark views and score them;
+  (2) reframe the hero so the cabin reads (or move it nearer the path end);
+  (3) connect a subagent provider and resume the dispatched stability work;
+  (4) crash-path audit in editor/runtime main.rs.
