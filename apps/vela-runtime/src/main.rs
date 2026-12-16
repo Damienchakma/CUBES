@@ -2347,8 +2347,9 @@ impl RuntimeSession {
             });
         }
         // Flatten the build-time hash map into a dense row-major array. The
-        // 420 m walk visits up to 729 cells a frame; array indexing there
-        // replaced 729 hash lookups and was the largest slice of the cull.
+        // per-frame grid walk visits up to (2r+1)² cells (r from
+        // `grid_cell_radius`, clamped to the built grid below); array
+        // indexing there replaced a hash lookup per cell.
         self.mesh_grid_dense.clear();
         self.mesh_grid_stride = 0;
         self.mesh_grid_origin = (0, 0);
@@ -2669,9 +2670,12 @@ impl RuntimeSession {
             (camera.position.z / GRID_CELL_SIZE).floor() as i32,
         );
         // The reach of the grid follows the distance at which the meshes are
-        // drawn. When the two drift apart, the trees appear out of nothing in
-        // the middle of the picture.
-        let cell_radius = grid_cell_radius(DRAW_DISTANCE);
+        // drawn: the project's view distance (2000 m by default), with the
+        // foliage cap inside it for vegetation. When the two drift apart,
+        // the trees appear out of nothing in the middle of the picture.
+        let draw_distance = clamped_distance(self.render.view_distance, 2000.0, 100.0, 10_000.0);
+        let foliage_distance = clamped_distance(self.render.foliage_distance, 420.0, 50.0, 5000.0);
+        let cell_radius = grid_cell_radius(draw_distance);
         // The direction the camera looks at. It has to be a unit vector: the cone test
         // below compares it with a distance.
         let forward = (camera.target - camera.position).normalize_or_zero();
@@ -2747,9 +2751,9 @@ impl RuntimeSession {
                     // 12 m ring. The slot is the entity id, so the surviving
                     // subset is identical in the editor viewport.
                     let max_distance = if cached.is_grass {
-                        vela_renderer::GRASS_DISTANCE
+                        foliage_distance.min(draw_distance)
                     } else {
-                        DRAW_DISTANCE
+                        draw_distance
                     };
                     if !vela_renderer::is_visible(to_instance, forward, cached.radius, max_distance)
                     {
@@ -2970,12 +2974,27 @@ fn has_first_person_camera(scene: &Scene) -> bool {
 /// has to be big enough that the trees of one cell can be looked at together.
 const GRID_CELL_SIZE: f32 = 32.0;
 
-/// How far the meshes are drawn, in metres.
+/// A distance setting made safe to cull with: a non-finite or non-positive
+/// value takes the fallback, anything else is clamped to the range the
+/// setting itself validates to in `vela_core::RenderSettings`.
 ///
-/// This is the distance at which a mesh disappears. The grid has to reach at
-/// least this far, or the meshes appear out of nothing in the middle of the
-/// picture.
-const DRAW_DISTANCE: f32 = 420.0;
+/// `RenderSettings::effective_values` already validates, so this is a
+/// second line of defence for values that reach the runtime some other
+/// way (a hand-edited manifest field the clamp changes between saves).
+fn clamped_distance(value: f32, fallback: f32, min: f32, max: f32) -> f32 {
+    if value.is_finite() && value > 0.0 {
+        value.clamp(min, max)
+    } else {
+        fallback
+    }
+}
+
+// The distance at which opaque meshes are drawn, in metres, is the
+// project's `view_distance` (see `clamped_distance` above). This used to
+// be a hardcoded 420 m constant, which is why the village (and its
+// Presence heads) vanished wholesale between the 200 m and 500 m
+// captures in `docs/reports/render-distance-investigation.md`. The grid
+// reach follows this value, so the two cannot drift apart.
 
 /// The number of cells around the camera that have to be visited.
 ///
@@ -3597,21 +3616,40 @@ mod tests {
 
     #[test]
     fn the_grid_reaches_as_far_as_the_meshes_are_drawn() {
-        // The meshes disappear at the draw distance. If the grid did not reach
-        // that far, the trees would appear out of nothing in the middle of the
-        // picture.
-        let radius = grid_cell_radius(DRAW_DISTANCE);
-        let reach = radius as f32 * GRID_CELL_SIZE;
-        assert!(
-            reach >= DRAW_DISTANCE,
-            "the grid reaches {reach} m but the meshes are drawn to {DRAW_DISTANCE} m"
+        // The meshes disappear at the draw distance (now the project's
+        // view distance, not a hardcoded constant). If the grid did not
+        // reach that far, the trees would appear out of nothing in the
+        // middle of the picture.
+        for draw_distance in [420.0, 600.0, 2000.0, 10_000.0] {
+            let radius = grid_cell_radius(draw_distance);
+            let reach = radius as f32 * GRID_CELL_SIZE;
+            assert!(
+                reach >= draw_distance,
+                "the grid reaches {reach} m but the meshes are drawn to {draw_distance} m"
+            );
+            // The reach must not be much larger either: every cell that is
+            // visited is work that is done in every frame.
+            assert!(
+                reach < draw_distance + 3.0 * GRID_CELL_SIZE,
+                "the grid reaches {reach} m, which is far more than needed"
+            );
+        }
+    }
+
+    #[test]
+    fn the_draw_and_foliage_distances_are_clamped_before_culling() {
+        // Hand-edited or otherwise unvalidated values must not widen the
+        // cull to infinity (or shrink it to nothing) for a frame.
+        assert_eq!(clamped_distance(2000.0, 2000.0, 100.0, 10_000.0), 2000.0);
+        assert_eq!(clamped_distance(f32::NAN, 2000.0, 100.0, 10_000.0), 2000.0);
+        assert_eq!(clamped_distance(0.0, 2000.0, 100.0, 10_000.0), 2000.0);
+        assert_eq!(clamped_distance(5.0, 2000.0, 100.0, 10_000.0), 100.0);
+        assert_eq!(
+            clamped_distance(999_999.0, 2000.0, 100.0, 10_000.0),
+            10_000.0
         );
-        // The reach must not be much larger either: every cell that is visited
-        // is work that is done in every frame.
-        assert!(
-            reach < DRAW_DISTANCE + 3.0 * GRID_CELL_SIZE,
-            "the grid reaches {reach} m, which is far more than needed"
-        );
+        assert_eq!(clamped_distance(f32::NAN, 420.0, 50.0, 5000.0), 420.0);
+        assert_eq!(clamped_distance(10.0, 420.0, 50.0, 5000.0), 50.0);
     }
 
     #[test]

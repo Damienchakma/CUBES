@@ -120,6 +120,31 @@ pub struct RenderSettings {
     /// load as) matches the renderer's historical hardcoded reach.
     #[serde(default = "default_shadow_distance")]
     pub shadow_distance: f32,
+    /// How far opaque objects are drawn from the camera, in metres.
+    ///
+    /// This is the editor and runtime draw cutoff (and the reach of their
+    /// spatial grids): an object further than this from the camera is not
+    /// submitted at all. It replaces the hardcoded 160 m editor-zoom reach
+    /// and 420 m runtime cutoff that made objects vanish a short walk away
+    /// (see `docs/reports/render-distance-investigation.md`). It is not the
+    /// camera far plane (scene cameras keep their own `far`, and the GPU
+    /// still clips there) and it is not `shadow_distance`, which only bounds
+    /// shadow cascades. 2000 m on a 24-bit depth buffer with a 0.1 m near
+    /// plane is workable; the clamp allows up to 10000 m at the author's
+    /// own depth-precision risk.
+    #[serde(default = "default_view_distance")]
+    pub view_distance: f32,
+    /// How far grass and other vegetation cards are drawn, in metres.
+    ///
+    /// Vegetation is not cut off at this distance: inside it the population
+    /// is thinned gradually by density (see `vela_renderer::keep_vegetation`),
+    /// so this is the far end of the thinning range, not a cliff. The
+    /// historical value is 420 m, which both hosts hardcoded; raising it
+    /// extends the sparse far field, lowering it removes distant cards.
+    /// Objects that are not vegetation ignore this setting and follow
+    /// `view_distance` instead.
+    #[serde(default = "default_foliage_distance")]
+    pub foliage_distance: f32,
     /// Reserved dynamic resolution factor; not applied by the current editor or runtime.
     pub dynamic_resolution_scale: f32,
     /// HDR exposure multiplier used by the post-processing pass.
@@ -168,6 +193,8 @@ impl Default for RenderSettings {
             shadows_enabled: true,
             shadow_resolution: 1024,
             shadow_distance: default_shadow_distance(),
+            view_distance: default_view_distance(),
+            foliage_distance: default_foliage_distance(),
             dynamic_resolution_scale: 1.0,
             exposure: default_exposure(),
             bloom: false,
@@ -186,8 +213,18 @@ impl RenderSettings {
     ///
     /// Individual values remain editable afterwards; choosing `Custom` preserves them.
     pub fn apply_preset(&mut self) {
+        // `view_distance` is deliberately preset-owned: the number of
+        // candidates the spatial grid visits grows with the disc area, so
+        // the weak tiers keep a short reach (600 m, just past the old
+        // hardcoded 420 m runtime cutoff) and Balanced and up take the
+        // 2000 m default that makes a whole village—and its Presence
+        // heads ~250 m out—visible together. `foliage_distance` is not
+        // preset-owned (like `shadow_distance`): every preset keeps the
+        // historical 420 m thinning cap, and editing it in the UI flips
+        // the preset to Custom, which is how the far field is extended.
         match self.preset {
             GraphicsPreset::Legacy => {
+                self.view_distance = 600.0;
                 self.shadows_enabled = false;
                 self.shadow_resolution = 512;
                 self.msaa_samples = 1;
@@ -198,6 +235,7 @@ impl RenderSettings {
                 self.ambient_occlusion = false;
             }
             GraphicsPreset::Low => {
+                self.view_distance = 600.0;
                 self.shadows_enabled = true;
                 self.shadow_resolution = 512;
                 self.msaa_samples = 1;
@@ -208,6 +246,7 @@ impl RenderSettings {
                 self.ambient_occlusion = false;
             }
             GraphicsPreset::Balanced | GraphicsPreset::Medium => {
+                self.view_distance = default_view_distance();
                 self.shadows_enabled = true;
                 self.shadow_resolution = 1024;
                 self.msaa_samples = 1;
@@ -219,6 +258,7 @@ impl RenderSettings {
                 self.ambient_occlusion = true;
             }
             GraphicsPreset::High => {
+                self.view_distance = default_view_distance();
                 self.shadows_enabled = true;
                 self.shadow_resolution = 2048;
                 self.msaa_samples = 1;
@@ -230,6 +270,7 @@ impl RenderSettings {
                 self.ambient_occlusion = true;
             }
             GraphicsPreset::Ultra => {
+                self.view_distance = default_view_distance();
                 self.shadows_enabled = true;
                 self.shadow_resolution = 4096;
                 self.msaa_samples = 1;
@@ -241,6 +282,7 @@ impl RenderSettings {
                 self.ambient_occlusion = true;
             }
             GraphicsPreset::Cinematic => {
+                self.view_distance = default_view_distance();
                 self.shadows_enabled = true;
                 self.shadow_resolution = 4096;
                 self.msaa_samples = 4;
@@ -283,6 +325,10 @@ impl RenderSettings {
         self.shadow_resolution = self.shadow_resolution.clamp(256, 4_096);
         self.shadow_distance =
             finite_scale(self.shadow_distance, default_shadow_distance()).clamp(30.0, 1000.0);
+        self.view_distance =
+            finite_scale(self.view_distance, default_view_distance()).clamp(100.0, 10_000.0);
+        self.foliage_distance =
+            finite_scale(self.foliage_distance, default_foliage_distance()).clamp(50.0, 5000.0);
         self.ambient_occlusion_radius =
             finite_scale(self.ambient_occlusion_radius, 1.0).clamp(0.05, 100.0);
         self.dynamic_resolution_scale =
@@ -295,6 +341,21 @@ impl RenderSettings {
 /// renderer used before the reach became a project setting.
 fn default_shadow_distance() -> f32 {
     300.0
+}
+
+/// The default distance opaque objects are drawn to, in metres.
+///
+/// Sized so a whole authored scene (the village is ~330 m across, its
+/// Presence heads ~250 m from the spawn camera) is visible together;
+/// the old hardcoded editor/runtime cutoffs were 160 m and 420 m.
+fn default_view_distance() -> f32 {
+    2000.0
+}
+
+/// The default far end of the vegetation thinning range, in metres: the
+/// cap both hosts hardcoded before it became a project setting.
+fn default_foliage_distance() -> f32 {
+    420.0
 }
 
 fn default_exposure() -> f32 {
@@ -662,6 +723,10 @@ mod tests {
         assert_eq!(project.manifest().render.preset, GraphicsPreset::Balanced);
         assert!(project.manifest().render.shadows_enabled);
         assert_eq!(project.manifest().render.shadow_distance, 300.0);
+        // The manifest predates the view/foliage distances: both take
+        // their serde defaults (a named preset is NOT applied on load).
+        assert_eq!(project.manifest().render.view_distance, 2000.0);
+        assert_eq!(project.manifest().render.foliage_distance, 420.0);
         assert_eq!(
             project.manifest().input_map,
             vela_input::InputMap::default()
@@ -719,29 +784,37 @@ mod tests {
         assert!(!settings.shadows_enabled);
         assert_eq!(settings.shadow_resolution, 512);
         assert_eq!(settings.target_fps, 60);
+        // Legacy keeps the grid walk short: 600 m is just past the old
+        // hardcoded 420 m runtime cutoff.
+        assert_eq!(settings.view_distance, 600.0);
 
         settings.preset = GraphicsPreset::Low;
         settings.apply_preset();
         assert!(settings.shadows_enabled);
         assert_eq!(settings.shadow_resolution, 512);
+        assert_eq!(settings.view_distance, 600.0);
 
         settings.preset = GraphicsPreset::Balanced;
         settings.apply_preset();
         assert_eq!(settings.shadow_resolution, 1024);
+        assert_eq!(settings.view_distance, 2000.0);
 
         settings.preset = GraphicsPreset::Medium;
         settings.apply_preset();
         assert_eq!(settings.shadow_resolution, 1024);
+        assert_eq!(settings.view_distance, 2000.0);
 
         settings.preset = GraphicsPreset::High;
         settings.apply_preset();
         assert_eq!(settings.shadow_resolution, 2048);
+        assert_eq!(settings.view_distance, 2000.0);
 
         settings.preset = GraphicsPreset::Ultra;
         settings.apply_preset();
         assert!(settings.shadows_enabled);
         assert_eq!(settings.shadow_resolution, 4096);
         assert_eq!(settings.target_fps, 180);
+        assert_eq!(settings.view_distance, 2000.0);
 
         settings.preset = GraphicsPreset::Cinematic;
         settings.apply_preset();
@@ -749,6 +822,7 @@ mod tests {
         assert_eq!(settings.shadow_resolution, 4096);
         assert_eq!(settings.msaa_samples, 4);
         assert_eq!(settings.target_fps, 180);
+        assert_eq!(settings.view_distance, 2000.0);
 
         settings.preset = GraphicsPreset::Legacy;
         settings.shadow_resolution = 2048;
@@ -878,5 +952,94 @@ mod tests {
             settings.apply_preset();
             assert_eq!(settings.shadow_distance, 300.0, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn a_manifest_without_view_or_foliage_distance_still_loads() {
+        // Both distances were hardcoded cutoff constants before they
+        // became project settings, so an old manifest has to keep
+        // working: view distance takes the new 2000 m default and the
+        // foliage cap keeps its historical 420 m.
+        let settings: RenderSettings =
+            serde_json::from_str(r#"{"preset":"high"}"#).expect("render settings");
+        assert_eq!(settings.view_distance, 2000.0);
+        assert_eq!(settings.foliage_distance, 420.0);
+        assert_eq!(RenderSettings::default().view_distance, 2000.0);
+        assert_eq!(RenderSettings::default().foliage_distance, 420.0);
+    }
+
+    #[test]
+    fn view_and_foliage_distances_are_clamped_to_sane_ranges() {
+        let mut settings = RenderSettings {
+            view_distance: 5.0,
+            foliage_distance: 5.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.view_distance, 100.0);
+        assert_eq!(settings.foliage_distance, 50.0);
+
+        let mut settings = RenderSettings {
+            view_distance: f32::NAN,
+            foliage_distance: f32::NAN,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.view_distance, 2000.0);
+        assert_eq!(settings.foliage_distance, 420.0);
+
+        let mut settings = RenderSettings {
+            view_distance: 999_999.0,
+            foliage_distance: 999_999.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.view_distance, 10_000.0);
+        assert_eq!(settings.foliage_distance, 5000.0);
+
+        let mut settings = RenderSettings {
+            view_distance: 750.0,
+            foliage_distance: 900.0,
+            ..RenderSettings::default()
+        };
+        settings.validate();
+        assert_eq!(settings.view_distance, 750.0);
+        assert_eq!(settings.foliage_distance, 900.0);
+    }
+
+    #[test]
+    fn named_presets_set_view_distance_but_keep_the_foliage_cap() {
+        // View distance is preset-owned on purpose: the grid walk grows
+        // with its disc area, so Legacy/Low stop at 600 m while Balanced
+        // and up take the 2000 m default. The foliage cap is not owned
+        // by any preset (like the shadow reach): applying one must not
+        // move it away from the historical 420 m thinning end. Custom
+        // keeps whatever the author stored for both.
+        for (preset, view) in [
+            (GraphicsPreset::Legacy, 600.0),
+            (GraphicsPreset::Low, 600.0),
+            (GraphicsPreset::Balanced, 2000.0),
+            (GraphicsPreset::Medium, 2000.0),
+            (GraphicsPreset::High, 2000.0),
+            (GraphicsPreset::Ultra, 2000.0),
+            (GraphicsPreset::Cinematic, 2000.0),
+        ] {
+            let mut settings = RenderSettings {
+                preset,
+                ..RenderSettings::default()
+            };
+            settings.apply_preset();
+            assert_eq!(settings.view_distance, view, "{preset:?}");
+            assert_eq!(settings.foliage_distance, 420.0, "{preset:?}");
+        }
+        let mut settings = RenderSettings {
+            preset: GraphicsPreset::Custom,
+            view_distance: 750.0,
+            foliage_distance: 900.0,
+            ..RenderSettings::default()
+        };
+        settings.apply_preset();
+        assert_eq!(settings.view_distance, 750.0);
+        assert_eq!(settings.foliage_distance, 900.0);
     }
 }

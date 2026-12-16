@@ -1,4 +1,4 @@
-use crate::cull::{CullCache, CullCandidate, reach_for_zoom};
+use crate::cull::{CullCache, CullCandidate, editor_reach};
 use crate::state::{EditorState, PlayMode};
 use crate::ui;
 use anyhow::{Context, Result, anyhow};
@@ -244,6 +244,9 @@ struct DrawContext {
     forward: Vec3,
     /// How far the editor looks, in metres.
     reach: f32,
+    /// How far vegetation cards are drawn, in metres (the far end of the
+    /// thinning range; opaque objects follow `reach` instead).
+    foliage_distance: f32,
 }
 
 impl EditorApp {
@@ -786,7 +789,7 @@ impl EditorApp {
 
         if width > 0.0 && height > 0.0 {
             let editing = self.state.play_mode == PlayMode::Editing;
-            let camera = if editing {
+            let mut camera = if editing {
                 self.state.editor_camera()
             } else {
                 self.play_camera()
@@ -801,6 +804,16 @@ impl EditorApp {
                 .as_ref()
                 .map(|project| project.manifest().render.effective_values())
                 .unwrap_or_default();
+            // The edit-mode orbit camera carries a hardcoded 500 m far
+            // plane (`EditorState::editor_camera`); left there it would
+            // cap the viewport reach below the project's view distance
+            // no matter what the setting says. Raise it to at least the
+            // view distance so `editor_reach` gives the setting in edit
+            // mode. Play mode keeps the scene camera's authored far
+            // plane, which still caps the reach through the same min().
+            if editing && render_settings.view_distance > camera.far {
+                camera.far = render_settings.view_distance;
+            }
             // The bloom decision is structural (see `rebuild_scene_renderer`):
             // when the settings now ask for the other path, rebuild before
             // anything is loaded into the renderer for this frame.
@@ -1562,12 +1575,20 @@ impl EditorApp {
         // less. The orbit camera sits at a distance from its target, so the raw
         // difference is as long as the orbit distance.
         let forward = (camera.target - camera.position).normalize_or_zero();
-        // The grid of the editor only looks at the meshes around the camera. The
-        // reach follows the zoom: at the default zoom the editor shows what the
-        // runtime shows, and a wide view reaches the whole scene. The selected
-        // entities are always drawn, so the user can see what they picked.
-        let zoom = (camera.target - camera.position).length();
-        let reach = reach_for_zoom(zoom);
+        // The grid of the editor only looks at the meshes around the camera.
+        // The reach is the project's view distance capped by the camera far
+        // plane (`editor_reach`) — the same rule the runtime uses — and no
+        // longer follows the orbit zoom, which used to cull everything past
+        // 160 m at the default zoom. Zoom only moves the camera. The
+        // selected entities are always drawn, so the user can see what
+        // they picked.
+        let render = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.manifest().render.effective_values())
+            .unwrap_or_default();
+        let reach = editor_reach(camera.far, render.view_distance);
         let always: Vec<vela_core::EntityId> = if self.state.play_mode == PlayMode::Editing {
             self.state.selected_ids.iter().copied().collect()
         } else {
@@ -1578,6 +1599,7 @@ impl EditorApp {
             camera_position: camera.position,
             forward,
             reach,
+            foliage_distance: render.foliage_distance,
         };
         // The meshes of the cells around the camera. The cells are visited from
         // the middle outwards, so the meshes that are closest to the camera come
@@ -1642,11 +1664,11 @@ impl EditorApp {
         context: &mut DrawContext,
     ) -> Option<RenderInstance> {
         let to_instance = candidate.center - context.camera_position;
-        // Grass shares the runtime's maximum distance and stable thinning.
-        // The editor reach still applies when zoomed in, so the spatial grid
-        // never has to visit cells the user cannot see.
+        // Grass is capped by the project's foliage distance (the far end
+        // of the shared stable thinning) and never beyond the editor
+        // reach; opaque objects follow the reach alone.
         let max_distance = if candidate.is_grass {
-            vela_renderer::GRASS_DISTANCE.min(context.reach)
+            context.foliage_distance.min(context.reach)
         } else {
             context.reach
         };

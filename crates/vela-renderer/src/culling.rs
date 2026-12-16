@@ -18,14 +18,17 @@ pub const VIEW_CONE_COSINE: f32 = 0.16;
 /// fills a large part of the screen.
 pub const NEAR_DISTANCE: f32 = 14.0;
 
-/// How far the cards of the grass may be drawn, in metres.
+/// How far the cards of the grass may be drawn, in metres: the historical
+/// default cap.
 ///
 /// The grass is not deleted at this distance as a single ring. Inside it the
 /// population is thinned by [`vegetation_density`] and [`keep_vegetation`], so
 /// distant grass remains visible as a sparse field rather than ending at a
-/// hard circular boundary. The value matches the runtime draw distance for the
-/// 1 km forest and is shared with the editor, whose own camera reach may be
-/// shorter when zoomed in.
+/// hard circular boundary. Both hosts now read the cap from the project's
+/// `RenderSettings::foliage_distance` (which defaults to this value, clamped
+/// in `vela-core`) and pass it to their culling calls; this constant remains
+/// as the documented default they share. It has nothing to do with how far
+/// opaque objects are drawn (`view_distance`).
 pub const GRASS_DISTANCE: f32 = 420.0;
 
 /// The distance inside which every grass card is kept.

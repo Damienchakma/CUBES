@@ -7742,6 +7742,46 @@ fn project_settings(
                         }
                         response
                     });
+                    // View/foliage distances: where objects stop being
+                    // drawn. Named presets own the view distance (600 m on
+                    // Legacy/Low, 2000 m from Balanced up); editing either
+                    // field flips to Custom like the shadow fields above.
+                    // Like the other resource settings in this section the
+                    // runtime picks them up on restart; the section note
+                    // above says so.
+                    design::labelled_field(ui, "View distance", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.view_distance)
+                                .speed(10.0)
+                                .range(100.0..=10000.0)
+                                .suffix(" m"),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response.on_hover_text(
+                            "How far opaque objects are drawn from the camera. \
+                             Beyond this they are not submitted at all. \
+                             Not the shadow distance above, and not the \
+                             camera far plane.",
+                        )
+                    });
+                    design::labelled_field(ui, "Foliage distance", |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut render.foliage_distance)
+                                .speed(5.0)
+                                .range(50.0..=5000.0)
+                                .suffix(" m"),
+                        );
+                        if response.changed() {
+                            render.preset = GraphicsPreset::Custom;
+                        }
+                        response.on_hover_text(
+                            "How far grass and vegetation cards are drawn. \
+                             They thin out gradually towards this distance \
+                             instead of ending at a hard ring.",
+                        )
+                    });
                     design::labelled_field(ui, "Target FPS", |ui| {
                         let response = ui.add(
                             egui::DragValue::new(&mut render.target_fps)

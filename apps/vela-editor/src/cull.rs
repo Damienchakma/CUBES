@@ -6,8 +6,10 @@
 //! scene. The runtime already keeps a grid of the meshes; this is the same
 //! idea for the editor, with the two differences that the editor needs:
 //!
-//! * the reach follows the zoom, because the editor looks at a small part of
-//!   the scene most of the time and a wide view is a deliberate choice, and
+//! * the reach follows the project's view distance (capped by the camera
+//!   far plane), not the orbit zoom: zooming in never hid the rest of the
+//!   scene, and objects used to vanish a short walk from the spawn camera
+//!   at the default zoom (see `docs/reports/render-distance-investigation.md`), and
 //! * the selected entities are always drawn, even when they are outside the
 //!   reach, because the user has to be able to see what they picked.
 //!
@@ -27,40 +29,33 @@ use glam::Vec3;
 /// "near" means.
 pub const CELL_SIZE: f32 = 32.0;
 
-/// The reach of the index at the default zoom of the editor, in metres.
-///
-/// This is what the runtime reaches in practice: its grid covers about 160
-/// metres around the camera, and a tree that stands further away appears out
-/// of nothing. The editor shows the same thing at the same zoom, so that the
-/// viewport is a true preview of the game.
-pub const REACH_AT_DEFAULT_ZOOM: f32 = 160.0;
-
-/// The largest reach of the index, in metres.
-///
-/// It is the distance at which the editor gives up drawing a mesh, so it is
-/// the same number in both.
-pub const MAXIMUM_REACH: f32 = 420.0;
-
-/// The zoom at which the reach starts to grow, in metres.
-const DEFAULT_ZOOM: f32 = 10.0;
-
-/// The largest zoom of the editor, in metres.
-const MAXIMUM_ZOOM: f32 = 100.0;
-
 /// The largest radius of a mesh that is kept in the grid, in metres.
 ///
 /// A mesh that is wider than this is drawn from everywhere, like the ground
 /// of the forest.
 const WIDE_RADIUS: f32 = 16.0;
 
-/// The reach of the index for a given zoom, in metres.
+/// The reach of the index, in metres: the project's view distance, capped
+/// by the camera far plane.
 ///
-/// At the default zoom the editor reaches as far as the runtime does. The
-/// reach then grows with the zoom, so that a scene that is looked at from far
-/// away is whole instead of being cut off at a circle around the camera.
-pub fn reach_for_zoom(zoom: f32) -> f32 {
-    let fraction = ((zoom - DEFAULT_ZOOM) / (MAXIMUM_ZOOM - DEFAULT_ZOOM)).clamp(0.0, 1.0);
-    REACH_AT_DEFAULT_ZOOM + fraction * (MAXIMUM_REACH - REACH_AT_DEFAULT_ZOOM)
+/// The orbit zoom deliberately does not appear here any more. It used to:
+/// at the default zoom of 10 m the reach was 160 m, so anything further
+/// than 160 m from the editor camera (the village Presence heads sit
+/// ~250 m from the spawn) was culled in the editor while the runtime
+/// showed it, and objects vanished from the viewport a short walk away.
+/// Zoom now only moves the camera; visibility is the author's
+/// `view_distance` setting, exactly as in the runtime. A non-finite or
+/// non-positive value on either side falls back to the other, so a broken
+/// camera never renders the scene empty.
+pub fn editor_reach(camera_far: f32, view_distance: f32) -> f32 {
+    let far = camera_far.is_finite() && camera_far > 0.0;
+    let view = view_distance.is_finite() && view_distance > 0.0;
+    match (far, view) {
+        (true, true) => camera_far.min(view_distance),
+        (true, false) => camera_far,
+        (false, true) => view_distance,
+        (false, false) => 0.0,
+    }
 }
 
 /// The number of cells the search covers in each direction.
@@ -554,16 +549,24 @@ mod tests {
     }
 
     #[test]
-    fn the_reach_grows_with_the_zoom() {
-        // At the default zoom the editor shows what the game shows.
-        assert_eq!(reach_for_zoom(10.0), REACH_AT_DEFAULT_ZOOM);
-        // Zooming in does not reach further than the game does.
-        assert_eq!(reach_for_zoom(0.5), REACH_AT_DEFAULT_ZOOM);
-        // Zooming out shows the whole scene.
-        assert_eq!(reach_for_zoom(100.0), MAXIMUM_REACH);
-        // The reach never grows in the middle either.
-        assert!(reach_for_zoom(55.0) > REACH_AT_DEFAULT_ZOOM);
-        assert!(reach_for_zoom(55.0) < MAXIMUM_REACH);
+    fn the_editor_reach_is_the_view_distance_capped_by_the_camera_far_plane() {
+        // The old zoom-coupled reach was 160 m at the default zoom, so
+        // objects ~250 m away (the village Presence heads from spawn)
+        // were culled in the editor. The reach is now the project view
+        // distance — independent of zoom by construction, since zoom is
+        // not a parameter any more.
+        assert_eq!(editor_reach(2000.0, 2000.0), 2000.0);
+        // A scene camera whose far plane is closer still caps the reach:
+        // past the far plane the GPU clips everything anyway.
+        assert_eq!(editor_reach(1500.0, 2000.0), 1500.0);
+        assert_eq!(editor_reach(500.0, 2000.0), 500.0);
+        // A short authored view distance wins over a far plane.
+        assert_eq!(editor_reach(1500.0, 600.0), 600.0);
+        // A broken value on one side falls back to the other instead of
+        // rendering the scene empty.
+        assert_eq!(editor_reach(f32::NAN, 2000.0), 2000.0);
+        assert_eq!(editor_reach(1500.0, f32::NAN), 1500.0);
+        assert_eq!(editor_reach(0.0, 0.0), 0.0);
     }
 
     #[test]
@@ -571,7 +574,7 @@ mod tests {
         // The camera can be anywhere inside its cell, so the search has to be
         // one cell wider than the reach, and the bounds of the widest mesh in
         // the grid have to be inside it as well.
-        for reach in [64.0, 160.0, 420.0] {
+        for reach in [64.0, 160.0, 420.0, 2000.0] {
             let radius = cell_radius(reach);
             // What the search reaches from the camera in the worst direction:
             // the camera can be a whole cell away from the edge of its own
