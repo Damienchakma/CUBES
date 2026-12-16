@@ -65,7 +65,7 @@ def forest_environment():
     return wt._env(
         "atmosphere", [0.25, 0.55, 0.65], [0.75, 0.88, 0.72], [0.16, 0.26, 0.18],
         8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
-        [0.55, 0.68, 0.55], 0.30, 1.25, [0.62, 0.74, 0.70], 0.00035, 0.35, 0.05,
+        [0.55, 0.68, 0.55], 0.36, 1.25, [0.62, 0.74, 0.70], 0.00035, 0.35, 0.05,
     )
 
 
@@ -96,14 +96,14 @@ def build_world():
         "Forest Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.20, 0.24, 0.12, 1.0],
+        [0.24, 0.28, 0.14, 1.0],
         0.96,
     )
 
     b = wt.Builder()
     stats = {"spruce": 0, "broadleaf": 0, "birch": 0, "sway": 0,
              "fern": 0, "grass": 0, "bush": 0, "rock": 0, "log": 0,
-             "mushroom": 0, "firefly": 0}
+             "mushroom": 0, "firefly": 0, "path": 0, "cabin": 0, "water": 0}
 
     cam_y = spec.world_height_at(CAM_X, CAM_Z) + CAM_EYE
     camera_position = [CAM_X, cam_y, CAM_Z]
@@ -186,11 +186,11 @@ def build_world():
         tiers = 5
         for tier in range(tiers):
             fraction = tier / (tiers - 1)
-            cy = height * (0.38 + 0.55 * fraction)
-            diam = (2.8 - 1.9 * fraction) * rng.uniform(0.9, 1.15)
+            cy = height * (0.34 + 0.50 * fraction)
+            diam = (3.4 - 2.0 * fraction) * rng.uniform(0.9, 1.15)
             b.add_solid(f"{label} Canopy {tier + 1}", tree,
                         (rng.uniform(-0.2, 0.2), cy, rng.uniform(-0.2, 0.2)),
-                        (diam, 1.9 - 0.8 * fraction, diam),
+                        (diam, 2.2 - 0.9 * fraction, diam),
                         spruce_mats[(i + tier) % 3], primitive="sphere")
             stats["sway"] += 1
         stats["spruce"] += 1
@@ -342,6 +342,61 @@ def build_world():
                     cast_shadow=False)
         stats["firefly"] += 1
 
+    # -- Landmark: pond, worn path, timber cabin in the clearing. -------------
+    # The clearing is the composition's focal point: a stone path leads the
+    # eye from the camera through the stand to a small cabin on the pond
+    # shore (v3 §7/§12: a focal structure with scale cues).
+    landmark_root = b.add_group("Homestead", translation=(0.0, 0.0, 0.0))
+    stone_mat = wt.material_comp([0.38, 0.38, 0.35, 1.0], roughness=0.95)
+    timber_mat = wt.material_comp([0.30, 0.19, 0.11, 1.0], roughness=0.95)
+    roof_mat = wt.material_comp([0.16, 0.18, 0.20, 1.0], roughness=0.9)
+    door_mat = wt.material_comp([0.22, 0.13, 0.07, 1.0], roughness=0.9)
+    cabin_window = wt.material_comp([1.0, 0.62, 0.20, 1.0], roughness=0.4,
+                                    emissive=(2.4, 1.3, 0.45))
+
+    cabin_x, cabin_z = CLEARING_X + 3.0, CLEARING_Z - 5.0
+    cabin_y = spec.world_height_at(cabin_x, cabin_z)
+
+    # Pond at the lowest sampled ground of the clearing so its rim cuts
+    # into the terrain instead of floating above it.
+    pond_x, pond_z = CLEARING_X - 6.0, CLEARING_Z + 2.0
+    pond_level = min(
+        spec.world_height_at(pond_x + dx, pond_z + dz)
+        for dx in (-8.0, -4.0, 0.0, 4.0, 8.0)
+        for dz in (-6.0, -3.0, 0.0, 3.0, 6.0)
+    )
+    b.add("Clearing Pond", {
+        "transform": wt.transform([pond_x, pond_level + 0.18, pond_z],
+                                  scale=(9.0, 0.12, 7.0)),
+        "mesh": wt.mesh_comp("cylinder"),
+        "material": wt.material_comp([0.18, 0.34, 0.36, 1.0], roughness=0.06,
+                                     water=True),
+    }, parent=landmark_root)
+    stats["water"] += 1
+
+    path_start = (CAM_X, CAM_Z - 8.0)
+    path_end = (cabin_x, cabin_z + 4.0)
+    path_steps = 30
+    for step in range(path_steps):
+        t = step / (path_steps - 1)
+        px = path_start[0] + (path_end[0] - path_start[0]) * t + rng.uniform(-0.7, 0.7)
+        pz = path_start[1] + (path_end[1] - path_start[1]) * t + rng.uniform(-0.7, 0.7)
+        gy = spec.world_height_at(px, pz)
+        b.add_solid(f"Path Stone {step + 1:02d}", landmark_root,
+                    (px, gy + 0.04, pz),
+                    (rng.uniform(0.9, 1.6), 0.07, rng.uniform(0.7, 1.2)),
+                    stone_mat, primitive="cylinder")
+        stats["path"] += 1
+
+    yaw = wt.yaw_degrees_toward(CAM_X - cabin_x, CAM_Z - cabin_z)
+    wt.add_house(
+        b, landmark_root, "Cabin", (cabin_x, cabin_y - 0.2, cabin_z), yaw,
+        width=6.0, height=3.4, depth=5.0,
+        wall_mat=timber_mat, roof_mat=roof_mat, door_mat=door_mat,
+        window_mat=cabin_window, window_count=2, chimney=True,
+        door_mat_dark=door_mat)
+    stats["cabin"] += 1
+
     scene = {
         "schemaVersion": 1,
         "name": PROJECT_NAME,
@@ -358,6 +413,7 @@ def build_world():
     assert stats["bush"] == BUSH_COUNT and stats["rock"] == ROCK_COUNT
     assert stats["log"] == LOG_COUNT and stats["mushroom"] == MUSHROOM_COUNT
     assert stats["firefly"] == FIREFLY_COUNT
+    assert stats["cabin"] == 1 and stats["path"] == 30 and stats["water"] == 1
     forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
     wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
     assert wt._dot(forward, wanted) > 0.999
@@ -373,6 +429,8 @@ def build_world():
         f"understory: ferns {stats['fern']}, grass {stats['grass']}, "
         f"bushes {stats['bush']}; props: rocks {stats['rock']}, logs {stats['log']}, "
         f"mushrooms {stats['mushroom']}, fireflies {stats['firefly']}",
+        f"landmark: cabin {stats['cabin']}, path stones {stats['path']}, "
+        f"pond {stats['water']}",
         f"clearing ({CLEARING_X:.0f}, {CLEARING_Z:.0f}) r {CLEARING_R:.0f}; camera at "
         f"{[round(v, 2) for v in camera_position]}",
     ]

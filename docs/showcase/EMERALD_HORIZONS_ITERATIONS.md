@@ -23,3 +23,11 @@ of 5; independent human review is owed.
    camera and the clearing edge.
 5. No water or clearing feature yet; consider a small pond or a shaft of
    light in the clearing.
+
+| 4 | v4.png | Overlapping canopy tiers, wider crowns, brighter ground, pond + stone path + timber cabin in the clearing (1551 -> 1667 entities) | 3 | 3 | 3 | 3.5 | Layered canopy and a real sunlit clearing now read; the cabin is still too small to identify at ~200 m and the ground stays dark |
+
+## After iteration 4
+
+Still owed for the hero bar: a closer focal framing (the cabin needs to read),
+ground texture/colour variation, understory density near the camera, and
+aerial/ground bookmarks. Independent review is owed.
