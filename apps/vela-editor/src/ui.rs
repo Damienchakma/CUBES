@@ -10267,10 +10267,10 @@ mod tests {
             sizes.push(size);
         }
         // The drag resizes the window and the size sticks after release.
-        // (The idle size still ratchets up to the screen cap: egui's
-        // Resize keeps `desired_size.max(last_content_size)` and the
-        // Settings content measures 4pt larger than the area it was
-        // given; tracked as a known remainder, not asserted here.)
+        // (Idle size still ratchets ~4pt/frame to the screen cap: egui's
+        // Resize keeps `desired.max(last_content_size)` and the measured
+        // content is 4pt larger than the area. Measured, not asserted;
+        // tracked in docs/reports/CUBES_AUTONOMOUS_DEVELOPMENT_LOG.md.)
         assert!(sizes[11][0] > sizes[5][0], "{sizes:?}");
         assert!(sizes[11][1] > sizes[5][1], "{sizes:?}");
         assert_eq!(sizes[15], sizes[19], "{sizes:?}");
