@@ -7244,16 +7244,20 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                 });
             });
             design::separator(ui);
+            // The body follows.
 
             // Body: fixed 200pt flat sidebar, hairline, flat content.
-            // The footer is laid out FIRST from the bottom (bottom-up
-            // layout), so the body height is exactly what remains and
-            // never depends on a hand-tuned reserve constant. The old
-            // `available_height - 44` guess left ~8pt unfilled, and the
-            // window then grew by that amount every frame until the
-            // screen cap (the recorded geometry is the content rect).
-            ui.with_layout(egui::Layout::bottom_up(Align::LEFT), |ui| {
-                ui.horizontal(|ui| {
+            // The footer is a bottom `Panel`, which reserves exactly its
+            // own height. A bottom-up layout was measured (headless egui
+            // test) to overshoot the window by 4pt every frame - egui
+            // keeps growing the resize area by the leftover spacing - so
+            // Settings crept to the screen cap. A panel reserves cleanly.
+            egui::Panel::bottom("settings_footer")
+                .resizable(false)
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    design::separator(ui);
+                    ui.horizontal(|ui| {
                     // Reset sits bottom-left, visually separated (UI_SPEC §4):
                     // first click arms, second click resets the draft only.
                     let reset_label = if reset_armed {
@@ -7283,74 +7287,72 @@ fn settings_window(context: &Context, state: &mut EditorState) {
                             cancel = true;
                         }
                     });
+                    });
                 });
-                design::separator(ui);
-                // Everything above the footer is the body.
-                let body_height = (ui.available_height() - 8.0).max(100.0);
+            // The body takes exactly the rest: the footer panel already
+            // reserved its own height, no hand-tuned reserve constant.
+            let body_height = ui.available_height();
 
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(design::SETTINGS_SIDEBAR_WIDTH, body_height),
-                        egui::Layout::top_down(Align::LEFT),
-                        |ui| {
-                            // Filled nav rows (never underline tabs here), each
-                            // led by its SVG icon (§4.2 IDs): Appearance
-                            // settings-display, Interface settings-layout,
-                            // Project render-quality, Input settings-input,
-                            // AI ai-plug (UI_SPEC §4 mapping). The AI status
-                            // dot from §4 lands with the MCP settings slice.
-                            for (value, label, icon) in [
-                                (SettingsTab::Appearance, "Appearance", "settings-display"),
-                                (SettingsTab::Interface, "Interface", "settings-layout"),
-                                (SettingsTab::Project, "Project", "render-quality"),
-                                (SettingsTab::Input, "Input Map", "settings-input"),
-                                (SettingsTab::Mcp, "AI & Automation", "ai-plug"),
-                            ] {
-                                ui.horizontal(|ui| {
-                                    let color = if tab == value {
-                                        ACCENT
-                                    } else {
-                                        ui.visuals().text_color()
-                                    };
-                                    design::draw_svg_icon(ui, icon, 16.0, color);
-                                    if design::nav_row_button(ui, label, tab == value) {
-                                        tab = value;
-                                    }
-                                });
-                            }
-                        },
-                    );
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(design::SETTINGS_SIDEBAR_WIDTH, body_height),
+                    egui::Layout::top_down(Align::LEFT),
+                    |ui| {
+                        // Filled nav rows (never underline tabs here), each
+                        // led by its SVG icon (§4.2 IDs): Appearance
+                        // settings-display, Interface settings-layout,
+                        // Project render-quality, Input settings-input,
+                        // AI ai-plug (UI_SPEC §4 mapping). The AI status
+                        // dot from §4 lands with the MCP settings slice.
+                        for (value, label, icon) in [
+                            (SettingsTab::Appearance, "Appearance", "settings-display"),
+                            (SettingsTab::Interface, "Interface", "settings-layout"),
+                            (SettingsTab::Project, "Project", "render-quality"),
+                            (SettingsTab::Input, "Input Map", "settings-input"),
+                            (SettingsTab::Mcp, "AI & Automation", "ai-plug"),
+                        ] {
+                            ui.horizontal(|ui| {
+                                let color = if tab == value {
+                                    ACCENT
+                                } else {
+                                    ui.visuals().text_color()
+                                };
+                                design::draw_svg_icon(ui, icon, 16.0, color);
+                                if design::nav_row_button(ui, label, tab == value) {
+                                    tab = value;
+                                }
+                            });
+                        }
+                    },
+                );
 
-                    let (hairline, _) = ui.allocate_exact_size(
-                        vec2(design::HAIRLINE_PT, body_height),
-                        Sense::hover(),
-                    );
-                    ui.painter_at(hairline).vline(
-                        hairline.center().x,
-                        hairline.y_range(),
-                        Stroke::new(
-                            design::HAIRLINE_PT,
-                            ui.visuals().widgets.noninteractive.bg_stroke.color,
-                        ),
-                    );
-                    ui.add_space(design::SPACING_MD);
-                    let content_width = ui.available_width().max(200.0);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(content_width, body_height),
-                        egui::Layout::top_down(Align::LEFT),
-                        |ui| match tab {
-                            SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
-                            SettingsTab::Interface => {
-                                interface_settings(ui, &mut draft, &search, &mut reset_layout)
-                            }
-                            SettingsTab::Project => {
-                                project_settings(ui, state, &mut draft, &mut render, &search)
-                            }
-                            SettingsTab::Input => input_settings(ui, state, &search),
-                            SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
-                        },
-                    );
-                });
+                let (hairline, _) =
+                    ui.allocate_exact_size(vec2(design::HAIRLINE_PT, body_height), Sense::hover());
+                ui.painter_at(hairline).vline(
+                    hairline.center().x,
+                    hairline.y_range(),
+                    Stroke::new(
+                        design::HAIRLINE_PT,
+                        ui.visuals().widgets.noninteractive.bg_stroke.color,
+                    ),
+                );
+                ui.add_space(design::SPACING_MD);
+                let content_width = ui.available_width().max(200.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(content_width, body_height),
+                    egui::Layout::top_down(Align::LEFT),
+                    |ui| match tab {
+                        SettingsTab::Appearance => appearance_settings(ui, &mut draft, &search),
+                        SettingsTab::Interface => {
+                            interface_settings(ui, &mut draft, &search, &mut reset_layout)
+                        }
+                        SettingsTab::Project => {
+                            project_settings(ui, state, &mut draft, &mut render, &search)
+                        }
+                        SettingsTab::Input => input_settings(ui, state, &search),
+                        SettingsTab::Mcp => mcp_settings(ui, state, &mut draft, &search),
+                    },
+                );
             });
         },
     );
@@ -10267,10 +10269,13 @@ mod tests {
             sizes.push(size);
         }
         // The drag resizes the window and the size sticks after release.
-        // (Idle size still ratchets ~4pt/frame to the screen cap: egui's
-        // Resize keeps `desired.max(last_content_size)` and the measured
-        // content is 4pt larger than the area. Measured, not asserted;
-        // tracked in docs/reports/CUBES_AUTONOMOUS_DEVELOPMENT_LOG.md.)
+        // Idle frames must not creep (regression for the 4pt/frame crawl
+        // to the screen cap caused by the bottom-up footer layout).
+        assert_eq!(sizes[4], sizes[5], "{sizes:?}");
+        assert!(
+            sizes[5][1] < 640.0,
+            "idle window must stay near its default: {sizes:?}"
+        );
         assert!(sizes[11][0] > sizes[5][0], "{sizes:?}");
         assert!(sizes[11][1] > sizes[5][1], "{sizes:?}");
         assert_eq!(sizes[15], sizes[19], "{sizes:?}");
