@@ -42,9 +42,9 @@ TERRAIN_Y_SCALE = 90.0
 TERRAIN_Y = -6.0
 RNG_SEED = 20270102
 
-SPRUCE_COUNT = 60
-BROADLEAF_COUNT = 40
-BIRCH_COUNT = 24
+SPRUCE_COUNT = 80
+BROADLEAF_COUNT = 50
+BIRCH_COUNT = 28
 FERN_COUNT = 120
 GRASS_COUNT = 260
 BUSH_COUNT = 50
@@ -54,10 +54,10 @@ MUSHROOM_COUNT = 20
 FIREFLY_COUNT = 15
 
 # The sunlit clearing: no trees inside, understory allowed.
-CLEARING_X, CLEARING_Z, CLEARING_R = 18.0, -34.0, 21.0
+CLEARING_X, CLEARING_Z, CLEARING_R = 18.0, -12.0, 24.0
 
 # Camera stands on the south ridge, looking north into the stand.
-CAM_X, CAM_Z, CAM_EYE = 0.0, 80.0, 2.2
+CAM_X, CAM_Z, CAM_EYE = 0.0, 60.0, 2.6
 
 
 def forest_environment():
@@ -65,7 +65,7 @@ def forest_environment():
     return wt._env(
         "atmosphere", [0.25, 0.55, 0.65], [0.75, 0.88, 0.72], [0.16, 0.26, 0.18],
         8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
-        [0.55, 0.68, 0.55], 0.36, 1.25, [0.62, 0.74, 0.70], 0.00035, 0.35, 0.05,
+        [0.55, 0.68, 0.55], 0.42, 1.35, [0.62, 0.74, 0.70], 0.00028, 0.35, 0.05,
     )
 
 
@@ -96,9 +96,37 @@ def build_world():
         "Forest Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.24, 0.28, 0.14, 1.0],
+        [0.26, 0.31, 0.16, 1.0],
         0.96,
     )
+
+    # -- Stream channel ------------------------------------------------------
+    # A shallow winding trench from the clearing pond toward the camera is
+    # carved into the normalised heightfield (heights are 0..1, so the world
+    # depth is divided by the Y scale), then water discs are laid along it.
+    # Without the carve a water disc would simply be buried in smooth ground.
+    stream_points = []
+    for step in range(24):
+        t = step / 23.0
+        stream_points.append((12.0 - 10.0 * t + math.sin(t * 5.0) * 2.5,
+                              -10.0 + 58.0 * t))
+    carve_depth_world = 1.1
+    carve_width_m = 3.5
+    stride = spec.params.resolution + 1
+    deltas = [0.0] * len(spec.heights)
+    for index in range(len(spec.heights)):
+        column = index % stride
+        row = index // stride
+        wx = spec.translation[0] + (column / spec.params.resolution - 0.5) * spec.width_m
+        wz = spec.translation[2] + (row / spec.params.resolution - 0.5) * spec.width_m
+        distance = min(math.hypot(wx - px, wz - pz) for px, pz in stream_points)
+        if distance < carve_width_m * 2.0:
+            falloff = math.exp(-((distance / carve_width_m) ** 2))
+            deltas[index] = -carve_depth_world * falloff
+            # Placement samples the sculpted surface: the engine adds the
+            # deltas (in metres) to the generated heights, so mirror that
+            # here in normalised space.
+            spec.heights[index] += deltas[index] / spec.scale[1]
 
     b = wt.Builder()
     stats = {"spruce": 0, "broadleaf": 0, "birch": 0, "sway": 0,
@@ -122,9 +150,11 @@ def build_world():
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
         "light": wt.light_comp([1.0, 0.86, 0.64], intensity=5.5),
     })
+    terrain_mesh = wt.mesh_comp("terrain", terrain=spec)
+    terrain_mesh["properties"]["terrainDeltas"] = [round(delta, 4) for delta in deltas]
     b.add(spec.name, {
         "transform": wt.transform(spec.translation, scale=spec.scale),
-        "mesh": wt.mesh_comp("terrain", terrain=spec),
+        "mesh": terrain_mesh,
         "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
                                      terrain_paint=True),
     })
@@ -374,6 +404,19 @@ def build_world():
     }, parent=landmark_root)
     stats["water"] += 1
 
+    # Stream water along the carved channel, one flattened disc every two
+    # points, just above the carved bed so the banks hide the rims.
+    for step in range(0, len(stream_points), 2):
+        sx, sz = stream_points[step]
+        surface = spec.world_height_at(sx, sz) + 0.10
+        b.add(f"Stream {step // 2 + 1:02d}", {
+            "transform": wt.transform([sx, surface, sz], scale=(2.4, 0.04, 2.4)),
+            "mesh": wt.mesh_comp("cylinder"),
+            "material": wt.material_comp([0.16, 0.30, 0.33, 1.0], roughness=0.05,
+                                         water=True),
+        }, parent=landmark_root)
+        stats["water"] += 1
+
     path_start = (CAM_X, CAM_Z - 8.0)
     path_end = (cabin_x, cabin_z + 4.0)
     path_steps = 30
@@ -391,7 +434,7 @@ def build_world():
     yaw = wt.yaw_degrees_toward(CAM_X - cabin_x, CAM_Z - cabin_z)
     wt.add_house(
         b, landmark_root, "Cabin", (cabin_x, cabin_y - 0.2, cabin_z), yaw,
-        width=6.0, height=3.4, depth=5.0,
+        width=8.0, height=4.2, depth=6.5,
         wall_mat=timber_mat, roof_mat=roof_mat, door_mat=door_mat,
         window_mat=cabin_window, window_count=2, chimney=True,
         door_mat_dark=door_mat)
@@ -413,7 +456,7 @@ def build_world():
     assert stats["bush"] == BUSH_COUNT and stats["rock"] == ROCK_COUNT
     assert stats["log"] == LOG_COUNT and stats["mushroom"] == MUSHROOM_COUNT
     assert stats["firefly"] == FIREFLY_COUNT
-    assert stats["cabin"] == 1 and stats["path"] == 30 and stats["water"] == 1
+    assert stats["cabin"] == 1 and stats["path"] == 30 and stats["water"] == 13
     forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
     wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
     assert wt._dot(forward, wanted) > 0.999

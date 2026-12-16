@@ -31,3 +31,9 @@ of 5; independent human review is owed.
 Still owed for the hero bar: a closer focal framing (the cabin needs to read),
 ground texture/colour variation, understory density near the camera, and
 aerial/ground bookmarks. Independent review is owed.
+
+| 5 | v5.png | Closer camera (z=60, eye 2.6 m), clearing moved to z=-12 r=24, 80/50/28 trees, carved stream channel with 13 water surfaces (terrainDeltas), 8x4.2x6.5 m cabin, brighter exposure/ambient | 3.5 | 3.5 | 3 | 4 | Best read so far: layered trunks and canopy, sunlit opening, dark near frame. Still short of the hero bar: the cabin does not read at this distance, the stream is not obvious from the hero view, and ground detail is thin. |
+
+Iteration 5 camera (scene Main Camera): position [0.0, 19.72, 60.0] (ground 17.12 + 2.6 m), target [18.0, 10.0, -12.0], FOV 55.
+
+Bookmark views requested by the overnight order (3 ground, 2 aerial) are NOT captured yet - the hero was captured and reviewed; the bookmark captures remain the next forest step.
