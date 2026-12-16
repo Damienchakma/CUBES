@@ -1,7 +1,9 @@
-# Next session — state at 2026-12-16 (HEAD 3eea1be and later)
+# Next session — state at 2026-12-16 master reset (HEAD d560a9d and later)
 
-Read PROGRESS.md (latest entries first) and TASKS.md. Evidence for the
-GPU pass: docs/evidence/gpu-pass-2026-12-16/FINDINGS.md.
+Read PROGRESS.md (latest entries first) and TASKS.md (Phase 6 is the
+master-reset board). Evidence for the GPU pass:
+docs/evidence/gpu-pass-2026-12-16/FINDINGS.md. Capability audit:
+docs/product/CURRENT_CAPABILITY_AUDIT.md.
 
 ## Hard rules (unchanged)
 
@@ -16,48 +18,49 @@ GPU pass: docs/evidence/gpu-pass-2026-12-16/FINDINGS.md.
   AI config lives in Settings → AI & Automation (no AI Studio tab).
 - Never write "Unreal-level" in submission materials.
 
-## Verified on screen (2026-12-16 GPU pass)
+## Master reset direction (2026-12-16)
 
-- Village hero passes visual gate (presence rings, textured houses,
-  lantern pools, tower framing). Scene camera locked to verified pose.
-- Editor: full shell renders (app bar, outliner 328 nodes, inspector
-  summary + selected Camera fields, Settings incl. AI page, palette,
-  Render Lab queue panel, Game Studio script dock). Fresh-profile
-  default layout is correct; persisted user layout may hide outliner
-  (View → Reset Workspace Layout restores).
-- Gameplay: spawn HUD objective, W-walk with grounding, Lua firing,
-  60 FPS. Full objective chain playthrough still owed (human session).
-- Daytime templates render; Emerald establishing acceptable, Coastal/
-  Alpine improved, Canyon still washed with spotted river segments.
+- Dark Fantasy Village is retired as flagship (source kept, no deletion).
+- New flagship: realistic forest named `Emerald Horizons`, assembled in
+  CUBES itself, five recorded visual iterations, independent visual review,
+  per-asset licence records. The old `projects/Emerald Horizons` terrain
+  showcase is not the new project.
+- P0 first: panel resizing, selection, disappearing geometry, crash,
+  renderer visual verification.
 
-## Fixed today (do not rediscover)
+## Done this session (do not rediscover)
 
-- Editor `--project` blank window: AutoNoVsync→Immediate/Mailbox never
-  composite on Windows/Vulkan. Capability-aware FifoRelaxed/Fifo in
-  BOTH editor and runtime (commit 0a89b2c + twin). Never reintroduce
-  AutoNoVsync/Mailbox selection.
-- Runtime `--benchmark-hidden` hang: hidden winit window gets no
-  redraws; hidden benchmarks drive draw() directly (bf384d2).
-- Crash 0xc0000409 = panic="abort" fastfail(7), mechanism proven,
-  triggers unproven; dumps preserved at
-  C:\Users\damie\cubes-crash-preservation-2026-12-16\. Panic hooks now
-  log to %LOCALAPPDATA%\CUBES\logs\ before abort (live-fire check owed).
-- ColliderShape serde casing (halfExtents) — village loads again.
+- Render distance (dc27f5c): editor reach was zoom-coupled 160 m; runtime
+  hard cutoff 420 m; vegetation cap 420 m. Now project settings
+  `view_distance` (2000 default) + `foliage_distance` (420 default);
+  `editor_reach = min(camera far, view distance)`; runtime grid follows.
+  Report docs/reports/render-distance-investigation.md.
+- Dock resizing (6f3b855): `fill_dock` in hierarchy/inspector/bottom/Render
+  Lab content; the recorded preference is now the dragged size.
+- Settings resizing (6f3b855): footer-first bottom-up layout replaced the
+  `available_height - 44` reserve. Residual: idle height ratchets ~4 pt per
+  frame to the screen cap (egui `Resize` keeps `desired.max(last_content)`).
+- Selection (d560a9d): viewport presses require the pointer over the
+  viewport on the viewport layer; Esc deselects as the lowest-priority Esc
+  layer.
+- Capability audit committed: docs/product/CURRENT_CAPABILITY_AUDIT.md.
 
 ## In flight / next
 
-1. Editor bloom/post parity (2.6) — worker running; verify captures.
-2. Beginner usability walkthrough (5.2) — internal, label honestly;
-   record launch→world→render→save→reopen (needs GUI driving).
-3. Freeze Dec 30: rebuild release editor+runtime+cli from tag,
-   repackage (tools/package_submission.py, deterministic), clean-dir
-   launch test, demo video, Devpost text final, presentation rehearsal.
-4. USER G0 (Dec 16–19): Devpost browser fields/rules, Discord Google
-   Form link, organizer questions (AI disclosure etc.) — drafts ready
-   in docs/competition/ (REQUIREMENTS/DEVPOST_DRAFT/AI_DISCLOSURE).
-   Disclosure decision locks Dec 22.
-5. Optional if time: canyon river segment density (19→38), Coastal
-   sand final polish, inspector spot sliders are DONE (1.14).
+1. Crash 0xc0000409: mechanism proven (panic under panic=abort →
+   fastfail(7)); panic hooks log payload/location/backtrace. Exact trigger
+   still unproven. Watch for a repro; do not claim it fixed.
+2. Editor visual pass for the new view distance (2000 m at default zoom) +
+   the Settings residual growth, on the GPU when convenient.
+3. New Emerald Horizons forest (Phase 6.6): terrain tools first
+   (chunking, painting, splines, biomes, scatter), then the forest with
+   five recorded iterations and an independent visual review.
+4. USER G0: Devpost browser fields/rules, Discord Google Form link,
+   organizer questions (AI disclosure etc.). Disclosure decision locks
+   Dec 22. Drafts in docs/competition/.
+5. Freeze Dec 30: rebuild release editor+runtime+cli from tag, repackage
+   (tools/package_submission.py, deterministic), clean-dir launch test,
+   demo video, Devpost text final, presentation rehearsal.
 
 ## Gates
 

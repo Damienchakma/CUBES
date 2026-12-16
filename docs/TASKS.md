@@ -93,3 +93,18 @@ Jan 2, 12:00 EST (= 23:00 Dhaka). Live presentation Jan 3 (mandatory).
 - QA veto at gates; Design Director scores every visual change ≥4/5 per rubric line.
 - No new features after Dec 30 freeze. No push/publish without user approval.
 - AI Studio tab stays removed; AI & Automation lives in Settings.
+
+## Phase 6 - master reset 2026-12-16 (P0 first, then the forest)
+
+Priority order from the reset: P0 editor defects, then terrain/forest, then
+the rest. Dark Fantasy Village is retired as flagship (source preserved);
+the new showcase is a realistic forest named Emerald Horizons.
+
+| # | Task | Owner | Acceptance | Status |
+|---|---|---|---|---|
+| 6.1 | Render distance: objects vanishing. Three hardcoded cutoffs found (editor reach 160 m at default zoom, runtime 420 m, vegetation 420 m cap). New project settings `view_distance` (default 2000, clamp 100-10000) and `foliage_distance` (default 420, clamp 50-5000); editor reach decoupled from zoom; runtime grid follows; UI fields in Project graphics | Renderer agent + lead | objects persist to view distance in editor and runtime; before/after captures | DONE implemented+tested 2026-12-16 (core 30, editor 203 at the time, renderer 119, runtime 33; runtime distance ladder 60/200/500/900 m recaptured). Report docs/reports/render-distance-investigation.md; evidence docs/evidence/render-distance/. Visual editor pass owed |
+| 6.2 | Dock panel resizing: Inspector/bottom dock snapped back after a drag because egui sizes a panel to its content and the recorder stored that rect as the preference. `fill_dock` makes dock content claim the panel; regression test holds stored sizes across frames | UI agent + lead | stored width/height survives frames; drag sticks | DONE implemented+tested 2026-12-16 (editor 205; headless egui drag on the real UI). Bottom dock 300 m stays 300 |
+| 6.3 | Settings window resizing: body height came from a hand-tuned `available_height - 44` reserve; footer now laid out first (bottom-up) so the body takes exactly the rest; resize drag verified by synthetic pointer drag | UI agent + lead | drag resizes and sticks | DONE implemented+tested 2026-12-16 (editor 205). Residual: idle height still ratchets ~4 pt/frame to the screen cap (egui `Resize` desired.max(last_content)); tracked, not yet root-caused |
+| 6.4 | Selection: clicks on dock panels leaked into viewport picking (raw pointer input is global). Viewport presses now require the pointer over the viewport on the viewport layer; Esc clears selection as the lowest-priority Esc layer | UI agent + lead | press in panel does not begin a viewport press; Esc deselects | DONE implemented+tested 2026-12-16 (editor 207; clippy -D warnings clean). Picking on locked/hidden/terrain rules unchanged |
+| 6.5 | Capability audit for the product docs: 140 rows classified 1-7 with evidence | Lead/auditor | every system classified, strengths + dead systems named | DONE 2026-12-16 docs/product/CURRENT_CAPABILITY_AUDIT.md (66 verified / 32 partial / 35 missing / 1 broken / 3 not integrated / 1 prototype / 2 planned) |
+| 6.6 | New Emerald Horizons forest showcase (realistic, assembled in CUBES): five recorded visual iterations, independent visual review, per-asset licence records | Lead + showcase | hero passes visual gate; licences recorded | TODO - next |

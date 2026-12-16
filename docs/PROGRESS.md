@@ -840,3 +840,41 @@ docs/reports/. Levels: see EVIDENCE.md.
   Fira + village cinematic poses + clean editor segments
   (welcome-closed Game Studio, palette, AI settings) + Emerald/
   Coastal/Alpine, slow zooms/fades, frame-verified at 26 s.
+
+## 2026-12-16 - master reset: P0 render distance, resizing, selection
+
+- Render distance (commit dc27f5c): the disappearing objects were three
+  hardcoded cutoffs, not the far plane - editor reach 160 m at the default
+  orbit zoom, runtime 420 m opaque cutoff, vegetation 420 m cap. New
+  per-project `view_distance` (2000 m default, 100-10000) and
+  `foliage_distance` (420 m default, 50-5000); editor reach is
+  `min(camera far, view distance)` independent of zoom; runtime grid
+  follows the draw distance; Project graphics gains both fields. Runtime
+  ladder recaptured at 60/200/500/900 m: the village and Presence heads
+  persist at 900 m (before: terrain only). Docs/reports/render-distance-
+  investigation.md; evidence in docs/evidence/render-distance/. Editor
+  visual pass owed.
+- Dock resizing (commit 6f3b855): egui sizes a panel to its content, and
+  the editor stored that content rect as the user's dock preference, so
+  the bottom dock shrank 300->245.25 and every drag snapped back.
+  `fill_dock` makes hierarchy/inspector/bottom/Render Lab content claim the
+  panel they were given; a headless egui test on the real UI holds 400/400/
+  300 across frames.
+- Settings resizing (same commit): the body height came from a hand-tuned
+  `available_height - 44`; the footer is now laid out first (bottom-up) and
+  the body takes exactly the rest. Synthetic pointer drag on the real
+  Settings window resizes it and the size sticks. Residual: the idle window
+  still ratchets ~4 pt/frame to the screen cap (egui Resize keeps
+  `desired.max(last_content)`); documented, not yet root-caused.
+- Selection (commit d560a9d): viewport press handling had no pointer-over-
+  viewport guard, so clicks on dock panels could begin a viewport press and
+  pick/deselect on release. Presses now require the pointer inside the
+  viewport rect on the viewport's own layer (floating windows excluded).
+  Esc now clears the selection as the lowest-priority Esc layer (after
+  rename/palette/modals/Settings/confirm). Editor 207 tests, clippy
+  -D warnings clean.
+- Capability audit: docs/product/CURRENT_CAPABILITY_AUDIT.md (140 rows:
+  66 verified, 32 partial, 35 missing, 1 broken). Harshest: vela-ecs is
+  dead code, no skeletal animation/skinning at all, playable slice and
+  audio unverified end-to-end, Render Lab UI still queues the terrain-only
+  renderer, front docs stale.
