@@ -110,6 +110,15 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
     help_window(&context, state);
     about_window(&context, state);
     command_palette(&context, state);
+    // Lowest-priority Esc layer (UI_SPEC §1.6): every layer above
+    // (rename, context menus, palette, modals, Settings, confirm) had its
+    // chance to consume the press while it was shown this frame. What is
+    // left clears the viewport selection.
+    if state.play_mode == PlayMode::Editing
+        && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+    {
+        state.clear_selection();
+    }
 }
 
 /// The ONE application bar (UI_SPEC §3): identity, the project name (its
@@ -6171,6 +6180,14 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         let aspect = rect.width() / rect.height().max(1.0);
         let pointer = context.input(|input| input.pointer.latest_pos());
         let pointer_in_viewport = pointer.is_some_and(|position| rect.contains(position));
+        // A press only belongs to the viewport when the pointer is both
+        // inside its rectangle and not covered by a floating window
+        // (Settings, palette, welcome...). Without the layer check a click
+        // on a panel or window could begin a viewport press and pick or
+        // clear the selection on release.
+        let pointer_on_viewport = pointer.is_some_and(|position| {
+            rect.contains(position) && context.layer_id_at(position) == Some(ui.layer_id())
+        });
         let now = context.input(|input| input.raw.time);
         let frame_dt = now
             .and_then(|now| state.last_input_time.map(|last| (now - last) as f32))
@@ -6236,7 +6253,7 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                     (0.0025, false)
                 }
             };
-            if primary_pressed && state.gizmo_drag.is_none() {
+            if primary_pressed && pointer_on_viewport && state.gizmo_drag.is_none() {
                 state.begin_viewport_press(pointer);
                 let (amount, smooth) = sculpt_stroke(ui);
                 let sculpting = state.transform_tool == TransformTool::Sculpt
@@ -10175,8 +10192,10 @@ mod tests {
         state.preferences.show_bottom_panel = true;
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
         for _ in 0..3 {
-            let mut input = egui::RawInput::default();
-            input.screen_rect = Some(screen);
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
             let mut output = context.run_ui(input, |root| super::show(root, &mut state));
             output.textures_delta.clear();
             assert_eq!(state.preferences.layout.hierarchy_width, 400.0);
@@ -10232,9 +10251,11 @@ mod tests {
                 }
                 _ => {}
             }
-            let mut input = egui::RawInput::default();
-            input.screen_rect = Some(screen);
-            input.events = events;
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
             let mut output = context.run_ui(input, |root| super::show(root, &mut state));
             output.textures_delta.clear();
             let size = state
@@ -10253,5 +10274,66 @@ mod tests {
         assert!(sizes[11][0] > sizes[5][0], "{sizes:?}");
         assert!(sizes[11][1] > sizes[5][1], "{sizes:?}");
         assert_eq!(sizes[15], sizes[19], "{sizes:?}");
+    }
+
+    #[test]
+    fn a_press_outside_the_viewport_does_not_start_a_viewport_press() {
+        // A click in a dock panel used to begin a viewport press (raw
+        // pointer input is global), so its release picked or cleared the
+        // viewport selection underneath the panel.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        state.show_welcome = false;
+        state.preferences.show_hierarchy = true;
+        state.preferences.layout.hierarchy_width = 300.0;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let pos = egui::pos2(150.0, 400.0);
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |root| super::show(root, &mut state));
+        output.textures_delta.clear();
+        assert!(
+            !state.viewport_press_active(),
+            "a press in the hierarchy panel must not begin a viewport press"
+        );
+    }
+
+    #[test]
+    fn escape_clears_the_viewport_selection() {
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        state.show_welcome = false;
+        let id = state.scene.create_entity("Cube");
+        state.selected = Some(id);
+        state.selected_ids.insert(id);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |root| super::show(root, &mut state));
+        output.textures_delta.clear();
+        assert!(state.selected.is_none());
+        assert!(state.selected_ids.is_empty());
     }
 }
