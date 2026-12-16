@@ -878,3 +878,18 @@ docs/reports/. Levels: see EVIDENCE.md.
   dead code, no skeletal animation/skinning at all, playable slice and
   audio unverified end-to-end, Render Lab UI still queues the terrain-only
   renderer, front docs stale.
+
+## 2026-12-16 - Emerald Horizons forest rebuild, iterations 1-3
+
+- Replaced the old terrain-showcase content of projects/Emerald Horizons with
+  a generated forest (tools/make_emerald_forest.py on the shared template
+  library): 1551 entities, 92 mixed trees, 120 ferns, 260 grass, bushes,
+  rocks, logs, mushrooms, fireflies, one warm backlight, the engine's
+  "Emerald Horizons" atmosphere preset. Deterministic (two builds, equal
+  canonical hash 10cec16a...).
+- The old scene is preserved at tools/reference/emerald-terrain.velascene and
+  check_world_templates.py now reads it there.
+- Three visual iterations captured with the runtime screenshot mode and
+  scored honestly in docs/showcase/EMERALD_HORIZONS_ITERATIONS.md (v1 murky,
+  v2 blobs, v3 reads as forest but sparse). Iterations 4-5, the visual gate
+  and the independent human review remain.

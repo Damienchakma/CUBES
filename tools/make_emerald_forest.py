@@ -1,0 +1,406 @@
+"""Build the new "Emerald Horizons" forest showcase (master reset 6.6).
+
+    python tools/make_emerald_forest.py --check
+    python tools/make_emerald_forest.py
+
+Writes projects/Emerald Horizons (project.vela.json + scenes/main.velascene,
+empty assets/ and scripts/). Pure Python generation via
+world_template_common.py -- no external assets, no Lua, no cargo/GPU. The
+visual iterations are captured separately with the runtime screenshot mode.
+
+This replaces the old terrain-showcase content of the same project folder;
+the previous scene is preserved for the template checker in
+tools/reference/emerald-terrain.velascene.
+
+Composition (v1)
+----------------
+A temperate forest valley seen from a low south ridge: a dense mixed stand
+(spruce / broadleaf / birch) framing a sunlit clearing ahead, a fallen log
+and mossy boulders in the midground, ferns, grass, bushes and glowing
+mushrooms underfoot, warm backlight through the canopy and the engine's
+"Emerald Horizons" atmosphere preset. Every asset is procedural (engine
+primitives + authored materials), so the licence record is "original work".
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import random
+from pathlib import Path
+
+import world_template_common as wt
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_TARGET = ROOT / "projects" / "Emerald Horizons"
+PROJECT_NAME = "Emerald Horizons"
+
+TERRAIN_SEED = 20270102
+TERRAIN_RESOLUTION = 128
+TERRAIN_WIDTH_M = 640.0
+TERRAIN_Y_SCALE = 90.0
+TERRAIN_Y = -6.0
+RNG_SEED = 20270102
+
+SPRUCE_COUNT = 60
+BROADLEAF_COUNT = 40
+BIRCH_COUNT = 24
+FERN_COUNT = 120
+GRASS_COUNT = 260
+BUSH_COUNT = 50
+ROCK_COUNT = 30
+LOG_COUNT = 8
+MUSHROOM_COUNT = 20
+FIREFLY_COUNT = 15
+
+# The sunlit clearing: no trees inside, understory allowed.
+CLEARING_X, CLEARING_Z, CLEARING_R = 18.0, -34.0, 21.0
+
+# Camera stands on the south ridge, looking north into the stand.
+CAM_X, CAM_Z, CAM_EYE = 0.0, 80.0, 2.2
+
+
+def forest_environment():
+    """The engine's own "Emerald Horizons" artistic preset, number for number."""
+    return wt._env(
+        "atmosphere", [0.25, 0.55, 0.65], [0.75, 0.88, 0.72], [0.16, 0.26, 0.18],
+        8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
+        [0.55, 0.68, 0.55], 0.30, 1.25, [0.62, 0.74, 0.70], 0.00035, 0.35, 0.05,
+    )
+
+
+def scatter(rng, spec, count, placed, min_sep, accept, tries=20000):
+    """Seeded rejection scatter: accept(x, z, ground_y) -> bool."""
+    out = []
+    blockers = list(placed)
+    attempts = 0
+    while len(out) < count and attempts < tries:
+        attempts += 1
+        x = rng.uniform(-280.0, 280.0)
+        z = rng.uniform(-280.0, 280.0)
+        ground_y = spec.world_height_at(x, z)
+        if not accept(x, z, ground_y):
+            continue
+        if any(math.hypot(x - bx, z - bz) < min_sep for bx, bz in blockers):
+            continue
+        out.append((x, z, ground_y))
+        blockers.append((x, z))
+    if len(out) != count:
+        raise RuntimeError(f"only scattered {len(out)} of {count} spots")
+    return out
+
+
+def build_world():
+    rng = random.Random(RNG_SEED)
+    spec = wt.make_spec(
+        "Forest Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
+        [0.0, TERRAIN_Y, 0.0],
+        [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
+        [0.20, 0.24, 0.12, 1.0],
+        0.96,
+    )
+
+    b = wt.Builder()
+    stats = {"spruce": 0, "broadleaf": 0, "birch": 0, "sway": 0,
+             "fern": 0, "grass": 0, "bush": 0, "rock": 0, "log": 0,
+             "mushroom": 0, "firefly": 0}
+
+    cam_y = spec.world_height_at(CAM_X, CAM_Z) + CAM_EYE
+    camera_position = [CAM_X, cam_y, CAM_Z]
+    camera_target = [CLEARING_X, spec.world_height_at(CLEARING_X, CLEARING_Z) + 6.0, CLEARING_Z]
+    camera_rotation = wt.look_at_quat(camera_position, camera_target)
+
+    # Warm late sun from ahead-right of the camera: it backlights the stand.
+    sun_direction = wt._norm3((-0.30, -0.42, -0.86))
+    sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
+
+    b.add("Main Camera", {
+        "transform": wt.transform(camera_position, rotation=camera_rotation),
+        "camera": wt.camera_comp(fov=55.0, far=1500.0),
+    })
+    b.add("Sun", {
+        "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
+        "light": wt.light_comp([1.0, 0.86, 0.64], intensity=5.5),
+    })
+    b.add(spec.name, {
+        "transform": wt.transform(spec.translation, scale=spec.scale),
+        "mesh": wt.mesh_comp("terrain", terrain=spec),
+        "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
+                                     terrain_paint=True),
+    })
+
+    # -- Shared materials -----------------------------------------------------
+    bark_dark = wt.material_comp([0.20, 0.14, 0.10, 1.0], roughness=0.97)
+    bark_grey = wt.material_comp([0.34, 0.30, 0.25, 1.0], roughness=0.95)
+    birch_bark = wt.material_comp([0.78, 0.76, 0.70, 1.0], roughness=0.9)
+    spruce_mats = [
+        wt.material_comp([0.055, 0.16, 0.075, 1.0], roughness=0.93, sway=True),
+        wt.material_comp([0.070, 0.20, 0.090, 1.0], roughness=0.93, sway=True),
+        wt.material_comp([0.090, 0.24, 0.110, 1.0], roughness=0.93, sway=True),
+    ]
+    broad_mats = [
+        wt.material_comp([0.10, 0.26, 0.10, 1.0], roughness=0.92, sway=True),
+        wt.material_comp([0.13, 0.31, 0.12, 1.0], roughness=0.92, sway=True),
+        wt.material_comp([0.16, 0.36, 0.13, 1.0], roughness=0.92, sway=True),
+    ]
+    birch_mats = [
+        wt.material_comp([0.22, 0.40, 0.14, 1.0], roughness=0.9, sway=True),
+        wt.material_comp([0.28, 0.46, 0.16, 1.0], roughness=0.9, sway=True),
+    ]
+    fern_mat = wt.material_comp([0.07, 0.22, 0.08, 1.0], roughness=0.9, sway=True)
+    grass_mat = wt.material_comp([0.14, 0.30, 0.10, 1.0], roughness=0.9, sway=True)
+    bush_mat = wt.material_comp([0.09, 0.24, 0.09, 1.0], roughness=0.93, sway=True)
+    rock_mat = wt.material_comp([0.30, 0.32, 0.30, 1.0], roughness=0.96)
+    moss_mat = wt.material_comp([0.16, 0.24, 0.12, 1.0], roughness=0.95)
+    log_mat = wt.material_comp([0.24, 0.16, 0.10, 1.0], roughness=0.97)
+    cap_mat = wt.material_comp([0.55, 0.14, 0.10, 1.0], roughness=0.6,
+                               emissive=(0.35, 0.08, 0.05))
+    stem_mat = wt.material_comp([0.82, 0.78, 0.66, 1.0], roughness=0.8)
+    firefly_mat = wt.material_comp([0.9, 0.9, 0.4, 1.0], roughness=0.4,
+                                   emissive=(3.0, 2.6, 0.8))
+
+    tree_spots_placed: list[tuple[float, float]] = []
+
+    def tree_accept(x, z, ground_y):
+        if math.hypot(x - CAM_X, z - CAM_Z) < 16.0:
+            return False
+        if math.hypot(x - CLEARING_X, z - CLEARING_Z) < CLEARING_R:
+            return False
+        if spec.slope_at(x, z) > 0.55:
+            return False
+        return True
+
+    # -- Spruces: trunk + five stacked canopy tiers. ---------------------------
+    spruce_root = b.add_group("Spruces", translation=(0.0, 0.0, 0.0))
+    spruce_spots = scatter(rng, spec, SPRUCE_COUNT, tree_spots_placed, 7.5, tree_accept)
+    tree_spots_placed += [(x, z) for x, z, _ in spruce_spots]
+    for i, (x, z, ground_y) in enumerate(spruce_spots):
+        label = f"Spruce {i + 1:02d}"
+        tree = b.add_group(label, translation=(x, ground_y - 0.3, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=spruce_root)
+        height = rng.uniform(12.0, 22.0)
+        b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
+                    (rng.uniform(0.35, 0.55), height, rng.uniform(0.35, 0.55)),
+                    bark_dark, primitive="cylinder")
+        tiers = 5
+        for tier in range(tiers):
+            fraction = tier / (tiers - 1)
+            cy = height * (0.38 + 0.55 * fraction)
+            diam = (2.8 - 1.9 * fraction) * rng.uniform(0.9, 1.15)
+            b.add_solid(f"{label} Canopy {tier + 1}", tree,
+                        (rng.uniform(-0.2, 0.2), cy, rng.uniform(-0.2, 0.2)),
+                        (diam, 1.9 - 0.8 * fraction, diam),
+                        spruce_mats[(i + tier) % 3], primitive="sphere")
+            stats["sway"] += 1
+        stats["spruce"] += 1
+
+    # -- Broadleaves: thick trunk, three offset crown spheres. ------------------
+    broad_root = b.add_group("Broadleaves", translation=(0.0, 0.0, 0.0))
+    broad_spots = scatter(rng, spec, BROADLEAF_COUNT, tree_spots_placed, 8.0, tree_accept)
+    tree_spots_placed += [(x, z) for x, z, _ in broad_spots]
+    for i, (x, z, ground_y) in enumerate(broad_spots):
+        label = f"Broadleaf {i + 1:02d}"
+        tree = b.add_group(label, translation=(x, ground_y - 0.3, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=broad_root)
+        height = rng.uniform(7.0, 12.0)
+        b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
+                    (rng.uniform(0.45, 0.7), height, rng.uniform(0.45, 0.7)),
+                    bark_grey, primitive="cylinder")
+        crown_y = height * 0.82
+        for crown in range(3):
+            angle = crown * math.tau / 3.0 + rng.uniform(-0.4, 0.4)
+            offset = rng.uniform(0.5, 1.3)
+            diam = rng.uniform(3.2, 4.6)
+            b.add_solid(f"{label} Crown {crown + 1}", tree,
+                        (math.cos(angle) * offset,
+                         crown_y + rng.uniform(-0.5, 0.7),
+                         math.sin(angle) * offset),
+                        (diam, diam * rng.uniform(0.6, 0.8), diam),
+                        broad_mats[(i + crown) % 3], primitive="sphere")
+            stats["sway"] += 1
+        stats["broadleaf"] += 1
+
+    # -- Birches: slim pale trunk + two small crowns. ---------------------------
+    birch_root = b.add_group("Birches", translation=(0.0, 0.0, 0.0))
+    birch_spots = scatter(rng, spec, BIRCH_COUNT, tree_spots_placed, 6.0, tree_accept)
+    tree_spots_placed += [(x, z) for x, z, _ in birch_spots]
+    for i, (x, z, ground_y) in enumerate(birch_spots):
+        label = f"Birch {i + 1:02d}"
+        tree = b.add_group(label, translation=(x, ground_y - 0.3, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=birch_root)
+        height = rng.uniform(6.0, 10.0)
+        b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
+                    (rng.uniform(0.22, 0.34), height, rng.uniform(0.22, 0.34)),
+                    birch_bark, primitive="cylinder")
+        for crown in range(2):
+            diam = rng.uniform(2.0, 3.2)
+            b.add_solid(f"{label} Crown {crown + 1}", tree,
+                        (rng.uniform(-0.6, 0.6), height * (0.80 + 0.1 * crown),
+                         rng.uniform(-0.6, 0.6)),
+                        (diam, diam * 0.8, diam),
+                        birch_mats[(i + crown) % 2], primitive="sphere")
+            stats["sway"] += 1
+        stats["birch"] += 1
+
+    def ground_accept(x, z, ground_y):
+        return (math.hypot(x - CAM_X, z - CAM_Z) > 8.0
+                and spec.slope_at(x, z) < 0.7)
+
+    # -- Understory: ferns (three leaning fronds), grass tufts, bushes. --------
+    under_root = b.add_group("Understory", translation=(0.0, 0.0, 0.0))
+    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept)
+    for i, (x, z, ground_y) in enumerate(fern_spots):
+        label = f"Fern {i + 1:03d}"
+        fern = b.add_group(label, translation=(x, ground_y, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=under_root)
+        for frond in range(3):
+            angle = frond * math.tau / 3.0
+            b.add_solid(f"{label} Frond {frond + 1}", fern,
+                        (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
+                         math.sin(angle) * 0.35),
+                        (rng.uniform(0.5, 0.8), rng.uniform(0.9, 1.4), 0.04),
+                        fern_mat, primitive="plane",
+                        rotation=wt.q_euler(yaw_deg=math.degrees(angle),
+                                            pitch_deg=-55.0))
+            stats["sway"] += 1
+        stats["fern"] += 1
+
+    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept)
+    for i, (x, z, ground_y) in enumerate(grass_spots):
+        b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.25, z),
+                    (rng.uniform(0.4, 0.8), rng.uniform(0.4, 0.7), 0.03),
+                    grass_mat, primitive="plane", cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+        stats["sway"] += 1
+        stats["grass"] += 1
+
+    bush_spots = scatter(rng, spec, BUSH_COUNT, [], 3.5, ground_accept)
+    for i, (x, z, ground_y) in enumerate(bush_spots):
+        label = f"Bush {i + 1:02d}"
+        bush = b.add_group(label, translation=(x, ground_y, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=under_root)
+        for lobe in range(2):
+            diam = rng.uniform(1.0, 2.0)
+            b.add_solid(f"{label} Lobe {lobe + 1}", bush,
+                        (rng.uniform(-0.5, 0.5), diam * 0.35, rng.uniform(-0.5, 0.5)),
+                        (diam, diam * 0.6, diam), bush_mat, primitive="sphere")
+            stats["sway"] += 1
+        stats["bush"] += 1
+
+    # -- Rocks, fallen logs, mushrooms, fireflies. -----------------------------
+    props_root = b.add_group("Forest Props", translation=(0.0, 0.0, 0.0))
+    rock_spots = scatter(rng, spec, ROCK_COUNT, [], 6.0,
+                         lambda x, z, gy: spec.slope_at(x, z) < 0.8)
+    for i, (x, z, ground_y) in enumerate(rock_spots):
+        diameter = rng.uniform(0.8, 3.0)
+        size_y = diameter * rng.uniform(0.5, 0.8)
+        b.add_solid(f"Rock {i + 1:02d}", props_root,
+                    (x, ground_y + size_y * 0.15, z),
+                    (diameter, size_y, diameter * rng.uniform(0.7, 1.1)),
+                    rock_mat if i % 3 else moss_mat, primitive="sphere",
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+        stats["rock"] += 1
+
+    log_spots = scatter(rng, spec, LOG_COUNT, [], 12.0, ground_accept)
+    for i, (x, z, ground_y) in enumerate(log_spots):
+        label = f"Fallen Log {i + 1:02d}"
+        log = b.add_group(label, translation=(x, ground_y + 0.35, z),
+                          rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                          parent=props_root)
+        length = rng.uniform(4.0, 7.0)
+        b.add_solid(f"{label} Trunk", log, (0.0, 0.0, 0.0),
+                    (length, 0.5, 0.5), log_mat, primitive="cylinder",
+                    rotation=wt.q_euler(roll_deg=90.0))
+        b.add_solid(f"{label} Moss", log, (0.0, 0.28, 0.0),
+                    (length * 0.7, 0.18, 0.4), moss_mat, primitive="sphere")
+        stats["log"] += 1
+
+    mushroom_spots = scatter(rng, spec, MUSHROOM_COUNT, [], 4.0, ground_accept)
+    for i, (x, z, ground_y) in enumerate(mushroom_spots):
+        label = f"Mushroom {i + 1:02d}"
+        shroom = b.add_group(label, translation=(x, ground_y, z), parent=props_root)
+        height = rng.uniform(0.18, 0.4)
+        b.add_solid(f"{label} Stem", shroom, (0.0, height * 0.5, 0.0),
+                    (0.09, height, 0.09), stem_mat, primitive="cylinder",
+                    cast_shadow=False)
+        b.add_solid(f"{label} Cap", shroom, (0.0, height, 0.0),
+                    (0.28, 0.10, 0.28), cap_mat, primitive="sphere",
+                    cast_shadow=False)
+        stats["mushroom"] += 1
+
+    firefly_spots = scatter(rng, spec, FIREFLY_COUNT, [], 3.0,
+                           lambda x, z, gy: math.hypot(x - CLEARING_X, z - CLEARING_Z) < 45.0)
+    for i, (x, z, ground_y) in enumerate(firefly_spots):
+        b.add_solid(f"Firefly {i + 1:02d}", props_root,
+                    (x, ground_y + rng.uniform(0.8, 2.4), z),
+                    (0.07, 0.07, 0.07), firefly_mat, primitive="sphere",
+                    cast_shadow=False)
+        stats["firefly"] += 1
+
+    scene = {
+        "schemaVersion": 1,
+        "name": PROJECT_NAME,
+        "entities": b.entities,
+        "nextEntityId": b._next_id,
+        "environment": forest_environment(),
+    }
+    counts = wt.validate_scene(scene, PROJECT_NAME)
+    assert counts["terrain"] == 1 and counts["terrain_paint"] == 1
+    assert counts["sway_material"] == stats["sway"]
+    assert stats["spruce"] == SPRUCE_COUNT and stats["broadleaf"] == BROADLEAF_COUNT
+    assert stats["birch"] == BIRCH_COUNT
+    assert stats["fern"] == FERN_COUNT and stats["grass"] == GRASS_COUNT
+    assert stats["bush"] == BUSH_COUNT and stats["rock"] == ROCK_COUNT
+    assert stats["log"] == LOG_COUNT and stats["mushroom"] == MUSHROOM_COUNT
+    assert stats["firefly"] == FIREFLY_COUNT
+    forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
+    wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
+    assert wt._dot(forward, wanted) > 0.999
+    lit = wt.q_rotate(sun_rotation, (0.0, 0.0, -1.0))
+    assert wt._dot(lit, sun_direction) > 0.999 and lit[1] < 0
+
+    summary = [
+        f"terrain: seed {TERRAIN_SEED}, resolution {TERRAIN_RESOLUTION}, "
+        f"{TERRAIN_WIDTH_M:.0f} m non-island, Y-scale {TERRAIN_Y_SCALE}, "
+        f"peak {spec.peak_world_y:.2f} m, terrainPaint on",
+        f"stand: spruces {stats['spruce']}, broadleaves {stats['broadleaf']}, "
+        f"birches {stats['birch']} (canopy/frond sway parts {stats['sway']})",
+        f"understory: ferns {stats['fern']}, grass {stats['grass']}, "
+        f"bushes {stats['bush']}; props: rocks {stats['rock']}, logs {stats['log']}, "
+        f"mushrooms {stats['mushroom']}, fireflies {stats['firefly']}",
+        f"clearing ({CLEARING_X:.0f}, {CLEARING_Z:.0f}) r {CLEARING_R:.0f}; camera at "
+        f"{[round(v, 2) for v in camera_position]}",
+    ]
+    return scene, wt.build_manifest(PROJECT_NAME, exposure=1.1), summary
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true",
+                        help="build twice in memory, compare hashes, write nothing")
+    parser.add_argument("--output-root", type=Path, default=DEFAULT_TARGET)
+    args = parser.parse_args(argv)
+
+    scene, manifest, summary = build_world()
+    scene_hash = wt.canonical_hash(scene)
+    if args.check:
+        scene2, manifest2, _ = build_world()
+        assert scene == scene2 and manifest == manifest2
+        assert scene_hash == wt.canonical_hash(scene2)
+        wt.print_template_summary(PROJECT_NAME, "Emerald Horizons", scene, summary,
+                                  scene_hash, None)
+        print("  --check: second build identical (scene == scene, hashes equal)")
+        return 0
+    target = wt.write_project(args.output_root, scene, manifest)
+    wt.print_template_summary(PROJECT_NAME, "Emerald Horizons", scene, summary,
+                              scene_hash, target)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

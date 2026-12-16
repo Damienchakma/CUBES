@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EMERALD_SCENE = ROOT / "projects" / "Emerald Horizons" / "scenes" / "main.velascene"
+EMERALD_SCENE = ROOT / "tools" / "reference" / "emerald-terrain.velascene"
 TEMPLATES = [
     # (project name, expected preset label for the report only)
     ("Coastal Island", "Oceanic World"),
