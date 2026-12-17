@@ -494,6 +494,7 @@ pub struct InspectorSnapshot {
     pub physics: Option<PhysicsComponent>,
     pub particles: Option<vela_scene::ParticleEmitterComponent>,
     pub terrain: Option<vela_scene::TerrainComponent>,
+    pub skeletal: Option<vela_scene::SkeletalAnimationComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
     pub script: Option<vela_scene::ScriptComponent>,
     pub audio: Option<vela_scene::AudioSourceComponent>,
@@ -1073,6 +1074,8 @@ pub fn entity_kind_priority(entity: &EntityRecord, is_group: bool) -> EntityKind
         EntityKindPriority::Script
     } else if has(ComponentKind::Physics) {
         EntityKindPriority::Physics
+    } else if has(ComponentKind::SkeletalAnimation) {
+        EntityKindPriority::Animation
     } else if has(ComponentKind::Terrain) {
         EntityKindPriority::Terrain
     } else if has(ComponentKind::Mesh) {
@@ -4723,6 +4726,10 @@ impl EditorState {
             Some(Component::Terrain(terrain)) => Some(terrain),
             _ => None,
         };
+        let skeletal = match component(ComponentKind::SkeletalAnimation) {
+            Some(Component::SkeletalAnimation(skeletal)) => Some(skeletal),
+            _ => None,
+        };
         let script = match component(ComponentKind::Script) {
             Some(Component::Script(script)) => Some(script),
             _ => None,
@@ -4748,6 +4755,7 @@ impl EditorState {
             physics,
             particles,
             terrain,
+            skeletal,
             water_volume,
             script,
             audio,
@@ -5694,6 +5702,22 @@ impl EditorState {
                 Component::SkeletalAnimation(component),
             );
         }
+    }
+
+    /// Writes the selected entities' skeletal animation component back
+    /// (clip choice, time, speed, play state), one undo step.
+    pub fn update_skeletal_animation(&mut self, component: vela_scene::SkeletalAnimationComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::SkeletalAnimation(current)) =
+                scene.component_mut(id, ComponentKind::SkeletalAnimation)
+            {
+                *current = component.clone();
+                true
+            } else {
+                false
+            }
+        });
     }
 
     /// The animation component of the selected entity, if it has one.
@@ -6886,6 +6910,48 @@ mod tests {
         let terrain = snapshot.terrain.expect("terrain component");
         assert_eq!(terrain.source, "vela://assets/terrain/forest");
         assert!(!terrain.visible && !terrain.cast_shadow);
+    }
+
+    #[test]
+    fn the_skeletal_animation_component_round_trips_through_properties_and_undo() {
+        use crate::properties::{PropertyKey, PropertyValue};
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Rig".to_owned());
+        state.select_only(id);
+        state.add_component(ComponentKind::SkeletalAnimation);
+        let snapshot = state.inspector_snapshot().expect("snapshot");
+        let skeletal = snapshot.skeletal.expect("skeletal component");
+        assert_eq!(skeletal.speed, 1.0, "default playback speed");
+
+        // The property registry reads and writes the same component.
+        let mut record = (*state.scene.entity(id).unwrap()).clone();
+        assert_eq!(
+            PropertyKey::SkeletalSpeed.get_entity(&record, &WorldEnvironment::default()),
+            Some(PropertyValue::Float(1.0))
+        );
+        assert!(PropertyKey::SkeletalSpeed.set_entity(&mut record, PropertyValue::Float(2.5)));
+        let Some(Component::SkeletalAnimation(animation)) =
+            record.components.get(&ComponentKind::SkeletalAnimation)
+        else {
+            panic!("component");
+        };
+        assert_eq!(animation.speed, 2.5);
+
+        // A state edit is one undo step.
+        state.update_skeletal_animation(vela_scene::SkeletalAnimationComponent {
+            speed: 2.0,
+            playing: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            state.inspector_snapshot().unwrap().skeletal.unwrap().speed,
+            2.0
+        );
+        assert!(state.undo());
+        assert_eq!(
+            state.inspector_snapshot().unwrap().skeletal.unwrap().speed,
+            1.0
+        );
     }
 
     #[test]

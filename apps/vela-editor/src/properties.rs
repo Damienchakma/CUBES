@@ -76,6 +76,11 @@ pub enum PropertyKey {
     TerrainSource,
     TerrainVisible,
     TerrainCastShadow,
+    SkeletalClip,
+    SkeletalTime,
+    SkeletalSpeed,
+    SkeletalPlaying,
+    SkeletalLoop,
     ScriptPath,
     ScriptEnabled,
     AudioAsset,
@@ -605,6 +610,41 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "true",
     },
     PropertyDescriptor {
+        key: PropertyKey::SkeletalClip,
+        label: "Clip",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Choice,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SkeletalTime,
+        label: "Time (s)",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SkeletalSpeed,
+        label: "Speed",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Float,
+        default: "1",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SkeletalPlaying,
+        label: "Playing",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Bool,
+        default: "false",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SkeletalLoop,
+        label: "Loop",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Choice,
+        default: "Once",
+    },
+    PropertyDescriptor {
         key: PropertyKey::ScriptPath,
         label: "Script path",
         section: "Script",
@@ -859,6 +899,20 @@ impl PropertyKey {
             K::TerrainSource => PropertyValue::Text(TerrainComponent::default().source),
             K::TerrainVisible => PropertyValue::Bool(TerrainComponent::default().visible),
             K::TerrainCastShadow => PropertyValue::Bool(TerrainComponent::default().cast_shadow),
+            K::SkeletalClip => PropertyValue::Choice("none".to_owned()),
+            K::SkeletalTime => {
+                PropertyValue::Float(vela_scene::SkeletalAnimationComponent::default().time)
+            }
+            K::SkeletalSpeed => {
+                PropertyValue::Float(vela_scene::SkeletalAnimationComponent::default().speed)
+            }
+            K::SkeletalPlaying => {
+                PropertyValue::Bool(vela_scene::SkeletalAnimationComponent::default().playing)
+            }
+            K::SkeletalLoop => PropertyValue::Choice(format!(
+                "{:?}",
+                vela_scene::SkeletalAnimationComponent::default().loop_mode
+            )),
             // `ScriptComponent` has no `Default` impl (its path is authored);
             // the editor's Add-component action creates it enabled, matching
             // the descriptor default above.
@@ -1096,6 +1150,29 @@ impl PropertyKey {
                     K::TerrainSource => Some(PropertyValue::Text(terrain.source.clone())),
                     K::TerrainVisible => Some(PropertyValue::Bool(terrain.visible)),
                     _ => Some(PropertyValue::Bool(terrain.cast_shadow)),
+                }
+            }
+            K::SkeletalClip
+            | K::SkeletalTime
+            | K::SkeletalSpeed
+            | K::SkeletalPlaying
+            | K::SkeletalLoop => {
+                let Some(Component::SkeletalAnimation(animation)) =
+                    component(ComponentKind::SkeletalAnimation)
+                else {
+                    return None;
+                };
+                match self {
+                    K::SkeletalClip => Some(PropertyValue::Choice(
+                        animation
+                            .active()
+                            .map(|clip| clip.name.clone())
+                            .unwrap_or_else(|| "none".to_owned()),
+                    )),
+                    K::SkeletalTime => Some(PropertyValue::Float(animation.time)),
+                    K::SkeletalSpeed => Some(PropertyValue::Float(animation.speed)),
+                    K::SkeletalPlaying => Some(PropertyValue::Bool(animation.playing)),
+                    _ => Some(PropertyValue::Choice(format!("{:?}", animation.loop_mode))),
                 }
             }
             K::ScriptPath | K::ScriptEnabled => {
@@ -1683,6 +1760,59 @@ impl PropertyKey {
                     },
                 }
             }
+            K::SkeletalClip
+            | K::SkeletalTime
+            | K::SkeletalSpeed
+            | K::SkeletalPlaying
+            | K::SkeletalLoop => {
+                let Some(Component::SkeletalAnimation(animation)) =
+                    entity.components.get_mut(&ComponentKind::SkeletalAnimation)
+                else {
+                    return false;
+                };
+                match self {
+                    K::SkeletalClip => match value.as_text() {
+                        Some(name) => {
+                            animation.active_clip = if name == "none" {
+                                None
+                            } else {
+                                animation.clips.iter().position(|clip| clip.name == name)
+                            };
+                            animation.time = 0.0;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::SkeletalTime => match value.as_float() {
+                        Some(time) if time.is_finite() => {
+                            animation.time = time.max(0.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::SkeletalSpeed => match value.as_float() {
+                        Some(speed) if speed.is_finite() => {
+                            animation.speed = speed.clamp(0.0, 8.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::SkeletalPlaying => match value.as_bool() {
+                        Some(playing) => {
+                            animation.playing = playing;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_text().and_then(|text| parse_loop_mode(&text)) {
+                        Some(loop_mode) => {
+                            animation.loop_mode = loop_mode;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
             K::ScriptPath | K::ScriptEnabled => {
                 let Some(Component::Script(script)) =
                     entity.components.get_mut(&ComponentKind::Script)
@@ -1910,6 +2040,15 @@ fn parse_body(text: &str) -> Option<BodyType> {
         "Static" => Some(BodyType::Static),
         "Dynamic" => Some(BodyType::Dynamic),
         "Kinematic" => Some(BodyType::Kinematic),
+        _ => None,
+    }
+}
+
+fn parse_loop_mode(text: &str) -> Option<vela_scene::LoopMode> {
+    match text {
+        "Once" => Some(vela_scene::LoopMode::Once),
+        "Loop" => Some(vela_scene::LoopMode::Loop),
+        "PingPong" => Some(vela_scene::LoopMode::PingPong),
         _ => None,
     }
 }

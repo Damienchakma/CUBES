@@ -3896,6 +3896,167 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    // SkeletalAnimation: the clip choice, playback and loop mode of an
+    // imported skinned mesh. The skeleton itself is authored by the asset.
+    if let Some(mut skeletal) = snapshot.skeletal.clone()
+        && properties::section_matches("Skeletal Animation", &query)
+    {
+        design::property_section(ui, "inspector-skeletal", "Skeletal Animation", |ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} joints · {} clips",
+                    skeletal.skeleton.len(),
+                    skeletal.clips.len()
+                ))
+                .weak()
+                .small(),
+            );
+            let duration = skeletal.active().map(|clip| clip.duration()).unwrap_or(0.0);
+            let key = properties::PropertyKey::SkeletalClip;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Clip",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let selected = skeletal
+                        .active()
+                        .map(|clip| clip.name.clone())
+                        .unwrap_or_else(|| "none".to_owned());
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("skeletal-clip")
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(skeletal.active_clip.is_none(), "none")
+                                .clicked()
+                            {
+                                skeletal.active_clip = None;
+                                skeletal.playing = false;
+                                changed = true;
+                            }
+                            for (index, clip) in skeletal.clips.iter().enumerate() {
+                                if ui
+                                    .selectable_label(
+                                        skeletal.active_clip == Some(index),
+                                        &clip.name,
+                                    )
+                                    .clicked()
+                                {
+                                    skeletal.active_clip = Some(index);
+                                    skeletal.time = 0.0;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+
+            let key = properties::PropertyKey::SkeletalPlaying;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Playing",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut skeletal.playing, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+
+            let key = properties::PropertyKey::SkeletalTime;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Time",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut skeletal.time, 0.0..=duration.max(0.001))
+                            .suffix(" s"),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+
+            let key = properties::PropertyKey::SkeletalSpeed;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Speed",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut skeletal.speed)
+                            .speed(0.01)
+                            .range(0.0..=4.0),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+
+            let key = properties::PropertyKey::SkeletalLoop;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Loop",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("skeletal-loop")
+                        .selected_text(format!("{:?}", skeletal.loop_mode))
+                        .show_ui(ui, |ui| {
+                            for mode in [
+                                vela_scene::LoopMode::Once,
+                                vela_scene::LoopMode::Loop,
+                                vela_scene::LoopMode::PingPong,
+                            ] {
+                                if ui
+                                    .selectable_label(
+                                        skeletal.loop_mode == mode,
+                                        format!("{mode:?}"),
+                                    )
+                                    .clicked()
+                                {
+                                    skeletal.loop_mode = mode;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+        });
+    }
+
     if let Some(mut particles) = snapshot.particles
         && properties::section_matches("Particles", &query)
     {
@@ -4260,6 +4421,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::Animation,
                     ComponentKind::Particles,
                     ComponentKind::Terrain,
+                    ComponentKind::SkeletalAnimation,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);
