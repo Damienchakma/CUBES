@@ -485,10 +485,31 @@ pub struct SnapshotMeshData {
     pub textures: SnapshotTextureSet,
 }
 
+/// One terrain chunk supplied by a provider, already in world metres.
+#[derive(Clone, Debug, Default)]
+pub struct SnapshotTerrainChunk {
+    pub mesh: SnapshotMeshData,
+    /// Terrain band normalisation: (base height, height range) of the
+    /// terrain's relief, read by the paint bands.
+    pub bands: [f32; 2],
+}
+
 /// Supplies local geometry for a mesh entity. Implemented for closures so
 /// a host can capture its project paths and mesh cache.
 pub trait SnapshotMeshProvider {
     fn mesh(&mut self, mesh: &MeshComponent) -> Option<SnapshotMeshData>;
+
+    /// Supplies the LOD chunks of a region terrain around a camera. The
+    /// default supplies none, so hosts without region terrain (and every
+    /// closure provider) keep working.
+    fn terrain_chunks(
+        &mut self,
+        _terrain: &crate::TerrainComponent,
+        _camera: [f32; 3],
+        _view_distance: f32,
+    ) -> Vec<SnapshotTerrainChunk> {
+        Vec::new()
+    }
 
     /// Decodes one authored texture `path` (a project-relative material
     /// texture path) into RGBA8 pixels. `srgb` is the role the path is
@@ -702,6 +723,21 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
     let mut spot_lights: Vec<SnapshotSpotLight> = Vec::new();
     let mut water_volume: Option<SnapshotWaterVolume> = None;
 
+    // The camera the region terrain streams around, when the scene has one:
+    // its world position and far plane bound the chunks an offline render
+    // needs (the same LOD selection the realtime hosts run).
+    let (camera_position, view_distance) = scene
+        .entities
+        .values()
+        .find_map(|entity| {
+            let Component::Camera(camera) = entity.components.get(&ComponentKind::Camera)? else {
+                return None;
+            };
+            let world = scene.world_transform(entity.id).ok()?;
+            Some((world.w_axis.truncate().to_array(), camera.far))
+        })
+        .unwrap_or(([0.0; 3], 2000.0));
+
     // `entities` is a BTreeMap: iteration is entity-id order, which is
     // what makes the first-directional and first-water-volume choices
     // deterministic.
@@ -810,13 +846,45 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             }
         }
 
-        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
-            continue;
-        };
         if !entity.visible {
             stats.skipped_invisible_entities += 1;
             continue;
         }
+        let authored = match entity.components.get(&ComponentKind::Material) {
+            Some(Component::Material(material)) => material.clone(),
+            _ => MaterialComponent::default(),
+        };
+
+        // Region terrain expands to several chunk meshes, already in world
+        // metres; the entity transform is not applied to it.
+        if let Some(Component::Terrain(terrain)) = entity.components.get(&ComponentKind::Terrain) {
+            if !terrain.visible {
+                stats.skipped_invisible_meshes += 1;
+                continue;
+            }
+            // The geometry is terrain: paint its bands even when the shared
+            // material did not opt in (the realtime path does the same).
+            let mut terrain_material = authored.clone();
+            terrain_material.terrain_paint = true;
+            for mut chunk in provider.terrain_chunks(terrain, camera_position, view_distance) {
+                append_mesh_triangles(
+                    &mut chunk.mesh,
+                    &terrain_material,
+                    terrain.cast_shadow,
+                    Mat4::IDENTITY,
+                    Some(chunk.bands),
+                    &mut triangles,
+                    &mut stats,
+                    &mut pool,
+                    provider,
+                );
+            }
+            continue;
+        }
+
+        let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
+            continue;
+        };
         if !mesh.visible {
             stats.skipped_invisible_meshes += 1;
             continue;
@@ -829,146 +897,17 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             stats.skipped_no_mesh += 1;
             continue;
         };
-
-        let authored = match entity.components.get(&ComponentKind::Material) {
-            Some(Component::Material(material)) => material.clone(),
-            _ => MaterialComponent::default(),
-        };
-        let has_uvs = !mesh_data.uvs.is_empty() && mesh_data.uvs.len() == mesh_data.positions.len();
-        let splat_present = authored.splat_texture.is_some()
-            || authored.layer1_texture.is_some()
-            || authored.layer2_texture.is_some()
-            || authored.layer3_texture.is_some();
-        let has_any_texture = authored.base_color_texture.is_some()
-            || authored.normal_texture.is_some()
-            || authored.metallic_roughness_texture.is_some()
-            || authored.occlusion_texture.is_some()
-            || authored.emissive_texture.is_some()
-            || splat_present
-            || mesh_data.textures.any();
-        // Resolve slots only when the mesh can sample them; without UVs
-        // every texture on this material is treated as absent (and no
-        // decode work is spent on it).
-        let mut refs = SnapshotTextureRefs::default();
-        if has_uvs {
-            refs.base_color = resolve_texture_slot(
-                &mut pool,
-                provider,
-                mesh_data.textures.base_color.take(),
-                &authored.base_color_texture,
-                true,
-            );
-            refs.normal = resolve_texture_slot(
-                &mut pool,
-                provider,
-                mesh_data.textures.normal.take(),
-                &authored.normal_texture,
-                false,
-            );
-            refs.metallic_roughness = resolve_texture_slot(
-                &mut pool,
-                provider,
-                mesh_data.textures.metallic_roughness.take(),
-                &authored.metallic_roughness_texture,
-                false,
-            );
-            refs.occlusion = resolve_texture_slot(
-                &mut pool,
-                provider,
-                mesh_data.textures.occlusion.take(),
-                &authored.occlusion_texture,
-                false,
-            );
-            refs.emissive = resolve_texture_slot(
-                &mut pool,
-                provider,
-                mesh_data.textures.emissive.take(),
-                &authored.emissive_texture,
-                true,
-            );
-        }
-        if refs.any() {
-            stats.textured_materials_sampled += 1;
-        }
-        if (has_any_texture && !refs.any()) || splat_present {
-            stats.textured_materials_ignored += 1;
-        }
-        let (_, _, terrain_origin) = world.to_scale_rotation_translation();
-        let y_scale = world.y_axis.length();
-        let material = snapshot_material(
+        append_mesh_triangles(
+            &mut mesh_data,
             &authored,
-            mesh_data.material_override.as_ref(),
             mesh.cast_shadow,
-            terrain_origin.y,
-            (y_scale * 0.42).max(0.001),
-            refs,
+            world,
+            None,
+            &mut triangles,
+            &mut stats,
+            &mut pool,
+            provider,
         );
-
-        let normal_matrix = normal_matrix(world);
-        let has_normals = mesh_data.normals.len() == mesh_data.positions.len();
-        for indices in mesh_data.indices.as_chunks::<3>().0 {
-            let [a, b, c] = [
-                indices[0] as usize,
-                indices[1] as usize,
-                indices[2] as usize,
-            ];
-            let (Some(p0), Some(p1), Some(p2)) = (
-                mesh_data.positions.get(a).copied(),
-                mesh_data.positions.get(b).copied(),
-                mesh_data.positions.get(c).copied(),
-            ) else {
-                stats.skipped_degenerate += 1;
-                continue;
-            };
-            if !p0
-                .iter()
-                .chain(p1.iter())
-                .chain(p2.iter())
-                .all(|v| v.is_finite())
-            {
-                stats.skipped_degenerate += 1;
-                continue;
-            }
-            let world_points = [p0, p1, p2].map(|p| transform_point(world, p));
-            let face_normal = geometric_normal(world_points);
-            let normals = [a, b, c].map(|index| {
-                if has_normals {
-                    let n = mesh_data.normals[index];
-                    if n.iter().all(|v| v.is_finite()) {
-                        let transformed = normal_matrix * Vec3::from_array(n);
-                        if transformed.length_squared() > 1e-12 {
-                            return transformed.normalize().to_array();
-                        }
-                    }
-                }
-                face_normal
-            });
-            if material.water {
-                stats.water_triangles += 1;
-            }
-            if !has_uvs {
-                stats.triangles_without_uvs += 1;
-            }
-            let uvs = if has_uvs {
-                [a, b, c].map(|index| {
-                    let uv = mesh_data.uvs[index];
-                    if uv.iter().all(|v| v.is_finite()) {
-                        uv
-                    } else {
-                        [0.0, 0.0]
-                    }
-                })
-            } else {
-                [[0.0, 0.0]; 3]
-            };
-            triangles.push(SnapshotTriangle {
-                vertices: world_points,
-                normals,
-                material,
-                uvs,
-                has_uvs,
-            });
-        }
     }
 
     stats.triangles = triangles.len();
@@ -990,6 +929,162 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
 
 fn transform_point(world: Mat4, point: [f32; 3]) -> [f32; 3] {
     world.transform_point3(Vec3::from_array(point)).to_array()
+}
+
+/// Emits the triangles of one mesh (a scene mesh or a terrain chunk) into the
+/// snapshot, resolving its material texture slots through the provider.
+///
+/// `terrain_bands` carries the (base height, height range) of a chunked
+/// terrain; the legacy sheet instead derives them from the instance model.
+#[allow(clippy::too_many_arguments)]
+fn append_mesh_triangles<P: SnapshotMeshProvider>(
+    mesh_data: &mut SnapshotMeshData,
+    authored: &MaterialComponent,
+    cast_shadow: bool,
+    world: Mat4,
+    terrain_bands: Option<[f32; 2]>,
+    triangles: &mut Vec<SnapshotTriangle>,
+    stats: &mut SnapshotStats,
+    pool: &mut TexturePool,
+    provider: &mut P,
+) {
+    let has_uvs = !mesh_data.uvs.is_empty() && mesh_data.uvs.len() == mesh_data.positions.len();
+    let splat_present = authored.splat_texture.is_some()
+        || authored.layer1_texture.is_some()
+        || authored.layer2_texture.is_some()
+        || authored.layer3_texture.is_some();
+    let has_any_texture = authored.base_color_texture.is_some()
+        || authored.normal_texture.is_some()
+        || authored.metallic_roughness_texture.is_some()
+        || authored.occlusion_texture.is_some()
+        || authored.emissive_texture.is_some()
+        || splat_present
+        || mesh_data.textures.any();
+    // Resolve slots only when the mesh can sample them; without UVs
+    // every texture on this material is treated as absent (and no
+    // decode work is spent on it).
+    let mut refs = SnapshotTextureRefs::default();
+    if has_uvs {
+        refs.base_color = resolve_texture_slot(
+            pool,
+            provider,
+            mesh_data.textures.base_color.take(),
+            &authored.base_color_texture,
+            true,
+        );
+        refs.normal = resolve_texture_slot(
+            pool,
+            provider,
+            mesh_data.textures.normal.take(),
+            &authored.normal_texture,
+            false,
+        );
+        refs.metallic_roughness = resolve_texture_slot(
+            pool,
+            provider,
+            mesh_data.textures.metallic_roughness.take(),
+            &authored.metallic_roughness_texture,
+            false,
+        );
+        refs.occlusion = resolve_texture_slot(
+            pool,
+            provider,
+            mesh_data.textures.occlusion.take(),
+            &authored.occlusion_texture,
+            false,
+        );
+        refs.emissive = resolve_texture_slot(
+            pool,
+            provider,
+            mesh_data.textures.emissive.take(),
+            &authored.emissive_texture,
+            true,
+        );
+    }
+    if refs.any() {
+        stats.textured_materials_sampled += 1;
+    }
+    if (has_any_texture && !refs.any()) || splat_present {
+        stats.textured_materials_ignored += 1;
+    }
+    let [terrain_base, terrain_range] = terrain_bands.unwrap_or_else(|| {
+        let (_, _, terrain_origin) = world.to_scale_rotation_translation();
+        [terrain_origin.y, (world.y_axis.length() * 0.42).max(0.001)]
+    });
+    let material = snapshot_material(
+        authored,
+        mesh_data.material_override.as_ref(),
+        cast_shadow,
+        terrain_base,
+        terrain_range,
+        refs,
+    );
+
+    let normal_matrix = normal_matrix(world);
+    let has_normals = mesh_data.normals.len() == mesh_data.positions.len();
+    for indices in mesh_data.indices.as_chunks::<3>().0 {
+        let [a, b, c] = [
+            indices[0] as usize,
+            indices[1] as usize,
+            indices[2] as usize,
+        ];
+        let (Some(p0), Some(p1), Some(p2)) = (
+            mesh_data.positions.get(a).copied(),
+            mesh_data.positions.get(b).copied(),
+            mesh_data.positions.get(c).copied(),
+        ) else {
+            stats.skipped_degenerate += 1;
+            continue;
+        };
+        if !p0
+            .iter()
+            .chain(p1.iter())
+            .chain(p2.iter())
+            .all(|v| v.is_finite())
+        {
+            stats.skipped_degenerate += 1;
+            continue;
+        }
+        let world_points = [p0, p1, p2].map(|p| transform_point(world, p));
+        let face_normal = geometric_normal(world_points);
+        let normals = [a, b, c].map(|index| {
+            if has_normals {
+                let n = mesh_data.normals[index];
+                if n.iter().all(|v| v.is_finite()) {
+                    let transformed = normal_matrix * Vec3::from_array(n);
+                    if transformed.length_squared() > 1e-12 {
+                        return transformed.normalize().to_array();
+                    }
+                }
+            }
+            face_normal
+        });
+        if material.water {
+            stats.water_triangles += 1;
+        }
+        if !has_uvs {
+            stats.triangles_without_uvs += 1;
+        }
+        let uvs = if has_uvs {
+            [a, b, c].map(|index| {
+                let uv = mesh_data.uvs[index];
+                if uv.iter().all(|v| v.is_finite()) {
+                    uv
+                } else {
+                    [0.0, 0.0]
+                }
+            })
+        } else {
+            [[0.0, 0.0]; 3]
+        };
+        triangles.push(SnapshotTriangle {
+            vertices: world_points,
+            normals,
+            material,
+            uvs,
+            has_uvs,
+        });
+    }
 }
 
 /// Inverse-transpose of the upper 3x3, so normals stay perpendicular under
@@ -2285,5 +2380,80 @@ mod tests {
         let snapshot = snapshot_from_scene(&scene, &mut provider, None);
         assert!(snapshot.triangles.is_empty());
         assert_eq!(snapshot.stats.triangles, 0);
+    }
+
+    /// Provider that supplies one world-space terrain chunk and no meshes.
+    struct TerrainProvider {
+        camera: [f32; 3],
+    }
+
+    impl SnapshotMeshProvider for TerrainProvider {
+        fn mesh(&mut self, _: &MeshComponent) -> Option<SnapshotMeshData> {
+            None
+        }
+
+        fn terrain_chunks(
+            &mut self,
+            _: &crate::TerrainComponent,
+            camera: [f32; 3],
+            view_distance: f32,
+        ) -> Vec<SnapshotTerrainChunk> {
+            assert_eq!(camera, self.camera);
+            assert!(view_distance > 0.0);
+            vec![SnapshotTerrainChunk {
+                mesh: SnapshotMeshData {
+                    positions: vec![[0.0, 2.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 4.0]],
+                    normals: vec![[0.0, 1.0, 0.0]; 3],
+                    uvs: vec![[0.0, 0.0], [0.5, 0.0], [0.0, 0.5]],
+                    indices: vec![0, 1, 2],
+                    ..SnapshotMeshData::default()
+                },
+                bands: [-5.0, 50.0],
+            }]
+        }
+    }
+
+    #[test]
+    fn region_terrain_expands_into_provider_chunks_with_its_bands() {
+        let mut scene = Scene::default();
+        let camera = scene.create_entity("Camera");
+        scene
+            .add_component(
+                camera,
+                Component::Transform(Transform {
+                    translation: glam::Vec3::new(1.0, 2.0, 3.0),
+                    ..Transform::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(
+                camera,
+                Component::Camera(CameraComponent {
+                    far: 900.0,
+                    ..CameraComponent::default()
+                }),
+            )
+            .unwrap();
+        let terrain = scene.create_entity("Terrain");
+        scene
+            .add_component(
+                terrain,
+                Component::Terrain(crate::TerrainComponent::default()),
+            )
+            .unwrap();
+
+        let mut provider = TerrainProvider {
+            camera: [1.0, 2.0, 3.0],
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.stats.triangles, 1);
+        let triangle = &snapshot.triangles[0];
+        assert_eq!(triangle.material.terrain_origin_y, -5.0);
+        assert_eq!(triangle.material.terrain_height_range, 50.0);
+        assert!(triangle.material.terrain_paint);
+        // The chunk geometry is world-space: no entity transform applied.
+        assert_eq!(triangle.vertices[0], [0.0, 2.0, 0.0]);
+        assert_eq!(triangle.vertices[1], [4.0, 2.0, 0.0]);
     }
 }

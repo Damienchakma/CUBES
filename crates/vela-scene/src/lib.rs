@@ -46,8 +46,8 @@ pub use snapshot::{
     Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,
     SnapshotImage, SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData,
     SnapshotMeshProvider, SnapshotPointLight, SnapshotSpotLight, SnapshotStats,
-    SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle, SnapshotWaterVolume,
-    snapshot_from_scene,
+    SnapshotTerrainChunk, SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle,
+    SnapshotWaterVolume, snapshot_from_scene,
 };
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,

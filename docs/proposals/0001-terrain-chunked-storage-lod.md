@@ -79,8 +79,13 @@ carve+mask stroke.
      once it is past its merge boundary, with the same hysteresis. Verified
      in a runtime frame: 16 leaves before, 10 nodes after (12 instances,
      7,950 triangles at 1.5 km).
-   - Remaining: offline snapshot/Render Lab support and editor brushes
-     writing back through `TerrainComponent`. 
+   - Remaining: editor brushes writing back through `TerrainComponent`
+     (done for sculpt/smooth) and material-layer painting.
+   - **DONE (offline):** the full-scene CPU renderer expands `Terrain`
+     components into the same quadtree LOD chunks through
+     `SnapshotMeshProvider::terrain_chunks` (implemented by the project mesh
+     provider from region storage); verified by rendering the demo project in
+     the CLI (7,950 triangles, matching the realtime frame). 
 4. Editor brushes on storage with undo. **DONE (sculpt/smooth):** the
    editor caches region storage per `vela://` source, ray-marches it for
    brush hits, raises/lowers/smooths through `TerrainStorage::{sculpt,

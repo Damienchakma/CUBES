@@ -24,6 +24,10 @@ use vela_scene::{
 pub struct ProjectMeshProvider {
     paths: ProjectPaths,
     cache: HashMap<String, Option<SnapshotMeshData>>,
+    /// Region terrain by `vela://` source, loaded once per project (an
+    /// `Err` entry remembers a missing/corrupt source instead of retrying
+    /// every chunk).
+    terrains: HashMap<String, Option<vela_scene::TerrainStorage>>,
 }
 
 impl ProjectMeshProvider {
@@ -31,6 +35,7 @@ impl ProjectMeshProvider {
         Self {
             paths,
             cache: HashMap::new(),
+            terrains: HashMap::new(),
         }
     }
 
@@ -91,6 +96,51 @@ impl ProjectMeshProvider {
 }
 
 impl SnapshotMeshProvider for ProjectMeshProvider {
+    /// The LOD chunks of a region terrain around the scene camera, loaded
+    /// from the project once per source.
+    fn terrain_chunks(
+        &mut self,
+        terrain: &vela_scene::TerrainComponent,
+        camera: [f32; 3],
+        view_distance: f32,
+    ) -> Vec<vela_scene::SnapshotTerrainChunk> {
+        if !self.terrains.contains_key(&terrain.source) {
+            let loaded = terrain.load_storage(&self.paths).ok();
+            if loaded.is_none() {
+                eprintln!("snapshot: terrain '{}' could not be loaded", terrain.source);
+            }
+            self.terrains.insert(terrain.source.clone(), loaded);
+        }
+        let Some(storage) = self
+            .terrains
+            .get(&terrain.source)
+            .and_then(|entry| entry.as_ref())
+        else {
+            return Vec::new();
+        };
+        let previous = HashMap::new();
+        let bands = [storage.translation_y, storage.height_scale_m];
+        storage
+            .select_chunks(camera, view_distance, &previous)
+            .into_iter()
+            .filter_map(|selection| {
+                let mesh =
+                    storage.grid_chunk_mesh(selection.coord, selection.span, selection.lod)?;
+                Some(vela_scene::SnapshotTerrainChunk {
+                    mesh: SnapshotMeshData {
+                        positions: mesh.positions,
+                        normals: mesh.normals,
+                        uvs: mesh.uvs,
+                        indices: mesh.indices,
+                        material_override: None,
+                        textures: SnapshotTextureSet::default(),
+                    },
+                    bands,
+                })
+            })
+            .collect()
+    }
+
     /// Decodes one authored material texture PNG from the project
     /// (sandboxed like every other project-relative path; the snapshot
     /// caches per path+role, so each file decodes once).
