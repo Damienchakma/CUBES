@@ -17,6 +17,7 @@ pub enum ComponentKind {
     Particles,
     Terrain,
     SkeletalAnimation,
+    UiElement,
 }
 
 impl ComponentKind {
@@ -35,6 +36,7 @@ impl ComponentKind {
             Self::Particles => "Particles",
             Self::Terrain => "Terrain",
             Self::SkeletalAnimation => "SkeletalAnimation",
+            Self::UiElement => "UiElement",
         }
     }
 }
@@ -57,6 +59,7 @@ impl FromStr for ComponentKind {
             "Particles" => Ok(Self::Particles),
             "Terrain" => Ok(Self::Terrain),
             "SkeletalAnimation" => Ok(Self::SkeletalAnimation),
+            "UiElement" => Ok(Self::UiElement),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -81,6 +84,7 @@ pub enum Component {
     Particles(ParticleEmitterComponent),
     Terrain(TerrainComponent),
     SkeletalAnimation(crate::skeleton::SkeletalAnimationComponent),
+    UiElement(crate::ui::UiElementComponent),
 }
 
 impl Component {
@@ -99,6 +103,7 @@ impl Component {
             Self::Particles(_) => ComponentKind::Particles,
             Self::Terrain(_) => ComponentKind::Terrain,
             Self::SkeletalAnimation(_) => ComponentKind::SkeletalAnimation,
+            Self::UiElement(_) => ComponentKind::UiElement,
         }
     }
 }

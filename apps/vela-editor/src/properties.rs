@@ -81,6 +81,18 @@ pub enum PropertyKey {
     SkeletalSpeed,
     SkeletalPlaying,
     SkeletalLoop,
+    UiKind,
+    UiText,
+    UiAnchor,
+    UiOffsetX,
+    UiOffsetY,
+    UiWidth,
+    UiHeight,
+    UiValue,
+    UiLayer,
+    UiVisible,
+    UiColor,
+    UiBackground,
     ScriptPath,
     ScriptEnabled,
     AudioAsset,
@@ -645,6 +657,90 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "Once",
     },
     PropertyDescriptor {
+        key: PropertyKey::UiKind,
+        label: "Element",
+        section: "UI Element",
+        kind: PropertyKind::Choice,
+        default: "text",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiText,
+        label: "Text",
+        section: "UI Element",
+        kind: PropertyKind::Text,
+        default: "",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiAnchor,
+        label: "Anchor",
+        section: "UI Element",
+        kind: PropertyKind::Choice,
+        default: "center",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiOffsetX,
+        label: "Offset X",
+        section: "UI Element",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiOffsetY,
+        label: "Offset Y",
+        section: "UI Element",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiWidth,
+        label: "Width",
+        section: "UI Element",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiHeight,
+        label: "Height",
+        section: "UI Element",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiValue,
+        label: "Value",
+        section: "UI Element",
+        kind: PropertyKind::Float,
+        default: "1",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiLayer,
+        label: "Layer",
+        section: "UI Element",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiVisible,
+        label: "Visible",
+        section: "UI Element",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiColor,
+        label: "Colour",
+        section: "UI Element",
+        kind: PropertyKind::Color,
+        default: "white",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::UiBackground,
+        label: "Background",
+        section: "UI Element",
+        kind: PropertyKind::Color,
+        default: "dark",
+    },
+    PropertyDescriptor {
         key: PropertyKey::ScriptPath,
         label: "Script path",
         section: "Script",
@@ -913,6 +1009,15 @@ impl PropertyKey {
                 "{:?}",
                 vela_scene::SkeletalAnimationComponent::default().loop_mode
             )),
+            K::UiKind => PropertyValue::Choice("text".to_owned()),
+            K::UiText => PropertyValue::Text(String::new()),
+            K::UiAnchor => PropertyValue::Choice("center".to_owned()),
+            K::UiOffsetX | K::UiOffsetY | K::UiWidth | K::UiHeight => PropertyValue::Float(0.0),
+            K::UiValue => PropertyValue::Float(1.0),
+            K::UiLayer => PropertyValue::Float(0.0),
+            K::UiVisible => PropertyValue::Bool(true),
+            K::UiColor => PropertyValue::Color([1.0, 1.0, 1.0, 1.0]),
+            K::UiBackground => PropertyValue::Color([0.05, 0.07, 0.09, 0.85]),
             // `ScriptComponent` has no `Default` impl (its path is authored);
             // the editor's Add-component action creates it enabled, matching
             // the descriptor default above.
@@ -1173,6 +1278,37 @@ impl PropertyKey {
                     K::SkeletalSpeed => Some(PropertyValue::Float(animation.speed)),
                     K::SkeletalPlaying => Some(PropertyValue::Bool(animation.playing)),
                     _ => Some(PropertyValue::Choice(format!("{:?}", animation.loop_mode))),
+                }
+            }
+            K::UiKind
+            | K::UiText
+            | K::UiAnchor
+            | K::UiOffsetX
+            | K::UiOffsetY
+            | K::UiWidth
+            | K::UiHeight
+            | K::UiValue
+            | K::UiLayer
+            | K::UiVisible
+            | K::UiColor
+            | K::UiBackground => {
+                let Some(Component::UiElement(element)) = component(ComponentKind::UiElement)
+                else {
+                    return None;
+                };
+                match self {
+                    K::UiKind => Some(PropertyValue::Choice(ui_kind_name(element.kind))),
+                    K::UiText => Some(PropertyValue::Text(element.text.clone())),
+                    K::UiAnchor => Some(PropertyValue::Choice(ui_anchor_name(element.anchor))),
+                    K::UiOffsetX => Some(PropertyValue::Float(element.offset[0])),
+                    K::UiOffsetY => Some(PropertyValue::Float(element.offset[1])),
+                    K::UiWidth => Some(PropertyValue::Float(element.size[0])),
+                    K::UiHeight => Some(PropertyValue::Float(element.size[1])),
+                    K::UiValue => Some(PropertyValue::Float(element.value)),
+                    K::UiLayer => Some(PropertyValue::Float(element.layer as f32)),
+                    K::UiVisible => Some(PropertyValue::Bool(element.visible)),
+                    K::UiColor => Some(PropertyValue::Color(element.color)),
+                    _ => Some(PropertyValue::Color(element.background)),
                 }
             }
             K::ScriptPath | K::ScriptEnabled => {
@@ -1813,6 +1949,97 @@ impl PropertyKey {
                     },
                 }
             }
+            K::UiKind
+            | K::UiText
+            | K::UiAnchor
+            | K::UiOffsetX
+            | K::UiOffsetY
+            | K::UiWidth
+            | K::UiHeight
+            | K::UiValue
+            | K::UiLayer
+            | K::UiVisible
+            | K::UiColor
+            | K::UiBackground => {
+                let Some(Component::UiElement(element)) =
+                    entity.components.get_mut(&ComponentKind::UiElement)
+                else {
+                    return false;
+                };
+                match self {
+                    K::UiKind => match value.as_text().and_then(|text| parse_ui_kind(&text)) {
+                        Some(kind) => {
+                            element.kind = kind;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::UiText => match value.as_text() {
+                        Some(text) => {
+                            element.text = text;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::UiAnchor => match value.as_text().and_then(|text| parse_ui_anchor(&text)) {
+                        Some(anchor) => {
+                            element.anchor = anchor;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::UiOffsetX | K::UiOffsetY => match value.as_float() {
+                        Some(number) if number.is_finite() => {
+                            element.offset[usize::from(matches!(self, K::UiOffsetY))] = number;
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::UiWidth | K::UiHeight => match value.as_float() {
+                        Some(number) if number.is_finite() => {
+                            element.size[usize::from(matches!(self, K::UiHeight))] =
+                                number.clamp(0.0, 16384.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::UiValue => match value.as_float() {
+                        Some(number) if number.is_finite() => {
+                            element.value = number.clamp(0.0, 1.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::UiLayer => match value.as_float() {
+                        Some(number) if number.is_finite() => {
+                            element.layer = number.round().clamp(-1000.0, 1000.0) as i32;
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::UiVisible => match value.as_bool() {
+                        Some(visible) => {
+                            element.visible = visible;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::UiColor => match value.as_color4() {
+                        Some(color) => {
+                            element.color = color;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_color4() {
+                        Some(color) => {
+                            element.background = color;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
             K::ScriptPath | K::ScriptEnabled => {
                 let Some(Component::Script(script)) =
                     entity.components.get_mut(&ComponentKind::Script)
@@ -2049,6 +2276,51 @@ fn parse_loop_mode(text: &str) -> Option<vela_scene::LoopMode> {
         "Once" => Some(vela_scene::LoopMode::Once),
         "Loop" => Some(vela_scene::LoopMode::Loop),
         "PingPong" => Some(vela_scene::LoopMode::PingPong),
+        _ => None,
+    }
+}
+
+fn ui_kind_name(kind: vela_scene::UiElementKind) -> String {
+    format!("{kind:?}").to_lowercase()
+}
+
+fn parse_ui_kind(text: &str) -> Option<vela_scene::UiElementKind> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "panel" => Some(vela_scene::UiElementKind::Panel),
+        "text" => Some(vela_scene::UiElementKind::Text),
+        "button" => Some(vela_scene::UiElementKind::Button),
+        "bar" => Some(vela_scene::UiElementKind::Bar),
+        _ => None,
+    }
+}
+
+pub fn ui_anchor_name(anchor: vela_scene::UiAnchor) -> String {
+    match anchor {
+        vela_scene::UiAnchor::TopLeft => "topLeft",
+        vela_scene::UiAnchor::TopCenter => "topCenter",
+        vela_scene::UiAnchor::TopRight => "topRight",
+        vela_scene::UiAnchor::Center => "center",
+        vela_scene::UiAnchor::BottomLeft => "bottomLeft",
+        vela_scene::UiAnchor::BottomCenter => "bottomCenter",
+        vela_scene::UiAnchor::BottomRight => "bottomRight",
+    }
+    .to_owned()
+}
+
+pub fn parse_ui_anchor(text: &str) -> Option<vela_scene::UiAnchor> {
+    let normalised: String = text
+        .chars()
+        .filter(|character| !matches!(character, ' ' | '_' | '-'))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    match normalised.as_str() {
+        "topleft" => Some(vela_scene::UiAnchor::TopLeft),
+        "topcenter" | "top" => Some(vela_scene::UiAnchor::TopCenter),
+        "topright" => Some(vela_scene::UiAnchor::TopRight),
+        "center" | "middle" => Some(vela_scene::UiAnchor::Center),
+        "bottomleft" => Some(vela_scene::UiAnchor::BottomLeft),
+        "bottomcenter" | "bottom" => Some(vela_scene::UiAnchor::BottomCenter),
+        "bottomright" => Some(vela_scene::UiAnchor::BottomRight),
         _ => None,
     }
 }

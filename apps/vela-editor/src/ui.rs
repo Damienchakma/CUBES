@@ -4057,6 +4057,162 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    // UiElement: the screen-space UI of the game (panel, text, button,
+    // bar) as data. The runtime draws it over the frame; scripts read and
+    // write the same component.
+    if let Some(mut element) = snapshot.ui_element.clone()
+        && properties::section_matches("UI Element", &query)
+    {
+        design::property_section(ui, "inspector-ui-element", "UI Element", |ui| {
+            macro_rules! ui_row {
+                ($label:expr, $key:ident, $widget:expr) => {{
+                    let key = properties::PropertyKey::$key;
+                    let (changed, revert) = design::property_row(
+                        ui,
+                        $label,
+                        &revert_tooltip(key),
+                        state.property_is_modified(key),
+                        $widget,
+                    );
+                    if revert {
+                        state.revert_property(key);
+                    }
+                    if changed {
+                        state.update_ui_element(element.clone());
+                    }
+                }};
+            }
+
+            ui_row!("Element", UiKind, |ui| {
+                let mut changed = false;
+                egui::ComboBox::from_id_salt("ui-element-kind")
+                    .selected_text(format!("{:?}", element.kind))
+                    .show_ui(ui, |ui| {
+                        for kind in [
+                            vela_scene::UiElementKind::Text,
+                            vela_scene::UiElementKind::Button,
+                            vela_scene::UiElementKind::Bar,
+                            vela_scene::UiElementKind::Panel,
+                        ] {
+                            if ui
+                                .selectable_label(element.kind == kind, format!("{kind:?}"))
+                                .clicked()
+                            {
+                                element.kind = kind;
+                                changed = true;
+                            }
+                        }
+                    });
+                changed
+            });
+            ui_row!("Anchor", UiAnchor, |ui| {
+                let mut changed = false;
+                egui::ComboBox::from_id_salt("ui-element-anchor")
+                    .selected_text(properties::ui_anchor_name(element.anchor))
+                    .show_ui(ui, |ui| {
+                        for anchor in [
+                            vela_scene::UiAnchor::TopLeft,
+                            vela_scene::UiAnchor::TopCenter,
+                            vela_scene::UiAnchor::TopRight,
+                            vela_scene::UiAnchor::Center,
+                            vela_scene::UiAnchor::BottomLeft,
+                            vela_scene::UiAnchor::BottomCenter,
+                            vela_scene::UiAnchor::BottomRight,
+                        ] {
+                            if ui
+                                .selectable_label(
+                                    element.anchor == anchor,
+                                    properties::ui_anchor_name(anchor),
+                                )
+                                .clicked()
+                            {
+                                element.anchor = anchor;
+                                changed = true;
+                            }
+                        }
+                    });
+                changed
+            });
+            ui_row!("Text", UiText, |ui| {
+                ui.text_edit_singleline(&mut element.text).changed()
+            });
+            ui_row!("Offset X", UiOffsetX, |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut element.offset[0])
+                        .speed(0.5)
+                        .suffix(" pt"),
+                )
+                .changed()
+            });
+            ui_row!("Offset Y", UiOffsetY, |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut element.offset[1])
+                        .speed(0.5)
+                        .suffix(" pt"),
+                )
+                .changed()
+            });
+            ui_row!("Width", UiWidth, |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut element.size[0])
+                        .speed(0.5)
+                        .range(0.0..=16384.0)
+                        .suffix(" pt"),
+                )
+                .changed()
+            });
+            ui_row!("Height", UiHeight, |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut element.size[1])
+                        .speed(0.5)
+                        .range(0.0..=16384.0)
+                        .suffix(" pt"),
+                )
+                .changed()
+            });
+            ui_row!("Value", UiValue, |ui| {
+                ui.add(egui::Slider::new(&mut element.value, 0.0..=1.0))
+                    .changed()
+            });
+            ui_row!("Layer", UiLayer, |ui| {
+                ui.add(egui::DragValue::new(&mut element.layer).speed(1.0))
+                    .changed()
+            });
+            ui_row!("Visible", UiVisible, |ui| {
+                ui.checkbox(&mut element.visible, "").changed()
+            });
+            ui_row!("Colour", UiColor, |ui| {
+                let mut color = egui::Color32::from_rgba_unmultiplied(
+                    (element.color[0].clamp(0.0, 1.0) * 255.0) as u8,
+                    (element.color[1].clamp(0.0, 1.0) * 255.0) as u8,
+                    (element.color[2].clamp(0.0, 1.0) * 255.0) as u8,
+                    (element.color[3].clamp(0.0, 1.0) * 255.0) as u8,
+                );
+                let changed = ui.color_edit_button_srgba(&mut color).changed();
+                if changed {
+                    element.color = color.to_array().map(|channel| channel as f32 / 255.0);
+                }
+                changed
+            });
+            ui_row!("Background", UiBackground, |ui| {
+                let mut color = egui::Color32::from_rgba_unmultiplied(
+                    (element.background[0].clamp(0.0, 1.0) * 255.0) as u8,
+                    (element.background[1].clamp(0.0, 1.0) * 255.0) as u8,
+                    (element.background[2].clamp(0.0, 1.0) * 255.0) as u8,
+                    (element.background[3].clamp(0.0, 1.0) * 255.0) as u8,
+                );
+                let changed = ui.color_edit_button_srgba(&mut color).changed();
+                if changed {
+                    element.background = color.to_array().map(|channel| channel as f32 / 255.0);
+                }
+                changed
+            });
+            if element.pressed {
+                ui.label(RichText::new("Pressed this frame").weak().small());
+            }
+        });
+    }
+
     if let Some(mut particles) = snapshot.particles
         && properties::section_matches("Particles", &query)
     {
@@ -4422,6 +4578,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::Particles,
                     ComponentKind::Terrain,
                     ComponentKind::SkeletalAnimation,
+                    ComponentKind::UiElement,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);

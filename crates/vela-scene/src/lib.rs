@@ -13,6 +13,7 @@ mod skeleton;
 mod snapshot;
 mod terrain;
 mod terrain_regions;
+mod ui;
 
 pub use animation::{
     AnimatedTransform, AnimationClip, AnimationComponent, AnimationProperty, AnimationTrack,
@@ -64,3 +65,4 @@ pub use terrain_regions::{
     TerrainRegion, TerrainRegionCoord, TerrainStorage, height_to_u16, lod_for_distance,
     lod_with_hysteresis, terrain_directory_fingerprint, u16_to_height,
 };
+pub use ui::{UiAnchor, UiElementComponent, UiElementKind};

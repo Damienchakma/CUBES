@@ -1774,10 +1774,25 @@ impl RuntimeSession {
     /// the cursor is grabbed for mouse-look and there is nothing to click.
     fn render_hud(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         let objective = self.scripts.objective_text().to_owned();
-        if objective.is_empty() {
+        let hint = self.scripts.hint_text().to_owned();
+        // Every visible UI element, in draw order (layer, then entity id).
+        let mut elements: Vec<(EntityId, vela_scene::UiElementComponent)> = self
+            .scene
+            .entities
+            .values()
+            .filter_map(
+                |entity| match entity.components.get(&ComponentKind::UiElement) {
+                    Some(Component::UiElement(element)) if element.visible => {
+                        Some((entity.id, element.clone()))
+                    }
+                    _ => None,
+                },
+            )
+            .collect();
+        elements.sort_by_key(|(id, element)| (element.layer, id.raw()));
+        if objective.is_empty() && elements.is_empty() {
             return;
         }
-        let hint = self.scripts.hint_text().to_owned();
         let width = self.surface_config.width.max(1);
         let height = self.surface_config.height.max(1);
         let pixels_per_point =
@@ -1785,41 +1800,28 @@ impl RuntimeSession {
         if (self.egui_ctx.pixels_per_point() - pixels_per_point).abs() > f32::EPSILON {
             self.egui_ctx.set_pixels_per_point(pixels_per_point);
         }
+        let screen = [
+            width as f32 / pixels_per_point,
+            height as f32 / pixels_per_point,
+        ];
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(
-                    width as f32 / pixels_per_point,
-                    height as f32 / pixels_per_point,
-                ),
+                egui::vec2(screen[0], screen[1]),
             )),
             time: Some(self.elapsed as f64),
             ..Default::default()
         };
-        let output = self.egui_ctx.run_ui(input, |ui| {
-            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                ui.add_space(14.0);
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(165))
-                    .corner_radius(8.0)
-                    .inner_margin(egui::Margin::same(12))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(&objective)
-                                .color(egui::Color32::WHITE)
-                                .strong()
-                                .size(20.0),
-                        );
-                        if !hint.is_empty() {
-                            ui.label(
-                                egui::RichText::new(&hint)
-                                    .color(egui::Color32::from_white_alpha(200))
-                                    .size(14.0),
-                            );
-                        }
-                    });
-            });
-        });
+        let (output, pressed) =
+            run_hud_ui(&self.egui_ctx, input, screen, &objective, &hint, &elements); // A button press is visible to the scripts for exactly one frame:
+        // every element's flag is rewritten from this frame's clicks.
+        for (id, _) in &elements {
+            if let Ok(Component::UiElement(element)) =
+                self.scene.component_mut(*id, ComponentKind::UiElement)
+            {
+                element.pressed = pressed.contains(id);
+            }
+        }
         let clipped_primitives = self
             .egui_ctx
             .tessellate(output.shapes, output.pixels_per_point);
@@ -3179,6 +3181,138 @@ fn hud_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
 }
 
 /// Writes what the scripts did to the log of the engine.
+/// Lays out the HUD (objective line plus UI elements) and reports the
+/// buttons that were clicked this frame.
+fn run_hud_ui(
+    context: &egui::Context,
+    input: egui::RawInput,
+    screen: [f32; 2],
+    objective: &str,
+    hint: &str,
+    elements: &[(EntityId, vela_scene::UiElementComponent)],
+) -> (egui::FullOutput, Vec<EntityId>) {
+    let mut pressed = Vec::new();
+    let output = context.run_ui(input, |ui| {
+        if !objective.is_empty() {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                ui.add_space(14.0);
+                egui::Frame::new()
+                    .fill(egui::Color32::from_black_alpha(165))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(objective)
+                                .color(egui::Color32::WHITE)
+                                .strong()
+                                .size(20.0),
+                        );
+                        if !hint.is_empty() {
+                            ui.label(
+                                egui::RichText::new(hint)
+                                    .color(egui::Color32::from_white_alpha(200))
+                                    .size(14.0),
+                            );
+                        }
+                    });
+            });
+        }
+        for (id, element) in elements {
+            let position = element.position(screen);
+            egui::Area::new(egui::Id::unique(("ui-element", id.raw())))
+                .fixed_pos(egui::pos2(position[0], position[1]))
+                .order(egui::Order::Foreground)
+                .interactable(matches!(element.kind, vela_scene::UiElementKind::Button))
+                .show(ui.ctx(), |ui| {
+                    draw_ui_element(ui, element, &mut pressed, *id);
+                });
+        }
+    });
+    (output, pressed)
+}
+
+/// Draws one UI element; the caller's `Area` already placed it.
+fn draw_ui_element(
+    ui: &mut egui::Ui,
+    element: &vela_scene::UiElementComponent,
+    pressed: &mut Vec<EntityId>,
+    id: EntityId,
+) {
+    use vela_scene::UiElementKind;
+    let color = ui_color(element.color);
+    let background = ui_color(element.background);
+    let size = egui::vec2(element.size[0].max(0.0), element.size[1].max(0.0));
+    match element.kind {
+        UiElementKind::Text => {
+            ui.label(egui::RichText::new(&element.text).color(color));
+        }
+        UiElementKind::Panel => {
+            egui::Frame::new()
+                .fill(background)
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    if size.x > 0.0 || size.y > 0.0 {
+                        ui.set_min_size(size);
+                    }
+                    if !element.text.is_empty() {
+                        ui.label(egui::RichText::new(&element.text).color(color));
+                    }
+                });
+        }
+        UiElementKind::Button => {
+            let button =
+                egui::Button::new(egui::RichText::new(&element.text).color(color)).fill(background);
+            let response = if size.x > 0.0 || size.y > 0.0 {
+                ui.add_sized(size, button)
+            } else {
+                ui.add(button)
+            };
+            if response.clicked() {
+                pressed.push(id);
+            }
+        }
+        UiElementKind::Bar => {
+            let desired = egui::vec2(size.x.max(120.0), size.y.max(14.0));
+            let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 3.0, background);
+            let fill = egui::Rect::from_min_size(
+                rect.min,
+                egui::vec2(rect.width() * element.fill(), rect.height()),
+            );
+            painter.rect_filled(fill, 3.0, color);
+            if !element.text.is_empty() {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &element.text,
+                    egui::FontId::proportional(12.0),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
+    }
+}
+
+/// A scene colour (RGBA 0..1) as an egui colour: channels clamp, garbage is
+/// zero, alpha is kept.
+fn ui_color(value: [f32; 4]) -> egui::Color32 {
+    let channel = |component: f32| {
+        if component.is_finite() {
+            (component.clamp(0.0, 1.0) * 255.0).round() as u8
+        } else {
+            0
+        }
+    };
+    egui::Color32::from_rgba_unmultiplied(
+        channel(value[0]),
+        channel(value[1]),
+        channel(value[2]),
+        channel(value[3]),
+    )
+}
+
 fn report_script_events(events: Vec<ScriptEvent>) {
     for event in events {
         match event {
@@ -4255,6 +4389,142 @@ mod tests {
         assert!((hud_pixels_per_point(0.1, 1.0) - 0.5).abs() < 1e-6);
         assert_eq!(hud_pixels_per_point(f32::NAN, 1.0), 1.0);
         assert_eq!(hud_pixels_per_point(1.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn ui_colours_clamp_keep_alpha_and_drop_garbage() {
+        assert_eq!(
+            ui_color([1.0, 0.0, 0.5, 1.0]),
+            egui::Color32::from_rgba_unmultiplied(255, 0, 128, 255)
+        );
+        assert_eq!(
+            ui_color([f32::NAN, 2.0, -1.0, 0.5]),
+            egui::Color32::from_rgba_unmultiplied(0, 255, 0, 128)
+        );
+    }
+
+    fn hud_input(screen: [f32; 2], events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(screen[0], screen[1]),
+            )),
+            time: Some(0.0),
+            events,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_button_element_is_reported() {
+        let context = egui::Context::default();
+        let screen = [800.0, 600.0];
+        let elements = vec![(
+            EntityId(3),
+            vela_scene::UiElementComponent {
+                kind: vela_scene::UiElementKind::Button,
+                text: "Start".to_owned(),
+                anchor: vela_scene::UiAnchor::Center,
+                size: [160.0, 40.0],
+                ..Default::default()
+            },
+        )];
+        // Centred: the button is (320, 280)..(480, 320) on an 800x600 screen.
+        let button = egui::pos2(400.0, 300.0);
+        // The first frame lays the area out; egui interacts on the next one.
+        let (mut output, _) = run_hud_ui(
+            &context,
+            hud_input(screen, Vec::new()),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        // egui hit-tests with the pointer position known at the start of a
+        // frame, so the move, the press and the release each need a frame.
+        let (mut output, _) = run_hud_ui(
+            &context,
+            hud_input(screen, vec![egui::Event::PointerMoved(button)]),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        let press = vec![egui::Event::PointerButton {
+            pos: button,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::default(),
+        }];
+        let (mut output, _) = run_hud_ui(
+            &context,
+            hud_input(screen, press),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        let release = vec![egui::Event::PointerButton {
+            pos: button,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        }];
+        let (mut output, pressed) = run_hud_ui(
+            &context,
+            hud_input(screen, release),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        assert_eq!(pressed, vec![EntityId(3)]);
+        // A click away from the button presses nothing.
+        let away = egui::pos2(50.0, 50.0);
+        let (mut output, _) = run_hud_ui(
+            &context,
+            hud_input(screen, vec![egui::Event::PointerMoved(away)]),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        let press = vec![egui::Event::PointerButton {
+            pos: away,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::default(),
+        }];
+        let release = vec![egui::Event::PointerButton {
+            pos: away,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        }];
+        let (mut output, _) = run_hud_ui(
+            &context,
+            hud_input(screen, press),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        let (mut output, pressed) = run_hud_ui(
+            &context,
+            hud_input(screen, release),
+            screen,
+            "",
+            "",
+            &elements,
+        );
+        output.textures_delta.clear();
+        assert!(pressed.is_empty());
     }
 
     #[test]

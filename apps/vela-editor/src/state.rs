@@ -495,6 +495,7 @@ pub struct InspectorSnapshot {
     pub particles: Option<vela_scene::ParticleEmitterComponent>,
     pub terrain: Option<vela_scene::TerrainComponent>,
     pub skeletal: Option<vela_scene::SkeletalAnimationComponent>,
+    pub ui_element: Option<vela_scene::UiElementComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
     pub script: Option<vela_scene::ScriptComponent>,
     pub audio: Option<vela_scene::AudioSourceComponent>,
@@ -4753,6 +4754,10 @@ impl EditorState {
             Some(Component::SkeletalAnimation(skeletal)) => Some(skeletal),
             _ => None,
         };
+        let ui_element = match component(ComponentKind::UiElement) {
+            Some(Component::UiElement(element)) => Some(element),
+            _ => None,
+        };
         let script = match component(ComponentKind::Script) {
             Some(Component::Script(script)) => Some(script),
             _ => None,
@@ -4779,6 +4784,7 @@ impl EditorState {
             particles,
             terrain,
             skeletal,
+            ui_element,
             water_volume,
             script,
             audio,
@@ -5743,6 +5749,21 @@ impl EditorState {
         });
     }
 
+    /// Writes the selected entities' UI element back, one undo step.
+    pub fn update_ui_element(&mut self, element: vela_scene::UiElementComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::UiElement(current)) =
+                scene.component_mut(id, ComponentKind::UiElement)
+            {
+                *current = element.clone();
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     /// The animation component of the selected entity, if it has one.
     pub fn animation_snapshot(&self) -> Option<AnimationComponent> {
         let id = self.selected?;
@@ -6117,6 +6138,9 @@ impl EditorState {
                 }
                 ComponentKind::SkeletalAnimation => {
                     Component::SkeletalAnimation(vela_scene::SkeletalAnimationComponent::default())
+                }
+                ComponentKind::UiElement => {
+                    Component::UiElement(vela_scene::UiElementComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };
@@ -6975,6 +6999,49 @@ mod tests {
             state.inspector_snapshot().unwrap().skeletal.unwrap().speed,
             1.0
         );
+    }
+
+    #[test]
+    fn the_ui_element_component_is_edited_through_properties_and_undo() {
+        use crate::properties::{PropertyKey, PropertyValue};
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Health Bar".to_owned());
+        state.select_only(id);
+        state.add_component(ComponentKind::UiElement);
+        let snapshot = state.inspector_snapshot().expect("snapshot");
+        let element = snapshot.ui_element.expect("ui element");
+        assert!(element.visible);
+        assert_eq!(element.anchor, vela_scene::UiAnchor::Center);
+
+        let mut record = (*state.scene.entity(id).unwrap()).clone();
+        assert_eq!(
+            PropertyKey::UiKind.get_entity(&record, &WorldEnvironment::default()),
+            Some(PropertyValue::Choice("text".to_owned()))
+        );
+        assert!(
+            PropertyKey::UiAnchor
+                .set_entity(&mut record, PropertyValue::Choice("bottomLeft".to_owned()))
+        );
+        assert!(PropertyKey::UiValue.set_entity(&mut record, PropertyValue::Float(0.25)));
+        let Some(Component::UiElement(element)) = record.components.get(&ComponentKind::UiElement)
+        else {
+            panic!("component");
+        };
+        assert_eq!(element.anchor, vela_scene::UiAnchor::BottomLeft);
+        assert_eq!(element.fill(), 0.25);
+
+        // A state edit is one undo step.
+        state.update_ui_element(vela_scene::UiElementComponent {
+            kind: vela_scene::UiElementKind::Bar,
+            text: "Health".to_owned(),
+            value: 0.5,
+            ..Default::default()
+        });
+        let edited = state.inspector_snapshot().unwrap().ui_element.unwrap();
+        assert_eq!(edited.kind, vela_scene::UiElementKind::Bar);
+        assert!(state.undo());
+        let restored = state.inspector_snapshot().unwrap().ui_element.unwrap();
+        assert_eq!(restored.kind, vela_scene::UiElementKind::Text);
     }
 
     #[test]
