@@ -11,6 +11,7 @@ mod prefab;
 mod scene;
 mod snapshot;
 mod terrain;
+mod terrain_regions;
 
 pub use animation::{
     AnimatedTransform, AnimationClip, AnimationComponent, AnimationProperty, AnimationTrack,
@@ -51,4 +52,8 @@ pub use snapshot::{
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,
     erode_deltas, generate_heightfield, sample_heightfield, scatter_placements,
+};
+pub use terrain_regions::{
+    TERRAIN_REGION_CELLS, TERRAIN_REGION_EXTENSION, TERRAIN_REGION_VERTICES, TerrainRegion,
+    TerrainRegionCoord, TerrainStorage, height_to_u16, u16_to_height,
 };
