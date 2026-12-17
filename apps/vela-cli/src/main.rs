@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use vela_core::Project;
 use vela_platform::probe;
@@ -581,7 +580,7 @@ struct RenderSceneOverrides {
 /// Renders a project's whole scene with the CPU renderer
 /// (`vela_scene::render_scene`). Loads the project like `render-land`,
 /// flattens its main scene (mesh geometry comes from `vela-renderer`'s own
-/// builders via [`CliMeshProvider`], which also decodes authored texture
+/// builders via [`vela_renderer::ProjectMeshProvider`], which also decodes authored texture
 /// PNGs), and saves a PNG. The project manifest's effective exposure
 /// overrides the scene environment's, as in the runtime post pass.
 /// Returns the snapshot stats so callers (tests) can assert what was
@@ -599,7 +598,7 @@ fn render_scene_project(
     let camera = vela_renderer::scene_camera(&scene)
         .ok_or_else(|| anyhow::anyhow!("the scene has no camera"))?;
     let exposure = project.manifest().render.effective_values().exposure;
-    let mut provider = CliMeshProvider::new(project.paths().clone());
+    let mut provider = vela_renderer::ProjectMeshProvider::new(project.paths().clone());
     let snapshot = vela_scene::snapshot_from_scene(&scene, &mut provider, Some(exposure));
     if snapshot.stats.skipped_no_mesh > 0 {
         eprintln!(
@@ -704,164 +703,6 @@ fn render_scene_project(
         output.display()
     );
     Ok(snapshot.stats)
-}
-
-/// Supplies snapshot geometry from `vela-renderer`'s own builders â€” the
-/// same primitive, terrain and glTF code the realtime renderer draws â€”
-/// cached per asset/primitive because a showcase scene reuses a handful
-/// of meshes across hundreds of entities.
-struct CliMeshProvider {
-    paths: vela_core::ProjectPaths,
-    cache: HashMap<String, Option<vela_scene::SnapshotMeshData>>,
-}
-
-impl CliMeshProvider {
-    fn new(paths: vela_core::ProjectPaths) -> Self {
-        Self {
-            paths,
-            cache: HashMap::new(),
-        }
-    }
-
-    fn load_uncached(
-        &self,
-        mesh: &vela_scene::MeshComponent,
-    ) -> Option<vela_scene::SnapshotMeshData> {
-        if let Some(asset) = &mesh.asset {
-            let (path_part, primitive_index) = vela_renderer::split_asset_key(asset);
-            let resolved = match self.paths.resolve_existing(path_part) {
-                Ok(path) => path,
-                Err(error) => {
-                    eprintln!("render-scene: asset '{asset}' could not be resolved: {error}");
-                    return None;
-                }
-            };
-            let imported = match vela_renderer::load_gltf_primitive(&resolved, primitive_index) {
-                Ok(imported) => imported,
-                Err(error) => {
-                    eprintln!("render-scene: asset '{asset}' could not be loaded: {error}");
-                    return None;
-                }
-            };
-            let material_override =
-                imported
-                    .material
-                    .as_ref()
-                    .map(|material| vela_scene::SnapshotMaterialOverride {
-                        base_color: material.base_color,
-                        metallic: material.metallic_factor,
-                        roughness: material.roughness_factor,
-                        emissive_factor: material.emissive_factor,
-                    });
-            // The importer's already-decoded maps ride along per slot;
-            // base colour and emissive are sRGB, the data maps linear â€”
-            // the same roles the realtime loader uploads them under.
-            let textures = match &imported.material {
-                Some(material) => vela_scene::SnapshotTextureSet {
-                    base_color: snapshot_image(&material.texture, true),
-                    normal: snapshot_image(&material.normal_texture, false),
-                    metallic_roughness: snapshot_image(&material.metallic_roughness_texture, false),
-                    occlusion: snapshot_image(&material.occlusion_texture, false),
-                    emissive: snapshot_image(&material.emissive_texture, true),
-                },
-                None => vela_scene::SnapshotTextureSet::default(),
-            };
-            return Some(snapshot_data(&imported.data, material_override, textures));
-        }
-        if mesh.primitive == vela_scene::PrimitiveKind::Terrain {
-            // The renderer's own builder (exported since stage 2): the
-            // CLI no longer mirrors its vertex/normal/index construction.
-            let params = mesh.terrain_params();
-            let data = vela_renderer::terrain_mesh_with_deltas(&params, &mesh.terrain_deltas);
-            return Some(snapshot_data(
-                &data,
-                None,
-                vela_scene::SnapshotTextureSet::default(),
-            ));
-        }
-        let mesh_data = vela_renderer::Mesh::primitive(mesh.primitive);
-        Some(snapshot_data(
-            &mesh_data.data,
-            None,
-            vela_scene::SnapshotTextureSet::default(),
-        ))
-    }
-}
-
-impl vela_scene::SnapshotMeshProvider for CliMeshProvider {
-    /// Decodes one authored material texture PNG from the project
-    /// (sandboxed like every other project-relative path; the snapshot
-    /// caches per path+role, so each file decodes once). Decoding stays
-    /// in this provider layer â€” `vela-scene` carries pixels, not a codec.
-    fn texture(&mut self, path: &str, srgb: bool) -> Option<vela_scene::SnapshotImage> {
-        let resolved = match self.paths.resolve_existing(path) {
-            Ok(resolved) => resolved,
-            Err(error) => {
-                eprintln!("render-scene: texture '{path}' could not be resolved: {error}");
-                return None;
-            }
-        };
-        match image::open(&resolved) {
-            Ok(decoded) => {
-                let rgba = decoded.to_rgba8();
-                let (width, height) = rgba.dimensions();
-                vela_scene::SnapshotImage::new(width, height, rgba.into_raw(), srgb)
-            }
-            Err(error) => {
-                eprintln!("render-scene: texture '{path}' could not be decoded: {error}");
-                None
-            }
-        }
-    }
-
-    fn mesh(&mut self, mesh: &vela_scene::MeshComponent) -> Option<vela_scene::SnapshotMeshData> {
-        let key = if let Some(asset) = &mesh.asset {
-            format!("asset:{asset}")
-        } else if mesh.primitive == vela_scene::PrimitiveKind::Terrain {
-            let params = mesh.terrain_params();
-            format!(
-                "terrain:{}:{}:{}:{:x}",
-                params.seed,
-                params.resolution,
-                params.island,
-                vela_renderer::TerrainMeshParams::hash_deltas(&mesh.terrain_deltas)
-            )
-        } else {
-            format!("primitive:{:?}", mesh.primitive)
-        };
-        if let Some(cached) = self.cache.get(&key) {
-            return cached.clone();
-        }
-        let loaded = self.load_uncached(mesh);
-        self.cache.insert(key, loaded.clone());
-        loaded
-    }
-}
-
-fn snapshot_data(
-    data: &vela_renderer::MeshData,
-    material_override: Option<vela_scene::SnapshotMaterialOverride>,
-    textures: vela_scene::SnapshotTextureSet,
-) -> vela_scene::SnapshotMeshData {
-    vela_scene::SnapshotMeshData {
-        positions: data.vertices.iter().map(|vertex| vertex.position).collect(),
-        normals: data.vertices.iter().map(|vertex| vertex.normal).collect(),
-        uvs: data.vertices.iter().map(|vertex| vertex.uv).collect(),
-        indices: data.indices.clone(),
-        material_override,
-        textures,
-    }
-}
-
-/// Converts one already-decoded glTF texture (RGBA8 from the importer's
-/// `image` decode) into a snapshot image for its role's colour space.
-fn snapshot_image(
-    texture: &Option<vela_renderer::ImportedTexture>,
-    srgb: bool,
-) -> Option<vela_scene::SnapshotImage> {
-    texture.as_ref().and_then(|texture| {
-        vela_scene::SnapshotImage::new(texture.width, texture.height, texture.rgba.clone(), srgb)
-    })
 }
 
 /// Builds the offline render job for a scene: the terrain under the camera

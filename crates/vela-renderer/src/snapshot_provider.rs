@@ -1,0 +1,163 @@
+//! Snapshot mesh provider shared by the offline render hosts.
+//!
+//! Supplies `vela_scene`'s snapshot builder with geometry from the
+//! renderer's own builders - the same primitive, terrain and glTF code the
+//! realtime renderer draws - cached per asset/primitive because a showcase
+//! scene reuses a handful of meshes across hundreds of entities. Authored
+//! material texture PNGs are decoded here too: `vela-scene` carries pixels,
+//! not a codec.
+//!
+//! It lives in the renderer (not in a host) so the CLI's `render-scene` and
+//! the editor's Render Lab share ONE implementation instead of drifting
+//! apart. `vela-renderer` already depends on `vela-core` (project paths),
+//! `vela-scene` (snapshot types) and `image`.
+
+use std::collections::HashMap;
+
+use vela_core::ProjectPaths;
+use vela_scene::{
+    MeshComponent, PrimitiveKind, SnapshotImage, SnapshotMaterialOverride, SnapshotMeshData,
+    SnapshotMeshProvider, SnapshotTextureSet,
+};
+
+/// Resolves and caches snapshot geometry for one project.
+pub struct ProjectMeshProvider {
+    paths: ProjectPaths,
+    cache: HashMap<String, Option<SnapshotMeshData>>,
+}
+
+impl ProjectMeshProvider {
+    pub fn new(paths: ProjectPaths) -> Self {
+        Self {
+            paths,
+            cache: HashMap::new(),
+        }
+    }
+
+    fn load_uncached(&self, mesh: &MeshComponent) -> Option<SnapshotMeshData> {
+        if let Some(asset) = &mesh.asset {
+            let (path_part, primitive_index) = super::split_asset_key(asset);
+            let resolved = match self.paths.resolve_existing(path_part) {
+                Ok(path) => path,
+                Err(error) => {
+                    eprintln!("snapshot: asset '{asset}' could not be resolved: {error}");
+                    return None;
+                }
+            };
+            let imported = match super::load_gltf_primitive(&resolved, primitive_index) {
+                Ok(imported) => imported,
+                Err(error) => {
+                    eprintln!("snapshot: asset '{asset}' could not be loaded: {error}");
+                    return None;
+                }
+            };
+            let material_override =
+                imported
+                    .material
+                    .as_ref()
+                    .map(|material| SnapshotMaterialOverride {
+                        base_color: material.base_color,
+                        metallic: material.metallic_factor,
+                        roughness: material.roughness_factor,
+                        emissive_factor: material.emissive_factor,
+                    });
+            // The importer's already-decoded maps ride along per slot;
+            // base colour and emissive are sRGB, the data maps linear -
+            // the same roles the realtime loader uploads them under.
+            let textures = match &imported.material {
+                Some(material) => SnapshotTextureSet {
+                    base_color: snapshot_image(&material.texture, true),
+                    normal: snapshot_image(&material.normal_texture, false),
+                    metallic_roughness: snapshot_image(&material.metallic_roughness_texture, false),
+                    occlusion: snapshot_image(&material.occlusion_texture, false),
+                    emissive: snapshot_image(&material.emissive_texture, true),
+                },
+                None => SnapshotTextureSet::default(),
+            };
+            return Some(snapshot_data(&imported.data, material_override, textures));
+        }
+        if mesh.primitive == PrimitiveKind::Terrain {
+            let params = mesh.terrain_params();
+            let data = super::terrain_mesh_with_deltas(&params, &mesh.terrain_deltas);
+            return Some(snapshot_data(&data, None, SnapshotTextureSet::default()));
+        }
+        let mesh_data = super::Mesh::primitive(mesh.primitive);
+        Some(snapshot_data(
+            &mesh_data.data,
+            None,
+            SnapshotTextureSet::default(),
+        ))
+    }
+}
+
+impl SnapshotMeshProvider for ProjectMeshProvider {
+    /// Decodes one authored material texture PNG from the project
+    /// (sandboxed like every other project-relative path; the snapshot
+    /// caches per path+role, so each file decodes once).
+    fn texture(&mut self, path: &str, srgb: bool) -> Option<SnapshotImage> {
+        let resolved = match self.paths.resolve_existing(path) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                eprintln!("snapshot: texture '{path}' could not be resolved: {error}");
+                return None;
+            }
+        };
+        match image::open(&resolved) {
+            Ok(decoded) => {
+                let rgba = decoded.to_rgba8();
+                let (width, height) = rgba.dimensions();
+                SnapshotImage::new(width, height, rgba.into_raw(), srgb)
+            }
+            Err(error) => {
+                eprintln!("snapshot: texture '{path}' could not be decoded: {error}");
+                None
+            }
+        }
+    }
+
+    fn mesh(&mut self, mesh: &MeshComponent) -> Option<SnapshotMeshData> {
+        let key = if let Some(asset) = &mesh.asset {
+            format!("asset:{asset}")
+        } else if mesh.primitive == PrimitiveKind::Terrain {
+            let params = mesh.terrain_params();
+            format!(
+                "terrain:{}:{}:{}:{:x}",
+                params.seed,
+                params.resolution,
+                params.island,
+                super::TerrainMeshParams::hash_deltas(&mesh.terrain_deltas)
+            )
+        } else {
+            format!("primitive:{:?}", mesh.primitive)
+        };
+        if let Some(cached) = self.cache.get(&key) {
+            return cached.clone();
+        }
+        let loaded = self.load_uncached(mesh);
+        self.cache.insert(key, loaded.clone());
+        loaded
+    }
+}
+
+fn snapshot_data(
+    data: &super::MeshData,
+    material_override: Option<SnapshotMaterialOverride>,
+    textures: SnapshotTextureSet,
+) -> SnapshotMeshData {
+    SnapshotMeshData {
+        positions: data.vertices.iter().map(|vertex| vertex.position).collect(),
+        normals: data.vertices.iter().map(|vertex| vertex.normal).collect(),
+        uvs: data.vertices.iter().map(|vertex| vertex.uv).collect(),
+        indices: data.indices.clone(),
+        material_override,
+        textures,
+    }
+}
+
+/// Converts one already-decoded glTF texture (RGBA8 from the importer's
+/// `image` decode) into a snapshot image for its role's colour space.
+fn snapshot_image(texture: &Option<super::ImportedTexture>, srgb: bool) -> Option<SnapshotImage> {
+    texture.as_ref().and_then(|texture| {
+        SnapshotImage::new(texture.width, texture.height, texture.rgba.clone(), srgb)
+    })
+}

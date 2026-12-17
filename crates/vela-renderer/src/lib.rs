@@ -12,6 +12,7 @@ mod post;
 mod renderer;
 mod scene_adapter;
 mod shadow;
+mod snapshot_provider;
 mod terrain_paint;
 mod timestamps;
 mod wind;
@@ -54,6 +55,7 @@ pub use shadow::{
     CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
     frustum_corners,
 };
+pub use snapshot_provider::ProjectMeshProvider;
 pub use terrain_paint::{terrain_paint_color, terrain_slope};
 pub use timestamps::{GpuTimestamps, TIMESTAMP_COUNT, TimestampQueries};
 pub use wind::{vegetation_wind, vegetation_wind_for, wind_height_for};
