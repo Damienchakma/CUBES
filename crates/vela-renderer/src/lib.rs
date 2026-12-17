@@ -30,8 +30,9 @@ pub use culling::{
 };
 pub use foliage::{ATLAS_INSET, atlas_cell_uv, billboard_corners, card_uvs};
 pub use gltf::{
-    ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedTexture,
-    gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene, split_asset_key,
+    ImportedMaterial, ImportedMesh, ImportedPrimitive, ImportedScene, ImportedSkin,
+    ImportedTexture, gltf_primitive_count, load_gltf_mesh, load_gltf_primitive, load_gltf_scene,
+    split_asset_key,
 };
 pub use ibl::{
     BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,

@@ -45,7 +45,7 @@ pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use skeleton::{
     Joint, JointChannel, JointKeyframe, JointProperty, SkeletalAnimationComponent, SkeletalClip,
-    Skeleton, skin_vertex,
+    Skeleton, skin_mesh, skin_vertex,
 };
 pub use snapshot::{
     Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,

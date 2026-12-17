@@ -127,6 +127,31 @@ pub fn skin_vertex(palette: &[Mat4], joints: [u16; 4], weights: [f32; 4]) -> Mat
     }
 }
 
+/// Skins mesh geometry in place with a joint palette: each vertex moves by
+/// its blended joint matrix. Vertices without influences (or without a
+/// matching palette entry) stay where they are; normals are renormalised.
+pub fn skin_mesh(
+    positions: &mut [[f32; 3]],
+    normals: &mut [[f32; 3]],
+    joints: &[[u16; 4]],
+    weights: &[[f32; 4]],
+    palette: &[Mat4],
+) {
+    for (index, position) in positions.iter_mut().enumerate() {
+        let (Some(joints), Some(weights)) = (joints.get(index), weights.get(index)) else {
+            continue;
+        };
+        let skin = skin_vertex(palette, *joints, *weights);
+        *position = skin.transform_point3(Vec3::from_array(*position)).to_array();
+        if let Some(normal) = normals.get_mut(index) {
+            let transformed = skin.transform_vector3(Vec3::from_array(*normal));
+            if transformed.length_squared() > 1e-12 {
+                *normal = transformed.normalize().to_array();
+            }
+        }
+    }
+}
+
 /// The animated property of a joint channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

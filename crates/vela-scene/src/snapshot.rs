@@ -483,6 +483,11 @@ pub struct SnapshotMeshData {
     /// Textures the mesh itself carries (glTF material maps, already
     /// decoded). Per slot they win over the authored material's path.
     pub textures: SnapshotTextureSet,
+    /// Per-vertex joint indices and weights, parallel to `positions`
+    /// (empty for a rigid mesh). The flattening skins the geometry when the
+    /// entity also carries a skeletal animation component.
+    pub joints: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
 }
 
 /// One terrain chunk supplied by a provider, already in world metres.
@@ -897,6 +902,21 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             stats.skipped_no_mesh += 1;
             continue;
         };
+        // A skinned mesh is posed by its skeleton before it is flattened:
+        // the snapshot is what the viewport shows, not the bind pose.
+        if let Some(Component::SkeletalAnimation(animation)) =
+            entity.components.get(&ComponentKind::SkeletalAnimation)
+            && !mesh_data.joints.is_empty()
+        {
+            let palette = animation.joint_matrices();
+            crate::skeleton::skin_mesh(
+                &mut mesh_data.positions,
+                &mut mesh_data.normals,
+                &mesh_data.joints,
+                &mesh_data.weights,
+                &palette,
+            );
+        }
         append_mesh_triangles(
             &mut mesh_data,
             &authored,
@@ -1824,6 +1844,8 @@ mod tests {
             indices: vec![0, 1, 2, 0, 2, 3],
             material_override: None,
             textures: SnapshotTextureSet::default(),
+            joints: Vec::new(),
+            weights: Vec::new(),
         }
     }
 
@@ -2411,6 +2433,60 @@ mod tests {
                 bands: [-5.0, 50.0],
             }]
         }
+    }
+
+    #[test]
+    fn a_skinned_mesh_is_flattened_in_its_posed_shape() {
+        let mut scene = Scene::default();
+        let id = scene.create_entity("Skinned");
+        scene
+            .add_component(
+                id,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Cube,
+                    ..MeshComponent::default()
+                }),
+            )
+            .unwrap();
+        // One joint that sits 5 m along x: its palette matrix translates.
+        scene
+            .add_component(
+                id,
+                Component::SkeletalAnimation(crate::SkeletalAnimationComponent {
+                    skeleton: crate::Skeleton {
+                        joints: vec![crate::Joint {
+                            name: "root".to_owned(),
+                            parent: None,
+                            rest_local: Transform {
+                                translation: glam::Vec3::new(5.0, 0.0, 0.0),
+                                ..Transform::default()
+                            },
+                            inverse_bind: Mat4::IDENTITY,
+                        }],
+                    },
+                    ..crate::SkeletalAnimationComponent::default()
+                }),
+            )
+            .unwrap();
+        let mut provider = RecordingProvider {
+            data: SnapshotMeshData {
+                positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                normals: vec![[0.0, 0.0, 1.0]; 3],
+                uvs: Vec::new(),
+                indices: vec![0, 1, 2],
+                material_override: None,
+                textures: SnapshotTextureSet::default(),
+                joints: vec![[0, 0, 0, 0]; 3],
+                weights: vec![[1.0, 0.0, 0.0, 0.0]; 3],
+            },
+            requested: Vec::new(),
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.stats.triangles, 1);
+        let triangle = &snapshot.triangles[0];
+        assert_eq!(triangle.vertices[0], [5.0, 0.0, 0.0]);
+        assert_eq!(triangle.vertices[1], [6.0, 0.0, 0.0]);
+        assert_eq!(triangle.normals[0], [0.0, 0.0, 1.0]);
     }
 
     #[test]

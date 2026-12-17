@@ -4,6 +4,30 @@ Deadline context: InnovArt deadline Jan 2, code freeze Dec 30,
 submission-ready Jan 1 evening Dhaka. Stability and demonstrated quality
 beat feature count.
 
+## Status snapshot (2026-12-18, after the terrain and skeletal slices)
+
+Statuses: **Missing** · **Placeholder** · **Partial** · **Implemented** ·
+**Tested** · **Runtime-verified** · **Visually-verified**. A feature earns a
+status from evidence in the tree, not from intent; the 140-row detail lives
+in `docs/product/CURRENT_CAPABILITY_AUDIT.md`.
+
+| Area | Status | What exists | Highest-value next |
+|---|---|---|---|
+| Rendering (PBR, CSM, IBL, SSAO, SSR, fog, water, bloom, post) | Runtime-verified | GGX PBR, 3-cascade CSM, IBL, SSAO, SSR water, analytic fog, sky modes, HDR/ACES post | Point-light shadows, mesh LOD/impostors, GPU resource eviction |
+| Terrain | Visually-verified | Sparse 16-bit region storage + `TerrainStorage` persistence, `Terrain` scene component over `vela://`, quadtree LOD with skirts (realtime + offline), editor sculpt/smooth with undo, picking, Play collision, CLI heightmap import | Material layers/splat painting, splines, biomes, scatter on region storage |
+| Scene management | Tested | One scene per project, `Arc` records, prefabs (baked), change tracking | Nested scenes / scene instances, multi-scene projects |
+| Skeletal animation | Tested | glTF skin + clip import, joint poses/sampling, GPU skinning in scene/shadow/AO passes, runtime playback, inspector | Blending/state machines, morph targets, IK, offline skinning |
+| Materials & shaders | Runtime-verified | PBR maps, water/terrain paint, splat shader (unauthorable) | Splat/layer authoring, material graph |
+| Vegetation & environment | Partial | Procedural scatter, wind sway, distance thinning | LOD/impostors, species library, biome-driven scatter |
+| Physics & collision | Tested | Fixed-step solver, scene bridge, capsule character | Joints/constraints, ragdoll, dynamic-character interaction |
+| Asset import & management | Partial | glTF/GLB static + skinned, PNG/JPEG/WebP textures, WAV audio, heightmap terrain | OBJ/FBX import, KTX2/HDR, hot reload, export |
+| Audio | Partial | WAV decode, mixer, spatial pan, loops; audible output unverified | Audibility check, OGG/FLAC, buses, streaming |
+| Game runtime & scripting | Runtime-verified | Play loop, Lua sandbox/bindings, HUD, physics, character, capture/benchmark modes | More script APIs (timers, signals, queries), full playthrough evidence |
+| Editor tools & workflows | Partial | 4 workspaces, command palette, inspector registry, docks, undo/redo, terrain + skeletal sections | Asset previews, splat paint, keyframe dragging, real debugger |
+| Performance & optimization | Partial | Distance culling, vegetation thinning, upload hashing, dense runtime grid | Mesh/texture eviction, GPU LOD, profiling baselines |
+| Packaging & project management | Partial | Deterministic submission zip, CLI project export, desktop launcher | Freeze-tag rebuild, signed installer, CI |
+
+
 ## A. Submission-critical (do first)
 
 | # | Item | Already exists | Missing / next | Verify by |

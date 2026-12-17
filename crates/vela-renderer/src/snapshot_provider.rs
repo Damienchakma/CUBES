@@ -79,18 +79,29 @@ impl ProjectMeshProvider {
                 },
                 None => SnapshotTextureSet::default(),
             };
-            return Some(snapshot_data(&imported.data, material_override, textures));
+            return Some(snapshot_data(
+                &imported.data,
+                material_override,
+                textures,
+                imported.skin.as_ref(),
+            ));
         }
         if mesh.primitive == PrimitiveKind::Terrain {
             let params = mesh.terrain_params();
             let data = super::terrain_mesh_with_deltas(&params, &mesh.terrain_deltas);
-            return Some(snapshot_data(&data, None, SnapshotTextureSet::default()));
+            return Some(snapshot_data(
+                &data,
+                None,
+                SnapshotTextureSet::default(),
+                None,
+            ));
         }
         let mesh_data = super::Mesh::primitive(mesh.primitive);
         Some(snapshot_data(
             &mesh_data.data,
             None,
             SnapshotTextureSet::default(),
+            None,
         ))
     }
 }
@@ -134,6 +145,7 @@ impl SnapshotMeshProvider for ProjectMeshProvider {
                         indices: mesh.indices,
                         material_override: None,
                         textures: SnapshotTextureSet::default(),
+                        ..Default::default()
                     },
                     bands,
                 })
@@ -193,6 +205,7 @@ fn snapshot_data(
     data: &super::MeshData,
     material_override: Option<SnapshotMaterialOverride>,
     textures: SnapshotTextureSet,
+    skin: Option<&crate::ImportedSkin>,
 ) -> SnapshotMeshData {
     SnapshotMeshData {
         positions: data.vertices.iter().map(|vertex| vertex.position).collect(),
@@ -201,6 +214,8 @@ fn snapshot_data(
         indices: data.indices.clone(),
         material_override,
         textures,
+        joints: skin.map(|skin| skin.joints.clone()).unwrap_or_default(),
+        weights: skin.map(|skin| skin.weights.clone()).unwrap_or_default(),
     }
 }
 
