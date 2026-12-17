@@ -593,6 +593,7 @@ fn component_kind_name(kind: ComponentKind) -> String {
         ComponentKind::SkeletalAnimation => "skeletalAnimation",
         ComponentKind::UiElement => "uiElement",
         ComponentKind::Joint => "joint",
+        ComponentKind::Spline => "spline",
     }
     .to_owned()
 }

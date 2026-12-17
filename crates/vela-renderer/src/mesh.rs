@@ -229,6 +229,84 @@ pub fn terrain_mesh_with_deltas(params_in: &vela_scene::TerrainParams, deltas: &
     data
 }
 
+/// A flat ribbon following a spline: `samples` cross-sections `width` metres
+/// across, normals up. UVs run across (u 0..1) and along the curve in
+/// metres over the width, so a square texture tiles square.
+pub fn spline_ribbon(spline: &vela_scene::Spline, width: f32, samples: usize) -> MeshData {
+    let mut data = MeshData::default();
+    if spline.points.len() < 2 {
+        return data;
+    }
+    let samples = samples.clamp(2, 4096);
+    let half = (if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    }) * 0.5;
+    let mut along = 0.0;
+    let mut previous = spline.sample(0.0);
+    for index in 0..=samples {
+        let t = index as f32 / samples as f32;
+        let point = spline.sample(t);
+        let ahead = spline.sample((t + 0.001).min(1.0));
+        let behind = spline.sample((t - 0.001).max(0.0));
+        let tangent = (ahead - behind).normalize_or_zero();
+        let mut side = glam::Vec3::Y.cross(tangent);
+        if side.length_squared() < 1e-8 {
+            side = glam::Vec3::X;
+        }
+        let side = side.normalize_or_zero() * half;
+        if index > 0 {
+            along += (point - previous).length();
+        }
+        previous = point;
+        let v = if half > 0.0 {
+            along / (half * 2.0)
+        } else {
+            along
+        };
+        push_vertex(
+            &mut data,
+            (point + side).to_array(),
+            [0.0, 1.0, 0.0],
+            [0.0, v],
+        );
+        push_vertex(
+            &mut data,
+            (point - side).to_array(),
+            [0.0, 1.0, 0.0],
+            [1.0, v],
+        );
+    }
+    for index in 0..samples as u32 {
+        let a = index * 2;
+        let b = a + 1;
+        let c = a + 2;
+        let d = a + 3;
+        // Counter-clockwise from above, like the plane.
+        data.indices.extend_from_slice(&[a, b, c, b, d, c]);
+    }
+    data
+}
+
+/// A stable asset key for one spline ribbon: the curve's content, its width
+/// and the sample count. Two identical splines share one uploaded mesh.
+pub fn spline_ribbon_key(spline: &vela_scene::Spline, width: f32, samples: usize) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    spline.points.len().hash(&mut hasher);
+    for point in &spline.points {
+        point.x.to_bits().hash(&mut hasher);
+        point.y.to_bits().hash(&mut hasher);
+        point.z.to_bits().hash(&mut hasher);
+    }
+    spline.closed.hash(&mut hasher);
+    (spline.interpolation as u8).hash(&mut hasher);
+    width.to_bits().hash(&mut hasher);
+    samples.hash(&mut hasher);
+    format!("spline-ribbon/{:016x}", hasher.finish())
+}
+
 fn sphere(segments: usize, rings: usize) -> MeshData {
     let mut data = MeshData::default();
     for ring in 0..=rings {
@@ -315,6 +393,37 @@ fn cylinder(segments: usize) -> MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spline_ribbon_follows_the_curve_with_upward_normals() {
+        let spline = vela_scene::Spline {
+            points: vec![glam::Vec3::ZERO, glam::Vec3::new(10.0, 0.0, 0.0)],
+            interpolation: vela_scene::SplineInterpolation::Linear,
+            ..vela_scene::Spline::default()
+        };
+        let ribbon = spline_ribbon(&spline, 2.0, 8);
+        assert_eq!(ribbon.vertices.len(), 9 * 2);
+        assert_eq!(ribbon.indices.len(), 8 * 6);
+        for vertex in &ribbon.vertices {
+            assert_eq!(vertex.normal, [0.0, 1.0, 0.0]);
+            assert!(vertex.position[1].abs() < 1e-6);
+        }
+        // The first cross-section is centred on the start, 2 m wide (the
+        // side of a +X tangent is -Z).
+        assert!((ribbon.vertices[0].position[2] + 1.0).abs() < 1e-6);
+        assert!((ribbon.vertices[1].position[2] - 1.0).abs() < 1e-6);
+        // Degenerate splines make no ribbon.
+        assert!(
+            spline_ribbon(&vela_scene::Spline::default(), 1.0, 8)
+                .vertices
+                .is_empty()
+        );
+        let single = vela_scene::Spline {
+            points: vec![glam::Vec3::ZERO],
+            ..vela_scene::Spline::default()
+        };
+        assert!(spline_ribbon(&single, 1.0, 8).vertices.is_empty());
+    }
 
     #[test]
     fn plane_winds_counter_clockwise_from_above() {

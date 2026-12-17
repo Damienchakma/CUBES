@@ -1657,6 +1657,8 @@ impl EditorApp {
         instances.extend(self.state.particle_render_instances());
         // Streamed terrain chunks of every Terrain component.
         self.append_terrain_instances(&mut instances, &context);
+        // Ribbons of every Spline component.
+        self.append_spline_instances(&mut instances, &context);
         // The selected meshes, even the ones that are outside the reach: the
         // user has to be able to see what they picked.
         for id in &always {
@@ -1897,6 +1899,96 @@ impl EditorApp {
             for chunk in &frame.chunks {
                 instances.push(terrain_render_instance(chunk, &material, cast_shadow));
             }
+        }
+    }
+
+    /// Ribbons of every visible `Spline` component, uploaded by content and
+    /// drawn through the ordinary asset-mesh path.
+    fn append_spline_instances(
+        &mut self,
+        instances: &mut Vec<RenderInstance>,
+        context: &DrawContext,
+    ) {
+        let splines: Vec<(
+            vela_core::EntityId,
+            vela_scene::SplineComponent,
+            MaterialComponent,
+        )> = self
+            .state
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| {
+                if !entity.visible {
+                    return None;
+                }
+                let Some(Component::Spline(spline)) = entity.components.get(&ComponentKind::Spline)
+                else {
+                    return None;
+                };
+                if !spline.visible || spline.spline.points.len() < 2 {
+                    return None;
+                }
+                let material = match entity.components.get(&ComponentKind::Material) {
+                    Some(Component::Material(material)) => material.clone(),
+                    _ => MaterialComponent::default(),
+                };
+                Some((entity.id, spline.clone(), material))
+            })
+            .collect();
+        for (id, spline, material) in splines {
+            let Ok(model) = self.state.scene.world_transform(id) else {
+                continue;
+            };
+            // The ribbon is culled as one sphere around the curve.
+            let mut minimum = glam::Vec3::splat(f32::INFINITY);
+            let mut maximum = glam::Vec3::splat(f32::NEG_INFINITY);
+            for point in &spline.spline.points {
+                let world = model.transform_point3(*point);
+                minimum = minimum.min(world);
+                maximum = maximum.max(world);
+            }
+            let center = (minimum + maximum) * 0.5;
+            let radius = (maximum - minimum).length() * 0.5 + spline.width;
+            if !vela_renderer::is_visible(
+                center - context.camera_position,
+                context.forward,
+                radius,
+                context.reach,
+            ) {
+                continue;
+            }
+            let samples = ((spline.spline.length(256) / 2.0).ceil() as usize).clamp(8, 512);
+            let key = vela_renderer::spline_ribbon_key(&spline.spline, spline.width, samples);
+            if !self.scene_renderer.has_asset_mesh(&key) {
+                let data = vela_renderer::spline_ribbon(&spline.spline, spline.width, samples);
+                let _ = self
+                    .scene_renderer
+                    .load_asset_mesh(&self.gpu.device, key.clone(), &data);
+            }
+            instances.push(RenderInstance {
+                asset: Some(key),
+                model,
+                texture: material.base_color_texture.clone(),
+                base_color: material.base_color,
+                metallic: material.metallic,
+                roughness: material.roughness,
+                maps: MaterialTextures {
+                    base_color: material.base_color_texture.clone(),
+                    normal: material.normal_texture.clone(),
+                    metallic_roughness: material.metallic_roughness_texture.clone(),
+                    occlusion: material.occlusion_texture.clone(),
+                    emissive: material.emissive_texture.clone(),
+                    splat: material.splat_texture.clone(),
+                    layer1: material.layer1_texture.clone(),
+                    layer2: material.layer2_texture.clone(),
+                    layer3: material.layer3_texture.clone(),
+                },
+                emissive_factor: material.emissive_factor,
+                alpha_cutout: material.alpha_cutout,
+                alpha_threshold: material.alpha_threshold,
+                ..RenderInstance::default()
+            });
         }
     }
 

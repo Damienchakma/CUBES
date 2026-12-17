@@ -20,6 +20,7 @@ pub enum ComponentKind {
     SkeletalAnimation,
     UiElement,
     Joint,
+    Spline,
 }
 
 impl ComponentKind {
@@ -40,6 +41,7 @@ impl ComponentKind {
             Self::SkeletalAnimation => "SkeletalAnimation",
             Self::UiElement => "UiElement",
             Self::Joint => "Joint",
+            Self::Spline => "Spline",
         }
     }
 }
@@ -64,6 +66,7 @@ impl FromStr for ComponentKind {
             "SkeletalAnimation" => Ok(Self::SkeletalAnimation),
             "UiElement" => Ok(Self::UiElement),
             "Joint" => Ok(Self::Joint),
+            "Spline" => Ok(Self::Spline),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -90,6 +93,7 @@ pub enum Component {
     SkeletalAnimation(crate::skeleton::SkeletalAnimationComponent),
     UiElement(crate::ui::UiElementComponent),
     Joint(JointComponent),
+    Spline(crate::spline::SplineComponent),
 }
 
 impl Component {
@@ -110,6 +114,7 @@ impl Component {
             Self::SkeletalAnimation(_) => ComponentKind::SkeletalAnimation,
             Self::UiElement(_) => ComponentKind::UiElement,
             Self::Joint(_) => ComponentKind::Joint,
+            Self::Spline(_) => ComponentKind::Spline,
         }
     }
 }

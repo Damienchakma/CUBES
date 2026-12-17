@@ -11,6 +11,7 @@ mod prefab;
 mod scene;
 mod skeleton;
 mod snapshot;
+mod spline;
 mod terrain;
 mod terrain_regions;
 mod ui;
@@ -57,6 +58,7 @@ pub use snapshot::{
     SnapshotTerrainChunk, SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle,
     SnapshotWaterVolume, snapshot_from_scene,
 };
+pub use spline::{Spline, SplineComponent, SplineInterpolation, SplineKind};
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,
     erode_deltas, generate_heightfield, sample_heightfield, scatter_placements,

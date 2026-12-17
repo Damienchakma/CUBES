@@ -2910,7 +2910,95 @@ impl RuntimeSession {
         }
         // Chunked terrain components stream their LOD meshes around the camera.
         self.append_terrain_instances(&mut instances, camera, forward, draw_distance);
+        // Ribbons of every Spline component.
+        self.append_spline_instances(&mut instances, camera, forward, draw_distance);
         instances
+    }
+
+    /// Ribbons of every visible `Spline` component, uploaded by content and
+    /// drawn through the ordinary asset-mesh path.
+    fn append_spline_instances(
+        &mut self,
+        instances: &mut Vec<RenderInstance>,
+        camera: &Camera,
+        forward: Vec3,
+        view_distance: f32,
+    ) {
+        let splines: Vec<(
+            EntityId,
+            vela_scene::SplineComponent,
+            vela_scene::MaterialComponent,
+        )> = self
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| {
+                if !entity.visible {
+                    return None;
+                }
+                let Some(Component::Spline(spline)) = entity.components.get(&ComponentKind::Spline)
+                else {
+                    return None;
+                };
+                if !spline.visible || spline.spline.points.len() < 2 {
+                    return None;
+                }
+                let material = match entity.components.get(&ComponentKind::Material) {
+                    Some(Component::Material(material)) => material.clone(),
+                    _ => Default::default(),
+                };
+                Some((entity.id, spline.clone(), material))
+            })
+            .collect();
+        for (id, spline, material) in splines {
+            let Ok(model) = self.scene.world_transform(id) else {
+                continue;
+            };
+            let mut minimum = Vec3::splat(f32::INFINITY);
+            let mut maximum = Vec3::splat(f32::NEG_INFINITY);
+            for point in &spline.spline.points {
+                let world = model.transform_point3(*point);
+                minimum = minimum.min(world);
+                maximum = maximum.max(world);
+            }
+            let center = (minimum + maximum) * 0.5;
+            let radius = (maximum - minimum).length() * 0.5 + spline.width;
+            if !vela_renderer::is_visible(center - camera.position, forward, radius, view_distance)
+            {
+                continue;
+            }
+            let samples = ((spline.spline.length(256) / 2.0).ceil() as usize).clamp(8, 512);
+            let key = vela_renderer::spline_ribbon_key(&spline.spline, spline.width, samples);
+            if !self.renderer.has_asset_mesh(&key) {
+                let data = vela_renderer::spline_ribbon(&spline.spline, spline.width, samples);
+                let _ = self
+                    .renderer
+                    .load_asset_mesh(&self.gpu.device, key.clone(), &data);
+            }
+            instances.push(RenderInstance {
+                asset: Some(key),
+                model,
+                texture: material.base_color_texture.clone(),
+                base_color: material.base_color,
+                metallic: material.metallic,
+                roughness: material.roughness,
+                maps: MaterialTextures {
+                    base_color: material.base_color_texture.clone(),
+                    normal: material.normal_texture.clone(),
+                    metallic_roughness: material.metallic_roughness_texture.clone(),
+                    occlusion: material.occlusion_texture.clone(),
+                    emissive: material.emissive_texture.clone(),
+                    splat: material.splat_texture.clone(),
+                    layer1: material.layer1_texture.clone(),
+                    layer2: material.layer2_texture.clone(),
+                    layer3: material.layer3_texture.clone(),
+                },
+                emissive_factor: material.emissive_factor,
+                alpha_cutout: material.alpha_cutout,
+                alpha_threshold: material.alpha_threshold,
+                ..RenderInstance::default()
+            });
+        }
     }
 
     /// Streams the chunk meshes of every `Terrain` component around the camera.

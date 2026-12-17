@@ -39,7 +39,10 @@ pub use gltf::{
 pub use ibl::{
     BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,
 };
-pub use mesh::{Mesh, MeshData, Vertex, terrain_mesh, terrain_mesh_with_deltas};
+pub use mesh::{
+    Mesh, MeshData, Vertex, spline_ribbon, spline_ribbon_key, terrain_mesh,
+    terrain_mesh_with_deltas,
+};
 pub use model::{is_obj, load_model_primitive, model_primitive_count};
 pub use obj::{load_obj_scene, parse_obj};
 pub use post::{
