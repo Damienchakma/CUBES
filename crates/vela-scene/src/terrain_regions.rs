@@ -470,6 +470,69 @@ impl TerrainStorage {
     }
 }
 
+/// One region selected for drawing: its coord, the LOD level and the
+/// distance from the camera to its nearest edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TerrainChunkSelection {
+    pub coord: TerrainRegionCoord,
+    pub lod: u32,
+    pub distance_m: f32,
+}
+
+impl TerrainStorage {
+    /// The world size of one region, in metres.
+    pub fn chunk_size_m(&self) -> f32 {
+        TERRAIN_REGION_CELLS as f32 * self.vertex_spacing_m
+    }
+
+    /// Selects the regions to draw for a camera: every populated region
+    /// whose nearest edge is inside `view_distance_m`, with a per-chunk LOD
+    /// (hysteresis carried through `previous` so levels do not flicker).
+    /// Returned nearest-first. Frustum culling stays in the renderer; this
+    /// is the broad distance/LOD pass.
+    pub fn select_chunks(
+        &self,
+        camera: [f32; 3],
+        view_distance_m: f32,
+        previous: &std::collections::HashMap<TerrainRegionCoord, u32>,
+    ) -> Vec<TerrainChunkSelection> {
+        let chunk = self.chunk_size_m();
+        let view = if view_distance_m.is_finite() && view_distance_m > 0.0 {
+            view_distance_m
+        } else {
+            chunk
+        };
+        let mut selected = Vec::new();
+        for &coord in self.regions.keys() {
+            let min_x = coord.x as f32 * chunk;
+            let min_z = coord.z as f32 * chunk;
+            let dx = (min_x - camera[0])
+                .max(0.0)
+                .max(camera[0] - (min_x + chunk));
+            let dz = (min_z - camera[2])
+                .max(0.0)
+                .max(camera[2] - (min_z + chunk));
+            let distance = (dx * dx + dz * dz).sqrt();
+            if distance > view {
+                continue;
+            }
+            let previous_level = previous.get(&coord).copied().unwrap_or(0);
+            let lod = lod_with_hysteresis(distance, chunk, previous_level, 0.1);
+            selected.push(TerrainChunkSelection {
+                coord,
+                lod,
+                distance_m: distance,
+            });
+        }
+        selected.sort_by(|a, b| {
+            a.distance_m
+                .total_cmp(&b.distance_m)
+                .then_with(|| a.coord.cmp(&b.coord))
+        });
+        selected
+    }
+}
+
 /// Encodes a normalised height as 16 bits (clamped, rounded).
 pub fn height_to_u16(height: f32) -> u16 {
     let clamped = if height.is_finite() {
@@ -709,6 +772,39 @@ mod tests {
         assert_eq!(storage.undo_edit(&edit), edit.touched());
         assert_eq!(storage.sample_height(10.0, 10.0), 0.0);
         assert_eq!(storage.region_count(), 1);
+    }
+
+    #[test]
+    fn chunk_selection_culls_by_distance_and_carries_lod_hysteresis() {
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0); // 64 m chunks
+        storage.set_vertex(0, 0, 0.5);
+        storage.set_vertex(128, 0, 0.5);
+        let none = std::collections::HashMap::new();
+
+        // Camera inside region (0,0): the far region starts at x = 128.
+        let near = storage.select_chunks([8.0, 0.0, 10.0], 100.0, &none);
+        assert_eq!(near.len(), 1);
+        assert_eq!(near[0].coord, TerrainRegionCoord::new(0, 0));
+        assert_eq!(near[0].distance_m, 0.0);
+
+        let both = storage.select_chunks([8.0, 0.0, 10.0], 200.0, &none);
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[1].coord, TerrainRegionCoord::new(2, 0));
+        assert!((both[1].distance_m - 120.0).abs() < 1e-3);
+        // 120 / 64 = 1.875 -> level 0 without memory.
+        assert_eq!(both[1].lod, 0);
+
+        // Hysteresis: carrying level 1 keeps it at 120 m (it only drops
+        // below 128 * 0.9 = 115.2), so the level does not flicker.
+        let mut previous = std::collections::HashMap::new();
+        previous.insert(TerrainRegionCoord::new(2, 0), 1);
+        let kept = storage.select_chunks([8.0, 0.0, 10.0], 200.0, &previous);
+        assert_eq!(kept[1].lod, 1);
+
+        // Distance-only: a camera looking the other way still selects the
+        // region (frustum culling belongs to the renderer).
+        let behind = storage.select_chunks([-1000.0, 0.0, 0.0], 2000.0, &none);
+        assert_eq!(behind.len(), 2);
     }
 
     #[test]
