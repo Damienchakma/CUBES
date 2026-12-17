@@ -3826,6 +3826,76 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    // Terrain (chunked region storage): the directory the region files and
+    // `terrain-meta.json` live in, addressed through `vela://`, plus the
+    // draw flags. The heights themselves are edited by the terrain tools,
+    // not in this panel.
+    if let Some(mut terrain) = snapshot.terrain.clone()
+        && properties::section_matches("Terrain", &query)
+    {
+        design::property_section(ui, "inspector-terrain", "Terrain", |ui| {
+            let key = properties::PropertyKey::TerrainSource;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Region directory",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let changed = ui.text_edit_singleline(&mut terrain.source).changed();
+                    if let Some(error) = key.validate(&terrain.source) {
+                        ui.label(RichText::new(error).color(ERROR).small());
+                    }
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_terrain(terrain.clone());
+            }
+
+            let key = properties::PropertyKey::TerrainVisible;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Show terrain",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut terrain.visible, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_terrain(terrain.clone());
+            }
+
+            let key = properties::PropertyKey::TerrainCastShadow;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Cast shadows",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut terrain.cast_shadow, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_terrain(terrain.clone());
+            }
+
+            ui.label(
+                RichText::new(
+                    "Each region is one {x}_{z}.velaterrain file plus terrain-meta.json \
+                     for the grid scale.",
+                )
+                .weak()
+                .small(),
+            );
+        });
+    }
+
     if let Some(mut particles) = snapshot.particles
         && properties::section_matches("Particles", &query)
     {
@@ -4189,6 +4259,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::WaterVolume,
                     ComponentKind::Animation,
                     ComponentKind::Particles,
+                    ComponentKind::Terrain,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);

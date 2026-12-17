@@ -493,6 +493,7 @@ pub struct InspectorSnapshot {
     pub light: Option<LightComponent>,
     pub physics: Option<PhysicsComponent>,
     pub particles: Option<vela_scene::ParticleEmitterComponent>,
+    pub terrain: Option<vela_scene::TerrainComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
     pub script: Option<vela_scene::ScriptComponent>,
     pub audio: Option<vela_scene::AudioSourceComponent>,
@@ -1072,6 +1073,8 @@ pub fn entity_kind_priority(entity: &EntityRecord, is_group: bool) -> EntityKind
         EntityKindPriority::Script
     } else if has(ComponentKind::Physics) {
         EntityKindPriority::Physics
+    } else if has(ComponentKind::Terrain) {
+        EntityKindPriority::Terrain
     } else if has(ComponentKind::Mesh) {
         match entity.components.get(&ComponentKind::Mesh) {
             Some(Component::Mesh(mesh)) if mesh.primitive == PrimitiveKind::Terrain => {
@@ -4360,6 +4363,10 @@ impl EditorState {
             Some(Component::Particles(particles)) => Some(particles),
             _ => None,
         };
+        let terrain = match component(ComponentKind::Terrain) {
+            Some(Component::Terrain(terrain)) => Some(terrain),
+            _ => None,
+        };
         let script = match component(ComponentKind::Script) {
             Some(Component::Script(script)) => Some(script),
             _ => None,
@@ -4384,6 +4391,7 @@ impl EditorState {
             light,
             physics,
             particles,
+            terrain,
             water_volume,
             script,
             audio,
@@ -5304,6 +5312,19 @@ impl EditorState {
         });
     }
 
+    pub fn set_terrain(&mut self, terrain: vela_scene::TerrainComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Terrain(current)) = scene.component_mut(id, ComponentKind::Terrain)
+            {
+                *current = terrain.clone();
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     /// The animation component of the selected entity, if it has one.
     pub fn animation_snapshot(&self) -> Option<AnimationComponent> {
         let id = self.selected?;
@@ -5672,6 +5693,9 @@ impl EditorState {
                 }
                 ComponentKind::Particles => {
                     Component::Particles(vela_scene::ParticleEmitterComponent::default())
+                }
+                ComponentKind::Terrain => {
+                    Component::Terrain(vela_scene::TerrainComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };
@@ -6467,6 +6491,28 @@ mod tests {
             "a stale world would move new entities"
         );
         assert!(state.scene.component(id, ComponentKind::Physics).is_err());
+    }
+
+    #[test]
+    fn the_terrain_component_is_added_edited_and_snapshotted() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Terrain".to_owned());
+        state.select_only(id);
+        state.add_component(ComponentKind::Terrain);
+        let snapshot = state.inspector_snapshot().expect("snapshot");
+        let terrain = snapshot.terrain.expect("terrain component");
+        assert_eq!(terrain.source, "vela://assets/terrain");
+        assert!(terrain.visible && terrain.cast_shadow);
+
+        state.set_terrain(vela_scene::TerrainComponent {
+            source: "vela://assets/terrain/forest".to_owned(),
+            visible: false,
+            cast_shadow: false,
+        });
+        let snapshot = state.inspector_snapshot().expect("snapshot");
+        let terrain = snapshot.terrain.expect("terrain component");
+        assert_eq!(terrain.source, "vela://assets/terrain/forest");
+        assert!(!terrain.visible && !terrain.cast_shadow);
     }
 
     #[test]

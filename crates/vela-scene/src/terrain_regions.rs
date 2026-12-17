@@ -22,6 +22,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::components::TerrainComponent;
+use vela_core::ProjectPaths;
+
 /// Cells per region edge. A region stores `CELLS + 1` vertices per edge
 /// (the shared border with its neighbours).
 pub const TERRAIN_REGION_CELLS: u32 = 64;
@@ -590,6 +593,48 @@ impl TerrainStorage {
     }
 }
 
+impl TerrainComponent {
+    /// The `vela://` URI of one region file of this terrain.
+    pub fn region_uri(&self, coord: TerrainRegionCoord) -> String {
+        format!(
+            "{}/{}",
+            self.source.trim_end_matches('/'),
+            coord.file_name()
+        )
+    }
+
+    /// Resolves the source directory inside the project sandbox. A read must
+    /// exist already; a write only needs its parent to exist.
+    fn source_path(
+        &self,
+        paths: &ProjectPaths,
+        for_write: bool,
+    ) -> std::io::Result<std::path::PathBuf> {
+        let resolved = if for_write {
+            paths.resolve_uri_for_write(&self.source)
+        } else {
+            paths.resolve_uri(&self.source)
+        };
+        resolved.map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
+    }
+
+    /// Loads every region file this component addresses, plus the grid scale
+    /// from `terrain-meta.json`.
+    pub fn load_storage(&self, paths: &ProjectPaths) -> std::io::Result<TerrainStorage> {
+        TerrainStorage::read_all(&self.source_path(paths, false)?)
+    }
+
+    /// Writes every region as its own file under the source directory.
+    /// Returns the number of region files written.
+    pub fn save_storage(
+        &self,
+        paths: &ProjectPaths,
+        storage: &TerrainStorage,
+    ) -> std::io::Result<usize> {
+        storage.write_all(&self.source_path(paths, true)?)
+    }
+}
+
 /// Encodes a normalised height as 16 bits (clamped, rounded).
 pub fn height_to_u16(height: f32) -> u16 {
     let clamped = if height.is_finite() {
@@ -900,6 +945,55 @@ mod tests {
                 );
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_scene_terrain_component_addresses_region_files_through_vela_uris() {
+        let dir = temp_dir("component");
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let paths = vela_core::ProjectPaths::new(&dir).unwrap();
+        let mut storage = TerrainStorage::new(2.0, 100.0, -4.0);
+        storage.set_vertex(0, 0, 0.25);
+        storage.set_vertex(TERRAIN_REGION_CELLS as i64, 0, 0.75);
+
+        let component = TerrainComponent {
+            source: "vela://assets/terrain".to_owned(),
+            ..TerrainComponent::default()
+        };
+        assert_eq!(component.save_storage(&paths, &storage).unwrap(), 2);
+        assert_eq!(
+            component.region_uri(TerrainRegionCoord::new(1, 0)),
+            "vela://assets/terrain/1_0.velaterrain"
+        );
+        assert_eq!(component.load_storage(&paths).unwrap(), storage);
+
+        // The component survives the scene file round-trip and still finds
+        // its region files afterwards.
+        let mut scene = crate::Scene::default();
+        let id = scene.create_entity("Terrain");
+        scene
+            .add_component(id, crate::Component::Terrain(component))
+            .unwrap();
+        let scene_path = dir.join("scenes").join("main.velascene");
+        scene.save(&scene_path).unwrap();
+        let reloaded = crate::Scene::load(&scene_path).unwrap();
+        let Some(crate::Component::Terrain(component)) = reloaded
+            .entity(id)
+            .unwrap()
+            .components
+            .get(&crate::ComponentKind::Terrain)
+        else {
+            panic!("terrain component lost in the scene round-trip");
+        };
+        assert_eq!(component.load_storage(&paths).unwrap(), storage);
+
+        // A source that escapes the project sandbox is refused.
+        let escape = TerrainComponent {
+            source: "vela://../outside".to_owned(),
+            ..TerrainComponent::default()
+        };
+        assert!(escape.load_storage(&paths).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

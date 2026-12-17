@@ -26,7 +26,7 @@ pub use components::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, LightComponent, LightType, MaterialComponent, MeshComponent,
     ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, Projection, SPOT_INNER_COS_DEFAULT,
-    SPOT_OUTER_COS_DEFAULT, ScriptComponent, Transform, WaterVolumeComponent,
+    SPOT_OUTER_COS_DEFAULT, ScriptComponent, TerrainComponent, Transform, WaterVolumeComponent,
 };
 pub use environment::{
     SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,

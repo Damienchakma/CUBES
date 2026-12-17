@@ -498,6 +498,7 @@ fn component_kind_name(kind: ComponentKind) -> String {
         ComponentKind::WaterVolume => "waterVolume",
         ComponentKind::Animation => "animation",
         ComponentKind::Particles => "particles",
+        ComponentKind::Terrain => "terrain",
     }
     .to_owned()
 }
@@ -1222,6 +1223,7 @@ mod tests {
             "waterVolume"
         );
         assert_eq!(component_kind_name(ComponentKind::Script), "script");
+        assert_eq!(component_kind_name(ComponentKind::Terrain), "terrain");
     }
 
     #[test]

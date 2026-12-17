@@ -63,7 +63,10 @@ carve+mask stroke.
 ## Staged delivery
 
 1. Storage + persistence + tests. **DONE** (this slice).
-2. Scene component referencing region files (`vela://`) + save/load. Next.
+2. Scene component referencing region files (`vela://`) + save/load. **DONE**
+   (`TerrainComponent` in `components.rs`, `vela://` resolution in
+   `vela_core::ProjectPaths`, load/save in `terrain_regions.rs`, editor
+   inspector section).
 3. Quadtree LOD mesh generation + skirts, render pipeline. 
 4. Editor brushes on storage with undo.
 5. Material layers and splines.

@@ -15,6 +15,7 @@ pub enum ComponentKind {
     WaterVolume,
     Animation,
     Particles,
+    Terrain,
 }
 
 impl ComponentKind {
@@ -31,6 +32,7 @@ impl ComponentKind {
             Self::WaterVolume => "WaterVolume",
             Self::Animation => "Animation",
             Self::Particles => "Particles",
+            Self::Terrain => "Terrain",
         }
     }
 }
@@ -51,6 +53,7 @@ impl FromStr for ComponentKind {
             "WaterVolume" => Ok(Self::WaterVolume),
             "Animation" => Ok(Self::Animation),
             "Particles" => Ok(Self::Particles),
+            "Terrain" => Ok(Self::Terrain),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -73,6 +76,7 @@ pub enum Component {
     WaterVolume(WaterVolumeComponent),
     Animation(crate::animation::AnimationComponent),
     Particles(ParticleEmitterComponent),
+    Terrain(TerrainComponent),
 }
 
 impl Component {
@@ -89,6 +93,7 @@ impl Component {
             Self::WaterVolume(_) => ComponentKind::WaterVolume,
             Self::Animation(_) => ComponentKind::Animation,
             Self::Particles(_) => ComponentKind::Particles,
+            Self::Terrain(_) => ComponentKind::Terrain,
         }
     }
 }
@@ -331,6 +336,37 @@ impl WaterVolumeComponent {
             return 0.0;
         }
         (self.level - ground_height).max(0.0)
+    }
+}
+
+/// A chunked terrain in the scene: the region files are addressed through
+/// the project `vela://` scheme and loaded into
+/// [`TerrainStorage`](crate::TerrainStorage).
+///
+/// Unlike the legacy `Terrain` primitive (a 2 m local sheet the entity
+/// transform scales), region vertices are already in world metres: the
+/// storage carries its own vertex spacing, height scale and vertical offset
+/// in `terrain-meta.json`, so the entity transform is not applied to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainComponent {
+    /// Directory holding the region files and `terrain-meta.json`,
+    /// e.g. `vela://assets/terrain/emerald`. One region is one
+    /// `{x}_{z}.velaterrain` file inside it.
+    pub source: String,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default = "default_true")]
+    pub cast_shadow: bool,
+}
+
+impl Default for TerrainComponent {
+    fn default() -> Self {
+        Self {
+            source: "vela://assets/terrain".to_owned(),
+            visible: true,
+            cast_shadow: true,
+        }
     }
 }
 

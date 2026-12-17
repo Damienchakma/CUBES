@@ -9,7 +9,7 @@ use vela_scene::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, EntityRecord, LightComponent, LightType, MaterialComponent,
     MeshComponent, ParticleEmitterComponent, PhysicsComponent, PrimitiveKind, SkyMode,
-    ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
+    TerrainComponent, ToneMappingMode, Transform, WaterVolumeComponent, WorldEnvironment,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -73,6 +73,9 @@ pub enum PropertyKey {
     ParticleSpread,
     ParticleGravity,
     ParticleSize,
+    TerrainSource,
+    TerrainVisible,
+    TerrainCastShadow,
     ScriptPath,
     ScriptEnabled,
     AudioAsset,
@@ -581,6 +584,27 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "0.08",
     },
     PropertyDescriptor {
+        key: PropertyKey::TerrainSource,
+        label: "Region directory",
+        section: "Terrain",
+        kind: PropertyKind::Text,
+        default: "vela://assets/terrain",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::TerrainVisible,
+        label: "Show terrain",
+        section: "Terrain",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::TerrainCastShadow,
+        label: "Cast shadows",
+        section: "Terrain",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
         key: PropertyKey::ScriptPath,
         label: "Script path",
         section: "Script",
@@ -832,6 +856,9 @@ impl PropertyKey {
                 PropertyValue::Float(ParticleEmitterComponent::default().gravity_scale)
             }
             K::ParticleSize => PropertyValue::Float(ParticleEmitterComponent::default().size_m),
+            K::TerrainSource => PropertyValue::Text(TerrainComponent::default().source),
+            K::TerrainVisible => PropertyValue::Bool(TerrainComponent::default().visible),
+            K::TerrainCastShadow => PropertyValue::Bool(TerrainComponent::default().cast_shadow),
             // `ScriptComponent` has no `Default` impl (its path is authored);
             // the editor's Add-component action creates it enabled, matching
             // the descriptor default above.
@@ -1059,6 +1086,16 @@ impl PropertyKey {
                     K::ParticleSpread => Some(PropertyValue::Float(particles.spread)),
                     K::ParticleGravity => Some(PropertyValue::Float(particles.gravity_scale)),
                     _ => Some(PropertyValue::Float(particles.size_m)),
+                }
+            }
+            K::TerrainSource | K::TerrainVisible | K::TerrainCastShadow => {
+                let Some(Component::Terrain(terrain)) = component(ComponentKind::Terrain) else {
+                    return None;
+                };
+                match self {
+                    K::TerrainSource => Some(PropertyValue::Text(terrain.source.clone())),
+                    K::TerrainVisible => Some(PropertyValue::Bool(terrain.visible)),
+                    _ => Some(PropertyValue::Bool(terrain.cast_shadow)),
                 }
             }
             K::ScriptPath | K::ScriptEnabled => {
@@ -1616,6 +1653,36 @@ impl PropertyKey {
                     },
                 }
             }
+            K::TerrainSource | K::TerrainVisible | K::TerrainCastShadow => {
+                let Some(Component::Terrain(terrain)) =
+                    entity.components.get_mut(&ComponentKind::Terrain)
+                else {
+                    return false;
+                };
+                match self {
+                    K::TerrainSource => match value.as_text() {
+                        Some(source) => {
+                            terrain.source = source;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::TerrainVisible => match value.as_bool() {
+                        Some(visible) => {
+                            terrain.visible = visible;
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => match value.as_bool() {
+                        Some(cast_shadow) => {
+                            terrain.cast_shadow = cast_shadow;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
             K::ScriptPath | K::ScriptEnabled => {
                 let Some(Component::Script(script)) =
                     entity.components.get_mut(&ComponentKind::Script)
@@ -1788,6 +1855,7 @@ impl PropertyKey {
                 | Self::EmissiveTexture
                 | Self::ScriptPath
                 | Self::AudioAsset
+                | Self::TerrainSource
         ) {
             return None;
         }

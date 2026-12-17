@@ -954,8 +954,10 @@ mod tests {
     #[test]
     fn tour_completed_round_trips_and_legacy_files_default_to_not_completed() {
         let path = temp_path("tour-completed.json");
-        let mut preferences = EditorPreferences::default();
-        preferences.tour_completed = true;
+        let preferences = EditorPreferences {
+            tour_completed: true,
+            ..EditorPreferences::default()
+        };
         preferences.save_to(&path).unwrap();
 
         let loaded = EditorPreferences::load_from(&path).unwrap();

@@ -8,6 +8,14 @@ use vela_input::InputMap;
 pub const PROJECT_FILE: &str = "project.vela.json";
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
+/// The scheme scene data uses to address files inside a project:
+/// `vela://assets/terrain` is `assets/terrain` under the project root.
+///
+/// It names project-relative paths, not a network resource: the rest of the
+/// URI after `vela://` is a plain relative path, validated by the same
+/// sandbox rules as every other project path.
+pub const PROJECT_URI_SCHEME: &str = "vela://";
+
 /// On-disk project metadata. Unknown fields are preserved for forward compatibility.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -468,6 +476,28 @@ impl ProjectPaths {
                 .file_name()
                 .ok_or_else(|| Error::SandboxViolation(relative.to_path_buf()))?,
         ))
+    }
+
+    /// The project-relative path a `vela://` URI addresses.
+    ///
+    /// The scheme is optional: a plain relative path is returned unchanged,
+    /// so data authored before the scheme existed keeps resolving. After
+    /// `vela://` the URI is a path inside the project root
+    /// (`vela://assets/terrain/0_0.velaterrain`); there is no authority
+    /// component and no leading slash. Traversal and absolute paths are
+    /// rejected later by the sandbox checks.
+    pub fn uri_path(uri: &str) -> &Path {
+        Path::new(uri.strip_prefix(PROJECT_URI_SCHEME).unwrap_or(uri))
+    }
+
+    /// Resolve an existing `vela://` URI inside the project.
+    pub fn resolve_uri(&self, uri: &str) -> Result<PathBuf> {
+        self.resolve_existing(Self::uri_path(uri))
+    }
+
+    /// Resolve a `vela://` URI whose parent exists (the target may not).
+    pub fn resolve_uri_for_write(&self, uri: &str) -> Result<PathBuf> {
+        self.resolve_for_write(Self::uri_path(uri))
     }
 }
 
