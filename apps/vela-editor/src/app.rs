@@ -214,6 +214,9 @@ pub struct EditorApp {
     cull_cache: CullCache,
     /// Camera-driven chunk LOD meshes of the `Terrain` components.
     terrain_streamer: TerrainChunkStreamer,
+    /// The project root the terrain streamer's residency belongs to; a
+    /// different project drops it so stale chunk meshes cannot be reused.
+    terrain_project_root: Option<PathBuf>,
     /// The scene lookups (play camera, sun) so large scenes are not rescanned every frame.
     scene_lookups: SceneLookups,
     /// The entities that changed since the last frame.
@@ -460,6 +463,7 @@ impl EditorApp {
             mcp_sessions: HashMap::new(),
             cull_cache: CullCache::default(),
             terrain_streamer: TerrainChunkStreamer::new(),
+            terrain_project_root: None,
             scene_lookups: SceneLookups::default(),
             frame_changes: vela_scene::ChangedEntities::default(),
             play_mouse: PlayMouse::default(),
@@ -1806,6 +1810,12 @@ impl EditorApp {
         else {
             return;
         };
+        // Residency belongs to one project's files: a different project
+        // (same vela:// names, other content) starts from nothing.
+        if self.terrain_project_root.as_deref() != Some(paths.root()) {
+            self.terrain_streamer.clear();
+            self.terrain_project_root = Some(paths.root().to_path_buf());
+        }
         let mut sources: Vec<(String, MaterialComponent, bool)> = Vec::new();
         let mut seen = HashSet::new();
         for entity in self.state.scene.entities.values() {

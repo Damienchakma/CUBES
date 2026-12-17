@@ -2694,10 +2694,41 @@ impl EditorState {
         hit
     }
 
-    fn pick_at(&self, pointer: egui::Pos2, viewport: egui::Rect) -> Option<EntityId> {
+    fn pick_at(&mut self, pointer: egui::Pos2, viewport: egui::Rect) -> Option<EntityId> {
         let camera = self.editor_camera();
         let (origin, direction) = pointer_ray(&camera, pointer, viewport)?;
         let mut nearest: Option<(f32, u8, EntityId)> = None;
+
+        // Region terrain is not a mesh entity: it is hit by marching its
+        // authored storage, which loads on demand (once per source).
+        let terrains: Vec<(EntityId, String)> = self
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| {
+                if !entity.visible || entity.locked {
+                    return None;
+                }
+                match entity.components.get(&ComponentKind::Terrain) {
+                    Some(Component::Terrain(terrain)) if terrain.visible => {
+                        Some((entity.id, terrain.source.clone()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        for (id, source) in terrains {
+            let Some(storage) = self.terrain_storage(&source) else {
+                continue;
+            };
+            let Some(hit) = Self::region_ray_hit(storage, origin, direction) else {
+                continue;
+            };
+            let distance = (hit - origin).length();
+            if nearest.is_none_or(|(current, _, _)| distance < current) {
+                nearest = Some((distance, 0, id));
+            }
+        }
 
         for entity in self.scene.entities.values() {
             if !entity.visible || entity.locked {
@@ -8145,6 +8176,37 @@ mod tests {
             mesh.terrain_deltas.is_empty(),
             "undo must restore untouched terrain"
         );
+    }
+
+    #[test]
+    fn region_terrain_is_pickable_in_the_viewport() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Terrain");
+        state
+            .scene
+            .add_component(
+                id,
+                Component::Terrain(vela_scene::TerrainComponent {
+                    source: "vela://live".to_owned(),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        // Flat ground at 10 m (0.5 * 20 m height scale), pre-cached so the
+        // pick needs no project.
+        let mut storage = vela_scene::TerrainStorage::new(1.0, 20.0, 0.0);
+        for x in 0..64 {
+            for z in 0..64 {
+                storage.set_vertex(x, z, 0.5);
+            }
+        }
+        state
+            .terrain_storages
+            .insert("vela://live".to_owned(), storage);
+
+        let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let pointer = project_world_point(&state, Vec3::new(8.0, 10.0, 8.0), viewport);
+        assert_eq!(state.pick_at(pointer, viewport), Some(id));
     }
 
     #[test]
