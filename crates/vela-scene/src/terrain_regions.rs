@@ -312,6 +312,85 @@ impl TerrainStorage {
         }
         Ok(storage)
     }
+
+    /// Builds one LOD mesh of a region in world metres. `lod` is clamped to
+    /// [`TERRAIN_MAX_LOD`]; `None` when the region has no data. Normals come
+    /// from central differences of the sampled surface, UVs tile every 8 m.
+    pub fn chunk_mesh(&self, coord: TerrainRegionCoord, lod: u32) -> Option<TerrainChunkMesh> {
+        self.regions.get(&coord)?;
+        let lod = lod.min(TERRAIN_MAX_LOD);
+        let step = 1_i64 << lod;
+        let cells = (TERRAIN_REGION_CELLS as i64 / step) as u32;
+        let side = cells + 1;
+        let base_x = coord.x as i64 * TERRAIN_REGION_CELLS as i64;
+        let base_z = coord.z as i64 * TERRAIN_REGION_CELLS as i64;
+        let spacing = self.vertex_spacing_m;
+        let eps = spacing.max(0.001);
+
+        let mut mesh = TerrainChunkMesh {
+            lod,
+            ..TerrainChunkMesh::default()
+        };
+        for row in 0..side {
+            for column in 0..side {
+                let vx = base_x + column as i64 * step;
+                let vz = base_z + row as i64 * step;
+                let x = vx as f32 * spacing;
+                let z = vz as f32 * spacing;
+                let y = self.world_height_at(x, z);
+                let dx = self.world_height_at(x + eps, z) - self.world_height_at(x - eps, z);
+                let dz = self.world_height_at(x, z + eps) - self.world_height_at(x, z - eps);
+                let normal = glam::Vec3::new(-dx, 2.0 * eps, -dz).normalize_or_zero();
+                mesh.positions.push([x, y, z]);
+                mesh.normals.push(normal.to_array());
+                mesh.uvs.push([x / 8.0, z / 8.0]);
+            }
+        }
+        for row in 0..cells {
+            for column in 0..cells {
+                let a = row * side + column;
+                let b = a + 1;
+                let c = a + side;
+                let d = c + 1;
+                mesh.indices.extend_from_slice(&[a, c, b, b, c, d]);
+            }
+        }
+
+        // Skirt: the border ring duplicated below the surface, with one quad
+        // per border edge. It hides the T-junction gap against a neighbour
+        // rendered at another LOD.
+        let skirt_depth = (step as f32 * spacing * 2.0).max(0.5);
+        let mut ring: Vec<u32> = Vec::new();
+        for column in 0..side {
+            ring.push(column); // near edge, left to right
+        }
+        for row in 1..side {
+            ring.push(row * side + side - 1); // right edge
+        }
+        for column in (0..side - 1).rev() {
+            ring.push((side - 1) * side + column); // far edge
+        }
+        for row in (1..side - 1).rev() {
+            ring.push(row * side); // left edge
+        }
+        let ring_start = mesh.positions.len() as u32;
+        for &top in &ring {
+            let [x, y, z] = mesh.positions[top as usize];
+            mesh.positions.push([x, y - skirt_depth, z]);
+            mesh.normals.push(mesh.normals[top as usize]);
+            mesh.uvs.push(mesh.uvs[top as usize]);
+        }
+        for index in 0..ring.len() {
+            let next = (index + 1) % ring.len();
+            let top_a = ring[index];
+            let top_b = ring[next];
+            let bottom_a = ring_start + index as u32;
+            let bottom_b = ring_start + next as u32;
+            mesh.indices
+                .extend_from_slice(&[top_a, bottom_a, bottom_b, top_a, bottom_b, top_b]);
+        }
+        Some(mesh)
+    }
 }
 
 /// Encodes a normalised height as 16 bits (clamped, rounded).
@@ -327,6 +406,71 @@ pub fn height_to_u16(height: f32) -> u16 {
 /// Decodes a 16-bit height back to normalised `0..=1`.
 pub fn u16_to_height(value: u16) -> f32 {
     value as f32 / u16::MAX as f32
+}
+
+/// Highest LOD level: the 64-cell chunk edge reduced to one cell.
+pub const TERRAIN_MAX_LOD: u32 = 6;
+
+/// One LOD mesh of a terrain region in world metres, ready for the renderer
+/// to upload. Triangles wind counter-clockwise seen from above; the border
+/// carries a downward skirt that hides cracks against a neighbour at a
+/// different LOD.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainChunkMesh {
+    pub lod: u32,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+}
+
+impl TerrainChunkMesh {
+    pub fn triangle_count(&self) -> usize {
+        self.indices.len() / 3
+    }
+}
+
+/// The LOD level for a chunk at a distance: one level per doubling of the
+/// distance/chunk-size ratio (level 0 up close, capped at
+/// [`TERRAIN_MAX_LOD`]).
+pub fn lod_for_distance(distance_m: f32, chunk_size_m: f32) -> u32 {
+    if !(chunk_size_m.is_finite() && chunk_size_m > 0.0)
+        || !(distance_m.is_finite() && distance_m > 0.0)
+    {
+        return 0;
+    }
+    ((distance_m / chunk_size_m).log2().floor().max(0.0) as u32).min(TERRAIN_MAX_LOD)
+}
+
+/// [`lod_for_distance`] with hysteresis: the previous level is kept until
+/// the distance leaves its band by `margin` (0..1), which stops LOD
+/// flickering when the camera hovers on a boundary.
+pub fn lod_with_hysteresis(distance_m: f32, chunk_size_m: f32, previous: u32, margin: f32) -> u32 {
+    let target = lod_for_distance(distance_m, chunk_size_m);
+    if target == previous
+        || !(chunk_size_m.is_finite() && chunk_size_m > 0.0)
+        || !(distance_m.is_finite() && distance_m > 0.0)
+    {
+        return target;
+    }
+    let margin = margin.clamp(0.0, 0.5);
+    if target < previous {
+        // Finer only once clearly inside the near band.
+        let boundary = chunk_size_m * 2f32.powi(previous as i32);
+        if distance_m < boundary * (1.0 - margin) {
+            target
+        } else {
+            previous
+        }
+    } else {
+        // Coarser only once clearly past the far boundary.
+        let boundary = chunk_size_m * 2f32.powi(previous as i32 + 1);
+        if distance_m > boundary * (1.0 + margin) {
+            target
+        } else {
+            previous
+        }
+    }
 }
 
 #[cfg(test)]
@@ -390,6 +534,83 @@ mod tests {
         // World height applies the entity transform.
         let world = TerrainStorage::new(1.0, 10.0, -5.0);
         assert_eq!(world.world_height_at(0.0, 0.0), -5.0);
+    }
+
+    #[test]
+    fn lod_selection_doubles_with_distance_and_is_capped() {
+        assert_eq!(lod_for_distance(0.0, 100.0), 0);
+        assert_eq!(lod_for_distance(50.0, 100.0), 0);
+        assert_eq!(lod_for_distance(100.0, 100.0), 0);
+        assert_eq!(lod_for_distance(200.0, 100.0), 1);
+        assert_eq!(lod_for_distance(400.0, 100.0), 2);
+        assert_eq!(lod_for_distance(1e9, 100.0), TERRAIN_MAX_LOD);
+    }
+
+    #[test]
+    fn lod_hysteresis_keeps_the_previous_level_near_a_boundary() {
+        // The level 1/2 boundary is 400 m for a 100 m chunk.
+        assert_eq!(
+            lod_with_hysteresis(410.0, 100.0, 1, 0.1),
+            1,
+            "just past: keep"
+        );
+        assert_eq!(
+            lod_with_hysteresis(450.0, 100.0, 1, 0.1),
+            2,
+            "clearly past: switch"
+        );
+        assert_eq!(
+            lod_with_hysteresis(395.0, 100.0, 2, 0.1),
+            2,
+            "just below: keep"
+        );
+        assert_eq!(
+            lod_with_hysteresis(350.0, 100.0, 2, 0.1),
+            1,
+            "clearly below: switch"
+        );
+    }
+
+    #[test]
+    fn chunk_mesh_topology_normals_and_lod_corners() {
+        let mut storage = TerrainStorage::new(2.0, 100.0, -4.0);
+        for x in 0..=TERRAIN_REGION_CELLS as i64 {
+            for z in 0..=TERRAIN_REGION_CELLS as i64 {
+                storage.set_vertex(x, z, 0.5);
+            }
+        }
+        let coord = TerrainRegionCoord::new(0, 0);
+        let fine = storage.chunk_mesh(coord, 0).unwrap();
+        let side = (TERRAIN_REGION_CELLS + 1) as usize;
+        let ring = 4 * TERRAIN_REGION_CELLS as usize;
+        assert_eq!(fine.positions.len(), side * side + ring);
+        assert_eq!(
+            fine.triangle_count(),
+            (TERRAIN_REGION_CELLS * TERRAIN_REGION_CELLS) as usize * 2 + ring * 2
+        );
+        // Flat ground: up normals on the interior (the chunk border has no
+        // neighbouring region in this test, so it samples the documented
+        // 0.0 fallback and tilts), world height through the transform.
+        for row in 1..side - 1 {
+            for column in 1..side - 1 {
+                let normal = fine.normals[row * side + column];
+                assert!((normal[1] - 1.0).abs() < 1e-4, "{normal:?}");
+            }
+        }
+        assert!((fine.positions[0][1] - 46.0).abs() < 1e-3);
+        // Skirt vertices sit below the surface.
+        for index in side * side..fine.positions.len() {
+            assert!(fine.positions[index][1] < fine.positions[0][1]);
+        }
+        // Coarser LODs keep the same corner height (shared vertex grid).
+        let coarse = storage.chunk_mesh(coord, 4).unwrap();
+        assert_eq!(coarse.positions[0], fine.positions[0]);
+        assert!(coarse.triangle_count() < fine.triangle_count());
+        assert!(
+            storage
+                .chunk_mesh(TerrainRegionCoord::new(9, 9), 0)
+                .is_none()
+        );
     }
 
     #[test]
