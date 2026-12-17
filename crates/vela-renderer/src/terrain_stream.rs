@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use glam::{Mat4, Vec3};
 use vela_core::ProjectPaths;
 use vela_scene::{
-    MaterialComponent, TerrainChunkMesh, TerrainRegion, TerrainRegionCoord, TerrainStorage,
-    terrain_directory_fingerprint,
+    MaterialComponent, TerrainChunkMesh, TerrainLodKey, TerrainRegion, TerrainRegionCoord,
+    TerrainStorage, terrain_directory_fingerprint,
 };
 
 use crate::{MaterialTextures, MeshData, RenderInstance, is_visible};
@@ -97,7 +97,7 @@ struct SourceEntry {
     /// own region or one of its eight neighbours (sampled across the border)
     /// is edited.
     region_hashes: BTreeMap<TerrainRegionCoord, u64>,
-    previous_lod: HashMap<TerrainRegionCoord, u32>,
+    previous_lod: HashMap<TerrainLodKey, u32>,
     resident: HashMap<String, ResidentChunk>,
     frame: u64,
     stamp: DirectoryStamp,
@@ -312,7 +312,10 @@ impl TerrainChunkStreamer {
         );
         entry.previous_lod.clear();
         for selection in &selections {
-            entry.previous_lod.insert(selection.coord, selection.lod);
+            entry.previous_lod.insert(
+                TerrainLodKey::new(selection.coord, selection.span),
+                selection.lod,
+            );
         }
 
         let mut chunks = Vec::new();
@@ -320,10 +323,11 @@ impl TerrainChunkStreamer {
         let bands = [entry.storage.translation_y, entry.storage.height_scale_m];
         for selection in selections {
             let coord = selection.coord;
+            let span = selection.span;
             let lod = selection.lod;
-            let hash = neighbourhood_hash(&entry.region_hashes, coord);
+            let hash = rect_hash(&entry.region_hashes, coord, span);
             let key = format!(
-                "terrain-chunk/{source}/{}_{}/lod{lod}/{hash:016x}",
+                "terrain-chunk/{source}/{}_{}_s{span}/lod{lod}/{hash:016x}",
                 coord.x, coord.z
             );
             if let Some(resident) = entry.resident.get_mut(&key) {
@@ -344,7 +348,7 @@ impl TerrainChunkStreamer {
                 }
                 continue;
             }
-            let Some(mesh) = entry.storage.chunk_mesh(coord, lod) else {
+            let Some(mesh) = entry.storage.grid_chunk_mesh(coord, span, lod) else {
                 continue;
             };
             let (center, radius) = mesh_bounds(&mesh);
@@ -418,17 +422,19 @@ fn hash_regions(storage: &TerrainStorage) -> BTreeMap<TerrainRegionCoord, u64> {
         .collect()
 }
 
-/// The hash of a region and its eight neighbours: the mesh of a chunk samples
-/// across its border, so an edit next door changes it too.
-fn neighbourhood_hash(
+/// The hash of a node's regions and the ring around them: the mesh of a
+/// chunk samples across its border, so an edit next door changes it too.
+fn rect_hash(
     hashes: &BTreeMap<TerrainRegionCoord, u64>,
-    coord: TerrainRegionCoord,
+    origin: TerrainRegionCoord,
+    span: u32,
 ) -> u64 {
     let mut hash = 0x9e37_79b9_7f4a_7c15_u64;
-    for dz in -1..=1_i32 {
-        for dx in -1..=1_i32 {
+    let span = span as i32;
+    for dz in -1..=span {
+        for dx in -1..=span {
             let neighbour = hashes
-                .get(&TerrainRegionCoord::new(coord.x + dx, coord.z + dz))
+                .get(&TerrainRegionCoord::new(origin.x + dx, origin.z + dz))
                 .copied()
                 .unwrap_or(0);
             hash ^= neighbour;

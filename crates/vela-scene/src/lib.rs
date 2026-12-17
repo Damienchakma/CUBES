@@ -54,8 +54,8 @@ pub use terrain::{
     erode_deltas, generate_heightfield, sample_heightfield, scatter_placements,
 };
 pub use terrain_regions::{
-    TERRAIN_MAX_LOD, TERRAIN_REGION_CELLS, TERRAIN_REGION_EXTENSION, TERRAIN_REGION_VERTICES,
-    TerrainChunkMesh, TerrainChunkSelection, TerrainEdit, TerrainRegion, TerrainRegionCoord,
-    TerrainStorage, height_to_u16, lod_for_distance, lod_with_hysteresis,
-    terrain_directory_fingerprint, u16_to_height,
+    TERRAIN_MAX_LOD, TERRAIN_MAX_QUAD_LEVEL, TERRAIN_REGION_CELLS, TERRAIN_REGION_EXTENSION,
+    TERRAIN_REGION_VERTICES, TerrainChunkMesh, TerrainChunkSelection, TerrainEdit, TerrainLodKey,
+    TerrainRegion, TerrainRegionCoord, TerrainStorage, height_to_u16, lod_for_distance,
+    lod_with_hysteresis, terrain_directory_fingerprint, u16_to_height,
 };

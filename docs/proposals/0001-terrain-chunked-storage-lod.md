@@ -74,8 +74,12 @@ carve+mask stroke.
      `vela_renderer::TerrainChunkStreamer` (asset-mesh path, bounded residency,
      reload on external edits, runtime character collision). Verified with a
      captured runtime frame (16 chunks at mixed LOD, 126k triangles).
-   - Remaining: hierarchical merging of regions into coarser chunks (a true
-     quadtree above the region leaves), offline snapshot/Render Lab support,
-     and editor brushes writing back through `TerrainComponent`. 
+   - **DONE (hierarchical):** the selection is a real quadtree from 16x16
+     region roots: a fully populated square merges into one coarser node
+     once it is past its merge boundary, with the same hysteresis. Verified
+     in a runtime frame: 16 leaves before, 10 nodes after (12 instances,
+     7,950 triangles at 1.5 km).
+   - Remaining: offline snapshot/Render Lab support and editor brushes
+     writing back through `TerrainComponent`. 
 4. Editor brushes on storage with undo.
 5. Material layers and splines.

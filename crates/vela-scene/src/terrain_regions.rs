@@ -332,24 +332,55 @@ impl TerrainStorage {
     /// [`TERRAIN_MAX_LOD`]; `None` when the region has no data. Normals come
     /// from central differences of the sampled surface, UVs tile every 8 m.
     pub fn chunk_mesh(&self, coord: TerrainRegionCoord, lod: u32) -> Option<TerrainChunkMesh> {
-        self.regions.get(&coord)?;
+        self.grid_chunk_mesh(coord, 1, lod)
+    }
+
+    /// Builds one LOD mesh over a square of `span` x `span` regions starting
+    /// at `origin`, in world metres. `None` when none of the regions exist.
+    /// A span of one is [`Self::chunk_mesh`]; a larger span is one node of the
+    /// terrain quadtree, meshed at a coarser LOD with the same shared vertex
+    /// grid, so its border still meets a finer neighbour and the skirt hides
+    /// the T-junction.
+    pub fn grid_chunk_mesh(
+        &self,
+        origin: TerrainRegionCoord,
+        span: u32,
+        lod: u32,
+    ) -> Option<TerrainChunkMesh> {
+        let span = span.max(1);
+        let mut has_data = false;
+        'search: for dz in 0..span as i32 {
+            for dx in 0..span as i32 {
+                if self
+                    .regions
+                    .contains_key(&TerrainRegionCoord::new(origin.x + dx, origin.z + dz))
+                {
+                    has_data = true;
+                    break 'search;
+                }
+            }
+        }
+        if !has_data {
+            return None;
+        }
         let lod = lod.min(TERRAIN_MAX_LOD);
         let step = 1_i64 << lod;
-        let cells = (TERRAIN_REGION_CELLS as i64 / step) as u32;
+        let total_cells = TERRAIN_REGION_CELLS as i64 * span as i64;
+        let cells = (total_cells / step) as u32;
         let side = cells + 1;
-        let base_x = coord.x as i64 * TERRAIN_REGION_CELLS as i64;
-        let base_z = coord.z as i64 * TERRAIN_REGION_CELLS as i64;
+        let base_x = origin.x as i64 * TERRAIN_REGION_CELLS as i64;
+        let base_z = origin.z as i64 * TERRAIN_REGION_CELLS as i64;
         let spacing = self.vertex_spacing_m;
-        // Inside the region's square the global sample is seamless (neighbouring
+        // Inside the rect the global sample is seamless (neighbouring
         // regions share their border vertices). On the outer rim, where no
-        // neighbour region exists, the sample clamps to this region's own stored
-        // vertices instead of the global 0.0 fallback, so a lone region ends at
+        // neighbour region exists, the sample clamps to the rect's own stored
+        // vertices instead of the global 0.0 fallback, so a lone chunk ends at
         // its own height (the skirt drops it) instead of falling into a cliff.
         let sample = |vertex_x: i64, vertex_z: i64| -> f32 {
             if let Some(height) = self.vertex(vertex_x, vertex_z) {
                 return height;
             }
-            let last = TERRAIN_REGION_CELLS as i64 - 1;
+            let last = total_cells - 1;
             let clamp_x = vertex_x.clamp(base_x, base_x + last);
             let clamp_z = vertex_z.clamp(base_z, base_z + last);
             self.vertex(clamp_x, clamp_z).unwrap_or(0.0)
@@ -502,13 +533,32 @@ impl TerrainStorage {
     }
 }
 
-/// One region selected for drawing: its coord, the LOD level and the
+/// One quadtree node selected for drawing: its lowest region, how many
+/// regions per edge it covers (1 = a leaf region), the LOD level and the
 /// distance from the camera to its nearest edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainChunkSelection {
+    /// The lowest region of the node.
     pub coord: TerrainRegionCoord,
+    /// Regions per edge: 1 for a leaf, 2 for a merged 2x2 node, ...
+    pub span: u32,
     pub lod: u32,
     pub distance_m: f32,
+}
+
+/// The identity of one quadtree node across frames, for LOD hysteresis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TerrainLodKey {
+    /// The lowest region of the node.
+    pub origin: TerrainRegionCoord,
+    /// Regions per edge.
+    pub span: u32,
+}
+
+impl TerrainLodKey {
+    pub const fn new(origin: TerrainRegionCoord, span: u32) -> Self {
+        Self { origin, span }
+    }
 }
 
 impl TerrainStorage {
@@ -574,16 +624,20 @@ impl TerrainStorage {
         TERRAIN_REGION_CELLS as f32 * self.vertex_spacing_m
     }
 
-    /// Selects the regions to draw for a camera: every populated region
-    /// whose nearest edge is inside `view_distance_m`, with a per-chunk LOD
-    /// (hysteresis carried through `previous` so levels do not flicker).
-    /// Returned nearest-first. Frustum culling stays in the renderer; this
-    /// is the broad distance/LOD pass.
+    /// Selects the quadtree nodes to draw for a camera: populated squares
+    /// whose nearest edge is inside `view_distance_m`, refined from
+    /// [`TERRAIN_MAX_QUAD_LEVEL`] down to single regions, with a per-node LOD
+    /// (hysteresis carried through `previous` so levels and merges do not
+    /// flicker). A node merges its 2x2 children once it is far enough that
+    /// the merged mesh is at least as coarse as one vertex per region, and it
+    /// only merges when all its regions exist (no mesh stretched across a
+    /// hole). Returned nearest-first. Frustum culling stays in the renderer;
+    /// this is the broad distance/LOD pass.
     pub fn select_chunks(
         &self,
         camera: [f32; 3],
         view_distance_m: f32,
-        previous: &std::collections::HashMap<TerrainRegionCoord, u32>,
+        previous: &std::collections::HashMap<TerrainLodKey, u32>,
     ) -> Vec<TerrainChunkSelection> {
         let chunk = self.chunk_size_m();
         let view = if view_distance_m.is_finite() && view_distance_m > 0.0 {
@@ -591,34 +645,126 @@ impl TerrainStorage {
         } else {
             chunk
         };
-        let mut selected = Vec::new();
+        let root_span = 1_i32 << TERRAIN_MAX_QUAD_LEVEL;
+        let mut groups: BTreeMap<TerrainRegionCoord, Vec<TerrainRegionCoord>> = BTreeMap::new();
         for &coord in self.regions.keys() {
-            let min_x = coord.x as f32 * chunk;
-            let min_z = coord.z as f32 * chunk;
-            let dx = (min_x - camera[0])
-                .max(0.0)
-                .max(camera[0] - (min_x + chunk));
-            let dz = (min_z - camera[2])
-                .max(0.0)
-                .max(camera[2] - (min_z + chunk));
-            let distance = (dx * dx + dz * dz).sqrt();
-            if distance > view {
-                continue;
-            }
-            let previous_level = previous.get(&coord).copied().unwrap_or(0);
-            let lod = lod_with_hysteresis(distance, chunk, previous_level, 0.1);
-            selected.push(TerrainChunkSelection {
-                coord,
-                lod,
-                distance_m: distance,
-            });
+            let root = TerrainRegionCoord::new(
+                coord.x.div_euclid(root_span) * root_span,
+                coord.z.div_euclid(root_span) * root_span,
+            );
+            groups.entry(root).or_default().push(coord);
+        }
+        let mut selected = Vec::new();
+        for (root, regions) in groups {
+            self.select_node(
+                root,
+                TERRAIN_MAX_QUAD_LEVEL,
+                &regions,
+                camera,
+                view,
+                chunk,
+                previous,
+                &mut selected,
+            );
         }
         selected.sort_by(|a, b| {
             a.distance_m
                 .total_cmp(&b.distance_m)
                 .then_with(|| a.coord.cmp(&b.coord))
+                .then_with(|| a.span.cmp(&b.span))
         });
         selected
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn select_node(
+        &self,
+        origin: TerrainRegionCoord,
+        level: u32,
+        occupied: &[TerrainRegionCoord],
+        camera: [f32; 3],
+        view: f32,
+        chunk: f32,
+        previous: &std::collections::HashMap<TerrainLodKey, u32>,
+        selected: &mut Vec<TerrainChunkSelection>,
+    ) {
+        if occupied.is_empty() {
+            return;
+        }
+        let span = 1_u32 << level;
+        let size = chunk * span as f32;
+        let min_x = origin.x as f32 * chunk;
+        let min_z = origin.z as f32 * chunk;
+        let dx = (min_x - camera[0]).max(0.0).max(camera[0] - (min_x + size));
+        let dz = (min_z - camera[2]).max(0.0).max(camera[2] - (min_z + size));
+        let distance = (dx * dx + dz * dz).sqrt();
+        // A child lies inside this node, so it can never be nearer: a node
+        // beyond the view distance prunes its whole subtree.
+        if distance > view {
+            return;
+        }
+        let key = TerrainLodKey::new(origin, span);
+        let previous_lod = previous.get(&key).copied();
+        if level > 0 {
+            let was_merged = previous_lod.is_some();
+            // The distance at which the node's own target LOD reaches
+            // level + 1 (one vertex per region edge or coarser).
+            let boundary = size * 2f32.powi(level as i32 + 1);
+            let merge = if was_merged {
+                distance >= boundary * 0.9
+            } else {
+                distance >= boundary * 1.1
+            };
+            // Only a fully populated square merges: a mesh stretched over a
+            // hole would sample the empty regions as a clamped plateau.
+            if merge && occupied.len() as u32 == span * span {
+                let target =
+                    lod_for_distance(distance, size).clamp(level + 1, level + TERRAIN_MAX_LOD);
+                let lod = lod_with_hysteresis(distance, size, previous_lod.unwrap_or(target), 0.1)
+                    .clamp(level + 1, level + TERRAIN_MAX_LOD);
+                selected.push(TerrainChunkSelection {
+                    coord: origin,
+                    span,
+                    lod,
+                    distance_m: distance,
+                });
+                return;
+            }
+            let half = 1_i32 << (level - 1);
+            for dz in 0..2 {
+                for dx in 0..2 {
+                    let child = TerrainRegionCoord::new(origin.x + dx * half, origin.z + dz * half);
+                    let child_occupied: Vec<TerrainRegionCoord> = occupied
+                        .iter()
+                        .copied()
+                        .filter(|coord| {
+                            coord.x >= child.x
+                                && coord.x < child.x + half
+                                && coord.z >= child.z
+                                && coord.z < child.z + half
+                        })
+                        .collect();
+                    self.select_node(
+                        child,
+                        level - 1,
+                        &child_occupied,
+                        camera,
+                        view,
+                        chunk,
+                        previous,
+                        selected,
+                    );
+                }
+            }
+            return;
+        }
+        let lod = lod_with_hysteresis(distance, chunk, previous_lod.unwrap_or(0), 0.1);
+        selected.push(TerrainChunkSelection {
+            coord: origin,
+            span: 1,
+            lod,
+            distance_m: distance,
+        });
     }
 }
 
@@ -706,6 +852,11 @@ pub fn u16_to_height(value: u16) -> f32 {
 
 /// Highest LOD level: the 64-cell chunk edge reduced to one cell.
 pub const TERRAIN_MAX_LOD: u32 = 6;
+
+/// Highest level of the terrain quadtree: 2^4 = 16 regions per edge
+/// (2048 m at 2 m spacing). Selection starts at this level and refines down
+/// to single regions.
+pub const TERRAIN_MAX_QUAD_LEVEL: u32 = 4;
 
 /// One LOD mesh of a terrain region in world metres, ready for the renderer
 /// to upload. Triangles wind counter-clockwise seen from above; the border
@@ -951,6 +1102,7 @@ mod tests {
         let near = storage.select_chunks([8.0, 0.0, 10.0], 100.0, &none);
         assert_eq!(near.len(), 1);
         assert_eq!(near[0].coord, TerrainRegionCoord::new(0, 0));
+        assert_eq!(near[0].span, 1);
         assert_eq!(near[0].distance_m, 0.0);
 
         let both = storage.select_chunks([8.0, 0.0, 10.0], 200.0, &none);
@@ -963,7 +1115,7 @@ mod tests {
         // Hysteresis: carrying level 1 keeps it at 120 m (it only drops
         // below 128 * 0.9 = 115.2), so the level does not flicker.
         let mut previous = std::collections::HashMap::new();
-        previous.insert(TerrainRegionCoord::new(2, 0), 1);
+        previous.insert(TerrainLodKey::new(TerrainRegionCoord::new(2, 0), 1), 1);
         let kept = storage.select_chunks([8.0, 0.0, 10.0], 200.0, &previous);
         assert_eq!(kept[1].lod, 1);
 
@@ -971,6 +1123,72 @@ mod tests {
         // region (frustum culling belongs to the renderer).
         let behind = storage.select_chunks([-1000.0, 0.0, 0.0], 2000.0, &none);
         assert_eq!(behind.len(), 2);
+    }
+
+    #[test]
+    fn a_far_fully_populated_square_merges_into_one_quadtree_node() {
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0); // 64 m regions
+        // A full 2x2 block of regions.
+        for x in [0_i64, 64] {
+            for z in [0_i64, 64] {
+                storage.set_vertex(x, z, 0.5);
+            }
+        }
+        assert_eq!(storage.region_count(), 4);
+        let none = std::collections::HashMap::new();
+
+        // Close to the block nothing merges: four leaves are drawn.
+        let near = storage.select_chunks([64.0, 0.0, 64.0], 2000.0, &none);
+        assert_eq!(near.len(), 4);
+        assert!(near.iter().all(|node| node.span == 1));
+
+        // From ~1.4 km away the 2x2 node is past its merge boundary
+        // (128 m * 2^2 = 512 m) and is drawn as ONE coarse node.
+        let far = storage.select_chunks([-1000.0, 0.0, -1000.0], 2000.0, &none);
+        assert_eq!(far.len(), 1, "{far:?}");
+        assert_eq!(far[0].span, 2);
+        assert_eq!(far[0].coord, TerrainRegionCoord::new(0, 0));
+        assert!(far[0].lod >= 2);
+
+        // A hole keeps the node split: three regions never merge.
+        let mut holed = TerrainStorage::new(1.0, 1.0, 0.0);
+        for x in [0_i64, 64] {
+            holed.set_vertex(x, 0, 0.5);
+        }
+        holed.set_vertex(0, 64, 0.5);
+        let split = holed.select_chunks([-1000.0, 0.0, -1000.0], 2000.0, &none);
+        assert!(split.iter().all(|node| node.span == 1), "{split:?}");
+        assert_eq!(split.len(), 3);
+    }
+
+    #[test]
+    fn a_merged_quadtree_node_meshes_the_whole_square() {
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0);
+        // A full, flat 2x2 block of regions.
+        for x in 0..128 {
+            for z in 0..128 {
+                storage.set_vertex(x, z, 0.5);
+            }
+        }
+        let node = storage
+            .grid_chunk_mesh(TerrainRegionCoord::new(0, 0), 2, 1)
+            .unwrap();
+        let side = (2 * TERRAIN_REGION_CELLS / 2 + 1) as usize; // 65 at LOD 1
+        let ring = 4 * (side - 1);
+        assert_eq!(node.lod, 1);
+        assert_eq!(node.positions.len(), side * side + ring);
+        assert_eq!(
+            node.triangle_count(),
+            (side - 1) * (side - 1) * 2 + ring * 2
+        );
+        assert!((node.positions[0][1] - 0.5).abs() < 1e-4);
+        assert!((node.normals[0][1] - 1.0).abs() < 1e-4);
+        // An empty square has no mesh.
+        assert!(
+            storage
+                .grid_chunk_mesh(TerrainRegionCoord::new(9, 9), 2, 0)
+                .is_none()
+        );
     }
 
     #[test]
