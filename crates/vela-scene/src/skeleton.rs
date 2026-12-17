@@ -300,6 +300,125 @@ impl SkeletalClip {
     }
 }
 
+/// One state of a skeletal state machine: a clip and how it plays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimationState {
+    pub name: String,
+    /// Index into the component's clips.
+    pub clip: usize,
+    #[serde(default)]
+    pub loop_mode: LoopMode,
+    #[serde(default = "default_speed")]
+    pub speed: f32,
+}
+
+/// How a transition compares its parameter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TransitionComparison {
+    /// The transition runs while the parameter is above the threshold.
+    #[default]
+    Greater,
+    /// The transition runs while the parameter is below the threshold.
+    Less,
+}
+
+/// When a state machine moves from one state to another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimationTransition {
+    pub from: usize,
+    pub to: usize,
+    /// The parameter that drives the transition.
+    pub parameter: String,
+    pub threshold: f32,
+    #[serde(default)]
+    pub comparison: TransitionComparison,
+    /// Seconds of crossfade into the target state.
+    #[serde(default)]
+    pub blend_seconds: f32,
+}
+
+/// A small parameter-driven animation state machine.
+///
+/// States name clips; transitions fire on parameter thresholds (the first
+/// one whose condition holds wins) and crossfade over `blend_seconds`. The
+/// component folds the machine's result into its `active_clip` /
+/// `blend_clip` / `blend`, so the sampling code needs no special case.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimationStateMachine {
+    pub states: Vec<AnimationState>,
+    pub transitions: Vec<AnimationTransition>,
+    pub parameters: std::collections::BTreeMap<String, f32>,
+    /// The state being played.
+    pub current: usize,
+    /// The state being faded out, if a transition is running.
+    pub previous: Option<usize>,
+    /// How long the running fade has left, in seconds.
+    pub fade_remaining: f32,
+    /// The length of the running fade, in seconds.
+    pub fade_duration: f32,
+}
+
+impl AnimationStateMachine {
+    /// The fade factor: 0 at the previous state, 1 at the current one.
+    pub fn blend(&self) -> f32 {
+        if self.fade_duration <= 0.0 || self.fade_remaining <= 0.0 {
+            1.0
+        } else {
+            1.0 - (self.fade_remaining / self.fade_duration).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Sets a parameter (missing ones read as zero).
+    pub fn set_parameter(&mut self, name: &str, value: f32) {
+        self.parameters.insert(name.to_owned(), value);
+    }
+
+    /// Advances the machine by `delta`: progresses a running fade, and when
+    /// none runs starts the first transition whose condition holds.
+    /// Returns whether the played state changed.
+    pub fn advance(&mut self, delta: f32) -> bool {
+        if self.fade_remaining > 0.0 {
+            self.fade_remaining = (self.fade_remaining - delta.max(0.0)).max(0.0);
+            if self.fade_remaining > 0.0 {
+                return false;
+            }
+            self.previous = None;
+        }
+        let Some(transition) = self
+            .transitions
+            .iter()
+            .find(|transition| self.matches(transition))
+            .cloned()
+        else {
+            return false;
+        };
+        if transition.to == self.current {
+            return false;
+        }
+        self.previous = Some(self.current);
+        self.current = transition.to;
+        self.fade_duration = transition.blend_seconds.max(0.0);
+        self.fade_remaining = self.fade_duration;
+        true
+    }
+
+    fn matches(&self, transition: &AnimationTransition) -> bool {
+        let value = self
+            .parameters
+            .get(&transition.parameter)
+            .copied()
+            .unwrap_or(0.0);
+        match transition.comparison {
+            TransitionComparison::Greater => value > transition.threshold,
+            TransitionComparison::Less => value < transition.threshold,
+        }
+    }
+}
+
 /// A scene entity's skeleton, its clips and its playback state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -318,6 +437,10 @@ pub struct SkeletalAnimationComponent {
     /// Inverse-kinematics goals applied over the sampled pose, in order.
     #[serde(default)]
     pub ik: Vec<IkGoal>,
+    /// A parameter-driven state machine that overrides the clip fields
+    /// while it plays.
+    #[serde(default)]
+    pub state_machine: Option<AnimationStateMachine>,
     #[serde(default)]
     pub time: f32,
     #[serde(default = "default_speed")]
@@ -341,6 +464,7 @@ impl Default for SkeletalAnimationComponent {
             blend_clip: None,
             blend: 0.0,
             ik: Vec::new(),
+            state_machine: None,
             time: 0.0,
             speed: 1.0,
             playing: false,
@@ -376,10 +500,15 @@ impl SkeletalAnimationComponent {
     }
 
     /// Advances the playback time by `delta` seconds, wrapping or stopping
-    /// according to the loop mode.
+    /// according to the loop mode. A state machine, when present, runs first
+    /// and decides which clips play.
     pub fn advance(&mut self, delta: f32) {
         if !self.playing || !delta.is_finite() || delta <= 0.0 {
             return;
+        }
+        if let Some(machine) = &mut self.state_machine {
+            machine.advance(delta);
+            self.apply_state_machine();
         }
         let Some(duration) = self.active().map(SkeletalClip::duration) else {
             return;
@@ -416,6 +545,29 @@ impl SkeletalAnimationComponent {
     /// The skinning palette of the current pose.
     pub fn joint_matrices(&self) -> Vec<Mat4> {
         self.skeleton.joint_matrices(&self.local_pose())
+    }
+
+    /// Folds the state machine's current state into the clip fields.
+    fn apply_state_machine(&mut self) {
+        let Some(machine) = &self.state_machine else {
+            return;
+        };
+        let Some(state) = machine.states.get(machine.current) else {
+            return;
+        };
+        self.active_clip = Some(state.clip);
+        self.loop_mode = state.loop_mode;
+        self.speed = state.speed;
+        match machine.previous.and_then(|index| machine.states.get(index)) {
+            Some(previous) => {
+                self.blend_clip = Some(previous.clip);
+                self.blend = 1.0 - machine.blend();
+            }
+            None => {
+                self.blend_clip = None;
+                self.blend = 0.0;
+            }
+        }
     }
 }
 
@@ -904,6 +1056,78 @@ mod tests {
             ..SkeletalAnimationComponent::default()
         };
         assert_eq!(component.local_pose()[0].translation.x, 2.5);
+    }
+
+    #[test]
+    fn the_state_machine_crossfades_on_parameters() {
+        let mut machine = AnimationStateMachine {
+            states: vec![
+                AnimationState {
+                    name: "Idle".to_owned(),
+                    clip: 0,
+                    loop_mode: LoopMode::Loop,
+                    speed: 1.0,
+                },
+                AnimationState {
+                    name: "Walk".to_owned(),
+                    clip: 1,
+                    loop_mode: LoopMode::Loop,
+                    speed: 1.0,
+                },
+            ],
+            transitions: vec![AnimationTransition {
+                from: 0,
+                to: 1,
+                parameter: "speed".to_owned(),
+                threshold: 0.1,
+                comparison: TransitionComparison::Greater,
+                blend_seconds: 0.2,
+            }],
+            ..AnimationStateMachine::default()
+        };
+        machine.set_parameter("speed", 1.0);
+        assert!(machine.advance(0.016), "the transition fires");
+        assert_eq!(machine.current, 1);
+        assert_eq!(machine.previous, Some(0));
+        assert_eq!(machine.blend(), 0.0, "the fade starts on the old state");
+        machine.advance(0.1);
+        assert!((machine.blend() - 0.5).abs() < 0.06, "{}", machine.blend());
+        machine.advance(0.2);
+        assert_eq!(machine.previous, None);
+        assert_eq!(machine.blend(), 1.0);
+
+        // A component with a machine plays its state's clip.
+        let mut component = SkeletalAnimationComponent {
+            skeleton: chain_skeleton(),
+            clips: vec![
+                SkeletalClip::default(),
+                SkeletalClip {
+                    name: "Walk".to_owned(),
+                    channels: vec![JointChannel {
+                        joint: 0,
+                        property: JointProperty::Translation,
+                        keyframes: vec![
+                            JointKeyframe::new(0.0, [0.0; 4]),
+                            JointKeyframe::new(1.0, [1.0, 0.0, 0.0, 0.0]),
+                        ],
+                    }],
+                },
+            ],
+            playing: true,
+            state_machine: Some(AnimationStateMachine {
+                states: vec![AnimationState {
+                    name: "Walk".to_owned(),
+                    clip: 1,
+                    loop_mode: LoopMode::Loop,
+                    speed: 1.0,
+                }],
+                ..AnimationStateMachine::default()
+            }),
+            ..SkeletalAnimationComponent::default()
+        };
+        component.advance(0.5);
+        assert_eq!(component.active_clip, Some(1));
+        assert!((component.local_pose()[0].translation.x - 0.5).abs() < 1e-4);
     }
 
     #[test]

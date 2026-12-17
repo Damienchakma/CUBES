@@ -47,6 +47,10 @@
 //! | `vela.set_hint_text(text)` | sets the runtime HUD hint line |
 //! | `vela.set_light_intensity(entity, value)` | sets a light's intensity |
 //! | `vela.set_emissive(entity, r, g, b)` | sets a material's emissive colour |
+//! | `vela.save(key, value)` | persists a value in the game's save data |
+//! | `vela.load(key)` | reads a saved value, or nil |
+//! | `vela.erase(key)` | removes a saved value |
+//! | `vela.set_animation_parameter(name, value)` | sets a parameter of the entity's animation state machine |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -130,6 +134,12 @@ pub enum ScriptCommand {
     SaveValue { key: String, value: Json },
     /// Remove one named value from the game's save data.
     EraseValue { key: String },
+    /// Set one parameter of an entity's animation state machine.
+    SetAnimationParameter {
+        entity: EntityId,
+        name: String,
+        value: f32,
+    },
 }
 
 /// What a script can see during one call.
@@ -830,6 +840,26 @@ impl ScriptInstance {
                 }
             })
             .expect("the save eraser of the script"),
+        );
+
+        let _ = table.set(
+            "set_animation_parameter",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (name, value): (String, f64)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = context.entity;
+                    context.commands.push(ScriptCommand::SetAnimationParameter {
+                        entity,
+                        name,
+                        value: value as f32,
+                    });
+                    Ok(())
+                }
+            })
+            .expect("the animation parameter setter of the script"),
         );
 
         let _ = lua.globals().set("vela", table);

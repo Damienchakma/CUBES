@@ -438,6 +438,15 @@ fn apply_commands(
                     events.push(diagnostic_event(script, *entity, error));
                 }
             }
+            ScriptCommand::SetAnimationParameter {
+                entity,
+                name,
+                value,
+            } => {
+                if let Err(error) = set_animation_parameter(scene, *entity, name, *value) {
+                    events.push(diagnostic_event(script, *entity, error));
+                }
+            }
             ScriptCommand::SetComponent {
                 entity,
                 component,
@@ -512,6 +521,27 @@ fn sane_emissive(value: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// Sets one parameter of an entity's animation state machine.
+fn set_animation_parameter(
+    scene: &mut Scene,
+    entity: EntityId,
+    name: &str,
+    value: f32,
+) -> Result<(), String> {
+    let Ok(Component::SkeletalAnimation(animation)) =
+        scene.component_mut(entity, ComponentKind::SkeletalAnimation)
+    else {
+        return Err(format!("the entity {entity} has no skeletal animation"));
+    };
+    let Some(machine) = animation.state_machine.as_mut() else {
+        return Err(format!(
+            "the entity {entity} has no animation state machine"
+        ));
+    };
+    machine.set_parameter(name, if value.is_finite() { value } else { 0.0 });
+    Ok(())
 }
 
 /// Replaces the fields of one component of an entity.
