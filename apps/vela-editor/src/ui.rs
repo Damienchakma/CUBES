@@ -4118,6 +4118,81 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             if changed {
                 state.update_skeletal_animation(skeletal.clone());
             }
+
+            // IK goals: a list of three-joint chains with a target, a pole
+            // and a weight. Edited directly (not through the property
+            // registry): each row is a set of numbers, applied as one undo
+            // step when the list settles.
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("IK goals");
+                if ui
+                    .add_enabled(skeletal.skeleton.len() >= 3, egui::Button::new("Add"))
+                    .clicked()
+                {
+                    skeletal.ik.push(vela_scene::IkGoal {
+                        chain: [0, 1, 2],
+                        target: glam::Vec3::new(0.0, 1.0, 1.0),
+                        pole: glam::Vec3::Z,
+                        weight: 1.0,
+                    });
+                    state.update_skeletal_animation(skeletal.clone());
+                }
+            });
+            let mut ik_changed = false;
+            let mut ik_removed: Option<usize> = None;
+            let max_joint = skeletal.skeleton.len().saturating_sub(1);
+            for (index, goal) in skeletal.ik.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("#{index}"));
+                    for (label, slot) in [("up", 0_usize), ("lo", 1), ("end", 2)] {
+                        ik_changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut goal.chain[slot])
+                                    .speed(1.0)
+                                    .range(0..=max_joint)
+                                    .prefix(format!("{label} ")),
+                            )
+                            .changed();
+                    }
+                    if ui.small_button("x").clicked() {
+                        ik_removed = Some(index);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ik_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut goal.target.x)
+                                .speed(0.05)
+                                .prefix("tx "),
+                        )
+                        .changed();
+                    ik_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut goal.target.y)
+                                .speed(0.05)
+                                .prefix("ty "),
+                        )
+                        .changed();
+                    ik_changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut goal.target.z)
+                                .speed(0.05)
+                                .prefix("tz "),
+                        )
+                        .changed();
+                    ik_changed |= ui
+                        .add(egui::Slider::new(&mut goal.weight, 0.0..=1.0).text("w"))
+                        .changed();
+                });
+            }
+            if let Some(index) = ik_removed {
+                skeletal.ik.remove(index);
+                ik_changed = true;
+            }
+            if ik_changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
         });
     }
 

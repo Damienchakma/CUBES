@@ -315,6 +315,9 @@ pub struct SkeletalAnimationComponent {
     /// 0 = the active clip only, 1 = the blend clip only.
     #[serde(default)]
     pub blend: f32,
+    /// Inverse-kinematics goals applied over the sampled pose, in order.
+    #[serde(default)]
+    pub ik: Vec<IkGoal>,
     #[serde(default)]
     pub time: f32,
     #[serde(default = "default_speed")]
@@ -337,6 +340,7 @@ impl Default for SkeletalAnimationComponent {
             active_clip: None,
             blend_clip: None,
             blend: 0.0,
+            ik: Vec::new(),
             time: 0.0,
             speed: 1.0,
             playing: false,
@@ -403,6 +407,9 @@ impl SkeletalAnimationComponent {
             let blended = blend_clip.sample(self.time, &self.skeleton.rest_pose());
             pose = blend_poses(&pose, &blended, self.blend);
         }
+        for goal in &self.ik {
+            solve_two_bone_ik(&self.skeleton, &mut pose, goal);
+        }
         pose
     }
 
@@ -433,6 +440,141 @@ pub fn blend_poses(a: &[Transform], b: &[Transform], t: f32) -> Vec<Transform> {
         });
     }
     blended
+}
+
+/// One inverse-kinematics goal on a three-joint chain.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IkGoal {
+    /// The chain: upper joint, lower joint, end joint (indices into the
+    /// skeleton). Each must descend from the previous one.
+    pub chain: [usize; 3],
+    /// Where the end joint should reach, in the skeleton's space.
+    pub target: Vec3,
+    /// The direction the middle joint bends towards (the knee/elbow pole).
+    pub pole: Vec3,
+    /// How much of the solve is applied, 0..1, so it can blend with a clip.
+    pub weight: f32,
+}
+
+/// Solves a two-bone IK chain (upper, lower, end) so the end joint reaches
+/// the target, bending towards the pole. The upper and lower joints turn;
+/// `weight` blends between the input pose and the solve. Returns whether
+/// anything turned.
+///
+/// The target is clamped into the annulus the two bones can reach, so an
+/// unreachable target simply stretches the chain straight towards it.
+pub fn solve_two_bone_ik(skeleton: &Skeleton, pose: &mut [Transform], goal: &IkGoal) -> bool {
+    let weight = if goal.weight.is_finite() {
+        goal.weight.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if weight <= 0.0 || !goal.target.is_finite() || !goal.pole.is_finite() {
+        return false;
+    }
+    let [upper, lower, end] = goal.chain;
+    if pose.len() < skeleton.len() || end >= pose.len() {
+        return false;
+    }
+    if !descends_from(skeleton, lower, upper) || !descends_from(skeleton, end, lower) {
+        return false;
+    }
+    let world = skeleton.world_matrices(pose);
+    let root = world[upper].w_axis.truncate();
+    let mid = world[lower].w_axis.truncate();
+    let tip = world[end].w_axis.truncate();
+    let l1 = (mid - root).length();
+    let l2 = (tip - mid).length();
+    if l1 < 1e-5 || l2 < 1e-5 {
+        return false;
+    }
+    let to_target = goal.target - root;
+    let distance = to_target.length();
+    if distance < 1e-5 {
+        return false;
+    }
+    let direction = to_target / distance;
+    // The bend plane: the pole projected off the target axis; when the pole
+    // is parallel to it, the chain's current bend decides.
+    let mut bend = goal.pole - direction * goal.pole.dot(direction);
+    if bend.length_squared() < 1e-8 {
+        let current = mid - root;
+        bend = current - direction * current.dot(direction);
+    }
+    if bend.length_squared() < 1e-8 {
+        bend = direction.cross(Vec3::Y);
+        if bend.length_squared() < 1e-8 {
+            bend = direction.cross(Vec3::X);
+        }
+    }
+    let bend = bend.normalize_or_zero();
+    let reach = distance.clamp((l1 - l2).abs() + 1e-4, l1 + l2 - 1e-4);
+    // The angle at the root between the upper bone and the target line.
+    let cos = ((l1 * l1 + reach * reach - l2 * l2) / (2.0 * l1 * reach)).clamp(-1.0, 1.0);
+    let sin = (1.0 - cos * cos).sqrt().max(0.0);
+    let desired_mid = root + direction * (l1 * cos) + bend * (l1 * sin);
+    let desired_tip = root + direction * reach;
+
+    let mut changed = aim_joint(skeleton, pose, upper, lower, desired_mid, weight, &world);
+    // The lower joint moved with the upper one: read the fresh world.
+    let world = skeleton.world_matrices(pose);
+    changed |= aim_joint(skeleton, pose, lower, end, desired_tip, weight, &world);
+    changed
+}
+
+/// Whether `joint` descends from `ancestor` (a cycle-safe walk).
+fn descends_from(skeleton: &Skeleton, joint: usize, ancestor: usize) -> bool {
+    let mut current = skeleton.joints.get(joint).and_then(|joint| joint.parent);
+    let mut guard = 0;
+    while let Some(parent) = current {
+        if parent == ancestor {
+            return true;
+        }
+        current = skeleton.joints.get(parent).and_then(|joint| joint.parent);
+        guard += 1;
+        if guard > skeleton.joints.len() {
+            return false;
+        }
+    }
+    false
+}
+
+/// Turns `joint` so its child aims at `desired`, blended by `weight`.
+fn aim_joint(
+    skeleton: &Skeleton,
+    pose: &mut [Transform],
+    joint: usize,
+    child: usize,
+    desired: Vec3,
+    weight: f32,
+    world: &[Mat4],
+) -> bool {
+    let origin = world[joint].w_axis.truncate();
+    let current = world[child].w_axis.truncate() - origin;
+    let target = desired - origin;
+    if current.length_squared() < 1e-10 || target.length_squared() < 1e-10 {
+        return false;
+    }
+    let delta = Quat::from_rotation_arc(current.normalize(), target.normalize());
+    if !delta.is_finite() {
+        return false;
+    }
+    let (_, world_rotation, _) = world[joint].to_scale_rotation_translation();
+    let desired_world = (delta * world_rotation).normalize();
+    let parent_rotation = skeleton.joints[joint]
+        .parent
+        .and_then(|parent| world.get(parent))
+        .map(|matrix| matrix.to_scale_rotation_translation().1)
+        .unwrap_or(Quat::IDENTITY);
+    let local = (parent_rotation.inverse() * desired_world).normalize();
+    let before = pose[joint].rotation;
+    let blended = before.slerp(local, weight);
+    if blended.abs_diff_eq(before, 1e-6) {
+        return false;
+    }
+    pose[joint].rotation = blended;
+    true
 }
 
 #[cfg(test)]
@@ -590,6 +732,133 @@ mod tests {
             skin_vertex(&palette, [0, 1, 0, 0], [f32::NAN, -1.0, 0.0, 0.0]),
             Mat4::IDENTITY
         );
+    }
+
+    fn chain_skeleton() -> Skeleton {
+        // root at world y=1, mid at y=2, tip at y=3.
+        Skeleton {
+            joints: vec![
+                Joint {
+                    name: "upper".to_owned(),
+                    parent: None,
+                    rest_local: Transform {
+                        translation: Vec3::new(0.0, 1.0, 0.0),
+                        ..Transform::default()
+                    },
+                    inverse_bind: Mat4::IDENTITY,
+                },
+                Joint {
+                    name: "lower".to_owned(),
+                    parent: Some(0),
+                    rest_local: Transform {
+                        translation: Vec3::new(0.0, 1.0, 0.0),
+                        ..Transform::default()
+                    },
+                    inverse_bind: Mat4::IDENTITY,
+                },
+                Joint {
+                    name: "end".to_owned(),
+                    parent: Some(1),
+                    rest_local: Transform {
+                        translation: Vec3::new(0.0, 1.0, 0.0),
+                        ..Transform::default()
+                    },
+                    inverse_bind: Mat4::IDENTITY,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn two_bone_ik_reaches_a_target_and_bends_towards_the_pole() {
+        let skeleton = chain_skeleton();
+        let mut pose = skeleton.rest_pose();
+        let target = Vec3::new(1.5, 2.0, 0.0);
+        let goal = IkGoal {
+            chain: [0, 1, 2],
+            target,
+            pole: Vec3::Z,
+            weight: 1.0,
+        };
+        assert!(solve_two_bone_ik(&skeleton, &mut pose, &goal));
+        let world = skeleton.world_matrices(&pose);
+        let tip = world[2].w_axis.truncate();
+        assert!((tip - target).length() < 1e-2, "tip at {tip:?}");
+        // The knee bends towards +Z for a +Z pole...
+        let knee = world[1].w_axis.truncate();
+        assert!(knee.z > 0.1, "knee at {knee:?}");
+
+        // ...and the other way for the opposite pole.
+        let mut pose = skeleton.rest_pose();
+        let goal = IkGoal {
+            pole: Vec3::NEG_Z,
+            ..goal
+        };
+        assert!(solve_two_bone_ik(&skeleton, &mut pose, &goal));
+        let knee = skeleton.world_matrices(&pose)[1].w_axis.truncate();
+        assert!(knee.z < -0.1, "knee at {knee:?}");
+    }
+
+    #[test]
+    fn two_bone_ik_clamps_unreachable_targets_and_weight() {
+        let skeleton = chain_skeleton();
+        // A target far away: the chain stretches straight towards it.
+        let mut pose = skeleton.rest_pose();
+        let goal = IkGoal {
+            chain: [0, 1, 2],
+            target: Vec3::new(50.0, 1.0, 0.0),
+            pole: Vec3::Z,
+            weight: 1.0,
+        };
+        assert!(solve_two_bone_ik(&skeleton, &mut pose, &goal));
+        let world = skeleton.world_matrices(&pose);
+        let root = world[0].w_axis.truncate();
+        let tip = world[2].w_axis.truncate();
+        assert!(
+            ((tip - root).length() - 2.0).abs() < 1e-2,
+            "reached {} m",
+            (tip - root).length()
+        );
+        assert!(tip.x > 1.5, "stretched towards the target: {tip:?}");
+
+        // Weight zero changes nothing.
+        let mut pose = skeleton.rest_pose();
+        let before = pose.clone();
+        let goal = IkGoal {
+            weight: 0.0,
+            ..goal
+        };
+        assert!(!solve_two_bone_ik(&skeleton, &mut pose, &goal));
+        assert_eq!(pose, before);
+
+        // A chain that is not a chain is rejected.
+        let mut pose = skeleton.rest_pose();
+        let goal = IkGoal {
+            chain: [0, 2, 1],
+            weight: 1.0,
+            ..goal
+        };
+        assert!(!solve_two_bone_ik(&skeleton, &mut pose, &goal));
+    }
+
+    #[test]
+    fn the_component_applies_its_ik_goals_over_the_sampled_pose() {
+        let skeleton = chain_skeleton();
+        let component = SkeletalAnimationComponent {
+            skeleton,
+            ik: vec![IkGoal {
+                chain: [0, 1, 2],
+                target: Vec3::new(1.5, 2.0, 0.0),
+                pole: Vec3::Z,
+                weight: 1.0,
+            }],
+            ..SkeletalAnimationComponent::default()
+        };
+        let pose = component.local_pose();
+        let tip = component.skeleton.world_matrices(&pose)[2]
+            .w_axis
+            .truncate();
+        assert!((tip - Vec3::new(1.5, 2.0, 0.0)).length() < 1e-2, "{tip:?}");
     }
 
     #[test]
