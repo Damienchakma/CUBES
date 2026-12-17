@@ -189,7 +189,8 @@ fn splitmix_unit(state: &mut u64) -> f32 {
 ///
 /// The same seed on the same terrain puts every object in the same place,
 /// on the generated surface (heights sampled from the same generator the
-/// mesh uses). `center`/`scale_x`/`scale_y` describe the terrain entity's
+/// mesh uses, plus the sculpt `overrides` so scatter sits on what is
+/// drawn). `center`/`scale_x`/`scale_y` describe the terrain entity's
 /// world transform; uniformly scaled x/z is assumed, as the mesh sheet is
 /// square. At most 2,000 placements are returned.
 pub fn scatter_placements(
@@ -199,9 +200,10 @@ pub fn scatter_placements(
     scale_y: f32,
     count: u32,
     seed: u64,
+    overrides: &[f32],
 ) -> Vec<ScatterPlacement> {
     let params = params.validated();
-    let heights = generate_heightfield(&params);
+    let heights = effective_heightfield(&params, overrides);
     let scale_x = if scale_x.is_finite() && scale_x > 0.0 {
         scale_x
     } else {
@@ -496,8 +498,8 @@ mod tests {
     #[test]
     fn scatter_placements_are_deterministic_bounded_and_on_the_surface() {
         let params = TerrainParams::default();
-        let first = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 42);
-        let second = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 42);
+        let first = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 42, &[]);
+        let second = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 42, &[]);
         assert_eq!(first, second);
         assert_eq!(first.len(), 16);
         let heights = generate_heightfield(&params);
@@ -522,8 +524,29 @@ mod tests {
             );
             assert!((0.42..=0.67).contains(&placement.shade));
         }
-        let different = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 43);
+        let different = scatter_placements(&params, [10.0, 2.0, -5.0], 40.0, 90.0, 16, 43, &[]);
         assert_ne!(first, different);
+
+        // Sculpted terrain: the placements follow the deltas, so scattered
+        // props sit on the drawn surface instead of floating or burying.
+        let raised_deltas = vec![0.05; params.sample_count()];
+        let raised = scatter_placements(
+            &params,
+            [10.0, 2.0, -5.0],
+            40.0,
+            90.0,
+            16,
+            42,
+            &raised_deltas,
+        );
+        for (flat, up) in first.iter().zip(&raised) {
+            assert!(
+                up.position[1] > flat.position[1],
+                "{} is not above {}",
+                up.position[1],
+                flat.position[1]
+            );
+        }
     }
 
     #[test]

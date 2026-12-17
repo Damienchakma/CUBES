@@ -3696,6 +3696,9 @@ impl EditorState {
             return 0;
         }
         let params = mesh.terrain_params();
+        // Cloned before the checkpoint: the scatter must sit on the sculpted
+        // surface, and the checkpoint needs the scene mutably.
+        let terrain_deltas = mesh.terrain_deltas.clone();
         let Ok(world) = self.scene.world_transform(id) else {
             return 0;
         };
@@ -3713,6 +3716,7 @@ impl EditorState {
             scale_y,
             count,
             seed,
+            &terrain_deltas,
         );
         let mut created = 0_usize;
         for placement in placements {
@@ -3934,6 +3938,9 @@ impl EditorState {
             return 0;
         }
         let params = mesh.terrain_params();
+        // Cloned before the checkpoint: the scatter must sit on the sculpted
+        // surface, and the checkpoint needs the scene mutably.
+        let terrain_deltas = mesh.terrain_deltas.clone();
         let Ok(world) = self.scene.world_transform(id) else {
             return 0;
         };
@@ -3949,6 +3956,7 @@ impl EditorState {
             scale_y,
             count,
             seed,
+            &terrain_deltas,
         );
         let mut planted = 0_usize;
         for placement in placements {

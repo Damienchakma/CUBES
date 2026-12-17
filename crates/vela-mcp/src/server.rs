@@ -1167,6 +1167,7 @@ fn scatter_rocks(
         world.y_axis.length(),
         count,
         seed,
+        &mesh.terrain_deltas,
     );
     let created = placements.len();
     for placement in placements {
@@ -1288,6 +1289,7 @@ fn scatter_trees(
         world.y_axis.length(),
         count,
         seed,
+        &mesh.terrain_deltas,
     );
     let created = placements.len();
     for placement in placements {
