@@ -186,6 +186,8 @@ pub enum RendererError {
         index: usize,
         count: usize,
     },
+    #[error("model import failed: {0}")]
+    Model(String),
 }
 
 impl GpuContext {

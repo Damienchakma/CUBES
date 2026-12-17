@@ -13,7 +13,7 @@ use vela_renderer::{
     BackendPolicy, Camera, GpuContext, HDR_FORMAT, ImportedTexture, MaterialTextures, OverlayLine,
     PointLight, PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext,
     SceneRenderer, SpotLight, TerrainChunkStreamer, camera_from_entity,
-    directional_light_from_entity, load_gltf_primitive, point_light_from_entity, split_asset_key,
+    directional_light_from_entity, load_model_primitive, point_light_from_entity, split_asset_key,
     spot_light_from_entity, terrain_render_instance, write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
@@ -1180,7 +1180,7 @@ impl EditorApp {
         entity_ids: &[vela_core::EntityId],
         root: &Path,
     ) -> Result<()> {
-        let imported = load_gltf_primitive(path, primitive_index)?;
+        let imported = load_model_primitive(path, primitive_index)?;
         if !self
             .scene_renderer
             .load_asset_mesh(&self.gpu.device, asset, &imported.data)

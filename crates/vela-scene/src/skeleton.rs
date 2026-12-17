@@ -142,7 +142,9 @@ pub fn skin_mesh(
             continue;
         };
         let skin = skin_vertex(palette, *joints, *weights);
-        *position = skin.transform_point3(Vec3::from_array(*position)).to_array();
+        *position = skin
+            .transform_point3(Vec3::from_array(*position))
+            .to_array();
         if let Some(normal) = normals.get_mut(index) {
             let transformed = skin.transform_vector3(Vec3::from_array(*normal));
             if transformed.length_squared() > 1e-12 {

@@ -16,7 +16,7 @@ use vela_physics::{EventKind, ScenePhysics};
 use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
     PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
-    TerrainChunkStreamer, camera_from_entity, directional_light_from_entity, load_gltf_primitive,
+    TerrainChunkStreamer, camera_from_entity, directional_light_from_entity, load_model_primitive,
     point_light_from_entity, split_asset_key, spot_light_from_entity, terrain_paint_from_material,
     terrain_render_instance, wind_from_material, wind_height_for, write_rgba_png,
 };
@@ -2476,7 +2476,7 @@ impl RuntimeSession {
             let (path_part, primitive_index) = split_asset_key(&asset);
             let path = self.project.paths().resolve_existing(path_part);
             let result = path.map_err(anyhow::Error::from).and_then(|path| {
-                let imported = load_gltf_primitive(&path, primitive_index)?;
+                let imported = load_model_primitive(&path, primitive_index)?;
                 if !self
                     .renderer
                     .load_asset_mesh(&self.gpu.device, &asset, &imported.data)

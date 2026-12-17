@@ -6237,7 +6237,7 @@ impl EditorState {
                             .and_then(|extension| extension.to_str())
                             .map(str::to_ascii_lowercase)
                             .as_deref(),
-                        Some("glb" | "gltf")
+                        Some("glb" | "gltf" | "obj")
                     );
                     if asset.kind == vela_assets::AssetKind::Model && renderable_model {
                         if editing {
@@ -6290,7 +6290,7 @@ impl EditorState {
             .project
             .as_ref()
             .and_then(|project| project.paths().resolve_existing(asset).ok())
-            .and_then(|path| vela_renderer::gltf_primitive_count(&path).ok())
+            .and_then(|path| vela_renderer::model_primitive_count(&path).ok())
             .unwrap_or(1);
         let mut first_id = None;
         for index in 0..count {

@@ -49,7 +49,7 @@ impl ProjectMeshProvider {
                     return None;
                 }
             };
-            let imported = match super::load_gltf_primitive(&resolved, primitive_index) {
+            let imported = match super::load_model_primitive(&resolved, primitive_index) {
                 Ok(imported) => imported,
                 Err(error) => {
                     eprintln!("snapshot: asset '{asset}' could not be loaded: {error}");

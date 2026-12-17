@@ -8,6 +8,8 @@ mod foliage;
 mod gltf;
 mod ibl;
 mod mesh;
+mod model;
+mod obj;
 mod post;
 mod renderer;
 mod scene_adapter;
@@ -38,6 +40,8 @@ pub use ibl::{
     BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,
 };
 pub use mesh::{Mesh, MeshData, Vertex, terrain_mesh, terrain_mesh_with_deltas};
+pub use model::{is_obj, load_model_primitive, model_primitive_count};
+pub use obj::{load_obj_scene, parse_obj};
 pub use post::{
     CaptureError, CapturedFrame, CapturedHdrFrame, HDR_FORMAT, PostProcessor, PostTarget,
     capture_hdr_texture, capture_texture,
