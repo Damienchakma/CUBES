@@ -3003,6 +3003,35 @@ impl EditorState {
         self.handle_play_script_events(events);
     }
 
+    /// Advances every skeletal animation of the scene in Play mode.
+    ///
+    /// Playback is presentation, not an edit: the scene is not marked dirty
+    /// and no checkpoint is taken.
+    pub fn step_play_skeletal_animations(&mut self, delta: f32) {
+        if self.play_mode != PlayMode::Playing {
+            return;
+        }
+        let ids: Vec<EntityId> = self
+            .scene
+            .entities
+            .values()
+            .filter(|entity| {
+                entity
+                    .components
+                    .contains_key(&ComponentKind::SkeletalAnimation)
+            })
+            .map(|entity| entity.id)
+            .collect();
+        for id in ids {
+            if let Ok(Component::SkeletalAnimation(animation)) = self
+                .scene
+                .component_mut(id, ComponentKind::SkeletalAnimation)
+            {
+                animation.advance(delta);
+            }
+        }
+    }
+
     /// Runs one frame of Play-mode scripts with the given input actions.
     /// Called from the app's play preview with the same key state that
     /// drives the demo character.
@@ -5652,6 +5681,21 @@ impl EditorState {
         });
     }
 
+    /// Replaces an entity's skeletal animation component (used when a
+    /// skinned asset is imported onto it).
+    pub fn set_skeletal_animation(
+        &mut self,
+        id: EntityId,
+        component: vela_scene::SkeletalAnimationComponent,
+    ) {
+        if let Ok(entity) = self.scene.entity_mut(id) {
+            entity.components.insert(
+                ComponentKind::SkeletalAnimation,
+                Component::SkeletalAnimation(component),
+            );
+        }
+    }
+
     /// The animation component of the selected entity, if it has one.
     pub fn animation_snapshot(&self) -> Option<AnimationComponent> {
         let id = self.selected?;
@@ -6023,6 +6067,9 @@ impl EditorState {
                 }
                 ComponentKind::Terrain => {
                     Component::Terrain(vela_scene::TerrainComponent::default())
+                }
+                ComponentKind::SkeletalAnimation => {
+                    Component::SkeletalAnimation(vela_scene::SkeletalAnimationComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };

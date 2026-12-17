@@ -1194,6 +1194,19 @@ impl EditorApp {
             bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
         }
         self.state.set_asset_bounds(asset, bounds_min, bounds_max);
+        if let Some(skin) = imported.skin {
+            let component = vela_scene::SkeletalAnimationComponent {
+                active_clip: (!skin.clips.is_empty()).then_some(0),
+                playing: !skin.clips.is_empty(),
+                loop_mode: vela_scene::LoopMode::Loop,
+                clips: skin.clips,
+                skeleton: skin.skeleton,
+                ..Default::default()
+            };
+            for id in entity_ids {
+                self.state.set_skeletal_animation(*id, component.clone());
+            }
+        }
         let Some(material) = imported.material else {
             // The glTF has no material of its own: the material authored in the scene
             // stays in charge. Applying the glTF default (white, fully metallic) would
@@ -1788,6 +1801,12 @@ impl EditorApp {
             // shader bands this surface by slope and sheet height.
             terrain_paint: vela_renderer::terrain_paint_from_material(&material),
             terrain_bands: [0.0; 2],
+            joints: match entity.components.get(&ComponentKind::SkeletalAnimation) {
+                Some(Component::SkeletalAnimation(animation)) => {
+                    Some(std::sync::Arc::from(animation.joint_matrices()))
+                }
+                _ => None,
+            },
         })
     }
 
@@ -2028,6 +2047,7 @@ impl EditorApp {
             ("jump".to_owned(), if jump { 1.0 } else { 0.0 }),
         ]);
         self.state.step_play_scripts(delta, &script_inputs);
+        self.state.step_play_skeletal_animations(delta);
         self.state
             .step_play_demo(delta, forward, right, sprint, jump, look);
     }

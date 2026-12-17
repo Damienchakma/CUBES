@@ -152,6 +152,9 @@ struct InstanceVertex {
     /// Terrain band normalisation for chunked terrain: (base height, height
     /// range). A zero range keeps the legacy model-derived bands.
     terrain_bands: [f32; 2],
+    /// First matrix of this instance in the joint palette. Only read when
+    /// the mesh has skinning weights.
+    joint_offset: u32,
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -302,6 +305,9 @@ pub struct RenderInstance {
     /// range) of the terrain's relief. `[0, 0]` keeps the legacy bands
     /// derived from the instance model matrix.
     pub terrain_bands: [f32; 2],
+    /// The skinning palette of this instance (world * inverse bind per
+    /// joint). `None` draws the mesh rigid, as its vertices were authored.
+    pub joints: Option<std::sync::Arc<[Mat4]>>,
 }
 
 impl Default for RenderInstance {
@@ -328,6 +334,7 @@ impl Default for RenderInstance {
             wind_height: 0.0,
             terrain_paint: false,
             terrain_bands: [0.0; 2],
+            joints: None,
         }
     }
 }
@@ -693,6 +700,14 @@ pub struct SceneRenderer {
     shadow_cascade_buffer: wgpu::Buffer,
     /// The distance between two matrices in the cascade buffer.
     shadow_cascade_alignment: u32,
+    /// The joint palette of the frame: the skinning matrix of every joint of
+    /// every skinned instance, read by the vertex shader through the joint
+    /// offset of the instance.
+    joint_buffer: wgpu::Buffer,
+    joint_bind_group: wgpu::BindGroup,
+    joint_layout: wgpu::BindGroupLayout,
+    /// Matrices the joint buffer can hold.
+    joint_capacity: usize,
     /// The layout of the bind group that holds the environment maps.
     ibl_layout: wgpu::BindGroupLayout,
     /// The environment maps of the image based lighting.
@@ -1003,6 +1018,21 @@ impl SceneRenderer {
             });
         // The fourth bind group of the scene shader: the environment maps.
         let ibl_layout = crate::ibl::IblMaps::layout(device);
+        // The sixth bind group of the scene shader (fourth of the shadow
+        // pass): the joint palette of the skinned meshes.
+        let joint_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vela-joint-layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(64),
+                },
+                count: None,
+            }],
+        });
         // The fifth bind group of the scene shader: the ambient occlusion.
         let ao_pass = crate::ao::AoPass::new(device, &bind_group_layout);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1013,6 +1043,7 @@ impl SceneRenderer {
                 Some(&shadow_bind_group_layout),
                 Some(&ibl_layout),
                 Some(&ao_pass.read_layout),
+                Some(&joint_layout),
             ],
             immediate_size: 0,
         });
@@ -1031,6 +1062,7 @@ impl SceneRenderer {
                     Some(&bind_group_layout),
                     Some(&shadow_cascade_layout),
                     Some(&texture_bind_group_layout),
+                    Some(&joint_layout),
                 ],
                 immediate_size: 0,
             });
@@ -1276,6 +1308,29 @@ impl SceneRenderer {
             }],
         });
 
+        // The joint palette. Slot 0 is the identity, so an instance without
+        // skinning can point at it and stays rigid.
+        let joint_capacity = 64_usize;
+        let joint_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-joint-palette"),
+            size: (joint_capacity * std::mem::size_of::<Mat4>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &joint_buffer,
+            0,
+            bytemuck::cast_slice(&Mat4::IDENTITY.to_cols_array()),
+        );
+        let joint_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-joint-bind-group"),
+            layout: &joint_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: joint_buffer.as_entire_binding(),
+            }],
+        });
+
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -1283,6 +1338,8 @@ impl SceneRenderer {
                 0 => Float32x3,
                 1 => Float32x3,
                 2 => Float32x2,
+                16 => Uint16x4,
+                17 => Unorm8x4,
             ],
         };
         let instance_layout = wgpu::VertexBufferLayout {
@@ -1302,6 +1359,7 @@ impl SceneRenderer {
                 13 => Float32,
                 14 => Float32x4,
                 15 => Float32x2,
+                18 => Uint32,
             ],
         };
 
@@ -1475,7 +1533,17 @@ impl SceneRenderer {
         // uniforms of the renderer and the textures of the material.
         let ao_prepass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("vela-ao-prepass-pipeline-layout"),
-            bind_group_layouts: &[Some(&bind_group_layout), Some(&texture_bind_group_layout)],
+            // The same vertex shader as the picture reads the joint palette
+            // (group 5), so the layout has the scene's groups even though the
+            // pass only binds 0, 1 and 5.
+            bind_group_layouts: &[
+                Some(&bind_group_layout),
+                Some(&texture_bind_group_layout),
+                Some(&shadow_bind_group_layout),
+                Some(&ibl_layout),
+                Some(&ao_pass.read_layout),
+                Some(&joint_layout),
+            ],
             immediate_size: 0,
         });
         let ao_prepass_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1723,6 +1791,7 @@ impl SceneRenderer {
             emissive_factor: [0.0; 4],
             emissive_color: [0.0; 4],
             terrain_bands: [0.0; 2],
+            joint_offset: 0,
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid-instance"),
@@ -1783,6 +1852,10 @@ impl SceneRenderer {
             shadow_cascade_bind_group,
             shadow_cascade_buffer,
             shadow_cascade_alignment,
+            joint_buffer,
+            joint_bind_group,
+            joint_layout,
+            joint_capacity,
             ibl_layout: ibl_layout.clone(),
             ibl: crate::ibl::IblMaps::build(
                 device,
@@ -2006,6 +2079,43 @@ impl SceneRenderer {
         self.meshes
             .insert(key.clone(), upload_mesh(device, &data, "terrain-mesh"));
         key
+    }
+
+    /// Uploads this frame's joint palette, growing its storage buffer when a
+    /// pose needs more matrices than the last one.
+    fn upload_joint_palette(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        palette: &[Mat4],
+    ) {
+        let required = palette.len().max(1);
+        if required > self.joint_capacity {
+            self.joint_capacity = required.next_power_of_two();
+            self.joint_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("vela-joint-palette"),
+                size: (self.joint_capacity * std::mem::size_of::<Mat4>()) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.joint_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("vela-joint-bind-group"),
+                layout: &self.joint_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.joint_buffer.as_entire_binding(),
+                }],
+            });
+        }
+        if !palette.is_empty() {
+            // A Mat4 is not Pod here (glam's bytemuck feature is off), so the
+            // matrices are flattened to their f32 columns for the GPU.
+            let flat: Vec<f32> = palette
+                .iter()
+                .flat_map(|matrix| matrix.to_cols_array())
+                .collect();
+            queue.write_buffer(&self.joint_buffer, 0, bytemuck::cast_slice(&flat));
+        }
     }
 
     /// The mesh key of one instance, uploading its terrain variant first.
@@ -2300,6 +2410,21 @@ impl SceneRenderer {
             });
 
         let mut grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
+        // The joint palette of the frame. Every skinned instance appends its
+        // palette; slot 0 is the identity, which unskinned instances point at.
+        let mut joint_palette: Vec<Mat4> = vec![Mat4::IDENTITY];
+        let joint_offsets: Vec<u32> = instances
+            .iter()
+            .map(|instance| match &instance.joints {
+                Some(joints) if !joints.is_empty() => {
+                    let offset = joint_palette.len() as u32;
+                    joint_palette.extend_from_slice(joints);
+                    offset
+                }
+                _ => 0,
+            })
+            .collect();
+        self.upload_joint_palette(device, queue, &joint_palette);
         // The bounds of the whole scene are needed before the cascades can be
         // built, because the depth of a cascade has to hold every caster of the
         // scene. They are therefore measured in a short pass of their own.
@@ -2337,7 +2462,7 @@ impl SceneRenderer {
         // map of a cascade cannot change the depth of that map.
         let mut shadow_grouped: [HashMap<BatchKey, Vec<InstanceVertex>>; CASCADE_COUNT] =
             std::array::from_fn(|_| HashMap::new());
-        for instance in instances {
+        for (instance, joint_offset) in instances.iter().zip(&joint_offsets) {
             let mesh = self.instance_mesh_key(device, instance);
             let mut maps = instance.maps.clone();
             if maps.base_color.is_none() {
@@ -2384,6 +2509,7 @@ impl SceneRenderer {
                     0.0,
                 ],
                 terrain_bands: instance.terrain_bands,
+                joint_offset: *joint_offset,
             };
             if shadows_requested
                 && instance.cast_shadow
@@ -2718,6 +2844,13 @@ impl SceneRenderer {
                 );
             }
             pass.set_bind_group(0, &self.bind_group, &[]);
+            // The prepass layout mirrors the scene's groups for the shared
+            // vertex shader, so every index has to be bound even though the
+            // depth/normal fragment only reads the material.
+            pass.set_bind_group(2, &self.shadow_bind_group, &[]);
+            pass.set_bind_group(3, &self.ibl.bind_group, &[]);
+            pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
+            pass.set_bind_group(5, &self.joint_bind_group, &[]);
             self.draw_prepass(&mut pass);
         }
         self.depth_prepass_rendered = true;
@@ -3065,6 +3198,8 @@ impl SceneRenderer {
                 render_pass.set_bind_group(4, &self.ao_white_bind_group, &[]);
             }
         }
+        // The joint palette of the skinned meshes.
+        render_pass.set_bind_group(5, &self.joint_bind_group, &[]);
         if context.show_grid {
             render_pass.set_pipeline(&self.grid_pipeline);
             render_pass.set_vertex_buffer(0, self.grid.vertex_buffer.slice(..));
@@ -3264,6 +3399,7 @@ impl SceneRenderer {
                 &self.shadow_cascade_bind_group,
                 &[(index as u32 * self.shadow_cascade_alignment)],
             );
+            pass.set_bind_group(3, &self.joint_bind_group, &[]);
             pass.set_pipeline(&self.shadow_pipeline);
             for (key, first_instance, count) in &batches[index] {
                 let Some(mesh) = self.meshes.get(&key.mesh) else {
@@ -3470,26 +3606,26 @@ fn grid_mesh() -> MeshData {
     let mut data = MeshData::default();
     for coordinate in -GRID_SIZE..=GRID_SIZE {
         let coordinate = coordinate as f32;
-        data.vertices.push(Vertex {
-            position: [coordinate, 0.0, -GRID_SIZE as f32],
-            normal: [0.0, 1.0, 0.0],
-            uv: [0.0, 0.0],
-        });
-        data.vertices.push(Vertex {
-            position: [coordinate, 0.0, GRID_SIZE as f32],
-            normal: [0.0, 1.0, 0.0],
-            uv: [0.0, 0.0],
-        });
-        data.vertices.push(Vertex {
-            position: [-GRID_SIZE as f32, 0.0, coordinate],
-            normal: [0.0, 1.0, 0.0],
-            uv: [0.0, 0.0],
-        });
-        data.vertices.push(Vertex {
-            position: [GRID_SIZE as f32, 0.0, coordinate],
-            normal: [0.0, 1.0, 0.0],
-            uv: [0.0, 0.0],
-        });
+        data.vertices.push(Vertex::new(
+            [coordinate, 0.0, -GRID_SIZE as f32],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0],
+        ));
+        data.vertices.push(Vertex::new(
+            [coordinate, 0.0, GRID_SIZE as f32],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0],
+        ));
+        data.vertices.push(Vertex::new(
+            [-GRID_SIZE as f32, 0.0, coordinate],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0],
+        ));
+        data.vertices.push(Vertex::new(
+            [GRID_SIZE as f32, 0.0, coordinate],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0],
+        ));
     }
     data.indices = (0..data.vertices.len() as u32).collect();
     data

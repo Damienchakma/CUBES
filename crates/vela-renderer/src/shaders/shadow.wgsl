@@ -12,6 +12,12 @@ struct VertexInput {
     @location(12) wind: f32,
     /// The world height of the mesh, used to normalise the height of the vertex.
     @location(13) wind_height: f32,
+    /// Joint indices of the skin (all zero on a static mesh).
+    @location(16) joints: vec4<u32>,
+    /// Joint weights, normalised (all zero on a static mesh).
+    @location(17) weights: vec4<f32>,
+    /// First matrix of this instance in the joint palette.
+    @location(18) joint_offset: u32,
 };
 
 struct VertexOutput {
@@ -34,6 +40,9 @@ struct Cascade {
 // alpha test every grass card and tree billboard cast a solid rectangle.
 @group(2) @binding(0) var base_color_texture: texture_2d<f32>;
 @group(2) @binding(1) var base_color_sampler: sampler;
+// The joint palette, bound as group 3: the shadow of a skinned mesh must be
+// posed like the mesh, not cast from its bind pose.
+@group(3) @binding(0) var<storage, read> joint_matrices: array<mat4x4<f32>>;
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
@@ -43,7 +52,25 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
         input.model_2,
         input.model_3,
     );
-    var world_position = (model * vec4<f32>(input.position, 1.0)).xyz;
+    // The same skinning as the scene pass, so the shadow follows the pose.
+    var local_position = vec4<f32>(input.position, 1.0);
+    let total_weight = input.weights.x + input.weights.y + input.weights.z + input.weights.w;
+    if (total_weight > 0.0) {
+        var skin = mat4x4<f32>(
+            vec4<f32>(0.0),
+            vec4<f32>(0.0),
+            vec4<f32>(0.0),
+            vec4<f32>(0.0),
+        );
+        for (var influence = 0u; influence < 4u; influence = influence + 1u) {
+            let weight = input.weights[influence];
+            if (weight > 0.0) {
+                skin = skin + joint_matrices[input.joint_offset + input.joints[influence]] * weight;
+            }
+        }
+        local_position = skin * local_position;
+    }
+    var world_position = (model * local_position).xyz;
     // The same displacement as the scene pass: the shadow of a tree has to stay under
     // the tree while it moves with the wind.
     world_position += wind_offset(

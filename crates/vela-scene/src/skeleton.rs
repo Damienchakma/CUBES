@@ -274,7 +274,7 @@ impl SkeletalClip {
 }
 
 /// A scene entity's skeleton, its clips and its playback state.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkeletalAnimationComponent {
     pub skeleton: Skeleton,
@@ -293,6 +293,20 @@ pub struct SkeletalAnimationComponent {
 
 fn default_speed() -> f32 {
     1.0
+}
+
+impl Default for SkeletalAnimationComponent {
+    fn default() -> Self {
+        Self {
+            skeleton: Skeleton::default(),
+            clips: Vec::new(),
+            active_clip: None,
+            time: 0.0,
+            speed: 1.0,
+            playing: false,
+            loop_mode: LoopMode::Once,
+        }
+    }
 }
 
 /// Folds a clip time into the range the clip plays, like

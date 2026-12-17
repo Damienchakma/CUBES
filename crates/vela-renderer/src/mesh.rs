@@ -6,6 +6,24 @@ pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
+    /// Joint indices into the instance's skinning palette. All zero for a
+    /// static mesh, whose zero weights skip the skinning.
+    pub joints: [u16; 4],
+    /// Joint weights, normalised to 0..=255 by the shader (`Unorm8x4`).
+    pub weights: [u8; 4],
+}
+
+impl Vertex {
+    /// A static vertex: no skinning influences.
+    pub fn new(position: [f32; 3], normal: [f32; 3], uv: [f32; 2]) -> Self {
+        Self {
+            position,
+            normal,
+            uv,
+            joints: [0; 4],
+            weights: [0; 4],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -22,11 +40,7 @@ impl MeshData {
             .iter()
             .zip(&chunk.normals)
             .zip(&chunk.uvs)
-            .map(|((position, normal), uv)| Vertex {
-                position: *position,
-                normal: *normal,
-                uv: *uv,
-            })
+            .map(|((position, normal), uv)| Vertex::new(*position, *normal, *uv))
             .collect();
         Self {
             vertices,
@@ -57,11 +71,7 @@ impl Mesh {
 
 fn push_vertex(data: &mut MeshData, position: [f32; 3], normal: [f32; 3], uv: [f32; 2]) -> u32 {
     let index = data.vertices.len() as u32;
-    data.vertices.push(Vertex {
-        position,
-        normal,
-        uv,
-    });
+    data.vertices.push(Vertex::new(position, normal, uv));
     index
 }
 

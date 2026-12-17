@@ -20,6 +20,12 @@ struct VertexInput {
     /// Terrain band normalisation for chunked terrain: (base height, height
     /// range). A zero range keeps the model-derived bands below.
     @location(15) terrain_bands: vec2<f32>,
+    /// Joint indices of the skin (all zero on a static mesh).
+    @location(16) joints: vec4<u32>,
+    /// Joint weights, normalised (all zero on a static mesh).
+    @location(17) weights: vec4<f32>,
+    /// First matrix of this instance in the joint palette.
+    @location(18) joint_offset: u32,
 };
 
 struct VertexOutput {
@@ -62,6 +68,8 @@ struct VertexOutput {
 @group(3) @binding(1) var prefiltered_cube: texture_cube<f32>;
 @group(3) @binding(2) var brdf_lut: texture_2d<f32>;
 @group(3) @binding(3) var ibl_sampler: sampler;
+// The joint palette of the skinned meshes, shared by every instance.
+@group(5) @binding(0) var<storage, read> joint_matrices: array<mat4x4<f32>>;
 // The ambient occlusion of the screen.
 @group(4) @binding(0) var occlusion_map: texture_2d<f32>;
 @group(4) @binding(1) var occlusion_sampler: sampler;
@@ -145,7 +153,29 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
         input.model_2,
         input.model_3,
     );
-    var world_position = (model * vec4<f32>(input.position, 1.0)).xyz;
+    // Skinning: blend this instance's joint matrices by the vertex weights.
+    // A static mesh has zero weights, so it skips the whole thing and keeps
+    // its authored geometry.
+    var local_position = vec4<f32>(input.position, 1.0);
+    var local_normal = vec4<f32>(input.normal, 0.0);
+    let total_weight = input.weights.x + input.weights.y + input.weights.z + input.weights.w;
+    if (total_weight > 0.0) {
+        var skin = mat4x4<f32>(
+            vec4<f32>(0.0),
+            vec4<f32>(0.0),
+            vec4<f32>(0.0),
+            vec4<f32>(0.0),
+        );
+        for (var influence = 0u; influence < 4u; influence = influence + 1u) {
+            let weight = input.weights[influence];
+            if (weight > 0.0) {
+                skin = skin + joint_matrices[input.joint_offset + input.joints[influence]] * weight;
+            }
+        }
+        local_position = skin * local_position;
+        local_normal = skin * local_normal;
+    }
+    var world_position = (model * local_position).xyz;
     // The sheet-normalised height the terrain bands read, mirroring the
     // offline path's `local`: (world height above the instance base) over
     // the instance's Y scale times the canonical sheet relief (0.42 m).
@@ -172,7 +202,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     output.clip_position = globals.view_projection * vec4<f32>(world_position, 1.0);
     output.world_position = world_position;
-    output.normal = normalize((model * vec4<f32>(input.normal, 0.0)).xyz);
+    output.normal = normalize((model * local_normal).xyz);
     output.uv = input.uv;
     output.base_color = input.base_color;
     output.material = input.material;

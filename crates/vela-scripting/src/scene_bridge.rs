@@ -499,6 +499,7 @@ fn component_kind_name(kind: ComponentKind) -> String {
         ComponentKind::Animation => "animation",
         ComponentKind::Particles => "particles",
         ComponentKind::Terrain => "terrain",
+        ComponentKind::SkeletalAnimation => "skeletalAnimation",
     }
     .to_owned()
 }

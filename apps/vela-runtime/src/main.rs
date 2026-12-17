@@ -356,6 +356,9 @@ struct RuntimeSession {
     water_volumes: Vec<WaterVolumeComponent>,
     /// Entities that carry an animation component; they are updated every frame.
     animated_entities: Vec<EntityId>,
+    /// Entities that carry a skeletal animation component; their joint
+    /// palettes are rebuilt every frame.
+    skeletal_entities: Vec<EntityId>,
     /// Spatial index of renderable entities; avoids scanning 100k+ entities each frame.
     /// The values are indices into `instance_cache`. Built as a hash map,
     /// then flattened into `mesh_grid_dense` below.
@@ -686,6 +689,7 @@ impl RuntimeSession {
             egui_renderer,
             water_volumes: Vec::new(),
             animated_entities: Vec::new(),
+            skeletal_entities: Vec::new(),
             mesh_grid: HashMap::new(),
             mesh_grid_dense: Vec::new(),
             mesh_grid_origin: (0, 0),
@@ -2115,6 +2119,16 @@ impl RuntimeSession {
 
     /// Advances the keyframe animations and moves the entities they drive.
     fn update_animations(&mut self, delta: f32) {
+        // Skeletons play on their own clock; the palette is rebuilt each
+        // frame when the mesh is drawn.
+        for id in self.skeletal_entities.clone() {
+            if let Ok(Component::SkeletalAnimation(animation)) = self
+                .scene
+                .component_mut(id, ComponentKind::SkeletalAnimation)
+            {
+                animation.advance(delta);
+            }
+        }
         if self.animated_entities.is_empty() {
             return;
         }
@@ -2160,6 +2174,7 @@ impl RuntimeSession {
         self.terrain_entities.clear();
         self.water_volumes.clear();
         self.animated_entities.clear();
+        self.skeletal_entities.clear();
         self.audio_voices.clear();
         self.particle_emitters.clear();
         self.particle_world.clear();
@@ -2182,6 +2197,12 @@ impl RuntimeSession {
             }
             if entity.components.contains_key(&ComponentKind::Animation) {
                 self.animated_entities.push(entity.id);
+            }
+            if entity
+                .components
+                .contains_key(&ComponentKind::SkeletalAnimation)
+            {
+                self.skeletal_entities.push(entity.id);
             }
             // Audio sources resolve once here: decode the WAV and register it
             // with the engine so the per-frame sync only passes numbers.
@@ -2464,6 +2485,21 @@ impl RuntimeSession {
                         "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
                     );
                 }
+                if let Some(skin) = imported.skin {
+                    let component = vela_scene::SkeletalAnimationComponent {
+                        active_clip: (!skin.clips.is_empty()).then_some(0),
+                        playing: !skin.clips.is_empty(),
+                        loop_mode: vela_scene::LoopMode::Loop,
+                        clips: skin.clips,
+                        skeleton: skin.skeleton,
+                        ..Default::default()
+                    };
+                    for id in &entity_ids {
+                        let _ = self
+                            .scene
+                            .add_component(*id, Component::SkeletalAnimation(component.clone()));
+                    }
+                }
                 let Some(material) = imported.material else {
                     // The glTF has no material of its own: the material authored in the
                     // scene stays in charge. Applying the glTF default (white, fully
@@ -2686,6 +2722,15 @@ impl RuntimeSession {
 
     fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
+        // Skinned entities: one palette per entity for this frame.
+        let mut palettes: HashMap<EntityId, Arc<[glam::Mat4]>> = HashMap::new();
+        for id in &self.skeletal_entities {
+            if let Ok(Component::SkeletalAnimation(animation)) =
+                self.scene.component(*id, ComponentKind::SkeletalAnimation)
+            {
+                palettes.insert(*id, Arc::from(animation.joint_matrices()));
+            }
+        }
         let center = (
             (camera.position.x / GRID_CELL_SIZE).floor() as i32,
             (camera.position.z / GRID_CELL_SIZE).floor() as i32,
@@ -2788,7 +2833,11 @@ impl RuntimeSession {
                     {
                         continue;
                     }
-                    instances.push(cached.to_render_instance());
+                    let mut instance = cached.to_render_instance();
+                    if let Some(palette) = palettes.get(&EntityId(*slot as u64)) {
+                        instance.joints = Some(palette.clone());
+                    }
+                    instances.push(instance);
                 }
             }
         }

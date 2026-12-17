@@ -420,6 +420,12 @@ fn read_primitive(
         .read_tex_coords(0)
         .map(|reader| reader.into_f32().collect::<Vec<_>>())
         .unwrap_or_default();
+    // Skinning influences: joint indices and weights per vertex, when the
+    // primitive is skinned (parallel to the positions).
+    let joint_indices: Option<Vec<[u16; 4]>> =
+        reader.read_joints(0).map(|read| read.into_u16().collect());
+    let joint_weights: Option<Vec<[f32; 4]>> =
+        reader.read_weights(0).map(|read| read.into_f32().collect());
     let mut data = MeshData::default();
 
     for (index, position) in positions.enumerate() {
@@ -432,11 +438,21 @@ fn read_primitive(
         let world_normal = world_transform
             .transform_vector3(glam::Vec3::from_array(normal))
             .normalize_or_zero();
-        data.vertices.push(Vertex {
-            position: world_position.to_array(),
-            normal: world_normal.to_array(),
-            uv,
-        });
+        let mut vertex = Vertex::new(world_position.to_array(), world_normal.to_array(), uv);
+        if let (Some(joints), Some(weights)) = (&joint_indices, &joint_weights)
+            && let (Some(joints), Some(weights)) = (joints.get(index), weights.get(index))
+        {
+            vertex.joints = *joints;
+            vertex.weights = weights.map(|weight| {
+                (if weight.is_finite() {
+                    weight.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                } * 255.0)
+                    .round() as u8
+            });
+        }
+        data.vertices.push(vertex);
     }
 
     if let Some(indices) = reader.read_indices() {
@@ -485,21 +501,22 @@ fn read_primitive(
     };
     // Skinning: JOINTS_0/WEIGHTS_0 plus the skeleton they index. Only kept
     // when the influences cover every vertex (a partial set cannot be used).
-    let imported_skin = skin.and_then(|skin| {
-        let joints: Vec<[u16; 4]> = reader.read_joints(0)?.into_u16().collect();
-        let weights: Vec<[f32; 4]> = reader.read_weights(0)?.into_f32().collect();
-        if joints.len() != data.vertices.len() || weights.len() != data.vertices.len() {
-            return None;
+    let imported_skin = match (skin, joint_indices, joint_weights) {
+        (Some(skin), Some(joints), Some(weights))
+            if joints.len() == data.vertices.len() && weights.len() == data.vertices.len() =>
+        {
+            read_skeleton(skin.clone(), buffers, context.hierarchy).map(|skeleton| {
+                let clips = read_clips(skin, context.animations, buffers);
+                ImportedSkin {
+                    joints,
+                    weights,
+                    skeleton,
+                    clips,
+                }
+            })
         }
-        let skeleton = read_skeleton(skin.clone(), buffers, context.hierarchy)?;
-        let clips = read_clips(skin, context.animations, buffers);
-        Some(ImportedSkin {
-            joints,
-            weights,
-            skeleton,
-            clips,
-        })
-    });
+        _ => None,
+    };
     Ok(Some(ImportedPrimitive {
         name: name.to_owned(),
         data,
