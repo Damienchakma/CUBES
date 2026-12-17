@@ -2303,6 +2303,9 @@ impl EditorState {
                 if self.play_mode == PlayMode::Editing {
                     self.play_backup = Some(self.scene.clone());
                     self.spawn_play_demo();
+                    // Region terrains under the scene load before the world
+                    // is built, so the character stands on them.
+                    self.load_region_terrains();
                     // The world is built after the demo moved the camera to
                     // its feet, so the bodies start where the scene says.
                     self.physics = Some(ScenePhysics::bind(&self.scene));
@@ -3296,8 +3299,20 @@ impl EditorState {
         self.terrain_heights = Some((width as usize, height as usize, image.as_raw().clone()));
     }
 
-    /// Ground height in world space; `None` when the project has no imported heightmap.
+    /// Ground height in world space for Play mode: the highest authored
+    /// region terrain under the point wins, then the imported legacy
+    /// heightmap. `None` when neither covers it.
     pub fn ground_height(&self, x: f32, z: f32) -> Option<f32> {
+        let mut best: Option<f32> = None;
+        for storage in self.terrain_storages.values() {
+            if storage.covers(x, z) {
+                let height = storage.world_height_at(x, z);
+                best = Some(best.map_or(height, |current: f32| current.max(height)));
+            }
+        }
+        if best.is_some() {
+            return best;
+        }
         let (width, height, samples) = self.terrain_heights.as_ref()?;
         let u = (x / 1000.0 + 0.5).clamp(0.0, 1.0);
         let v = (z / 1000.0 + 0.5).clamp(0.0, 1.0);
@@ -3724,6 +3739,28 @@ impl EditorState {
     fn bump_terrain_revision(&mut self, source: &str) {
         let revision = self.terrain_revisions.entry(source.to_owned()).or_insert(1);
         *revision += 1;
+    }
+
+    /// Loads every visible region terrain of the scene into the cache
+    /// (Play mode needs them all for ground collision, not just the
+    /// selected one).
+    fn load_region_terrains(&mut self) {
+        let sources: Vec<String> = self
+            .scene
+            .entities
+            .values()
+            .filter_map(
+                |entity| match entity.components.get(&ComponentKind::Terrain) {
+                    Some(Component::Terrain(terrain)) if terrain.visible => {
+                        Some(terrain.source.clone())
+                    }
+                    _ => None,
+                },
+            )
+            .collect();
+        for source in sources {
+            let _ = self.terrain_storage(&source);
+        }
     }
 
     /// Writes the cached regions of a source back to its project files.
@@ -8175,6 +8212,22 @@ mod tests {
         assert!(
             mesh.terrain_deltas.is_empty(),
             "undo must restore untouched terrain"
+        );
+    }
+
+    #[test]
+    fn play_ground_samples_region_terrain() {
+        let mut state = EditorState::default();
+        let mut storage = vela_scene::TerrainStorage::new(1.0, 10.0, -2.0);
+        storage.set_vertex(5, 5, 0.5);
+        state
+            .terrain_storages
+            .insert("vela://live".to_owned(), storage);
+        let ground = state.ground_height(5.0, 5.0).expect("region ground");
+        assert!((ground - 3.0).abs() < 1e-3, "{ground}"); // -2 + 0.5 * 10
+        assert!(
+            state.ground_height(500.0, 500.0).is_none(),
+            "no region and no legacy heightmap there"
         );
     }
 
