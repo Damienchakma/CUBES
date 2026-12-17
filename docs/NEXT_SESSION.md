@@ -107,3 +107,23 @@ live presentation Jan 3.
 - Emerald Horizons is now at iteration 6; the cabin still does not read from
   the hero camera. Next: reframe the cabin, capture the 5 bookmarks, independent
   review.
+
+### Correction directive: engine work, not showcase (2026-12-17)
+
+- Verified HEAD 3dfd5fd -> now 7c6ab05, branch main, tree clean except the
+  Dark Fantasy Village .vela cache, recovery tag present.
+- Subagent provider quota is still exhausted; do not re-dispatch until it is
+  fixed. Continue solo.
+- DONE: Render Lab foundation step 1 (7c6ab05) - the snapshot mesh provider
+  (primitive/terrain/glTF geometry + authored texture decoding, cached) moved
+  from the CLI into vela-renderer as ProjectMeshProvider and is now shared by
+  the CLI; vela-renderer 119 and vela-cli 11 tests pass, clippy clean.
+- NEXT (step 2, exact): in apps/vela-editor/src/state.rs make the Render Lab
+  queue job render the FULL scene (vela_scene::snapshot_from_scene with
+  vela_renderer::ProjectMeshProvider + vela_scene::render_scene and the
+  scene camera) instead of vela_scene::render_landscape. The job needs the
+  scene (Arc) + project paths + camera; update the gallery kind labels
+  (is_cpu_proof_name / render_kind_label) so a full-scene shot is not called
+  a "terrain study", keep cancel/progress wiring, and update the queue tests
+  around state.rs:1125/4008/8873. Then verify by queueing a render of the
+  Emerald Horizons project in the editor.
