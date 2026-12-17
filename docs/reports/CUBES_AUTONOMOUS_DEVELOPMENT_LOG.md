@@ -69,3 +69,20 @@ Measured on the real UI (headless egui, 1280x800):
 - No LOD: distant objects draw full detail up to the view distance.
 - Editor visual pass for the new view distance owed.
 - Crash trigger unproven; audio/playthrough/beginner session unverified.
+
+## 2026-12-17 - Render Lab full-scene integration (603f487)
+
+- The Render Lab queue rendered only the terrain/sky/water proof
+  (`vela_scene::render_landscape`) while the full-scene CPU renderer was
+  CLI-only. The queue now carries a `SceneRenderJob` (flattened snapshot +
+  scene camera + render settings) and the worker calls
+  `vela_scene::render_scene`; outputs are `scene-*.png` and the gallery chip
+  says "full-scene render (CPU)".
+- Snapshot geometry comes from the shared `vela_renderer::ProjectMeshProvider`
+  (the same code the realtime renderer draws), built at queue time.
+- Tests: `queued_render_runs_on_the_worker_and_survives_workspace_switches`
+  runs the whole pipeline (snapshot -> render_scene -> PNG -> gallery state)
+  on the worker thread; the queue-state tests were ported to the new payload.
+  `cargo test -p vela-editor` 207 passed; clippy -D warnings and fmt clean.
+- Owed: an interactive click-through in the running editor (the automated
+  worker test covers the pipeline but not the button).

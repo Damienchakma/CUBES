@@ -26,3 +26,9 @@ nothing is marked verified from a unit test alone.
 Not submission-ready yet: A1 (crash), A2 (Settings growth), A6 (forest
 iterations + review), A7-A11 (playthrough, audio, beginner, release,
 demo) remain. See `docs/roadmap/CUBES_FEATURE_IMPLEMENTATION_PLAN.md`.
+
+## Update 2026-12-17
+
+| Feature | Level | Evidence | Known limits |
+|---|---|---|---|
+| Render Lab full-scene queue | Integration-tested (worker pipeline) | `603f487`; `queued_render_runs_on_the_worker_and_survives_workspace_switches` | Interactive click-through in the editor owed |
