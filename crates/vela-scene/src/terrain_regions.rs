@@ -788,10 +788,10 @@ impl TerrainStorage {
                 .unwrap_or([1.0, 0.0, 0.0, 0.0])
         };
         let mut result = [0.0; 4];
-        for layer in 0..4 {
+        for (layer, value) in result.iter_mut().enumerate() {
             let top = at(x0, z0)[layer] * (1.0 - fx) + at(x0 + 1, z0)[layer] * fx;
             let bottom = at(x0, z0 + 1)[layer] * (1.0 - fx) + at(x0 + 1, z0 + 1)[layer] * fx;
-            result[layer] = top * (1.0 - fz) + bottom * fz;
+            *value = top * (1.0 - fz) + bottom * fz;
         }
         let total: f32 = result.iter().sum();
         if total > 1e-6 {
