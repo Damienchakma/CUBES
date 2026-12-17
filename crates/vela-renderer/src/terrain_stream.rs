@@ -91,8 +91,11 @@ struct ResidentChunk {
 }
 
 struct SourceEntry {
-    directory: PathBuf,
-    storage: TerrainStorage,
+    /// Where the regions were read from, when they came from the project.
+    directory: Option<PathBuf>,
+    /// The storage read from disk; `None` for a source provided by a host
+    /// through [`TerrainChunkStreamer::select_with_storage`].
+    storage: Option<TerrainStorage>,
     /// Hash of each region's heights, so a chunk's mesh key changes when its
     /// own region or one of its eight neighbours (sampled across the border)
     /// is edited.
@@ -100,8 +103,27 @@ struct SourceEntry {
     previous_lod: HashMap<TerrainLodKey, u32>,
     resident: HashMap<String, ResidentChunk>,
     frame: u64,
-    stamp: DirectoryStamp,
+    stamp: Option<DirectoryStamp>,
     checked_at: Instant,
+    /// The host's content revision of a provided storage.
+    revision: u64,
+}
+
+impl SourceEntry {
+    fn detached() -> Self {
+        Self {
+            directory: None,
+            storage: None,
+            region_hashes: BTreeMap::new(),
+            previous_lod: HashMap::new(),
+            resident: HashMap::new(),
+            frame: 0,
+            stamp: None,
+            checked_at: Instant::now(),
+            // The next provided storage always hashes its regions.
+            revision: u64::MAX,
+        }
+    }
 }
 
 struct FailedSource {
@@ -188,20 +210,22 @@ impl TerrainChunkStreamer {
         });
         Ok(SourceEntry {
             region_hashes: hash_regions(&storage),
-            directory,
-            storage,
+            directory: Some(directory),
+            storage: Some(storage),
             previous_lod: HashMap::new(),
             resident: HashMap::new(),
             frame: 0,
-            stamp,
+            stamp: Some(stamp),
             checked_at: Instant::now(),
+            revision: u64::MAX,
         })
     }
 
     /// Selects, meshes and caches the chunks of one terrain source for a
-    /// camera. `forward` must be a unit vector. The returned uploads must be
-    /// given to the renderer before the frame is drawn, and the evicted keys
-    /// dropped from it.
+    /// camera, reading the source from the project when it is not loaded yet.
+    /// `forward` must be a unit vector. The returned uploads must be given to
+    /// the renderer before the frame is drawn, and the evicted keys dropped
+    /// from it.
     pub fn select(
         &mut self,
         paths: &ProjectPaths,
@@ -264,7 +288,72 @@ impl TerrainChunkStreamer {
                 }
             }
         }
+        // The source may exist detached, provided by `select_with_storage`
+        // first (the editor does both through the same streamer).
+        if self
+            .sources
+            .get(source)
+            .is_some_and(|entry| entry.storage.is_none())
+        {
+            match Self::load(paths, source) {
+                Ok(loaded) => {
+                    self.sources.insert(source.to_owned(), loaded);
+                }
+                Err(error) => {
+                    self.sources.remove(source);
+                    return TerrainFrame {
+                        error: Some(error),
+                        ..TerrainFrame::default()
+                    };
+                }
+            }
+        }
         self.select_loaded(source, camera_position, forward, view_distance, true)
+    }
+
+    /// Selects the chunks of a storage the caller owns instead of one read
+    /// from disk: the editor's live terrain while it is being sculpted.
+    ///
+    /// `revision` must change whenever the storage changes. A changed
+    /// revision rehashes the regions, so edited chunks get new mesh keys and
+    /// rebuild while untouched ones stay resident.
+    pub fn select_with_storage(
+        &mut self,
+        source: &str,
+        storage: &TerrainStorage,
+        revision: u64,
+        camera_position: Vec3,
+        forward: Vec3,
+        view_distance: f32,
+    ) -> TerrainFrame {
+        let budget = self.budget;
+        let entry = self
+            .sources
+            .entry(source.to_owned())
+            .or_insert_with(SourceEntry::detached);
+        if entry.revision != revision {
+            entry.revision = revision;
+            entry.region_hashes = hash_regions(storage);
+        }
+        entry.frame += 1;
+        let (chunks, uploads, evicted) = select_core(
+            storage,
+            &entry.region_hashes,
+            &mut entry.previous_lod,
+            &mut entry.resident,
+            entry.frame,
+            budget,
+            camera_position,
+            forward,
+            view_distance,
+            source,
+        );
+        TerrainFrame {
+            chunks,
+            uploads,
+            evicted,
+            error: None,
+        }
     }
 
     fn select_loaded(
@@ -287,14 +376,17 @@ impl TerrainChunkStreamer {
         let mut error = None;
         if check_reload && entry.checked_at.elapsed() >= reload_interval {
             entry.checked_at = Instant::now();
-            if let Some(stamp) = DirectoryStamp::of(&entry.directory)
-                && stamp != entry.stamp
+            let before = entry.stamp;
+            let directory = entry.directory.clone();
+            if let Some(directory) = directory
+                && let Some(stamp) = DirectoryStamp::of(&directory)
+                && Some(stamp) != before
             {
-                match TerrainStorage::read_all(&entry.directory) {
+                match TerrainStorage::read_all(&directory) {
                     Ok(storage) => {
-                        entry.storage = storage;
-                        entry.region_hashes = hash_regions(&entry.storage);
-                        entry.stamp = stamp;
+                        entry.region_hashes = hash_regions(&storage);
+                        entry.storage = Some(storage);
+                        entry.stamp = Some(stamp);
                     }
                     Err(io_error) => {
                         // A half-written directory keeps the last good
@@ -305,96 +397,22 @@ impl TerrainChunkStreamer {
             }
         }
 
-        let selections = entry.storage.select_chunks(
-            camera_position.to_array(),
+        let storage = entry
+            .storage
+            .as_ref()
+            .expect("a source reaching select_loaded has a storage");
+        let (chunks, uploads, evicted) = select_core(
+            storage,
+            &entry.region_hashes,
+            &mut entry.previous_lod,
+            &mut entry.resident,
+            frame_number,
+            budget,
+            camera_position,
+            forward,
             view_distance,
-            &entry.previous_lod,
+            source,
         );
-        entry.previous_lod.clear();
-        for selection in &selections {
-            entry.previous_lod.insert(
-                TerrainLodKey::new(selection.coord, selection.span),
-                selection.lod,
-            );
-        }
-
-        let mut chunks = Vec::new();
-        let mut uploads = Vec::new();
-        let bands = [entry.storage.translation_y, entry.storage.height_scale_m];
-        for selection in selections {
-            let coord = selection.coord;
-            let span = selection.span;
-            let lod = selection.lod;
-            let hash = rect_hash(&entry.region_hashes, coord, span);
-            let key = format!(
-                "terrain-chunk/{source}/{}_{}_s{span}/lod{lod}/{hash:016x}",
-                coord.x, coord.z
-            );
-            if let Some(resident) = entry.resident.get_mut(&key) {
-                resident.last_frame = frame_number;
-                if is_visible(
-                    resident.center - camera_position,
-                    forward,
-                    resident.radius,
-                    view_distance,
-                ) {
-                    chunks.push(TerrainChunkDraw {
-                        key,
-                        center: resident.center,
-                        radius: resident.radius,
-                        lod,
-                        bands,
-                    });
-                }
-                continue;
-            }
-            let Some(mesh) = entry.storage.grid_chunk_mesh(coord, span, lod) else {
-                continue;
-            };
-            let (center, radius) = mesh_bounds(&mesh);
-            if !is_visible(center - camera_position, forward, radius, view_distance) {
-                // Not drawn this frame: do not pay for the upload yet.
-                continue;
-            }
-            entry.resident.insert(
-                key.clone(),
-                ResidentChunk {
-                    last_frame: frame_number,
-                    center,
-                    radius,
-                },
-            );
-            uploads.push(TerrainMeshUpload {
-                key: key.clone(),
-                data: MeshData::from_terrain_chunk(&mesh),
-            });
-            chunks.push(TerrainChunkDraw {
-                key,
-                center,
-                radius,
-                lod,
-                bands,
-            });
-        }
-
-        // Content changes make new keys; the old ones stay resident until
-        // the budget pushes the least recently drawn of them out.
-        let mut evicted = Vec::new();
-        if entry.resident.len() > budget {
-            let mut stale: Vec<(u64, String)> = entry
-                .resident
-                .iter()
-                .filter(|(_, chunk)| chunk.last_frame < frame_number)
-                .map(|(key, chunk)| (chunk.last_frame, key.clone()))
-                .collect();
-            stale.sort();
-            let excess = entry.resident.len() - budget;
-            for (_, key) in stale.into_iter().take(excess) {
-                entry.resident.remove(&key);
-                evicted.push(key);
-            }
-        }
-
         TerrainFrame {
             chunks,
             uploads,
@@ -402,6 +420,108 @@ impl TerrainChunkStreamer {
             error,
         }
     }
+}
+
+/// The selection, meshing and residency step shared by the disk-backed and
+/// the host-provided storage paths.
+#[allow(clippy::too_many_arguments)]
+fn select_core(
+    storage: &TerrainStorage,
+    region_hashes: &BTreeMap<TerrainRegionCoord, u64>,
+    previous_lod: &mut HashMap<TerrainLodKey, u32>,
+    resident: &mut HashMap<String, ResidentChunk>,
+    frame_number: u64,
+    budget: usize,
+    camera_position: Vec3,
+    forward: Vec3,
+    view_distance: f32,
+    source: &str,
+) -> (Vec<TerrainChunkDraw>, Vec<TerrainMeshUpload>, Vec<String>) {
+    let selections = storage.select_chunks(camera_position.to_array(), view_distance, previous_lod);
+    previous_lod.clear();
+    for selection in &selections {
+        previous_lod.insert(
+            TerrainLodKey::new(selection.coord, selection.span),
+            selection.lod,
+        );
+    }
+
+    let mut chunks = Vec::new();
+    let mut uploads = Vec::new();
+    let bands = [storage.translation_y, storage.height_scale_m];
+    for selection in selections {
+        let coord = selection.coord;
+        let span = selection.span;
+        let lod = selection.lod;
+        let hash = rect_hash(region_hashes, coord, span);
+        let key = format!(
+            "terrain-chunk/{source}/{}_{}_s{span}/lod{lod}/{hash:016x}",
+            coord.x, coord.z
+        );
+        if let Some(chunk) = resident.get_mut(&key) {
+            chunk.last_frame = frame_number;
+            if is_visible(
+                chunk.center - camera_position,
+                forward,
+                chunk.radius,
+                view_distance,
+            ) {
+                chunks.push(TerrainChunkDraw {
+                    key,
+                    center: chunk.center,
+                    radius: chunk.radius,
+                    lod,
+                    bands,
+                });
+            }
+            continue;
+        }
+        let Some(mesh) = storage.grid_chunk_mesh(coord, span, lod) else {
+            continue;
+        };
+        let (center, radius) = mesh_bounds(&mesh);
+        if !is_visible(center - camera_position, forward, radius, view_distance) {
+            // Not drawn this frame: do not pay for the upload yet.
+            continue;
+        }
+        resident.insert(
+            key.clone(),
+            ResidentChunk {
+                last_frame: frame_number,
+                center,
+                radius,
+            },
+        );
+        uploads.push(TerrainMeshUpload {
+            key: key.clone(),
+            data: MeshData::from_terrain_chunk(&mesh),
+        });
+        chunks.push(TerrainChunkDraw {
+            key,
+            center,
+            radius,
+            lod,
+            bands,
+        });
+    }
+
+    // Content changes make new keys; the old ones stay resident until the
+    // budget pushes the least recently drawn of them out.
+    let mut evicted = Vec::new();
+    if resident.len() > budget {
+        let mut stale: Vec<(u64, String)> = resident
+            .iter()
+            .filter(|(_, chunk)| chunk.last_frame < frame_number)
+            .map(|(key, chunk)| (chunk.last_frame, key.clone()))
+            .collect();
+        stale.sort();
+        let excess = resident.len() - budget;
+        for (_, key) in stale.into_iter().take(excess) {
+            resident.remove(&key);
+            evicted.push(key);
+        }
+    }
+    (chunks, uploads, evicted)
 }
 
 /// FNV-1a over one region's 16-bit heights.
@@ -697,6 +817,33 @@ mod tests {
         );
         assert_eq!(far.bands, [0.0, 1.0], "bands carry the source relief");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_provided_storage_streams_without_files_and_follows_its_revision() {
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0);
+        storage.set_vertex(10, 10, 0.4);
+        let mut streamer = TerrainChunkStreamer::new();
+        let camera = Vec3::new(8.0, 0.0, 10.0);
+        let first =
+            streamer.select_with_storage("vela://live", &storage, 1, camera, Vec3::NEG_Z, 500.0);
+        assert!(first.error.is_none());
+        assert_eq!(first.chunks.len(), 1);
+        assert_eq!(first.uploads.len(), 1);
+
+        // The same revision reuses the resident mesh.
+        let second =
+            streamer.select_with_storage("vela://live", &storage, 1, camera, Vec3::NEG_Z, 500.0);
+        assert!(second.uploads.is_empty());
+        assert_eq!(second.chunks[0].key, first.chunks[0].key);
+
+        // An edit under a new revision rehashes the regions and rebuilds.
+        storage.sculpt(10.0, 10.0, 5.0, 2.0, &mut Default::default());
+        let third =
+            streamer.select_with_storage("vela://live", &storage, 2, camera, Vec3::NEG_Z, 500.0);
+        assert_eq!(third.chunks.len(), 1);
+        assert_ne!(third.chunks[0].key, first.chunks[0].key);
+        assert_eq!(third.uploads.len(), 1);
     }
 
     #[test]

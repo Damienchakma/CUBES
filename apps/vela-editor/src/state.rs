@@ -1174,6 +1174,20 @@ fn run_render_job(
     let _ = tx.send(RenderWorkerEvent::Finished { job_id, outcome });
 }
 
+/// One terrain stroke, kept beside the scene snapshot of the same undo step.
+///
+/// Region terrain lives in files, not in the scene, so the scene history
+/// alone cannot undo it. Each stroke records the vertices it touched with
+/// the height on both sides, and the terrain history is kept in lockstep
+/// with the scene history (one entry per checkpoint).
+#[derive(Clone, Debug)]
+pub struct TerrainStroke {
+    /// The `vela://` source directory the stroke was made in.
+    pub source: String,
+    /// `(vertex x, vertex z, before, after)` per touched vertex.
+    pub vertices: Vec<(i64, i64, f32, f32)>,
+}
+
 pub struct EditorState {
     pub scene: Scene,
     /// The index of the hierarchy of the scene.
@@ -1293,6 +1307,18 @@ pub struct EditorState {
     play_elapsed: f32,
     /// The terrain being sculpted by the current pointer drag, if any.
     sculpt_active: Option<vela_core::EntityId>,
+    /// Region terrain loaded for the viewport and the tools, by `vela://`
+    /// source. The viewport streams these live copies while they exist.
+    pub terrain_storages: HashMap<String, vela_scene::TerrainStorage>,
+    /// Content revision per terrain source; bumped on every edit so the
+    /// viewport streamer rehashes and rebuilds only the changed chunks.
+    pub terrain_revisions: HashMap<String, u64>,
+    /// The region stroke in progress: its source and the vertices touched.
+    terrain_stroke: Option<(String, vela_scene::TerrainEdit)>,
+    /// Terrain strokes per undo entry, parallel to `undo_stack`.
+    terrain_history: Vec<Vec<TerrainStroke>>,
+    /// Terrain strokes per redo entry, parallel to `redo_stack`.
+    terrain_redo: Vec<Vec<TerrainStroke>>,
     /// Particle emitters of the scene being played, with live systems.
     play_particle_emitters: Vec<(vela_core::EntityId, vela_scene::ParticleSpec)>,
     play_particle_world: vela_scene::ParticleWorld,
@@ -1481,6 +1507,11 @@ impl Default for EditorState {
             play_scripts: None,
             play_elapsed: 0.0,
             sculpt_active: None,
+            terrain_storages: HashMap::new(),
+            terrain_revisions: HashMap::new(),
+            terrain_stroke: None,
+            terrain_history: Vec::new(),
+            terrain_redo: Vec::new(),
             play_particle_emitters: Vec::new(),
             play_particle_world: vela_scene::ParticleWorld::new(),
             terrain_heights: None,
@@ -2178,10 +2209,30 @@ impl EditorState {
 
     pub fn checkpoint(&mut self) {
         self.undo_stack.push(self.scene.clone());
+        // The terrain history is kept in lockstep with the scene history:
+        // one entry per checkpoint, filled by the terrain strokes that
+        // happen before the next one.
+        self.terrain_history.push(Vec::new());
         if self.undo_stack.len() > 64 {
             self.undo_stack.remove(0);
+            self.terrain_history.remove(0);
         }
         self.redo_stack.clear();
+        self.terrain_redo.clear();
+    }
+
+    /// Forgets the checkpoint just pushed (an action that turned out invalid).
+    fn discard_last_checkpoint(&mut self) {
+        self.undo_stack.pop();
+        self.terrain_history.pop();
+    }
+
+    /// Empties both histories, e.g. when another project is opened.
+    fn clear_history(&mut self) {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.terrain_history.clear();
+        self.terrain_redo.clear();
     }
 
     pub fn can_undo(&self) -> bool {
@@ -2196,7 +2247,12 @@ impl EditorState {
         let Some(scene) = self.undo_stack.pop() else {
             return false;
         };
+        let strokes = self.terrain_history.pop().unwrap_or_default();
         self.redo_stack.push(self.scene.clone());
+        for stroke in strokes.iter().rev() {
+            self.apply_terrain_stroke(stroke, false);
+        }
+        self.terrain_redo.push(strokes);
         self.restore_scene(scene);
         self.log(LogLevel::Info, "Undo");
         true
@@ -2206,7 +2262,12 @@ impl EditorState {
         let Some(scene) = self.redo_stack.pop() else {
             return false;
         };
+        let strokes = self.terrain_redo.pop().unwrap_or_default();
         self.undo_stack.push(self.scene.clone());
+        for stroke in &strokes {
+            self.apply_terrain_stroke(stroke, true);
+        }
+        self.terrain_history.push(strokes);
         self.restore_scene(scene);
         self.log(LogLevel::Info, "Redo");
         true
@@ -3308,8 +3369,9 @@ impl EditorState {
             self.selected_ids.insert(id);
         }
         self.dirty = false;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.clear_history();
+        self.terrain_storages.clear();
+        self.terrain_revisions.clear();
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -3341,8 +3403,9 @@ impl EditorState {
         self.restore_outliner_expansion();
         self.dirty = false;
         self.modal = EditorModal::None;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.clear_history();
+        self.terrain_storages.clear();
+        self.terrain_revisions.clear();
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -3590,6 +3653,92 @@ impl EditorState {
         created
     }
 
+    /// The `vela://` source of the selected entity's `Terrain` component.
+    fn selected_region_terrain_source(&self) -> Option<String> {
+        let id = self.selected?;
+        match self
+            .scene
+            .entity(id)
+            .ok()?
+            .components
+            .get(&ComponentKind::Terrain)
+        {
+            Some(Component::Terrain(terrain)) => Some(terrain.source.clone()),
+            _ => None,
+        }
+    }
+
+    /// Loads (once) the region storage of a source into the editor cache and
+    /// returns it. `None` without a project or when the source cannot load.
+    pub fn terrain_storage(&mut self, source: &str) -> Option<&vela_scene::TerrainStorage> {
+        if !self.terrain_storages.contains_key(source) {
+            let project = self.project.as_ref()?;
+            let component = vela_scene::TerrainComponent {
+                source: source.to_owned(),
+                ..vela_scene::TerrainComponent::default()
+            };
+            let storage = component.load_storage(project.paths()).ok()?;
+            self.terrain_storages.insert(source.to_owned(), storage);
+            self.terrain_revisions.entry(source.to_owned()).or_insert(1);
+        }
+        self.terrain_storages.get(source)
+    }
+
+    /// The content revision of a terrain source; it changes with every edit,
+    /// so the viewport streamer knows when to rebuild its chunk meshes.
+    pub fn terrain_revision(&self, source: &str) -> u64 {
+        self.terrain_revisions.get(source).copied().unwrap_or(1)
+    }
+
+    fn bump_terrain_revision(&mut self, source: &str) {
+        let revision = self.terrain_revisions.entry(source.to_owned()).or_insert(1);
+        *revision += 1;
+    }
+
+    /// Writes the cached regions of a source back to its project files.
+    fn persist_terrain(&mut self, source: &str) -> bool {
+        let result = match (self.terrain_storages.get(source), self.project.as_ref()) {
+            (Some(storage), Some(project)) => Some(
+                vela_scene::TerrainComponent {
+                    source: source.to_owned(),
+                    ..vela_scene::TerrainComponent::default()
+                }
+                .save_storage(project.paths(), storage),
+            ),
+            _ => None,
+        };
+        match result {
+            Some(Ok(regions)) => {
+                self.log(
+                    LogLevel::Info,
+                    format!("Terrain {source} saved ({regions} regions)"),
+                );
+                true
+            }
+            Some(Err(error)) => {
+                self.log(
+                    LogLevel::Error,
+                    format!("Terrain {source} could not be saved: {error}"),
+                );
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Applies one recorded terrain stroke, forwards (redo) or backwards
+    /// (undo), and persists the result.
+    fn apply_terrain_stroke(&mut self, stroke: &TerrainStroke, forward: bool) {
+        let Some(storage) = self.terrain_storages.get_mut(&stroke.source) else {
+            return;
+        };
+        for &(x, z, before, after) in &stroke.vertices {
+            storage.set_vertex(x, z, if forward { after } else { before });
+        }
+        self.bump_terrain_revision(&stroke.source);
+        self.persist_terrain(&stroke.source);
+    }
+
     /// Begins a sculpt drag on the selected terrain: checkpoints once so
     /// the whole stroke is one undo step, then applies the first dab.
     pub fn sculpt_begin(
@@ -3602,9 +3751,20 @@ impl EditorState {
         let Some(id) = self.selected else {
             return false;
         };
+        // Region terrain has to be loaded before it can be hit.
+        if let Some(source) = self.selected_region_terrain_source() {
+            let _ = self.terrain_storage(&source);
+        }
         let Some(hit) = self.sculpt_hit_at(id, pointer, viewport) else {
             return false;
         };
+        if let Some(source) = self.selected_region_terrain_source() {
+            self.checkpoint();
+            self.sculpt_active = Some(id);
+            self.terrain_stroke = Some((source.clone(), vela_scene::TerrainEdit::default()));
+            self.apply_region_sculpt(&source, hit, amount, smooth);
+            return true;
+        }
         self.checkpoint();
         self.sculpt_active = Some(id);
         self.apply_sculpt_at(id, hit, amount, smooth)
@@ -3772,6 +3932,40 @@ impl EditorState {
 
     pub fn sculpt_end(&mut self) {
         self.sculpt_active = None;
+        self.finish_terrain_stroke();
+    }
+
+    /// Records the region stroke just finished into the current undo entry
+    /// and writes the edited regions to disk.
+    fn finish_terrain_stroke(&mut self) {
+        let Some((source, edit)) = self.terrain_stroke.take() else {
+            return;
+        };
+        if edit.is_empty() {
+            return;
+        }
+        let Some(storage) = self.terrain_storages.get(&source) else {
+            return;
+        };
+        let vertices: Vec<(i64, i64, f32, f32)> = edit
+            .before_heights()
+            .iter()
+            .filter_map(|(&(x, z), &before)| {
+                storage
+                    .vertex_height(x, z)
+                    .map(|after| (x, z, before, after))
+            })
+            .collect();
+        if vertices.is_empty() {
+            return;
+        }
+        if let Some(entry) = self.terrain_history.last_mut() {
+            entry.push(TerrainStroke {
+                source: source.clone(),
+                vertices,
+            });
+        }
+        self.persist_terrain(&source);
     }
 
     pub fn sculpt_active(&self) -> bool {
@@ -3789,6 +3983,59 @@ impl EditorState {
         self.sculpt_ray_hit(terrain_id, origin, direction)
     }
 
+    /// Marches a ray against region storage, skipping cells with no
+    /// authored ground so the implicit flat zero plane is never hit.
+    fn region_ray_hit(
+        storage: &vela_scene::TerrainStorage,
+        origin: Vec3,
+        direction: Vec3,
+    ) -> Option<Vec3> {
+        let mut distance = 0.0_f32;
+        while distance < 4000.0 {
+            let step = (distance * 0.02).max(0.1);
+            distance += step;
+            let point = origin + direction * distance;
+            if !storage.covers(point.x, point.z) {
+                continue;
+            }
+            let surface = storage.world_height_at(point.x, point.z);
+            if point.y <= surface {
+                return Some(Vec3::new(point.x, surface, point.z));
+            }
+        }
+        None
+    }
+
+    /// One brush dab on region terrain: raises/lowers or smooths the cached
+    /// storage around the point, recording into the stroke in progress.
+    /// `amount` is scaled by the terrain's own height scale so the brush
+    /// feels the same as on a legacy sheet.
+    fn apply_region_sculpt(
+        &mut self,
+        source: &str,
+        world_point: Vec3,
+        amount: f32,
+        smooth: bool,
+    ) -> bool {
+        const BRUSH_RADIUS_M: f32 = 10.0;
+        let Some((_, edit)) = self.terrain_stroke.as_mut() else {
+            return false;
+        };
+        let Some(storage) = self.terrain_storages.get_mut(source) else {
+            return false;
+        };
+        let changed = if smooth {
+            storage.smooth(world_point.x, world_point.z, BRUSH_RADIUS_M, 0.5, edit)
+        } else {
+            let strength = amount * storage.height_scale_m.max(0.001);
+            storage.sculpt(world_point.x, world_point.z, BRUSH_RADIUS_M, strength, edit)
+        };
+        if changed > 0 {
+            self.bump_terrain_revision(source);
+        }
+        changed > 0
+    }
+
     /// Marches a ray against the terrain's effective heightfield.
     fn sculpt_ray_hit(
         &self,
@@ -3797,6 +4044,11 @@ impl EditorState {
         direction: Vec3,
     ) -> Option<Vec3> {
         let entity = self.scene.entity(terrain_id).ok()?;
+        if let Some(Component::Terrain(terrain)) = entity.components.get(&ComponentKind::Terrain)
+            && let Some(storage) = self.terrain_storages.get(&terrain.source)
+        {
+            return Self::region_ray_hit(storage, origin, direction);
+        }
         let Component::Mesh(mesh) = entity.components.get(&ComponentKind::Mesh)? else {
             return None;
         };
@@ -3847,6 +4099,13 @@ impl EditorState {
         amount: f32,
         smooth: bool,
     ) -> bool {
+        if let Ok(entity) = self.scene.entity(terrain_id)
+            && let Some(Component::Terrain(terrain)) =
+                entity.components.get(&ComponentKind::Terrain)
+        {
+            let source = terrain.source.clone();
+            return self.apply_region_sculpt(&source, world_point, amount, smooth);
+        }
         let world = match self.scene.world_transform(terrain_id) {
             Ok(world) => world,
             Err(_) => return false,
@@ -4952,7 +5211,7 @@ impl EditorState {
                     changes.extend(group.members.iter().map(|member| (*member, Some(group_id))));
                 }
                 Err(error) => {
-                    self.undo_stack.pop();
+                    self.discard_last_checkpoint();
                     for created in &group_ids {
                         let _ = self.scene.delete_entity(*created);
                     }
@@ -4965,7 +5224,7 @@ impl EditorState {
             }
         }
         if let Err(error) = self.scene.can_reparent_many(&changes) {
-            self.undo_stack.pop();
+            self.discard_last_checkpoint();
             for created in &group_ids {
                 let _ = self.scene.delete_entity(*created);
             }
@@ -5054,7 +5313,7 @@ impl EditorState {
         }
         self.checkpoint();
         if let Err(error) = self.scene.reparent_many(&changes) {
-            self.undo_stack.pop();
+            self.discard_last_checkpoint();
             self.log(LogLevel::Error, format!("Ungroup rejected: {error}"));
             return 0;
         }
@@ -5996,8 +6255,7 @@ impl EditorState {
         self.set_scene(scene);
         self.load_terrain_heightmap();
         self.clear_selection();
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.clear_history();
         self.dirty = false;
         self.log(LogLevel::Info, format!("Opened scene '{path}'"));
         Ok(())
@@ -7887,6 +8145,77 @@ mod tests {
             mesh.terrain_deltas.is_empty(),
             "undo must restore untouched terrain"
         );
+    }
+
+    #[test]
+    fn a_region_terrain_stroke_is_one_undoable_saved_step() {
+        let root = std::env::temp_dir().join(format!(
+            "cubes-region-stroke-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = vela_core::Project::create(&root, "Region Stroke").unwrap();
+        let scene_path = project
+            .paths()
+            .resolve_for_write(&project.manifest().main_scene)
+            .unwrap();
+        let mut state = EditorState {
+            project: Some(project),
+            ..EditorState::default()
+        };
+        let mut scene = Scene::default();
+        let id = scene.create_entity("Terrain");
+        scene
+            .add_component(
+                id,
+                Component::Terrain(vela_scene::TerrainComponent {
+                    source: "vela://assets/terrain".to_owned(),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        scene.save(&scene_path).unwrap();
+        state.set_scene(scene);
+        state.select_only(id);
+        let source = "vela://assets/terrain";
+
+        // Seed a flat region so there is ground to brush, and persist it.
+        let mut seeded = vela_scene::TerrainStorage::new(1.0, 20.0, 0.0);
+        for x in 0..16 {
+            for z in 0..16 {
+                seeded.set_vertex(x, z, 0.5);
+            }
+        }
+        state.terrain_storages.insert(source.to_owned(), seeded);
+        state.terrain_revisions.insert(source.to_owned(), 1);
+        assert!(state.persist_terrain(source));
+
+        state.checkpoint();
+        state.terrain_stroke = Some((source.to_owned(), vela_scene::TerrainEdit::default()));
+        assert!(state.apply_sculpt_at(id, Vec3::new(8.0, 0.5, 8.0), 0.0025, false));
+        state.sculpt_end();
+        let raised = state.terrain_storages[source].sample_height(8.0, 8.0);
+        assert!(raised > 0.5, "the brush did not raise: {raised}");
+
+        // Undo restores memory and the region files.
+        assert!(state.undo());
+        assert!((state.terrain_storages[source].sample_height(8.0, 8.0) - 0.5).abs() < 1e-4);
+        let disk = vela_scene::TerrainComponent {
+            source: source.to_owned(),
+            ..Default::default()
+        }
+        .load_storage(state.project.as_ref().unwrap().paths())
+        .unwrap();
+        assert!((disk.sample_height(8.0, 8.0) - 0.5).abs() < 1e-4);
+
+        // Redo applies the stroke again.
+        assert!(state.redo());
+        let again = state.terrain_storages[source].sample_height(8.0, 8.0);
+        assert!((again - raised).abs() < 1e-4, "{again} vs {raised}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -224,6 +224,11 @@ impl TerrainStorage {
         Some(region.height(column, row))
     }
 
+    /// The authored height at one global vertex, if its region exists.
+    pub fn vertex_height(&self, vertex_x: i64, vertex_z: i64) -> Option<f32> {
+        self.vertex(vertex_x, vertex_z)
+    }
+
     /// Writes one vertex, creating the region on first touch. Returns the
     /// previous height when a region already existed.
     pub fn set_vertex(&mut self, vertex_x: i64, vertex_z: i64, height: f32) -> Option<f32> {
@@ -472,6 +477,11 @@ impl TerrainEdit {
     pub fn is_empty(&self) -> bool {
         self.before.is_empty()
     }
+
+    /// The vertices this stroke touched, with the height each had before it.
+    pub fn before_heights(&self) -> &std::collections::BTreeMap<(i64, i64), f32> {
+        &self.before
+    }
 }
 
 impl TerrainStorage {
@@ -526,6 +536,77 @@ impl TerrainStorage {
             self.set_vertex(vertex_x, vertex_z, height);
         }
         edit.before.len()
+    }
+
+    /// Smooths the terrain around a world position towards the average of
+    /// each vertex's four neighbours, recording the touched vertices into
+    /// `edit` for one-stroke undo. Returns the number of vertices changed.
+    ///
+    /// Only authored vertices move (empty regions stay empty), and the
+    /// averages read the surface as it was before the dab - a vertex is
+    /// never smoothed from half-smoothed neighbours.
+    pub fn smooth(
+        &mut self,
+        centre_x: f32,
+        centre_z: f32,
+        radius_m: f32,
+        strength: f32,
+        edit: &mut TerrainEdit,
+    ) -> usize {
+        if !(radius_m.is_finite() && radius_m > 0.0)
+            || !(strength.is_finite() && strength > 0.0)
+            || !(centre_x.is_finite() && centre_z.is_finite())
+        {
+            return 0;
+        }
+        let spacing = self.vertex_spacing_m;
+        let min_x = ((centre_x - radius_m) / spacing).floor() as i64;
+        let max_x = ((centre_x + radius_m) / spacing).ceil() as i64;
+        let min_z = ((centre_z - radius_m) / spacing).floor() as i64;
+        let max_z = ((centre_z + radius_m) / spacing).ceil() as i64;
+        let mut updates: Vec<(i64, i64, f32)> = Vec::new();
+        for vertex_z in min_z..=max_z {
+            for vertex_x in min_x..=max_x {
+                let x = vertex_x as f32 * spacing;
+                let z = vertex_z as f32 * spacing;
+                let distance = ((x - centre_x).powi(2) + (z - centre_z).powi(2)).sqrt();
+                if distance > radius_m {
+                    continue;
+                }
+                let Some(current) = self.vertex(vertex_x, vertex_z) else {
+                    continue;
+                };
+                let mut sum = 0.0;
+                let mut count = 0.0;
+                for (near_x, near_z) in [
+                    (vertex_x - 1, vertex_z),
+                    (vertex_x + 1, vertex_z),
+                    (vertex_x, vertex_z - 1),
+                    (vertex_x, vertex_z + 1),
+                ] {
+                    if let Some(height) = self.vertex(near_x, near_z) {
+                        sum += height;
+                        count += 1.0;
+                    }
+                }
+                if count == 0.0 {
+                    continue;
+                }
+                let t = 1.0 - distance / radius_m;
+                let falloff = t * t * (3.0 - 2.0 * t);
+                let target = sum / count;
+                let next = (current + (target - current) * falloff * strength).clamp(0.0, 1.0);
+                if (next - current).abs() > f32::EPSILON {
+                    updates.push((vertex_x, vertex_z, next));
+                }
+            }
+        }
+        for (vertex_x, vertex_z, next) in &updates {
+            let current = self.vertex(*vertex_x, *vertex_z).unwrap_or(0.0);
+            self.edit_before(edit, *vertex_x, *vertex_z, current);
+            self.set_vertex(*vertex_x, *vertex_z, *next);
+        }
+        updates.len()
     }
 
     fn edit_before(&self, edit: &mut TerrainEdit, vertex_x: i64, vertex_z: i64, height: f32) {

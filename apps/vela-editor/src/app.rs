@@ -1826,13 +1826,29 @@ impl EditorApp {
             sources.push((terrain.source.clone(), material, terrain.cast_shadow));
         }
         for (source, material, cast_shadow) in sources {
-            let frame = self.terrain_streamer.select(
-                &paths,
-                &source,
-                context.camera_position,
-                context.forward,
-                context.reach,
-            );
+            // The editor keeps its own copy of every terrain it loaded for
+            // the tools: stream that live copy so a sculpt shows at once.
+            // Sources it never loaded stream from disk through the streamer.
+            let frame = match self.state.terrain_storages.get(&source) {
+                Some(storage) => {
+                    let revision = self.state.terrain_revision(&source);
+                    self.terrain_streamer.select_with_storage(
+                        &source,
+                        storage,
+                        revision,
+                        context.camera_position,
+                        context.forward,
+                        context.reach,
+                    )
+                }
+                None => self.terrain_streamer.select(
+                    &paths,
+                    &source,
+                    context.camera_position,
+                    context.forward,
+                    context.reach,
+                ),
+            };
             if let Some(error) = frame.error {
                 self.state.log(
                     crate::state::LogLevel::Error,

@@ -81,5 +81,11 @@ carve+mask stroke.
      7,950 triangles at 1.5 km).
    - Remaining: offline snapshot/Render Lab support and editor brushes
      writing back through `TerrainComponent`. 
-4. Editor brushes on storage with undo.
+4. Editor brushes on storage with undo. **DONE (sculpt/smooth):** the
+   editor caches region storage per `vela://` source, ray-marches it for
+   brush hits, raises/lowers/smooths through `TerrainStorage::{sculpt,
+   smooth}`, streams the live copy in the viewport (revision-keyed), and
+   keeps terrain strokes in lockstep with the scene undo history (saved to
+   the region files on stroke end, restored on undo/redo). Material-layer
+   painting is still item 5.
 5. Material layers and splines.
