@@ -156,6 +156,38 @@ impl ScenePhysics {
             let id = bridge.world.add(body);
             bridge.entities.push((entity.id, id));
         }
+        // Joints between the bodies, once every body exists. A joint whose
+        // target has no body (or is the entity itself) is ignored.
+        for entity in scene.entities.values() {
+            let Some(Component::Joint(joint)) = entity.components.get(&ComponentKind::Joint) else {
+                continue;
+            };
+            let (Some(first), Some(second)) =
+                (bridge.body_of(entity.id), bridge.body_of(joint.target))
+            else {
+                continue;
+            };
+            if first == second {
+                continue;
+            }
+            let kind = match joint.joint_type {
+                vela_scene::JointType::Ball => crate::JointKind::Ball,
+                vela_scene::JointType::Hinge => crate::JointKind::Hinge {
+                    axis: Vec3::from_array(joint.axis).normalize_or_zero(),
+                },
+                vela_scene::JointType::Spring => crate::JointKind::Spring {
+                    stiffness: joint.stiffness.max(0.0),
+                    damping: joint.damping.clamp(0.0, 1.0),
+                },
+                vela_scene::JointType::Distance => crate::JointKind::Distance {
+                    length: joint.length.max(0.0),
+                },
+            };
+            let mut constraint = crate::Joint::new(first, second, kind);
+            constraint.first_anchor = Vec3::from_array(joint.anchor);
+            constraint.second_anchor = Vec3::from_array(joint.target_anchor);
+            bridge.world.add_joint(constraint);
+        }
         if !has_static {
             let mut floor = Body::new(
                 0,
@@ -173,6 +205,14 @@ impl ScenePhysics {
     /// The world, for the queries of a caller: raycasts, overlaps, bodies.
     pub fn world(&self) -> &PhysicsWorld {
         &self.world
+    }
+
+    /// The body of one scene entity, when it has one.
+    fn body_of(&self, entity: EntityId) -> Option<BodyId> {
+        self.entities
+            .iter()
+            .find(|(candidate, _)| *candidate == entity)
+            .map(|(_, body)| *body)
     }
 
     /// The entity of every body that came from the scene.
@@ -884,6 +924,52 @@ mod tests {
         assert!(
             normal.x < -0.99,
             "normal points back at the player: {normal:?}"
+        );
+    }
+
+    #[test]
+    fn a_joint_component_binds_a_joint_between_two_bodies() {
+        let mut scene = Scene::default();
+        let anchor = scene.create_entity("Anchor");
+        set_transform(
+            &mut scene,
+            anchor,
+            Vec3::new(0.0, 4.0, 0.0),
+            Quat::IDENTITY,
+            Vec3::ONE,
+        );
+        add_box(&mut scene, anchor, [0.2, 0.2, 0.2], BodyType::Static);
+        let hanging = scene.create_entity("Hanging");
+        set_transform(
+            &mut scene,
+            hanging,
+            Vec3::new(3.0, 4.0, 0.0),
+            Quat::IDENTITY,
+            Vec3::ONE,
+        );
+        add_box(&mut scene, hanging, [0.25, 0.25, 0.25], BodyType::Dynamic);
+        scene
+            .add_component(
+                hanging,
+                Component::Joint(vela_scene::JointComponent {
+                    target: anchor,
+                    joint_type: vela_scene::JointType::Distance,
+                    length: 2.0,
+                    ..vela_scene::JointComponent::default()
+                }),
+            )
+            .unwrap();
+
+        let mut bridge = ScenePhysics::bind(&scene);
+        assert_eq!(bridge.world().joints().len(), 1);
+        for _ in 0..180 {
+            bridge.step(1.0 / 60.0, &mut scene);
+        }
+        let body = body_of(&bridge, hanging);
+        let distance = (body.position - Vec3::new(0.0, 4.0, 0.0)).length();
+        assert!(
+            (distance - 2.0).abs() < 0.3,
+            "the joint did not hold: {distance} m"
         );
     }
 }

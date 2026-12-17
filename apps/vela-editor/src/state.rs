@@ -6142,6 +6142,7 @@ impl EditorState {
                 ComponentKind::UiElement => {
                     Component::UiElement(vela_scene::UiElementComponent::default())
                 }
+                ComponentKind::Joint => Component::Joint(vela_scene::JointComponent::default()),
                 ComponentKind::Transform => unreachable!(),
             };
             if self.scene.add_component(id, component).is_ok() {

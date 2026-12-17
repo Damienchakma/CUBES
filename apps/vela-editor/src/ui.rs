@@ -3959,6 +3959,70 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 state.update_skeletal_animation(skeletal.clone());
             }
 
+            let key = properties::PropertyKey::SkeletalBlendClip;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Blend clip",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let selected = skeletal
+                        .blend_clip
+                        .and_then(|index| skeletal.clips.get(index))
+                        .map(|clip| clip.name.clone())
+                        .unwrap_or_else(|| "none".to_owned());
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("skeletal-blend-clip")
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(skeletal.blend_clip.is_none(), "none")
+                                .clicked()
+                            {
+                                skeletal.blend_clip = None;
+                                changed = true;
+                            }
+                            for (index, clip) in skeletal.clips.iter().enumerate() {
+                                if ui
+                                    .selectable_label(
+                                        skeletal.blend_clip == Some(index),
+                                        &clip.name,
+                                    )
+                                    .clicked()
+                                {
+                                    skeletal.blend_clip = Some(index);
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+
+            let key = properties::PropertyKey::SkeletalBlend;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Blend",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(egui::Slider::new(&mut skeletal.blend, 0.0..=1.0))
+                        .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_skeletal_animation(skeletal.clone());
+            }
+
             let key = properties::PropertyKey::SkeletalPlaying;
             let (changed, revert) = design::property_row(
                 ui,
@@ -4579,6 +4643,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::Terrain,
                     ComponentKind::SkeletalAnimation,
                     ComponentKind::UiElement,
+                    ComponentKind::Joint,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);

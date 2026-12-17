@@ -81,6 +81,8 @@ pub enum PropertyKey {
     SkeletalSpeed,
     SkeletalPlaying,
     SkeletalLoop,
+    SkeletalBlendClip,
+    SkeletalBlend,
     UiKind,
     UiText,
     UiAnchor,
@@ -657,6 +659,20 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "Once",
     },
     PropertyDescriptor {
+        key: PropertyKey::SkeletalBlendClip,
+        label: "Blend clip",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Choice,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SkeletalBlend,
+        label: "Blend",
+        section: "Skeletal Animation",
+        kind: PropertyKind::Float,
+        default: "0",
+    },
+    PropertyDescriptor {
         key: PropertyKey::UiKind,
         label: "Element",
         section: "UI Element",
@@ -1009,6 +1025,10 @@ impl PropertyKey {
                 "{:?}",
                 vela_scene::SkeletalAnimationComponent::default().loop_mode
             )),
+            K::SkeletalBlendClip => PropertyValue::Choice("none".to_owned()),
+            K::SkeletalBlend => {
+                PropertyValue::Float(vela_scene::SkeletalAnimationComponent::default().blend)
+            }
             K::UiKind => PropertyValue::Choice("text".to_owned()),
             K::UiText => PropertyValue::Text(String::new()),
             K::UiAnchor => PropertyValue::Choice("center".to_owned()),
@@ -1261,7 +1281,9 @@ impl PropertyKey {
             | K::SkeletalTime
             | K::SkeletalSpeed
             | K::SkeletalPlaying
-            | K::SkeletalLoop => {
+            | K::SkeletalLoop
+            | K::SkeletalBlendClip
+            | K::SkeletalBlend => {
                 let Some(Component::SkeletalAnimation(animation)) =
                     component(ComponentKind::SkeletalAnimation)
                 else {
@@ -1277,6 +1299,14 @@ impl PropertyKey {
                     K::SkeletalTime => Some(PropertyValue::Float(animation.time)),
                     K::SkeletalSpeed => Some(PropertyValue::Float(animation.speed)),
                     K::SkeletalPlaying => Some(PropertyValue::Bool(animation.playing)),
+                    K::SkeletalBlendClip => Some(PropertyValue::Choice(
+                        animation
+                            .blend_clip
+                            .and_then(|index| animation.clips.get(index))
+                            .map(|clip| clip.name.clone())
+                            .unwrap_or_else(|| "none".to_owned()),
+                    )),
+                    K::SkeletalBlend => Some(PropertyValue::Float(animation.blend)),
                     _ => Some(PropertyValue::Choice(format!("{:?}", animation.loop_mode))),
                 }
             }
@@ -1900,7 +1930,9 @@ impl PropertyKey {
             | K::SkeletalTime
             | K::SkeletalSpeed
             | K::SkeletalPlaying
-            | K::SkeletalLoop => {
+            | K::SkeletalLoop
+            | K::SkeletalBlendClip
+            | K::SkeletalBlend => {
                 let Some(Component::SkeletalAnimation(animation)) =
                     entity.components.get_mut(&ComponentKind::SkeletalAnimation)
                 else {
@@ -1939,6 +1971,24 @@ impl PropertyKey {
                             true
                         }
                         None => false,
+                    },
+                    K::SkeletalBlendClip => match value.as_text() {
+                        Some(name) => {
+                            animation.blend_clip = if name == "none" {
+                                None
+                            } else {
+                                animation.clips.iter().position(|clip| clip.name == name)
+                            };
+                            true
+                        }
+                        None => false,
+                    },
+                    K::SkeletalBlend => match value.as_float() {
+                        Some(blend) if blend.is_finite() => {
+                            animation.blend = blend.clamp(0.0, 1.0);
+                            true
+                        }
+                        _ => false,
                     },
                     _ => match value.as_text().and_then(|text| parse_loop_mode(&text)) {
                         Some(loop_mode) => {

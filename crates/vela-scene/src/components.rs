@@ -1,6 +1,7 @@
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
+use vela_core::EntityId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
@@ -18,6 +19,7 @@ pub enum ComponentKind {
     Terrain,
     SkeletalAnimation,
     UiElement,
+    Joint,
 }
 
 impl ComponentKind {
@@ -37,6 +39,7 @@ impl ComponentKind {
             Self::Terrain => "Terrain",
             Self::SkeletalAnimation => "SkeletalAnimation",
             Self::UiElement => "UiElement",
+            Self::Joint => "Joint",
         }
     }
 }
@@ -60,6 +63,7 @@ impl FromStr for ComponentKind {
             "Terrain" => Ok(Self::Terrain),
             "SkeletalAnimation" => Ok(Self::SkeletalAnimation),
             "UiElement" => Ok(Self::UiElement),
+            "Joint" => Ok(Self::Joint),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -85,6 +89,7 @@ pub enum Component {
     Terrain(TerrainComponent),
     SkeletalAnimation(crate::skeleton::SkeletalAnimationComponent),
     UiElement(crate::ui::UiElementComponent),
+    Joint(JointComponent),
 }
 
 impl Component {
@@ -104,6 +109,7 @@ impl Component {
             Self::Terrain(_) => ComponentKind::Terrain,
             Self::SkeletalAnimation(_) => ComponentKind::SkeletalAnimation,
             Self::UiElement(_) => ComponentKind::UiElement,
+            Self::Joint(_) => ComponentKind::Joint,
         }
     }
 }
@@ -376,6 +382,61 @@ impl Default for TerrainComponent {
             source: "vela://assets/terrain".to_owned(),
             visible: true,
             cast_shadow: true,
+        }
+    }
+}
+
+/// What a [`JointComponent`] allows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JointType {
+    /// The anchors stay together and the bodies turn freely.
+    #[default]
+    Ball,
+    /// The anchors stay together and the bodies only turn about `axis`.
+    Hinge,
+    /// The anchors are pulled together by a spring.
+    Spring,
+    /// The anchors keep a fixed distance.
+    Distance,
+}
+
+/// A physical joint between this entity's body and another entity's body.
+///
+/// Both entities need a `Physics` component; the joint is built when the
+/// physics world binds the scene. Anchors are in each body's local space, so
+/// a door's pivot is the hinge point rather than either body's centre.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct JointComponent {
+    /// The other body entity.
+    pub target: EntityId,
+    pub joint_type: JointType,
+    /// The hinge axis, in this entity's local space.
+    pub axis: [f32; 3],
+    /// Spring closing speed per metre of error (1/s).
+    pub stiffness: f32,
+    /// Spring damping, 0..1.
+    pub damping: f32,
+    /// The fixed length of a distance joint, in metres.
+    pub length: f32,
+    /// The anchor on this body, in its local space.
+    pub anchor: [f32; 3],
+    /// The anchor on the target body, in its local space.
+    pub target_anchor: [f32; 3],
+}
+
+impl Default for JointComponent {
+    fn default() -> Self {
+        Self {
+            target: EntityId(0),
+            joint_type: JointType::Ball,
+            axis: [0.0, 1.0, 0.0],
+            stiffness: 8.0,
+            damping: 0.5,
+            length: 1.0,
+            anchor: [0.0; 3],
+            target_anchor: [0.0; 3],
         }
     }
 }

@@ -16,10 +16,12 @@
 
 mod body;
 mod collide;
+mod joint;
 pub mod scene_bridge;
 
 pub use body::{Body, BodyId, Shape};
 pub use collide::{Contact, Core, collide_cores, cores};
+pub use joint::{Joint, JointKind};
 pub use scene_bridge::{DEFAULT_FLOOR_Y, ScenePhysics};
 
 use glam::{Quat, Vec3};
@@ -132,6 +134,8 @@ pub struct PhysicsWorld {
     linear_damping: f32,
     /// How much of the turn of a body is lost to the air in one second.
     angular_damping: f32,
+    /// The joints between bodies.
+    joints: Vec<Joint>,
 }
 
 impl Default for PhysicsWorld {
@@ -154,6 +158,7 @@ impl PhysicsWorld {
             touching: HashSet::new(),
             linear_damping: 0.05,
             angular_damping: 0.2,
+            joints: Vec::new(),
         }
     }
 
@@ -205,6 +210,8 @@ impl PhysicsWorld {
         // The pairs of the body are not touching any more.
         self.touching
             .retain(|(first, second)| *first != id && *second != id);
+        // A joint without one of its bodies is meaningless.
+        self.joints.retain(|joint| !joint.involves(id));
         Some(body)
     }
 
@@ -243,6 +250,27 @@ impl PhysicsWorld {
     /// Takes the events out of the world.
     pub fn take_events(&mut self) -> Vec<PhysicsEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Adds a joint and returns its index (for [`Self::remove_joint`]).
+    pub fn add_joint(&mut self, joint: Joint) -> usize {
+        self.joints.push(joint);
+        self.joints.len() - 1
+    }
+
+    /// Removes a joint by index; later joints shift down.
+    pub fn remove_joint(&mut self, index: usize) -> Option<Joint> {
+        (index < self.joints.len()).then(|| self.joints.remove(index))
+    }
+
+    /// The joints of the world.
+    pub fn joints(&self) -> &[Joint] {
+        &self.joints
+    }
+
+    /// Removes every joint.
+    pub fn clear_joints(&mut self) {
+        self.joints.clear();
     }
 
     /// Moves a body and wakes it up.
@@ -302,9 +330,11 @@ impl PhysicsWorld {
         let pairs = self.find_contacts();
         for _ in 0..SOLVER_ITERATIONS {
             self.solve_contacts(&pairs);
+            self.solve_joints();
         }
         self.integrate(delta);
         self.correct_positions(&pairs);
+        self.correct_joints();
         self.report_events(&pairs);
         self.sleep(delta);
     }
@@ -499,6 +529,149 @@ impl PhysicsWorld {
             }
         } else if let Some(b) = self.body_mut(second) {
             b.wake();
+        }
+    }
+
+    /// Solves the joints with impulses, like the contacts: each one removes
+    /// the relative speed along its constraint, and a hinge also removes the
+    /// spin that is not about its axis.
+    fn solve_joints(&mut self) {
+        for joint in self.joints.clone() {
+            let (Some(a), Some(b)) = (self.body(joint.first), self.body(joint.second)) else {
+                continue;
+            };
+            if a.solver_inverse_mass() + b.solver_inverse_mass() <= 0.0 {
+                continue;
+            }
+            // A joint to a moving body wakes the other one.
+            let moving = (!a.sleeping && a.linear_velocity.length_squared() > 1e-4)
+                || (!b.sleeping && b.linear_velocity.length_squared() > 1e-4);
+            if moving {
+                if let Some(body) = self.body_mut(joint.first) {
+                    body.wake();
+                }
+                if let Some(body) = self.body_mut(joint.second) {
+                    body.wake();
+                }
+            }
+            let (Some(a), Some(b)) = (self.body(joint.first), self.body(joint.second)) else {
+                continue;
+            };
+            if a.sleeping && b.sleeping {
+                continue;
+            }
+            let anchor_a = a.position + a.rotation * joint.first_anchor;
+            let anchor_b = b.position + b.rotation * joint.second_anchor;
+            let arm_a = anchor_a - a.position;
+            let arm_b = anchor_b - b.position;
+            let error = anchor_b - anchor_a;
+            let length = error.length();
+            let normal = if length > 1e-6 {
+                error / length
+            } else {
+                Vec3::ZERO
+            };
+            let velocity_a = a.linear_velocity + a.angular_velocity.cross(arm_a);
+            let velocity_b = b.linear_velocity + b.angular_velocity.cross(arm_b);
+            let speed = (velocity_b - velocity_a).dot(normal);
+            if normal != Vec3::ZERO {
+                let effective = effective_mass(a, b, arm_a, arm_b, normal);
+                if effective > 1e-8 {
+                    let impulse = match joint.kind {
+                        JointKind::Spring { stiffness, damping } => {
+                            let gain = damping.clamp(0.0, 1.0);
+                            let desired = (-stiffness.max(0.0) * length).clamp(-50.0, 50.0);
+                            ((desired - speed) * gain) / effective
+                        }
+                        _ => -speed / effective,
+                    };
+                    self.apply_impulse(joint.first, joint.second, arm_a, arm_b, normal * impulse);
+                }
+            }
+            if let JointKind::Hinge { axis } = joint.kind {
+                self.solve_hinge_axis(joint.first, joint.second, axis);
+            }
+        }
+    }
+
+    /// Removes the relative angular velocity of two bodies around every axis
+    /// but `axis` (the first body's local axis).
+    fn solve_hinge_axis(&mut self, first: BodyId, second: BodyId, axis: Vec3) {
+        let (Some(a), Some(b)) = (self.body(first), self.body(second)) else {
+            return;
+        };
+        let world_axis = (a.rotation * axis).normalize_or_zero();
+        if world_axis == Vec3::ZERO {
+            return;
+        }
+        let relative = b.angular_velocity - a.angular_velocity;
+        let off_axis = relative - world_axis * relative.dot(world_axis);
+        if off_axis.length_squared() < 1e-12 {
+            return;
+        }
+        // Remove the whole off-axis vector: the impulse is along its unit
+        // direction, with the effective angular mass of that direction.
+        let direction = off_axis.normalize();
+        let inertia_a = a.apply_inverse_inertia(direction);
+        let inertia_b = b.apply_inverse_inertia(direction);
+        let effective = direction.dot(inertia_a + inertia_b);
+        if effective <= 1e-8 {
+            return;
+        }
+        let angular_impulse = direction * (off_axis.length() / effective);
+        if let Some(a) = self.body_mut(first) {
+            let turn = a.apply_inverse_inertia(angular_impulse);
+            a.angular_velocity += turn;
+        }
+        if let Some(b) = self.body_mut(second) {
+            let turn = b.apply_inverse_inertia(angular_impulse);
+            b.angular_velocity -= turn;
+        }
+    }
+
+    /// Pulls the anchors of the joints back together after the integration.
+    fn correct_joints(&mut self) {
+        for _ in 0..2 {
+            for joint in self.joints.clone() {
+                let (Some(a), Some(b)) = (self.body(joint.first), self.body(joint.second)) else {
+                    continue;
+                };
+                let inverse_total = a.solver_inverse_mass() + b.solver_inverse_mass();
+                if inverse_total <= 0.0 {
+                    continue;
+                }
+                let anchor_a = a.position + a.rotation * joint.first_anchor;
+                let anchor_b = b.position + b.rotation * joint.second_anchor;
+                let error = anchor_b - anchor_a;
+                let length = error.length();
+                if length <= POSITION_SLOP {
+                    continue;
+                }
+                let normal = error / length;
+                let correction = match joint.kind {
+                    // A spring is pulled by the velocity solver alone.
+                    JointKind::Spring { .. } => continue,
+                    JointKind::Distance { length: rest } => {
+                        let rest = rest.max(0.0);
+                        let difference = length - rest;
+                        if difference.abs() <= POSITION_SLOP {
+                            continue;
+                        }
+                        // Positive: too far apart (pull in), negative: too
+                        // close (push out).
+                        (difference * POSITION_PERCENT / inverse_total)
+                            .clamp(-MAX_POSITION_CORRECTION, MAX_POSITION_CORRECTION)
+                    }
+                    _ => (length * POSITION_PERCENT / inverse_total).min(MAX_POSITION_CORRECTION),
+                };
+                let shift = normal * correction;
+                if let Some(a) = self.body_mut(joint.first) {
+                    a.position += shift * a.solver_inverse_mass();
+                }
+                if let Some(b) = self.body_mut(joint.second) {
+                    b.position -= shift * b.solver_inverse_mass();
+                }
+            }
         }
     }
 
@@ -1194,6 +1367,121 @@ mod tests {
         let (feet, normal) = world.resolve_capsule_horizontal(Vec3::new(1.1, 0.0, 0.0), 0.35, 1.8);
         assert_eq!(feet, Vec3::new(1.1, 0.0, 0.0));
         assert!(normal.is_none());
+    }
+
+    #[test]
+    fn a_ball_joint_keeps_a_falling_body_at_its_anchor() {
+        let mut world = PhysicsWorld::new(Vec3::new(0.0, -9.81, 0.0));
+        let mut anchor = Body::new(0, Shape::Sphere { radius: 0.5 });
+        anchor.body_type = BodyType::Static;
+        anchor.position = Vec3::new(0.0, 5.0, 0.0);
+        let anchor_id = world.add(anchor);
+        let mut hanging = Body::new(
+            1,
+            Shape::Box {
+                half_extents: Vec3::splat(0.5),
+            },
+        );
+        hanging.position = Vec3::new(2.0, 5.0, 0.0);
+        let hanging_id = world.add(hanging);
+        world.add_joint(Joint::new(anchor_id, hanging_id, JointKind::Ball));
+        for _ in 0..120 {
+            world.advance(FIXED_DELTA);
+        }
+        let body = world.body(hanging_id).expect("the body is in the world");
+        let drifted = (body.position - Vec3::new(0.0, 5.0, 0.0)).length();
+        assert!(
+            drifted < 0.5,
+            "the body drifted {drifted} m from its anchor"
+        );
+    }
+
+    #[test]
+    fn a_distance_joint_keeps_its_length() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut first = Body::new(0, Shape::Sphere { radius: 0.2 });
+        first.body_type = BodyType::Static;
+        let first_id = world.add(first);
+        let mut second = Body::new(1, Shape::Sphere { radius: 0.2 });
+        second.position = Vec3::new(5.0, 0.0, 0.0);
+        second.linear_velocity = Vec3::new(4.0, 0.0, 0.0);
+        let second_id = world.add(second);
+        world.add_joint(Joint::new(
+            first_id,
+            second_id,
+            JointKind::Distance { length: 2.0 },
+        ));
+        for _ in 0..180 {
+            world.advance(FIXED_DELTA);
+        }
+        let distance = world.body(second_id).unwrap().position.length();
+        assert!((distance - 2.0).abs() < 0.3, "distance {distance}");
+    }
+
+    #[test]
+    fn a_spring_pulls_two_bodies_together() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let first_id = world.add(Body::new(0, Shape::Sphere { radius: 0.2 }));
+        let mut second = Body::new(1, Shape::Sphere { radius: 0.2 });
+        second.position = Vec3::new(5.0, 0.0, 0.0);
+        let second_id = world.add(second);
+        world.add_joint(Joint::new(
+            first_id,
+            second_id,
+            JointKind::Spring {
+                stiffness: 4.0,
+                damping: 0.8,
+            },
+        ));
+        for _ in 0..240 {
+            world.advance(FIXED_DELTA);
+        }
+        let distance = world.body(second_id).unwrap().position.length();
+        assert!(distance < 4.0, "the spring did not pull: {distance}");
+    }
+
+    #[test]
+    fn a_hinge_removes_the_spin_that_is_not_about_its_axis() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut frame = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::splat(0.2),
+            },
+        );
+        frame.body_type = BodyType::Static;
+        let frame_id = world.add(frame);
+        let mut door = Body::new(
+            1,
+            Shape::Box {
+                half_extents: Vec3::new(0.25, 0.25, 0.05),
+            },
+        );
+        door.position = Vec3::new(0.5, 0.0, 0.0);
+        let door_id = world.add(door);
+        // The pivot is shared: the frame's anchor at the door's centre, the
+        // door's anchor at its own centre. Anchoring both centres together
+        // would drag the two bodies into one another.
+        let mut joint = Joint::new(frame_id, door_id, JointKind::Hinge { axis: Vec3::Y });
+        joint.first_anchor = Vec3::new(0.5, 0.0, 0.0);
+        world.add_joint(joint);
+        world.body_mut(door_id).unwrap().angular_velocity = Vec3::new(0.0, 0.0, 5.0);
+        for _ in 0..60 {
+            world.advance(FIXED_DELTA);
+        }
+        let spin = world.body(door_id).unwrap().angular_velocity;
+        assert!(spin.z.abs() < 1.0, "off-axis spin {spin:?}");
+    }
+
+    #[test]
+    fn removing_a_body_removes_its_joints() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let first = world.add(Body::new(0, Shape::Sphere { radius: 0.2 }));
+        let second = world.add(Body::new(1, Shape::Sphere { radius: 0.2 }));
+        world.add_joint(Joint::new(first, second, JointKind::Ball));
+        assert_eq!(world.joints().len(), 1);
+        world.remove(second);
+        assert!(world.joints().is_empty());
     }
 
     #[test]

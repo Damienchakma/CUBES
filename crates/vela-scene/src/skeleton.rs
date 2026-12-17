@@ -308,6 +308,13 @@ pub struct SkeletalAnimationComponent {
     pub clips: Vec<SkeletalClip>,
     #[serde(default)]
     pub active_clip: Option<usize>,
+    /// A second clip blended over the active one, at the same time. A
+    /// walk-to-run transition is `blend` moving from 0 to 1.
+    #[serde(default)]
+    pub blend_clip: Option<usize>,
+    /// 0 = the active clip only, 1 = the blend clip only.
+    #[serde(default)]
+    pub blend: f32,
     #[serde(default)]
     pub time: f32,
     #[serde(default = "default_speed")]
@@ -328,6 +335,8 @@ impl Default for SkeletalAnimationComponent {
             skeleton: Skeleton::default(),
             clips: Vec::new(),
             active_clip: None,
+            blend_clip: None,
+            blend: 0.0,
             time: 0.0,
             speed: 1.0,
             playing: false,
@@ -382,19 +391,48 @@ impl SkeletalAnimationComponent {
     }
 
     /// The local joint pose: the rest pose when no clip plays, otherwise the
-    /// active clip sampled at the current time.
+    /// active clip sampled at the current time, blended with the blend clip
+    /// when one is set.
     pub fn local_pose(&self) -> Vec<Transform> {
         let base = self.skeleton.rest_pose();
-        match self.active() {
+        let mut pose = match self.active() {
             Some(clip) => clip.sample(self.time, &base),
             None => base,
+        };
+        if let Some(blend_clip) = self.blend_clip.and_then(|index| self.clips.get(index)) {
+            let blended = blend_clip.sample(self.time, &self.skeleton.rest_pose());
+            pose = blend_poses(&pose, &blended, self.blend);
         }
+        pose
     }
 
     /// The skinning palette of the current pose.
     pub fn joint_matrices(&self) -> Vec<Mat4> {
         self.skeleton.joint_matrices(&self.local_pose())
     }
+}
+
+/// Blends two joint poses: translations and scales lerp, rotations slerp on
+/// the shortest arc. `t` clamps to 0..1; a pose shorter than the other is
+/// padded with the default transform.
+pub fn blend_poses(a: &[Transform], b: &[Transform], t: f32) -> Vec<Transform> {
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let length = a.len().max(b.len());
+    let mut blended = Vec::with_capacity(length);
+    for index in 0..length {
+        let from = a.get(index).copied().unwrap_or_default();
+        let to = b.get(index).copied().unwrap_or_default();
+        blended.push(Transform {
+            translation: from.translation.lerp(to.translation, t),
+            rotation: from.rotation.slerp(to.rotation, t),
+            scale: from.scale.lerp(to.scale, t),
+        });
+    }
+    blended
 }
 
 #[cfg(test)]
@@ -552,6 +590,51 @@ mod tests {
             skin_vertex(&palette, [0, 1, 0, 0], [f32::NAN, -1.0, 0.0, 0.0]),
             Mat4::IDENTITY
         );
+    }
+
+    #[test]
+    fn blending_two_clips_moves_between_their_poses() {
+        let a = vec![Transform::default()];
+        let b = vec![Transform {
+            translation: Vec3::new(10.0, 0.0, 0.0),
+            rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            ..Transform::default()
+        }];
+        assert_eq!(blend_poses(&a, &b, 0.0), a);
+        assert_eq!(blend_poses(&a, &b, 1.0), b);
+        let half = blend_poses(&a, &b, 0.5);
+        assert_eq!(half[0].translation, Vec3::new(5.0, 0.0, 0.0));
+        assert!(
+            half[0]
+                .rotation
+                .dot(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4))
+                .abs()
+                > 0.999
+        );
+        // Out-of-range and garbage factors clamp/settle at the first pose.
+        assert_eq!(blend_poses(&a, &b, 9.0), b);
+        assert_eq!(blend_poses(&a, &b, f32::NAN), a);
+
+        // A component with a blend clip samples both clips at its time.
+        let clip = |x: f32| SkeletalClip {
+            name: format!("x{x}"),
+            channels: vec![JointChannel {
+                joint: 0,
+                property: JointProperty::Translation,
+                keyframes: vec![JointKeyframe::new(0.0, [x, 0.0, 0.0, 0.0])],
+            }],
+        };
+        let component = SkeletalAnimationComponent {
+            skeleton: Skeleton {
+                joints: vec![joint("root", None, 0.0)],
+            },
+            clips: vec![clip(0.0), clip(10.0)],
+            active_clip: Some(0),
+            blend_clip: Some(1),
+            blend: 0.25,
+            ..SkeletalAnimationComponent::default()
+        };
+        assert_eq!(component.local_pose()[0].translation.x, 2.5);
     }
 
     #[test]
