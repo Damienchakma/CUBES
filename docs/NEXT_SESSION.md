@@ -127,3 +127,22 @@ live presentation Jan 3.
   a "terrain study", keep cancel/progress wiring, and update the queue tests
   around state.rs:1125/4008/8873. Then verify by queueing a render of the
   Emerald Horizons project in the editor.
+
+## Solo session 2026-12-17 (no subagents)
+
+- Starting HEAD 3dfd5fd -> ending HEAD after this entry (see git log; last code commit 603f487, docs af4523b).
+- DONE: Render Lab now queues the FULL-SCENE CPU renderer (SceneRenderJob:
+  snapshot + scene camera + settings; worker calls render_scene; scene-*.png;
+  accurate gallery chip). Shared provider = vela_renderer::ProjectMeshProvider.
+  vela-editor 207 tests, clippy -D warnings and fmt clean.
+- OWED: interactive click-through of the Render Lab button in the running
+  editor; the automated worker test covers the pipeline, not the click.
+- NEXT TASK (start here): Terrain Maker storage + LOD contract. Read the
+  current terrain (crates/vela-scene/src/terrain.rs, MeshComponent terrain
+  params + terrain_deltas, apps/vela-editor terrain tools). Write the
+  contract in docs/proposals/ (regions/chunks, 16-bit heights, weight/
+  control map, holes, wetness, foliage masks, per-region files via vela://,
+  quadtree LOD with skirts/morphing), get it into docs/decisions/, then
+  implement storage + persistence with tests before touching rendering.
+- Then: material layers, tree species, vegetation LOD/impostors, asset
+  providers, splines, skeletal animation (see RESEARCH_TRACEABILITY.md).
