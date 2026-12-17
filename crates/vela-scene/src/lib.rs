@@ -9,6 +9,7 @@ mod offline;
 mod particles;
 mod prefab;
 mod scene;
+mod skeleton;
 mod snapshot;
 mod terrain;
 mod terrain_regions;
@@ -42,6 +43,10 @@ pub use offline::{
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
+pub use skeleton::{
+    Joint, JointChannel, JointKeyframe, JointProperty, SkeletalAnimationComponent, SkeletalClip,
+    Skeleton, skin_vertex,
+};
 pub use snapshot::{
     Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,
     SnapshotImage, SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData,

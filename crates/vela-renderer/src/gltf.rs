@@ -1,6 +1,7 @@
 use crate::backend::RendererError;
 use crate::mesh::{MeshData, Vertex};
 use glam::Mat4;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -54,6 +55,19 @@ pub struct ImportedMesh {
     pub material: Option<ImportedMaterial>,
 }
 
+/// Skin influences of one primitive and the bind-pose skeleton they index.
+#[derive(Clone, Debug, Default)]
+pub struct ImportedSkin {
+    /// Joint indices and weights per vertex, parallel to the mesh vertices.
+    pub joints: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
+    /// The bind-pose skeleton. Its joints are in the glTF skin's order,
+    /// which is exactly the order the joint indices refer to.
+    pub skeleton: vela_scene::Skeleton,
+    /// The animations of the file, mapped onto this skeleton.
+    pub clips: Vec<vela_scene::SkeletalClip>,
+}
+
 /// One mesh primitive from a glTF file, including its own material and textures.
 ///
 /// The material is optional: a primitive without a material must not be treated as if it
@@ -64,6 +78,10 @@ pub struct ImportedPrimitive {
     pub name: String,
     pub data: MeshData,
     pub material: Option<ImportedMaterial>,
+    /// Set when the primitive is skinned: per-vertex joint influences and
+    /// the skeleton they index. The positions are in skin (bind) space; the
+    /// transform of a skinned mesh node is ignored, as the glTF spec says.
+    pub skin: Option<ImportedSkin>,
 }
 
 /// All mesh primitives in a glTF file, in traversal order.
@@ -75,15 +93,19 @@ pub struct ImportedScene {
 /// Loads every mesh primitive from a glTF 2.0 file.
 ///
 /// Node transforms (including ancestors) are baked into the vertices, so each primitive can be
-/// instanced as an independent scene entity with an identity transform. Each primitive keeps its
-/// own material and base-colour texture. Skins, morph targets and animations are still not imported.
+/// instanced as an independent scene entity with an identity transform - except for skinned
+/// primitives, whose node transform is ignored (the glTF spec) and whose vertices stay in skin
+/// space, accompanied by their joint influences and skeleton. Each primitive keeps its own
+/// material and base-colour texture. Morph targets and animations are still not imported.
 pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
     let (document, buffers, _images) = gltf::import(path)?;
     let base_dir = path.parent().unwrap_or(Path::new("."));
+    let animations: Vec<gltf::Animation<'_>> = document.animations().collect();
+    let mut hierarchy = NodeHierarchy::default();
     let mut nodes = Vec::new();
     for scene in document.scenes() {
         for root in scene.nodes() {
-            collect_mesh_nodes(root, Mat4::IDENTITY, &mut nodes);
+            collect_nodes(root, None, Mat4::IDENTITY, &mut hierarchy, &mut nodes);
         }
     }
     if nodes.is_empty() {
@@ -95,6 +117,12 @@ pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
         }
     }
 
+    let context = PrimitiveImport {
+        buffers: &buffers,
+        base_dir,
+        hierarchy: &hierarchy,
+        animations: &animations,
+    };
     let mut primitives = Vec::new();
     for (node, world_transform) in nodes {
         let Some(mesh) = node.mesh() else {
@@ -105,10 +133,23 @@ pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
             .or_else(|| node.name())
             .unwrap_or("mesh")
             .to_owned();
+        let skin = node.skin();
+        // A skinned mesh is posed by its joints: its node transform is
+        // ignored (glTF 2.0 spec, "Skinned Meshes").
+        let world_transform = if skin.is_some() {
+            Mat4::IDENTITY
+        } else {
+            world_transform
+        };
         for primitive in mesh.primitives() {
-            if let Some(imported) =
-                read_primitive(path, &primitive, &buffers, base_dir, world_transform, &name)?
-            {
+            if let Some(imported) = read_primitive(
+                path,
+                &primitive,
+                &context,
+                world_transform,
+                &name,
+                skin.clone(),
+            )? {
                 primitives.push(imported);
             }
         }
@@ -167,29 +208,209 @@ pub fn split_asset_key(asset: &str) -> (&str, usize) {
     (asset, 0)
 }
 
-fn collect_mesh_nodes<'a>(
+/// The node hierarchy of one document: parent links and bind-pose world
+/// transforms, by node index. A skin's joints are nodes, so their rest pose
+/// and inverse bind matrices both come from here.
+#[derive(Default)]
+struct NodeHierarchy {
+    parents: HashMap<usize, Option<usize>>,
+    worlds: HashMap<usize, Mat4>,
+}
+
+/// The per-document data every primitive import shares.
+struct PrimitiveImport<'a> {
+    buffers: &'a [gltf::buffer::Data],
+    base_dir: &'a Path,
+    hierarchy: &'a NodeHierarchy,
+    animations: &'a [gltf::Animation<'a>],
+}
+
+fn collect_nodes<'a>(
     node: gltf::Node<'a>,
-    parent: Mat4,
+    parent: Option<usize>,
+    parent_world: Mat4,
+    hierarchy: &mut NodeHierarchy,
     output: &mut Vec<(gltf::Node<'a>, Mat4)>,
 ) {
-    let local = Mat4::from_cols_array_2d(&node.transform().matrix());
-    let world = parent * local;
+    let index = node.index();
+    hierarchy.parents.insert(index, parent);
+    let world = parent_world * Mat4::from_cols_array_2d(&node.transform().matrix());
+    hierarchy.worlds.insert(index, world);
     if node.mesh().is_some() {
         output.push((node.clone(), world));
     }
     for child in node.children() {
-        collect_mesh_nodes(child, world, output);
+        collect_nodes(child, Some(index), world, hierarchy, output);
     }
+}
+
+/// Builds the bind-pose skeleton of one skin: joints in the skin's order
+/// (the order the vertex joint indices refer to), parented to their nearest
+/// joint ancestor (glTF allows non-joint nodes between joints).
+fn read_skeleton(
+    skin: gltf::Skin<'_>,
+    buffers: &[gltf::buffer::Data],
+    hierarchy: &NodeHierarchy,
+) -> Option<vela_scene::Skeleton> {
+    let joint_nodes: Vec<gltf::Node<'_>> = skin.joints().collect();
+    if joint_nodes.is_empty() {
+        return None;
+    }
+    let slots: HashMap<usize, usize> = joint_nodes
+        .iter()
+        .enumerate()
+        .map(|(slot, node)| (node.index(), slot))
+        .collect();
+    let reader = skin.reader(|buffer| Some(&buffers[buffer.index()]));
+    let inverse_binds: Vec<Mat4> = reader
+        .read_inverse_bind_matrices()
+        .map(|iter| {
+            iter.map(|matrix| Mat4::from_cols_array_2d(&matrix))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut joints = Vec::with_capacity(joint_nodes.len());
+    for (slot, node) in joint_nodes.iter().enumerate() {
+        let world = hierarchy
+            .worlds
+            .get(&node.index())
+            .copied()
+            .unwrap_or(Mat4::IDENTITY);
+        let mut parent_slot = None;
+        let mut current = hierarchy.parents.get(&node.index()).copied().flatten();
+        let mut guard = 0;
+        while let Some(ancestor) = current {
+            if let Some(found) = slots.get(&ancestor) {
+                parent_slot = Some(*found);
+                break;
+            }
+            current = hierarchy.parents.get(&ancestor).copied().flatten();
+            guard += 1;
+            if guard > hierarchy.parents.len() {
+                break;
+            }
+        }
+        let parent_world = parent_slot
+            .and_then(|slot| hierarchy.worlds.get(&joint_nodes[slot].index()))
+            .copied()
+            .unwrap_or(Mat4::IDENTITY);
+        let local = parent_world.inverse() * world;
+        let (scale, rotation, translation) = local.to_scale_rotation_translation();
+        joints.push(vela_scene::Joint {
+            name: node.name().unwrap_or("joint").to_owned(),
+            parent: parent_slot,
+            rest_local: vela_scene::Transform {
+                translation,
+                rotation,
+                scale,
+            },
+            inverse_bind: inverse_binds
+                .get(slot)
+                .copied()
+                .unwrap_or_else(|| world.inverse()),
+        });
+    }
+    Some(vela_scene::Skeleton { joints })
+}
+
+/// Maps the glTF animations onto one skeleton: a channel that targets a
+/// joint keeps that joint's slot, channels for other nodes are dropped.
+///
+/// Cubic-spline samplers are read at their keyframe values (the in/out
+/// tangents are ignored), so they play as linear.
+fn read_clips(
+    skin: gltf::Skin<'_>,
+    animations: &[gltf::Animation<'_>],
+    buffers: &[gltf::buffer::Data],
+) -> Vec<vela_scene::SkeletalClip> {
+    let slots: HashMap<usize, usize> = skin
+        .joints()
+        .enumerate()
+        .map(|(slot, node)| (node.index(), slot))
+        .collect();
+    let mut clips = Vec::new();
+    for animation in animations {
+        let mut channels = Vec::new();
+        for channel in animation.channels() {
+            let target = channel.target();
+            let Some(&joint) = slots.get(&target.node().index()) else {
+                continue;
+            };
+            let property = match target.property() {
+                gltf::animation::Property::Translation => vela_scene::JointProperty::Translation,
+                gltf::animation::Property::Rotation => vela_scene::JointProperty::Rotation,
+                gltf::animation::Property::Scale => vela_scene::JointProperty::Scale,
+                gltf::animation::Property::MorphTargetWeights => continue,
+            };
+            let sampler = channel.sampler();
+            let cubic = sampler.interpolation() == gltf::animation::Interpolation::CubicSpline;
+            let interpolation = match sampler.interpolation() {
+                gltf::animation::Interpolation::Step => vela_scene::Interpolation::Step,
+                // Linear, and the cubic values without their tangents.
+                _ => vela_scene::Interpolation::Linear,
+            };
+            let reader = channel.reader(|buffer| Some(&buffers[buffer.index()]));
+            let Some(times) = reader.read_inputs() else {
+                continue;
+            };
+            let times: Vec<f32> = times.collect();
+            let Some(outputs) = reader.read_outputs() else {
+                continue;
+            };
+            let values: Vec<[f32; 4]> = match outputs {
+                gltf::animation::util::ReadOutputs::Translations(iter) => iter
+                    .map(|value| [value[0], value[1], value[2], 0.0])
+                    .collect(),
+                gltf::animation::util::ReadOutputs::Rotations(iter) => iter
+                    .into_f32()
+                    .map(|value| [value[0], value[1], value[2], value[3]])
+                    .collect(),
+                gltf::animation::util::ReadOutputs::Scales(iter) => iter
+                    .map(|value| [value[0], value[1], value[2], 0.0])
+                    .collect(),
+                gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => continue,
+            };
+            let mut keyframes = Vec::with_capacity(times.len());
+            for (index, time) in times.iter().enumerate() {
+                // A cubic keyframe stores its in-tangent, value and
+                // out-tangent: the value is the middle one.
+                let value_index = if cubic { index * 3 + 1 } else { index };
+                let Some(value) = values.get(value_index).copied() else {
+                    break;
+                };
+                keyframes.push(vela_scene::JointKeyframe {
+                    time: *time,
+                    value,
+                    interpolation,
+                });
+            }
+            if !keyframes.is_empty() {
+                channels.push(vela_scene::JointChannel {
+                    joint,
+                    property,
+                    keyframes,
+                });
+            }
+        }
+        if !channels.is_empty() {
+            clips.push(vela_scene::SkeletalClip {
+                name: animation.name().unwrap_or("Animation").to_owned(),
+                channels,
+            });
+        }
+    }
+    clips
 }
 
 fn read_primitive(
     path: &Path,
     primitive: &gltf::Primitive<'_>,
-    buffers: &[gltf::buffer::Data],
-    base_dir: &Path,
+    context: &PrimitiveImport<'_>,
     world_transform: Mat4,
     name: &str,
+    skin: Option<gltf::Skin<'_>>,
 ) -> Result<Option<ImportedPrimitive>, RendererError> {
+    let buffers = context.buffers;
     let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
     let Some(positions) = reader.read_positions() else {
         return Ok(None);
@@ -238,7 +459,8 @@ fn read_primitive(
         // A glTF texture index is an index into `document.textures()`, not into `images()`.
         // The image is resolved through the texture's `source` field; using the texture index
         // against `images()` silently picks the wrong image (or none) whenever the two differ.
-        let decode = |texture: gltf::Texture<'_>| decode_image(texture.source(), buffers, base_dir);
+        let decode =
+            |texture: gltf::Texture<'_>| decode_image(texture.source(), buffers, context.base_dir);
         Some(ImportedMaterial {
             base_color: pbr.base_color_factor(),
             metallic_factor: pbr.metallic_factor(),
@@ -261,10 +483,28 @@ fn read_primitive(
             emissive_factor: material.emissive_factor(),
         })
     };
+    // Skinning: JOINTS_0/WEIGHTS_0 plus the skeleton they index. Only kept
+    // when the influences cover every vertex (a partial set cannot be used).
+    let imported_skin = skin.and_then(|skin| {
+        let joints: Vec<[u16; 4]> = reader.read_joints(0)?.into_u16().collect();
+        let weights: Vec<[f32; 4]> = reader.read_weights(0)?.into_f32().collect();
+        if joints.len() != data.vertices.len() || weights.len() != data.vertices.len() {
+            return None;
+        }
+        let skeleton = read_skeleton(skin.clone(), buffers, context.hierarchy)?;
+        let clips = read_clips(skin, context.animations, buffers);
+        Some(ImportedSkin {
+            joints,
+            weights,
+            skeleton,
+            clips,
+        })
+    });
     Ok(Some(ImportedPrimitive {
         name: name.to_owned(),
         data,
         material: imported_material,
+        skin: imported_skin,
     }))
 }
 
@@ -368,6 +608,153 @@ mod tests {
         // default, because the scene may have authored a material for it.
         assert!(mesh.material.is_none());
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_a_skinned_gltf_with_its_skeleton() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-gltf-skin-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+
+        let positions = [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let joints = [[0_u16, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0]];
+        let weights = [
+            [0.75_f32, 0.25, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let indices = [0_u16, 1, 2];
+        let mut bin = Vec::new();
+        for position in positions {
+            bin.extend_from_slice(bytemuck::bytes_of(&position));
+        }
+        let joints_offset = bin.len();
+        for joint in joints {
+            bin.extend_from_slice(bytemuck::cast_slice(&joint));
+        }
+        let weights_offset = bin.len();
+        for weight in weights {
+            bin.extend_from_slice(bytemuck::cast_slice(&weight));
+        }
+        let indices_offset = bin.len();
+        bin.extend_from_slice(bytemuck::cast_slice(&indices));
+        while bin.len() % 4 != 0 {
+            bin.push(0);
+        }
+        let ibm_offset = bin.len();
+        // The inverse of each joint's bind world: root at x=2, tip at (2,3).
+        for matrix in [
+            glam::Mat4::from_translation(glam::Vec3::new(-2.0, 0.0, 0.0)),
+            glam::Mat4::from_translation(glam::Vec3::new(-2.0, -3.0, 0.0)),
+        ] {
+            bin.extend_from_slice(bytemuck::cast_slice(&matrix.to_cols_array()));
+        }
+        // An animation rotating the tip joint 90 degrees over one second.
+        let times_offset = bin.len();
+        for time in [0.0_f32, 1.0] {
+            bin.extend_from_slice(bytemuck::bytes_of(&time));
+        }
+        let rotations_offset = bin.len();
+        for rotation in [
+            glam::Quat::IDENTITY,
+            glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+        ] {
+            bin.extend_from_slice(bytemuck::cast_slice(&rotation.to_array()));
+        }
+        let bin_len = bin.len();
+        std::fs::write(root.join("skin.bin"), &bin).unwrap();
+
+        let manifest = format!(
+            r#"{{
+  "asset": {{ "version": "2.0" }},
+  "scene": 0,
+  "scenes": [ {{ "nodes": [0, 1] }} ],
+  "nodes": [
+    {{ "mesh": 0, "skin": 0 }},
+    {{ "name": "root", "translation": [2.0, 0.0, 0.0], "children": [2] }},
+    {{ "name": "tip", "translation": [0.0, 3.0, 0.0] }}
+  ],
+  "skins": [ {{ "joints": [1, 2], "inverseBindMatrices": 4 }} ],
+  "animations": [ {{
+    "name": "Wave",
+    "samplers": [ {{ "input": 5, "output": 6, "interpolation": "LINEAR" }} ],
+    "channels": [ {{ "sampler": 0, "target": {{ "node": 2, "path": "rotation" }} }} ]
+  }} ],
+  "meshes": [ {{ "primitives": [ {{
+    "attributes": {{ "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 }},
+    "indices": 3,
+    "mode": 4
+  }} ] }} ],
+  "accessors": [
+    {{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] }},
+    {{ "bufferView": 1, "componentType": 5123, "count": 3, "type": "VEC4" }},
+    {{ "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4" }},
+    {{ "bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR" }},
+    {{ "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" }},
+    {{ "bufferView": 5, "componentType": 5126, "count": 2, "type": "SCALAR" }},
+    {{ "bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC4" }}
+  ],
+  "bufferViews": [
+    {{ "buffer": 0, "byteOffset": 0, "byteLength": 36 }},
+    {{ "buffer": 0, "byteOffset": {joints_offset}, "byteLength": 24 }},
+    {{ "buffer": 0, "byteOffset": {weights_offset}, "byteLength": 48 }},
+    {{ "buffer": 0, "byteOffset": {indices_offset}, "byteLength": 6 }},
+    {{ "buffer": 0, "byteOffset": {ibm_offset}, "byteLength": 128 }},
+    {{ "buffer": 0, "byteOffset": {times_offset}, "byteLength": 8 }},
+    {{ "buffer": 0, "byteOffset": {rotations_offset}, "byteLength": 32 }}
+  ],
+  "buffers": [ {{ "uri": "skin.bin", "byteLength": {bin_len} }} ]
+}}"#
+        );
+        let path = root.join("skin.gltf");
+        std::fs::write(&path, manifest).unwrap();
+
+        let imported = load_gltf_primitive(&path, 0).unwrap();
+        let skin = imported.skin.expect("the primitive is skinned");
+        assert_eq!(skin.joints[0], [0, 1, 0, 0]);
+        assert_eq!(skin.weights[2], [0.0, 0.0, 1.0, 0.0]);
+        assert_eq!(skin.skeleton.joints.len(), 2);
+        assert_eq!(skin.skeleton.joints[0].name, "root");
+        assert_eq!(skin.skeleton.joints[1].name, "tip");
+        assert_eq!(skin.skeleton.joints[1].parent, Some(0));
+        // The skinned mesh node's own transform is ignored: vertices stay
+        // in the space the skin expects.
+        assert_eq!(imported.data.vertices[0].position, [0.0, 0.0, 0.0]);
+        // The bind pose palette is the identity when the inverse bind
+        // matrices invert the bind world.
+        for matrix in skin.skeleton.joint_matrices(&skin.skeleton.rest_pose()) {
+            for (actual, expected) in matrix
+                .to_cols_array()
+                .iter()
+                .zip(glam::Mat4::IDENTITY.to_cols_array())
+            {
+                assert!((actual - expected).abs() < 1e-5);
+            }
+        }
+        // The animation is mapped onto the skeleton by joint slot.
+        assert_eq!(skin.clips.len(), 1);
+        let clip = &skin.clips[0];
+        assert_eq!(clip.name, "Wave");
+        assert_eq!(clip.channels.len(), 1);
+        assert_eq!(clip.channels[0].joint, 1, "the tip joint");
+        assert_eq!(
+            clip.channels[0].property,
+            vela_scene::JointProperty::Rotation
+        );
+        let half = clip.sample(0.5, &skin.skeleton.rest_pose());
+        let expected = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+        assert!(
+            half[1].rotation.dot(expected).abs() > 0.999,
+            "{:?}",
+            half[1].rotation
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
