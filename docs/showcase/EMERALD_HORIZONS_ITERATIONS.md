@@ -45,3 +45,26 @@ Bookmark views requested by the overnight order (3 ground, 2 aerial) are NOT cap
 The forest reads well as a dense stand; the cabin focal point is not yet readable.
 Camera bookmarks (3 ground + 2 aerial) are not captured yet. Independent review
 is owed. All captures are runtime screenshots of the real engine (debug build).
+
+## V7 TOTAL REBUILD (2026-12-17) - new baseline, not an iteration
+
+The V6 map was retired per the V7 directive: its scene is archived at
+docs/evidence/archive/emerald-horizons-v6-main.velascene (and in git), and
+the showcase was regenerated from a clean specification:
+
+- New terrain: seed 20270117, resolution 192, 640 m, Y-scale 140, base
+  dark forest soil [0.22,0.24,0.15].
+- New stand: 110 spruces, 70 broadleaves, 40 birches on a fresh scatter
+  seed; clearing at (0,-10) r 26; camera on the south ridge at (0,~24.7,60).
+- New lighting baseline: higher neutral sun [1.0,0.95,0.88] at intensity
+  3.2, natural blue-grey sky [0.22,0.42,0.68]/[0.72,0.80,0.86], ambient
+  [0.62,0.70,0.74] at 0.50, exposure 1.0, fog [0.70,0.78,0.82] at 0.00045.
+  The previous orange cast and over-saturated green are gone from the spec.
+- Capture v7.png: natural sky reads through the canopy, layered green
+  depth, trunks frame the view. Terrain relief is still weak from this
+  camera and the architectural focal point is not readable.
+
+Accepted? NO. This is a baseline. The V7 directive's remaining requirements
+(terrain geometry/LOD + real material library, believable tree meshes, a
+continuous stream, a detailed lodge, the editor visual redesign) are engine
+features, not scene tweaks, and are tracked in docs/TASKS.md / the roadmap.

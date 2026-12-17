@@ -35,16 +35,16 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TARGET = ROOT / "projects" / "Emerald Horizons"
 PROJECT_NAME = "Emerald Horizons"
 
-TERRAIN_SEED = 20270102
-TERRAIN_RESOLUTION = 128
+TERRAIN_SEED = 20270117
+TERRAIN_RESOLUTION = 192
 TERRAIN_WIDTH_M = 640.0
-TERRAIN_Y_SCALE = 90.0
-TERRAIN_Y = -6.0
-RNG_SEED = 20270102
+TERRAIN_Y_SCALE = 140.0
+TERRAIN_Y = -10.0
+RNG_SEED = 20270117
 
-SPRUCE_COUNT = 80
-BROADLEAF_COUNT = 50
-BIRCH_COUNT = 28
+SPRUCE_COUNT = 110
+BROADLEAF_COUNT = 70
+BIRCH_COUNT = 40
 FERN_COUNT = 120
 GRASS_COUNT = 260
 BUSH_COUNT = 50
@@ -54,18 +54,18 @@ MUSHROOM_COUNT = 20
 FIREFLY_COUNT = 15
 
 # The sunlit clearing: no trees inside, understory allowed.
-CLEARING_X, CLEARING_Z, CLEARING_R = 18.0, 20.0, 24.0
+CLEARING_X, CLEARING_Z, CLEARING_R = 0.0, -10.0, 26.0
 
 # Camera stands on the south ridge, looking north into the stand.
-CAM_X, CAM_Z, CAM_EYE = 0.0, 60.0, 2.6
+CAM_X, CAM_Z, CAM_EYE = 0.0, 60.0, 3.0
 
 
 def forest_environment():
     """The engine's own "Emerald Horizons" artistic preset, number for number."""
     return wt._env(
-        "atmosphere", [0.25, 0.55, 0.65], [0.75, 0.88, 0.72], [0.16, 0.26, 0.18],
+        "atmosphere", [0.22, 0.42, 0.68], [0.72, 0.80, 0.86], [0.22, 0.28, 0.24],
         8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
-        [0.55, 0.68, 0.55], 0.42, 1.35, [0.62, 0.74, 0.70], 0.00028, 0.35, 0.05,
+        [0.62, 0.70, 0.74], 0.50, 1.0, [0.70, 0.78, 0.82], 0.00045, 0.5, 0.04,
     )
 
 
@@ -96,7 +96,7 @@ def build_world():
         "Forest Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.26, 0.31, 0.16, 1.0],
+        [0.22, 0.24, 0.15, 1.0],
         0.96,
     )
 
@@ -139,7 +139,7 @@ def build_world():
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
     # Warm late sun from ahead-right of the camera: it backlights the stand.
-    sun_direction = wt._norm3((-0.30, -0.42, -0.86))
+    sun_direction = wt._norm3((-0.35, -0.55, -0.75))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
 
     b.add("Main Camera", {
@@ -148,7 +148,7 @@ def build_world():
     })
     b.add("Sun", {
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
-        "light": wt.light_comp([1.0, 0.86, 0.64], intensity=5.5),
+        "light": wt.light_comp([1.0, 0.95, 0.88], intensity=3.2),
     })
     terrain_mesh = wt.mesh_comp("terrain", terrain=spec)
     terrain_mesh["properties"]["terrainDeltas"] = [round(delta, 4) for delta in deltas]
