@@ -33,7 +33,11 @@ pub const TERRAIN_REGION_VERTICES: u32 = TERRAIN_REGION_CELLS + 1;
 
 /// File magic + version for one region file.
 const REGION_MAGIC: &[u8; 6] = b"CUBTR1";
-const REGION_VERSION: u32 = 1;
+/// Current region version: heights plus material layer weights.
+const REGION_VERSION: u32 = 2;
+/// First region version, still read: heights only, every vertex on the base
+/// layer.
+const REGION_VERSION_HEIGHTS_ONLY: u32 = 1;
 /// Extension of a region file.
 pub const TERRAIN_REGION_EXTENSION: &str = "velaterrain";
 /// Name of the metadata file that stores the grid scale next to the
@@ -77,17 +81,22 @@ impl TerrainRegionCoord {
     }
 }
 
-/// One square terrain region: `(CELLS + 1)^2` normalised heights,
-/// row-major (`row * VERTICES + column`, row = z).
+/// One square terrain region: `(CELLS + 1)^2` normalised heights and
+/// material layer weights, row-major (`row * VERTICES + column`, row = z).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TerrainRegion {
     pub heights: Vec<u16>,
+    /// Material weights per vertex as `[layer0, layer1, layer2, layer3]`,
+    /// each 0..=255 and summing to 255 (a vertex is always fully covered).
+    pub weights: Vec<[u8; 4]>,
 }
 
 impl Default for TerrainRegion {
     fn default() -> Self {
+        let vertices = (TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize;
         Self {
-            heights: vec![0; (TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize],
+            heights: vec![0; vertices],
+            weights: vec![[255, 0, 0, 0]; vertices],
         }
     }
 }
@@ -106,14 +115,19 @@ impl TerrainRegion {
         self.heights[index] = height_to_u16(height);
     }
 
-    /// Exact serialized size of one region file.
+    /// The material layer weights of one vertex, normalised to 0..1.
+    pub fn layer_weights(&self, column: u32, row: u32) -> [f32; 4] {
+        self.weights[Self::index(column, row)].map(|weight| weight as f32 / 255.0)
+    }
+
+    pub fn set_layer_weights(&mut self, column: u32, row: u32, weights: [f32; 4]) {
+        let index = Self::index(column, row);
+        self.weights[index] = normalise_layer_weights(weights);
+    }
+
+    /// Exact serialized size of one region file (the current version).
     pub const fn byte_len() -> usize {
-        REGION_MAGIC.len()
-            + 4 // version
-            + 4 // coord x
-            + 4 // coord z
-            + 4 // resolution
-            + (TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize * 2
+        HEADER_LEN + (TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize * 6
     }
 
     pub fn encode(&self, coord: TerrainRegionCoord) -> Vec<u8> {
@@ -126,19 +140,15 @@ impl TerrainRegion {
         for height in &self.heights {
             bytes.extend_from_slice(&height.to_le_bytes());
         }
+        for weight in &self.weights {
+            bytes.extend_from_slice(weight);
+        }
         bytes
     }
 
     pub fn decode(bytes: &[u8]) -> Result<(TerrainRegionCoord, Self), String> {
-        if bytes.len() != Self::byte_len() {
-            return Err(format!(
-                "terrain region has {} bytes, expected {}",
-                bytes.len(),
-                Self::byte_len()
-            ));
-        }
-        if &bytes[0..6] != REGION_MAGIC {
-            return Err("not a CUBES terrain region (bad magic)".to_owned());
+        if bytes.len() < HEADER_LEN || &bytes[0..6] != REGION_MAGIC {
+            return Err("not a CUBES terrain region (bad magic or too short)".to_owned());
         }
         let mut cursor = 6;
         let read_u32 = |bytes: &[u8], cursor: &mut usize| -> u32 {
@@ -147,8 +157,18 @@ impl TerrainRegion {
             value
         };
         let version = read_u32(bytes, &mut cursor);
-        if version != REGION_VERSION {
-            return Err(format!("unsupported terrain region version {version}"));
+        let vertices = (TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize;
+        let expected = match version {
+            REGION_VERSION => HEADER_LEN + vertices * 6,
+            REGION_VERSION_HEIGHTS_ONLY => HEADER_LEN + vertices * 2,
+            0 => return Err("terrain region version 0 is invalid".to_owned()),
+            other => return Err(format!("unsupported terrain region version {other}")),
+        };
+        if bytes.len() != expected {
+            return Err(format!(
+                "terrain region has {} bytes, expected {expected} for version {version}",
+                bytes.len()
+            ));
         }
         let x = read_u32(bytes, &mut cursor) as i32;
         let z = read_u32(bytes, &mut cursor) as i32;
@@ -158,14 +178,56 @@ impl TerrainRegion {
                 "terrain region has {cells} cells, this build supports {TERRAIN_REGION_CELLS}"
             ));
         }
-        let mut heights =
-            Vec::with_capacity((TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize);
-        while cursor + 2 <= bytes.len() {
+        let mut heights = Vec::with_capacity(vertices);
+        for _ in 0..vertices {
             heights.push(u16::from_le_bytes([bytes[cursor], bytes[cursor + 1]]));
             cursor += 2;
         }
-        Ok((TerrainRegionCoord::new(x, z), Self { heights }))
+        let weights = if version >= REGION_VERSION {
+            let mut weights = Vec::with_capacity(vertices);
+            for _ in 0..vertices {
+                weights.push([
+                    bytes[cursor],
+                    bytes[cursor + 1],
+                    bytes[cursor + 2],
+                    bytes[cursor + 3],
+                ]);
+                cursor += 4;
+            }
+            weights
+        } else {
+            // The first version knew no layers: everything is the base one.
+            vec![[255, 0, 0, 0]; vertices]
+        };
+        Ok((TerrainRegionCoord::new(x, z), Self { heights, weights }))
     }
+}
+
+/// The header every region file starts with: magic, version, coord x/z and
+/// cells.
+const HEADER_LEN: usize = 6 + 4 + 4 + 4 + 4;
+
+/// Normalises four material weights to bytes that sum to exactly 255.
+/// Non-finite and negative values count as zero; a zero vector is the base
+/// layer alone.
+pub fn normalise_layer_weights(weights: [f32; 4]) -> [u8; 4] {
+    let cleaned = weights.map(|weight| {
+        if weight.is_finite() {
+            weight.max(0.0)
+        } else {
+            0.0
+        }
+    });
+    let total: f32 = cleaned.iter().sum();
+    if total <= 0.0 {
+        return [255, 0, 0, 0];
+    }
+    let mut bytes = cleaned.map(|weight| (weight / total * 255.0).round() as u8);
+    // Rounding can leave the sum off 255: give the remainder to the largest.
+    let sum: i32 = bytes.iter().map(|&byte| byte as i32).sum();
+    let largest = (0..4).max_by(|&a, &b| bytes[a].cmp(&bytes[b])).unwrap_or(0);
+    bytes[largest] = (bytes[largest] as i32 - sum + 255).clamp(0, 255) as u8;
+    bytes
 }
 
 /// A whole terrain world: sparse regions plus the grid scale that maps
@@ -462,25 +524,35 @@ impl TerrainStorage {
 }
 
 /// One undoable terrain stroke: every vertex it touched, with the height
-/// it had BEFORE the stroke (the earliest value, so repeated dabs inside
-/// one stroke still undo to the original).
+/// and layer weights it had BEFORE the stroke (the earliest value, so
+/// repeated dabs inside one stroke still undo to the original).
 #[derive(Clone, Debug, Default)]
 pub struct TerrainEdit {
     before: std::collections::BTreeMap<(i64, i64), f32>,
+    before_weights: std::collections::BTreeMap<(i64, i64), [u8; 4]>,
 }
 
 impl TerrainEdit {
     pub fn touched(&self) -> usize {
-        self.before.len()
+        let mut vertices: std::collections::BTreeSet<(i64, i64)> =
+            self.before.keys().copied().collect();
+        vertices.extend(self.before_weights.keys().copied());
+        vertices.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.before.is_empty()
+        self.before.is_empty() && self.before_weights.is_empty()
     }
 
     /// The vertices this stroke touched, with the height each had before it.
     pub fn before_heights(&self) -> &std::collections::BTreeMap<(i64, i64), f32> {
         &self.before
+    }
+
+    /// The vertices this stroke touched, with the layer weights each had
+    /// before it.
+    pub fn before_layer_weights(&self) -> &std::collections::BTreeMap<(i64, i64), [u8; 4]> {
+        &self.before_weights
     }
 }
 
@@ -535,7 +607,10 @@ impl TerrainStorage {
         for (&(vertex_x, vertex_z), &height) in &edit.before {
             self.set_vertex(vertex_x, vertex_z, height);
         }
-        edit.before.len()
+        for (&(vertex_x, vertex_z), &weights) in &edit.before_weights {
+            self.set_weight_bytes(vertex_x, vertex_z, weights);
+        }
+        edit.touched()
     }
 
     /// Smooths the terrain around a world position towards the average of
@@ -611,6 +686,119 @@ impl TerrainStorage {
 
     fn edit_before(&self, edit: &mut TerrainEdit, vertex_x: i64, vertex_z: i64, height: f32) {
         edit.before.entry((vertex_x, vertex_z)).or_insert(height);
+    }
+
+    fn edit_before_weights(
+        &self,
+        edit: &mut TerrainEdit,
+        vertex_x: i64,
+        vertex_z: i64,
+        weights: [u8; 4],
+    ) {
+        edit.before_weights
+            .entry((vertex_x, vertex_z))
+            .or_insert(weights);
+    }
+
+    /// Paints one material layer around a world position: raises the layer's
+    /// share and renormalises the other layers, recording the touched
+    /// vertices into `edit` for one-stroke undo. Only authored vertices
+    /// move. Returns the number of vertices changed.
+    pub fn paint_layer(
+        &mut self,
+        centre_x: f32,
+        centre_z: f32,
+        radius_m: f32,
+        layer: usize,
+        strength: f32,
+        edit: &mut TerrainEdit,
+    ) -> usize {
+        if !(radius_m.is_finite() && radius_m > 0.0)
+            || !(strength.is_finite() && strength > 0.0)
+            || !(centre_x.is_finite() && centre_z.is_finite())
+        {
+            return 0;
+        }
+        let layer = layer.min(3);
+        let spacing = self.vertex_spacing_m;
+        let min_x = ((centre_x - radius_m) / spacing).floor() as i64;
+        let max_x = ((centre_x + radius_m) / spacing).ceil() as i64;
+        let min_z = ((centre_z - radius_m) / spacing).floor() as i64;
+        let max_z = ((centre_z + radius_m) / spacing).ceil() as i64;
+        let mut changed = 0;
+        for vertex_z in min_z..=max_z {
+            for vertex_x in min_x..=max_x {
+                let x = vertex_x as f32 * spacing;
+                let z = vertex_z as f32 * spacing;
+                let distance = ((x - centre_x).powi(2) + (z - centre_z).powi(2)).sqrt();
+                if distance > radius_m {
+                    continue;
+                }
+                let Some(current) = self.weight_bytes(vertex_x, vertex_z) else {
+                    continue;
+                };
+                let t = 1.0 - distance / radius_m;
+                let falloff = t * t * (3.0 - 2.0 * t);
+                let mut weights = current.map(|weight| weight as f32 / 255.0);
+                weights[layer] += strength * falloff;
+                let next = normalise_layer_weights(weights);
+                if next == current {
+                    continue;
+                }
+                self.edit_before_weights(edit, vertex_x, vertex_z, current);
+                self.set_weight_bytes(vertex_x, vertex_z, next);
+                changed += 1;
+            }
+        }
+        changed
+    }
+
+    fn weight_bytes(&self, vertex_x: i64, vertex_z: i64) -> Option<[u8; 4]> {
+        let coord = TerrainRegionCoord::of_vertex(vertex_x, vertex_z);
+        let region = self.regions.get(&coord)?;
+        let column = vertex_x.rem_euclid(TERRAIN_REGION_CELLS as i64) as u32;
+        let row = vertex_z.rem_euclid(TERRAIN_REGION_CELLS as i64) as u32;
+        Some(region.weights[TerrainRegion::index(column, row)])
+    }
+
+    fn set_weight_bytes(&mut self, vertex_x: i64, vertex_z: i64, weights: [u8; 4]) {
+        let coord = TerrainRegionCoord::of_vertex(vertex_x, vertex_z);
+        let column = vertex_x.rem_euclid(TERRAIN_REGION_CELLS as i64) as u32;
+        let row = vertex_z.rem_euclid(TERRAIN_REGION_CELLS as i64) as u32;
+        if let Some(region) = self.regions.get_mut(&coord) {
+            region.weights[TerrainRegion::index(column, row)] = weights;
+        }
+    }
+
+    /// The bilinear material layer weights at a world position, normalised
+    /// (an untouched cell is the base layer).
+    pub fn sample_layers(&self, world_x: f32, world_z: f32) -> [f32; 4] {
+        if !(world_x.is_finite() && world_z.is_finite()) {
+            return [1.0, 0.0, 0.0, 0.0];
+        }
+        let gx = world_x / self.vertex_spacing_m;
+        let gz = world_z / self.vertex_spacing_m;
+        let x0 = gx.floor() as i64;
+        let z0 = gz.floor() as i64;
+        let fx = gx - x0 as f32;
+        let fz = gz - z0 as f32;
+        let at = |x: i64, z: i64| {
+            self.weight_bytes(x, z)
+                .map(|weights| weights.map(|weight| weight as f32 / 255.0))
+                .unwrap_or([1.0, 0.0, 0.0, 0.0])
+        };
+        let mut result = [0.0; 4];
+        for layer in 0..4 {
+            let top = at(x0, z0)[layer] * (1.0 - fx) + at(x0 + 1, z0)[layer] * fx;
+            let bottom = at(x0, z0 + 1)[layer] * (1.0 - fx) + at(x0 + 1, z0 + 1)[layer] * fx;
+            result[layer] = top * (1.0 - fz) + bottom * fz;
+        }
+        let total: f32 = result.iter().sum();
+        if total > 1e-6 {
+            result.map(|weight| weight / total)
+        } else {
+            [1.0, 0.0, 0.0, 0.0]
+        }
     }
 }
 
@@ -1358,6 +1546,55 @@ mod tests {
         };
         assert!(escape.load_storage(&paths).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_heights_only_region_file_still_loads() {
+        let coord = TerrainRegionCoord::new(-2, 3);
+        let vertices = (TERRAIN_REGION_VERTICES * TERRAIN_REGION_VERTICES) as usize;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(REGION_MAGIC);
+        bytes.extend_from_slice(&1_u32.to_le_bytes());
+        bytes.extend_from_slice(&coord.x.to_le_bytes());
+        bytes.extend_from_slice(&coord.z.to_le_bytes());
+        bytes.extend_from_slice(&TERRAIN_REGION_CELLS.to_le_bytes());
+        for index in 0..vertices {
+            bytes.extend_from_slice(&((index % 65536) as u16).to_le_bytes());
+        }
+        let (read, region) = TerrainRegion::decode(&bytes).unwrap();
+        assert_eq!(read, coord);
+        assert_eq!(region.weights, vec![[255, 0, 0, 0]; vertices]);
+        assert!((region.height(1, 0) - u16_to_height(1)).abs() < 1e-6);
+        // A truncated or extended file is rejected, never half-read.
+        assert!(TerrainRegion::decode(&bytes[..bytes.len() - 2]).is_err());
+        let mut extended = bytes.clone();
+        extended.push(0);
+        assert!(TerrainRegion::decode(&extended).is_err());
+    }
+
+    #[test]
+    fn painting_layers_normalises_and_undoes() {
+        assert_eq!(normalise_layer_weights([0.0; 4]), [255, 0, 0, 0]);
+        let bytes = normalise_layer_weights([0.5, 0.5, 0.0, 0.0]);
+        assert_eq!(bytes.iter().map(|&b| b as u32).sum::<u32>(), 255);
+        assert_eq!(bytes, [128, 127, 0, 0]);
+
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0);
+        storage.set_vertex(4, 4, 0.5);
+        assert_eq!(storage.sample_layers(4.0, 4.0), [1.0, 0.0, 0.0, 0.0]);
+        let mut edit = TerrainEdit::default();
+        let changed = storage.paint_layer(4.0, 4.0, 3.0, 1, 0.5, &mut edit);
+        assert!(changed > 0);
+        assert_eq!(edit.touched(), changed);
+        let weights = storage.sample_layers(4.0, 4.0);
+        // Added 0.5 over the base 1.0: 0.5/1.5 of the vertex is layer 1.
+        assert!((weights[1] - 1.0 / 3.0).abs() < 0.02, "{weights:?}");
+        assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1e-3);
+        // Outside the radius nothing changed.
+        assert_eq!(storage.sample_layers(100.0, 100.0), [1.0, 0.0, 0.0, 0.0]);
+        // Undo restores the base layer.
+        storage.undo_edit(&edit);
+        assert_eq!(storage.sample_layers(4.0, 4.0), [1.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
