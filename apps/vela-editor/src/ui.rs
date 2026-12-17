@@ -2420,16 +2420,19 @@ fn render_lab_panel(root: &mut Ui, state: &mut EditorState, effective: &Effectiv
                                 .weak()
                                 .small(),
                             );
-                            let can_queue = state.can_queue_landscape_proof();
-                            if design::primary_button(ui, "Queue terrain proof (CPU)", can_queue) {
-                                state.enqueue_landscape_proof();
+                            let can_queue = state.can_queue_scene_render();
+                            if design::primary_button(
+                                ui,
+                                "Queue full-scene render (CPU)",
+                                can_queue,
+                            ) {
+                                state.enqueue_scene_render();
                             }
                             if !can_queue {
                                 let reason = if state.project.is_none() {
                                     "Open a project to choose the assets/renders folder."
                                 } else {
-                                    "Add a terrain — the offline renderer draws \
-                                     terrain, sky and water only."
+                                    "Add a camera to frame the render."
                                 };
                                 ui.label(RichText::new(reason).weak().small());
                             }
@@ -4459,13 +4462,13 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
         artistic_presets_block!();
     }
     if ui
-        .button("Render landscape proof (CPU)")
+        .button("Render full scene (CPU)")
         .on_hover_text(
-            "Queue a CPU terrain study on a worker thread and save a timestamped PNG into assets/renders (terrain + sky + water only, no GPU)",
+            "Queue a full-scene CPU render on a worker thread and save a timestamped PNG into assets/renders (no GPU)",
         )
         .clicked()
     {
-        state.enqueue_landscape_proof();
+        state.enqueue_scene_render();
     }
     if ui.button("Reset to daylight").clicked() {
         commands::execute(CommandRequest::new(CommandId::ResetWorld), state, ui.ctx());
@@ -4861,9 +4864,16 @@ fn is_cpu_proof_name(name: &str) -> bool {
     name.starts_with("proof-") || name == "landscape-proof.png"
 }
 
+/// Full-scene CPU renders written by the Render Lab queue (`scene-*.png`).
+fn is_full_scene_render_name(name: &str) -> bool {
+    name.starts_with("scene-")
+}
+
 /// The gallery kind chip for one file (UI_SPEC §9).
 fn render_kind_label(name: &str) -> &'static str {
-    if is_cpu_proof_name(name) {
+    if is_full_scene_render_name(name) {
+        "full-scene render (CPU)"
+    } else if is_cpu_proof_name(name) {
         "terrain study — CPU proof"
     } else {
         "shot"
@@ -5127,21 +5137,18 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
         design::empty_state(
             ui,
             "No renders yet",
-            "Queue a CPU terrain study to create one, or run cubes render-land.",
+            "Queue a full-scene CPU render to create one.",
         );
         ui.vertical_centered(|ui| {
-            let can_queue = state.can_queue_landscape_proof();
-            if design::primary_button(ui, "Render terrain proof", can_queue) {
-                state.enqueue_landscape_proof();
+            let can_queue = state.can_queue_scene_render();
+            if design::primary_button(ui, "Render full scene", can_queue) {
+                state.enqueue_scene_render();
             }
             if !can_queue {
                 ui.label(
-                    RichText::new(
-                        "Needs an open project with a terrain (the offline renderer \
-                         draws terrain, sky and water only).",
-                    )
-                    .weak()
-                    .small(),
+                    RichText::new("Needs an open project and a scene camera.")
+                        .weak()
+                        .small(),
                 );
             }
         });

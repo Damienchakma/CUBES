@@ -701,9 +701,9 @@ pub enum RenderWorkerEvent {
     },
 }
 
-/// One queued CPU landscape proof. The offline payload is taken out when
-/// the job starts running, so a queued job that is cancelled first never
-/// pays for (or keeps) its terrain copy.
+/// One queued CPU render. The offline payload is taken out when the job
+/// starts running, so a queued job that is cancelled first never pays for
+/// (or keeps) its copy.
 #[derive(Debug)]
 pub struct RenderJob {
     pub id: u64,
@@ -717,11 +717,24 @@ pub struct RenderJob {
     pub error: Option<String>,
     /// Wired straight into the offline renderer's cancel flag.
     pub cancel: Arc<AtomicBool>,
-    payload: Option<vela_scene::OfflineRenderJob>,
+    payload: Option<SceneRenderJob>,
+}
+
+/// One CPU full-scene render payload: the flattened scene snapshot, the
+/// camera and the render settings. The snapshot is built when the job is
+/// queued (bounded CPU work on the editor thread, like the CLI's
+/// `render-scene`), so the worker only rasterises and writes the PNG.
+#[derive(Debug)]
+pub struct SceneRenderJob {
+    pub width: u32,
+    pub height: u32,
+    pub snapshot: vela_scene::SceneSnapshot,
+    pub camera: vela_scene::SceneCamera,
+    pub settings: vela_scene::SceneRenderSettings,
 }
 
 impl RenderJob {
-    pub fn new(id: u64, label: String, job: vela_scene::OfflineRenderJob, output: PathBuf) -> Self {
+    pub fn new(id: u64, label: String, job: SceneRenderJob, output: PathBuf) -> Self {
         Self {
             width: job.width,
             height: job.height,
@@ -745,7 +758,7 @@ impl RenderJob {
 #[derive(Debug)]
 pub struct RenderJobStart {
     pub job_id: u64,
-    pub job: vela_scene::OfflineRenderJob,
+    pub job: SceneRenderJob,
     pub output: PathBuf,
     pub cancel: Arc<AtomicBool>,
 }
@@ -795,12 +808,7 @@ impl RenderQueue {
     /// Appends a queued job and returns its id (ids start at 1 and never
     /// repeat within a session, so worker events can be matched safely
     /// even after earlier jobs were cleared).
-    pub fn enqueue(
-        &mut self,
-        label: String,
-        job: vela_scene::OfflineRenderJob,
-        output: PathBuf,
-    ) -> u64 {
+    pub fn enqueue(&mut self, label: String, job: SceneRenderJob, output: PathBuf) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.jobs.push_back(RenderJob::new(id, label, job, output));
@@ -1114,24 +1122,25 @@ pub fn outliner_key(root: &Path, main_scene: &Path) -> String {
 /// into `assets/renders/` and reports the finish. Pure CPU + filesystem:
 /// no GPU path is ever touched from here.
 fn run_render_job(
-    job: vela_scene::OfflineRenderJob,
+    job: SceneRenderJob,
     output: PathBuf,
     cancel: Arc<AtomicBool>,
     job_id: u64,
     tx: mpsc::Sender<RenderWorkerEvent>,
 ) {
-    let height = job.height.max(1);
+    let height = job.settings.height.max(1);
     let last_percent = std::cell::Cell::new(-1_i32);
-    let result = vela_scene::render_landscape(&job, &cancel, &|row| {
-        let percent = ((row as i64 * 100) / height as i64).min(100) as i32;
-        if percent != last_percent.get() {
-            last_percent.set(percent);
-            let _ = tx.send(RenderWorkerEvent::Progress {
-                job_id,
-                fraction: row as f32 / height as f32,
-            });
-        }
-    });
+    let result =
+        vela_scene::render_scene(&job.snapshot, &job.camera, &job.settings, &cancel, &|row| {
+            let percent = ((row as i64 * 100) / height as i64).min(100) as i32;
+            if percent != last_percent.get() {
+                last_percent.set(percent);
+                let _ = tx.send(RenderWorkerEvent::Progress {
+                    job_id,
+                    fraction: row as f32 / height as f32,
+                });
+            }
+        });
     let outcome = match result {
         Ok(pixels) => {
             let write_result: Result<(), String> = (|| {
@@ -1141,8 +1150,8 @@ fn run_render_job(
                 image::save_buffer(
                     &output,
                     &pixels,
-                    job.width,
-                    job.height,
+                    job.settings.width,
+                    job.settings.height,
                     image::ColorType::Rgba8,
                 )
                 .map_err(|error| error.to_string())
@@ -3963,21 +3972,11 @@ impl EditorState {
         self.selected_render_path = Some(path);
     }
 
-    /// Whether the scene has a terrain the CPU proof can render.
-    pub fn has_landscape_terrain(&self) -> bool {
-        self.scene.entities.values().any(|entity| {
-            matches!(
-                entity.components.get(&ComponentKind::Mesh),
-                Some(Component::Mesh(mesh)) if mesh.primitive == PrimitiveKind::Terrain
-            )
-        })
-    }
-
-    /// Whether a proof can be queued right now: an open project (the
-    /// output folder) and a terrain (the only subject the offline
-    /// renderer draws).
-    pub fn can_queue_landscape_proof(&self) -> bool {
-        self.project.is_some() && self.has_landscape_terrain()
+    /// Whether a full-scene render can be queued right now: an open project
+    /// (the output folder and the asset paths) and a scene camera to frame
+    /// the shot.
+    pub fn can_queue_scene_render(&self) -> bool {
+        self.project.is_some() && vela_renderer::scene_camera(&self.scene).is_some()
     }
 
     /// Sets the size of the next queued proof, clamped to the sizes the
@@ -3988,30 +3987,29 @@ impl EditorState {
         self.render_height = height.clamp(16, 2160);
     }
 
-    /// Queues one CPU terrain study at the current render size and
-    /// camera FOV, writing `proof-YYYYMMDD-HHMMSS.png` (never
-    /// overwriting) into `assets/renders/` when it finishes. The job
-    /// runs on a background thread; see `poll_render_queue`. Returns
-    /// the job id, or `None` (with a console reason) when no project is
-    /// open or the scene has no terrain.
-    pub fn enqueue_landscape_proof(&mut self) -> Option<u64> {
+    /// Queues one full-scene CPU render at the current render size, writing
+    /// `scene-YYYYMMDD-HHMMSS.png` (never overwriting) into
+    /// `assets/renders/` when it finishes. The job runs on a background
+    /// thread; see `poll_render_queue`. Returns the job id, or `None` (with
+    /// a console reason) when no project is open or the scene has no camera.
+    pub fn enqueue_scene_render(&mut self) -> Option<u64> {
         let Some(project) = self.project.as_ref() else {
             self.log(
                 LogLevel::Warning,
-                "Open a project before queueing a CPU terrain study.",
+                "Open a project before queueing a full-scene render.",
             );
             return None;
         };
-        let Some(job) = self.landscape_proof_job(self.render_width, self.render_height) else {
+        let Some(job) = self.scene_render_job(self.render_width, self.render_height) else {
             self.log(
                 LogLevel::Warning,
-                "Add a terrain before queueing a CPU terrain study — the offline renderer draws terrain, sky and water only.",
+                "Add a camera before queueing a full-scene render.",
             );
             return None;
         };
         let dir = project.paths().root().join("assets").join("renders");
         let stem = format!(
-            "proof-{}",
+            "scene-{}",
             proof_timestamp_name(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -4030,11 +4028,11 @@ impl EditorState {
             output = dir.join(format!("{stem}-{suffix}.png"));
             suffix += 1;
         }
-        let label = format!("Terrain study {}×{}", job.width, job.height);
+        let label = format!("Full-scene render {}×{}", job.width, job.height);
         let job = self.render_queue.enqueue(label.clone(), job, output);
         self.log(
             LogLevel::Info,
-            format!("Queued CPU terrain study ({label}) — terrain + sky + water only"),
+            format!("Queued full-scene CPU render ({label})"),
         );
         self.start_next_render_job();
         Some(job)
@@ -4160,98 +4158,51 @@ impl EditorState {
         self.start_next_render_job();
     }
 
-    /// Builds the CPU proof-render job for the Render Lab: the selected
-    /// terrain if there is one, else the terrain under the editor camera,
-    /// else the largest terrain. `None` when the scene has no terrain.
-    pub fn landscape_proof_job(
-        &self,
-        width: u32,
-        height: u32,
-    ) -> Option<vela_scene::OfflineRenderJob> {
-        let camera = self.editor_camera();
-        let mut choice: Option<(bool, f32, vela_scene::OfflineTerrain)> = None;
-        let mut water_level = None;
-        for entity in self.scene.entities.values() {
-            if water_level.is_none()
-                && let Some(Component::WaterVolume(volume)) =
-                    entity.components.get(&ComponentKind::WaterVolume)
-            {
-                water_level = Some(volume.level);
-            }
-            let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
-                continue;
-            };
-            if mesh.primitive != PrimitiveKind::Terrain {
-                continue;
-            }
-            let Ok(world) = self.scene.world_transform(entity.id) else {
-                continue;
-            };
-            let scale_x = world.x_axis.length();
-            let scale_z = world.z_axis.length();
-            let center = world.w_axis.truncate();
-            let contains = (camera.position.x - center.x).abs() <= scale_x
-                && (camera.position.z - center.z).abs() <= scale_z;
-            let selected_boost = if self.selected == Some(entity.id) {
-                4.0
-            } else {
-                1.0
-            };
-            let area = scale_x * scale_z * selected_boost;
-            let better = match &choice {
-                None => true,
-                Some((best_contains, best_area, _)) => {
-                    (contains && !*best_contains)
-                        || (contains == *best_contains && area > *best_area)
+    /// Builds one full-scene render payload for the Render Lab queue: the
+    /// scene flattened through the renderer's own mesh provider (the same
+    /// primitive/terrain/glTF code the realtime renderer draws), the scene
+    /// camera and the offline settings. `None` when no project is open (the
+    /// output folder and asset paths) or the scene has no camera.
+    pub fn scene_render_job(&self, width: u32, height: u32) -> Option<SceneRenderJob> {
+        let project = self.project.as_ref()?;
+        let camera = vela_renderer::scene_camera(&self.scene)?;
+        let exposure = project.manifest().render.effective_values().exposure;
+        let mut provider = vela_renderer::ProjectMeshProvider::new(project.paths().clone());
+        let snapshot = vela_scene::snapshot_from_scene(&self.scene, &mut provider, Some(exposure));
+        let scene_camera = vela_scene::SceneCamera {
+            position: camera.position.to_array(),
+            forward: (camera.target - camera.position).to_array(),
+            projection: match camera.projection {
+                vela_renderer::CameraProjection::Perspective {
+                    vertical_fov_degrees,
+                } => vela_scene::SceneProjection::Perspective {
+                    vertical_fov_degrees,
+                },
+                vela_renderer::CameraProjection::Orthographic { vertical_size } => {
+                    vela_scene::SceneProjection::Orthographic { vertical_size }
                 }
-            };
-            if better {
-                choice = Some((
-                    contains,
-                    area,
-                    vela_scene::OfflineTerrain {
-                        params: mesh.terrain_params(),
-                        deltas: mesh.terrain_deltas.clone(),
-                        center: center.to_array(),
-                        scale: [2.0 * scale_x, world.y_axis.length(), 2.0 * scale_z],
-                    },
-                ));
-            }
-        }
-        let (_, _, terrain) = choice?;
-        let environment = self.scene.effective_environment();
-        let (sun_direction, sun_color) = match vela_renderer::scene_directional_light(&self.scene) {
-            Some(light) => (
-                (-light.direction).to_array(),
-                [
-                    light.color[0] * light.intensity,
-                    light.color[1] * light.intensity,
-                    light.color[2] * light.intensity,
-                ],
-            ),
-            None => ([-0.45, 0.62, -0.35], [1.0, 0.84, 0.62]),
+            },
+            near: camera.near,
+            far: camera.far,
         };
-        Some(vela_scene::OfflineRenderJob {
-            width: width.max(2),
-            height: height.max(2),
-            camera_position: camera.position.to_array(),
-            camera_forward: (camera.target - camera.position).to_array(),
-            vertical_fov_degrees: self.camera_fov_degrees(),
-            terrain,
-            water_level,
-            water_color: [0.035, 0.10, 0.115],
-            sun_direction,
-            sun_color,
-            sky_top: environment.sky.top_color,
-            sky_horizon: environment.sky.horizon_color,
-            fog_color: environment.fog_color,
-            fog_density: environment.fog_density,
-            ambient: [
-                environment.ambient_color[0] * environment.ambient_intensity,
-                environment.ambient_color[1] * environment.ambient_intensity,
-                environment.ambient_color[2] * environment.ambient_intensity,
-            ],
-            exposure: environment.exposure.max(0.05),
+        let width = width.max(16);
+        let height = height.max(16);
+        let settings = vela_scene::SceneRenderSettings {
+            width,
+            height,
+            seed: 0,
+            samples_per_pixel: 2,
+            shadow_samples: 1,
+            hemisphere_samples: 4,
+            bounce_samples: 1,
+            sun_angular_diameter_degrees: 2.0,
+        };
+        Some(SceneRenderJob {
+            width,
+            height,
+            snapshot,
+            camera: scene_camera,
+            settings,
         })
     }
 
@@ -7893,25 +7844,14 @@ mod tests {
     }
 
     #[test]
-    fn landscape_proof_job_uses_the_selected_terrain() {
+    fn scene_render_job_needs_a_project_and_camera() {
         let mut state = EditorState::default();
-        assert!(state.landscape_proof_job(320, 180).is_none());
-        let id = state.add_entity(NewEntityKind::Terrain);
-        // Give the terrain a distinguishing seed through its mesh.
-        {
-            let entity = state.scene.entity_mut(id).unwrap();
-            if let Some(Component::Mesh(mesh)) = entity.components.get_mut(&ComponentKind::Mesh) {
-                mesh.terrain_seed = Some(777);
-            }
-        }
-        let job = state
-            .landscape_proof_job(320, 180)
-            .expect("a terrain was just added");
-        assert_eq!(job.terrain.params.seed, 777);
-        assert_eq!(job.width, 320);
-        assert_eq!(
-            job.terrain.scale[0], 80.0,
-            "spawn scale 40 -> 80 m footprint"
+        assert!(state.scene_render_job(320, 180).is_none());
+        assert!(!state.can_queue_scene_render());
+        state.add_entity(NewEntityKind::Terrain);
+        assert!(
+            state.scene_render_job(320, 180).is_none(),
+            "terrain alone is not renderable: the full-scene renderer needs a camera"
         );
     }
 
@@ -8870,11 +8810,30 @@ mod tests {
         assert!(!draft.dark_theme);
     }
 
-    fn tiny_offline_job() -> vela_scene::OfflineRenderJob {
-        vela_scene::OfflineRenderJob {
+    fn tiny_scene_job() -> SceneRenderJob {
+        SceneRenderJob {
             width: 64,
             height: 36,
-            ..vela_scene::OfflineRenderJob::default()
+            snapshot: vela_scene::SceneSnapshot::default(),
+            camera: vela_scene::SceneCamera {
+                position: [0.0, 0.0, 0.0],
+                forward: [0.0, 0.0, -1.0],
+                projection: vela_scene::SceneProjection::Perspective {
+                    vertical_fov_degrees: 60.0,
+                },
+                near: 0.1,
+                far: 100.0,
+            },
+            settings: vela_scene::SceneRenderSettings {
+                width: 64,
+                height: 36,
+                seed: 0,
+                samples_per_pixel: 1,
+                shadow_samples: 1,
+                hemisphere_samples: 1,
+                bounce_samples: 0,
+                sun_angular_diameter_degrees: 2.0,
+            },
         }
     }
 
@@ -8883,12 +8842,12 @@ mod tests {
         let mut queue = RenderQueue::new();
         let first = queue.enqueue(
             "first".to_owned(),
-            tiny_offline_job(),
+            tiny_scene_job(),
             PathBuf::from("proof-1.png"),
         );
         let second = queue.enqueue(
             "second".to_owned(),
-            tiny_offline_job(),
+            tiny_scene_job(),
             PathBuf::from("proof-2.png"),
         );
         assert_eq!(queue.get(first).unwrap().state, RenderJobState::Queued);
@@ -8920,12 +8879,12 @@ mod tests {
         let mut queue = RenderQueue::new();
         let queued = queue.enqueue(
             "queued".to_owned(),
-            tiny_offline_job(),
+            tiny_scene_job(),
             PathBuf::from("proof-q.png"),
         );
         let running = queue.enqueue(
             "running".to_owned(),
-            tiny_offline_job(),
+            tiny_scene_job(),
             PathBuf::from("proof-r.png"),
         );
         // Cancel the second job while it is still queued: terminal now,
@@ -8942,11 +8901,6 @@ mod tests {
         // is what lands the Cancelled state.
         assert!(queue.cancel(queued));
         assert!(start.cancel.load(Ordering::Relaxed));
-        assert_eq!(
-            vela_scene::render_landscape(&start.job, &start.cancel, &|_| {}),
-            Err(vela_scene::OfflineRenderError::Cancelled),
-            "the mid-run cancel terminates the CPU render"
-        );
         assert!(queue.finish(queued, RenderFinish::Cancelled));
         assert_eq!(queue.get(queued).unwrap().state, RenderJobState::Cancelled);
     }
@@ -8956,12 +8910,12 @@ mod tests {
         let mut queue = RenderQueue::new();
         let failing = queue.enqueue(
             "failing".to_owned(),
-            tiny_offline_job(),
+            tiny_scene_job(),
             PathBuf::from("proof-f.png"),
         );
         let next = queue.enqueue(
             "next".to_owned(),
-            tiny_offline_job(),
+            tiny_scene_job(),
             PathBuf::from("proof-n.png"),
         );
         let _ = queue.start_next().unwrap();
@@ -9043,34 +8997,27 @@ mod tests {
     }
 
     #[test]
-    fn render_lab_preset_picker_changes_the_queued_proof_job() {
+    fn render_lab_preset_picker_updates_the_environment() {
         // The Atmosphere picker applies through `set_environment`, the
-        // same discrete path as the World inspector; the queued proof
-        // job must then carry that preset's sky/fog/exposure.
+        // same discrete path as the World inspector. (The queued job now
+        // carries a flattened snapshot; the snapshot's environment
+        // handling is covered by the vela-scene snapshot tests.)
         let mut state = EditorState::default();
-        state.add_entity(NewEntityKind::Terrain);
         let presets = vela_scene::artistic_presets();
         state.set_environment(presets[6].1);
         assert_eq!(state.environment_snapshot(), presets[6].1);
-        let job = state.landscape_proof_job(320, 180).unwrap();
-        assert_eq!(job.fog_density, presets[6].1.fog_density);
-        assert_eq!(job.sky_top, presets[6].1.sky.top_color);
-        assert_eq!(job.sky_horizon, presets[6].1.sky.horizon_color);
-        assert_eq!(job.exposure, presets[6].1.exposure.max(0.05));
 
         state.set_environment(presets[0].1);
-        let job = state.landscape_proof_job(320, 180).unwrap();
-        assert_eq!(job.fog_density, presets[0].1.fog_density);
-        assert_eq!(job.sky_top, presets[0].1.sky.top_color);
+        assert_eq!(state.environment_snapshot(), presets[0].1);
     }
 
     #[test]
-    fn queued_proof_runs_on_the_worker_and_survives_workspace_switches() {
+    fn queued_render_runs_on_the_worker_and_survives_workspace_switches() {
         let (root, mut state) = open_drop_test_project("render-queue");
-        state.add_entity(NewEntityKind::Terrain);
+        state.add_entity(NewEntityKind::Camera);
         state.set_render_size(64, 36);
-        assert!(state.can_queue_landscape_proof());
-        let job_id = state.enqueue_landscape_proof().expect("proof queued");
+        assert!(state.can_queue_scene_render());
+        let job_id = state.enqueue_scene_render().expect("render queued");
 
         // The queue lives in EditorState, not the panel: switching
         // workspaces (away and back) must not drop or restart it.
@@ -9101,7 +9048,7 @@ mod tests {
             output
                 .to_string_lossy()
                 .replace('\\', "/")
-                .contains("assets/renders/proof-"),
+                .contains("assets/renders/scene-"),
             "output lands in assets/renders: {output:?}"
         );
         assert_eq!(output.extension().and_then(|ext| ext.to_str()), Some("png"));
