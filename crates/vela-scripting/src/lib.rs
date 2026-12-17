@@ -126,6 +126,10 @@ pub enum ScriptCommand {
         entity: EntityId,
         emissive: [f32; 3],
     },
+    /// Persist one named value in the game's save data.
+    SaveValue { key: String, value: Json },
+    /// Remove one named value from the game's save data.
+    EraseValue { key: String },
 }
 
 /// What a script can see during one call.
@@ -154,6 +158,9 @@ pub struct ScriptContext {
     /// dispatch; hosts driving a `ScriptInstance` directly may fill it by
     /// hand (an absent id reads as nil in Lua).
     pub positions: BTreeMap<u64, [f32; 3]>,
+    /// The game's saved values, as `vela.load` sees them. A `vela.save`
+    /// also writes here, so the same script reads back what it saved.
+    pub save: BTreeMap<String, Json>,
 }
 
 impl ScriptContext {
@@ -385,6 +392,7 @@ impl ScriptInstance {
             shared.camera_position = context.camera_position;
             shared.player_position = context.player_position;
             shared.positions = context.positions.clone();
+            shared.save = context.save.clone();
             shared.commands.clear();
         }
         self.budget.store(INSTRUCTION_BUDGET, Ordering::Relaxed);
@@ -399,7 +407,7 @@ impl ScriptInstance {
         function
             .call::<()>((context.entity.0, context.delta))
             .map_err(ScriptError::from)?;
-        let (commands, components) = {
+        let (commands, components, save) = {
             let mut shared = self
                 .context
                 .lock()
@@ -407,12 +415,15 @@ impl ScriptInstance {
             (
                 std::mem::take(&mut shared.commands),
                 shared.components.clone(),
+                shared.save.clone(),
             )
         };
         context.commands.extend(commands);
         // The script may have changed a component. The host has to see the change,
         // not only the request for it.
         context.components = components;
+        // Saved values written by the script are visible to the host too.
+        context.save = save;
         Ok(())
     }
 
@@ -769,6 +780,58 @@ impl ScriptInstance {
             .expect("the emissive setter of the script"),
         );
 
+        let _ = table.set(
+            "load",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |lua, (key,): (String,)| {
+                    let context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    match context.save.get(&key) {
+                        Some(value) => lua.to_value(value),
+                        None => Ok(Value::Nil),
+                    }
+                }
+            })
+            .expect("the save getter of the script"),
+        );
+
+        let _ = table.set(
+            "save",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |lua, (key, value): (String, Value)| {
+                    let value: Json = lua.from_value(value)?;
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context.save.insert(key.clone(), value.clone());
+                    context
+                        .commands
+                        .push(ScriptCommand::SaveValue { key, value });
+                    Ok(())
+                }
+            })
+            .expect("the save setter of the script"),
+        );
+
+        let _ = table.set(
+            "erase",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (key,): (String,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context.save.remove(&key);
+                    context.commands.push(ScriptCommand::EraseValue { key });
+                    Ok(())
+                }
+            })
+            .expect("the save eraser of the script"),
+        );
+
         let _ = lua.globals().set("vela", table);
     }
 }
@@ -969,6 +1032,7 @@ mod tests {
             camera_position: None,
             player_position: Some([4.0, 5.0, 6.0]),
             positions: BTreeMap::from([(9_u64, [7.0, 8.0, 9.0])]),
+            save: BTreeMap::new(),
         }
     }
 
@@ -1330,5 +1394,34 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn saved_values_round_trip_through_the_script_api() {
+        let mut script = ScriptInstance::new("save.lua");
+        script
+            .execute(
+                "function on_update()\n\
+                 vela.save('gold', 7)\n\
+                 _G.gold = vela.load('gold')\n\
+                 _G.missing = vela.load('nothing')\n\
+                 vela.erase('gone')\n\
+                 end",
+            )
+            .unwrap();
+        let mut context = context();
+        context.save.insert("gone".to_owned(), serde_json::json!(1));
+        script.call_update(&mut context).unwrap();
+        assert_eq!(context.save.get("gold"), Some(&serde_json::json!(7)));
+        assert!(!context.save.contains_key("gone"));
+        assert_eq!(script.global("gold"), Some(mlua::Value::Integer(7)));
+        assert_eq!(script.global("missing"), Some(mlua::Value::Nil));
+        assert!(context.commands.contains(&ScriptCommand::SaveValue {
+            key: "gold".to_owned(),
+            value: serde_json::json!(7)
+        }));
+        assert!(context.commands.contains(&ScriptCommand::EraseValue {
+            key: "gone".to_owned()
+        }));
     }
 }

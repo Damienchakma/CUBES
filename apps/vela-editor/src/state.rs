@@ -3000,10 +3000,21 @@ impl EditorState {
                 format!("the script {path} of entity {entity} does not exist"),
             );
         }
+        // The last run's saved values are visible to `vela.load`.
+        if let Some(path) = self.game_save_path() {
+            scripts.set_save_data(vela_core::read_save(&path));
+        }
         self.play_elapsed = 0.0;
         let events = scripts.start(&mut self.scene);
         self.play_scripts = Some(scripts);
         self.handle_play_script_events(events);
+    }
+
+    /// The save file of the open project, when one is open.
+    fn game_save_path(&self) -> Option<PathBuf> {
+        self.project
+            .as_ref()
+            .map(|project| project.paths().cache_dir().join("save.json"))
     }
 
     /// Advances every skeletal animation of the scene in Play mode.
@@ -3101,6 +3112,18 @@ impl EditorState {
                         self.log(
                             LogLevel::Warning,
                             format!("the script of {entity} asked for unknown audio clip '{clip}'"),
+                        );
+                    }
+                }
+                ScriptEvent::SaveValue { .. } | ScriptEvent::EraseValue { .. } => {
+                    // The script set already applied the write; persist it.
+                    if let (Some(path), Some(scripts)) =
+                        (self.game_save_path(), self.play_scripts.as_ref())
+                        && let Err(error) = vela_core::write_save(&path, scripts.save_data())
+                    {
+                        self.log(
+                            LogLevel::Warning,
+                            format!("the game save could not be written: {error}"),
                         );
                     }
                 }

@@ -50,6 +50,10 @@ pub enum ScriptEvent {
         /// What went wrong.
         diagnostic: ScriptDiagnostic,
     },
+    /// A script saved a value: the host persists it.
+    SaveValue { key: String, value: Json },
+    /// A script erased a saved value: the host persists the removal.
+    EraseValue { key: String },
 }
 
 /// The result of binding the scripts to a scene.
@@ -74,6 +78,9 @@ pub struct SceneScripts {
     objective_text: String,
     /// The latest HUD hint line a script set.
     hint_text: String,
+    /// The game's saved values, shared with the scripts and persisted by
+    /// the host from the save events.
+    save_data: BTreeMap<String, Json>,
 }
 
 impl SceneScripts {
@@ -116,6 +123,18 @@ impl SceneScripts {
     /// The HUD hint line the scripts last set, empty when none did.
     pub fn hint_text(&self) -> &str {
         &self.hint_text
+    }
+
+    /// Replaces the game's saved values that scripts read with `vela.load`.
+    /// The host calls this once with the save file it loaded.
+    pub fn set_save_data(&mut self, data: BTreeMap<String, Json>) {
+        self.save_data = data;
+    }
+
+    /// The saved values after the latest script writes. The host persists
+    /// this (or applies the save events) when it changes.
+    pub fn save_data(&self) -> &BTreeMap<String, Json> {
+        &self.save_data
     }
 
     /// Stores the HUD lines of one applied command batch (last write wins).
@@ -172,6 +191,7 @@ impl SceneScripts {
     /// context, so a project-wide script keeps working.
     pub fn start(&mut self, scene: &mut Scene) -> Vec<ScriptEvent> {
         let mut events = Vec::new();
+        let mut pending_saves: Vec<(String, Option<Json>)> = Vec::new();
         let names: Vec<String> = self
             .host
             .scripts()
@@ -188,6 +208,7 @@ impl SceneScripts {
                 entity,
                 player_position: self.player_position,
                 positions: world_positions(scene),
+                save: self.save_data.clone(),
                 ..ScriptContext::default()
             };
             fill_context(&mut context, scene, entity);
@@ -203,8 +224,10 @@ impl SceneScripts {
                 continue;
             }
             self.store_hud_text(&context.commands);
+            collect_save_commands(&context.commands, &mut pending_saves);
             apply_commands(scene, &name, &context.commands, &mut events);
         }
+        self.apply_saves(pending_saves, &mut events);
         events
     }
 
@@ -231,6 +254,7 @@ impl SceneScripts {
         // `self.bindings`) and stored on `self` once it finishes.
         let mut pending_objective: Option<String> = None;
         let mut pending_hint: Option<String> = None;
+        let mut pending_saves: Vec<(String, Option<Json>)> = Vec::new();
         for binding in &self.bindings {
             // A script may have destroyed its own entity last frame; a dead
             // binding must not keep running against an empty context.
@@ -248,6 +272,7 @@ impl SceneScripts {
                 camera_position,
                 player_position,
                 positions: positions.clone(),
+                save: self.save_data.clone(),
                 ..ScriptContext::default()
             };
             fill_context(&mut context, scene, binding.entity);
@@ -270,6 +295,7 @@ impl SceneScripts {
                     _ => {}
                 }
             }
+            collect_save_commands(&context.commands, &mut pending_saves);
             apply_commands(scene, &binding.script, &context.commands, &mut events);
         }
         if let Some(text) = pending_objective {
@@ -278,7 +304,38 @@ impl SceneScripts {
         if let Some(text) = pending_hint {
             self.hint_text = text;
         }
+        self.apply_saves(pending_saves, &mut events);
         events
+    }
+
+    /// Keeps the scripts' copy of the saved values in step with their writes
+    /// and tells the host what to persist.
+    fn apply_saves(&mut self, pending: Vec<(String, Option<Json>)>, events: &mut Vec<ScriptEvent>) {
+        for (key, value) in pending {
+            match value {
+                Some(value) => {
+                    self.save_data.insert(key.clone(), value.clone());
+                    events.push(ScriptEvent::SaveValue { key, value });
+                }
+                None => {
+                    self.save_data.remove(&key);
+                    events.push(ScriptEvent::EraseValue { key });
+                }
+            }
+        }
+    }
+}
+
+/// Collects the save writes of one script call.
+fn collect_save_commands(commands: &[ScriptCommand], pending: &mut Vec<(String, Option<Json>)>) {
+    for command in commands {
+        match command {
+            ScriptCommand::SaveValue { key, value } => {
+                pending.push((key.clone(), Some(value.clone())));
+            }
+            ScriptCommand::EraseValue { key } => pending.push((key.clone(), None)),
+            _ => {}
+        }
     }
 }
 
@@ -365,8 +422,12 @@ fn apply_commands(
                 }
             }
             // HUD lines are stored by the caller (`update`/`start`), which
-            // owns the script set; applying them needs no scene write.
-            ScriptCommand::SetObjectiveText { .. } | ScriptCommand::SetHintText { .. } => {}
+            // owns the script set; applying them needs no scene write. Save
+            // writes are collected the same way.
+            ScriptCommand::SetObjectiveText { .. }
+            | ScriptCommand::SetHintText { .. }
+            | ScriptCommand::SaveValue { .. }
+            | ScriptCommand::EraseValue { .. } => {}
             ScriptCommand::SetLightIntensity { entity, value } => {
                 if let Err(error) = set_light_intensity(scene, *entity, *value) {
                     events.push(diagnostic_event(script, *entity, error));
@@ -965,6 +1026,42 @@ mod tests {
         assert_eq!(scripts.hint_text(), "");
         scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(scripts.hint_text(), "Press E");
+    }
+
+    #[test]
+    fn a_script_saves_a_value_that_the_next_call_loads() {
+        let (mut scene, _id) = scene_with_script("player.lua", true);
+        let mut scripts = SceneScripts::new();
+        scripts
+            .add_script(
+                "player.lua",
+                "function on_start()\n\
+                 vela.save('runs', (vela.load('runs') or 0) + 1)\n\
+                 end\n\
+                 function on_update() vela.log(tostring(vela.load('runs'))) end",
+            )
+            .unwrap();
+        scripts.bind(&scene);
+        // The host loaded a previous run.
+        let mut saved = BTreeMap::new();
+        saved.insert("runs".to_owned(), serde_json::json!(4));
+        scripts.set_save_data(saved);
+        let events = scripts.start(&mut scene);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, ScriptEvent::SaveValue { key, .. } if key == "runs")),
+            "{events:?}"
+        );
+        assert_eq!(scripts.save_data().get("runs"), Some(&serde_json::json!(5)));
+        // The next dispatch already reads the saved value back.
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, ScriptEvent::Log(message) if message == "5")),
+            "{events:?}"
+        );
     }
 
     #[test]

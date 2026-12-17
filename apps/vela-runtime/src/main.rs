@@ -450,6 +450,8 @@ struct RuntimeSession {
     loaded_assets: HashSet<String>,
     /// Camera-driven chunk LOD meshes of the `Terrain` components.
     terrain_streamer: TerrainChunkStreamer,
+    /// The game save file scripts persist their values into.
+    save_path: PathBuf,
 }
 
 /// One `AudioSource` entity with its clip already decoded and registered.
@@ -736,11 +738,15 @@ impl RuntimeSession {
             benchmark_warm: false,
             loaded_assets: HashSet::new(),
             terrain_streamer: TerrainChunkStreamer::new(),
+            save_path: root.join(".vela").join("save.json"),
         };
         // The scripts start once the scene is in the session, so a script that
         // changes its entity changes the entity the game runs with. Their
         // events are handled after the cache and camera exist below, so an
         // `on_start` sound finds its clip registered and its listener set.
+        // Saved values from the last run are visible to `vela.load` first.
+        let saved = vela_core::read_save(&session.save_path);
+        session.scripts.set_save_data(saved);
         let start_events = session.scripts.start(&mut session.scene);
         let height_path = root.join("assets/terrain_height.png");
         if let Ok(decoded) = image::open(&height_path) {
@@ -1681,6 +1687,15 @@ impl RuntimeSession {
                     spatial,
                     position,
                 } => self.play_script_sound(entity, &clip, volume, spatial, position),
+                ScriptEvent::SaveValue { .. } | ScriptEvent::EraseValue { .. } => {
+                    // SceneScripts already applied the write to its copy;
+                    // persist the whole file.
+                    if let Err(error) =
+                        vela_core::write_save(&self.save_path, self.scripts.save_data())
+                    {
+                        log::warn!("the game save could not be written: {error}");
+                    }
+                }
                 other => logged.push(other),
             }
         }
@@ -3170,6 +3185,8 @@ fn report_script_events(events: Vec<ScriptEvent>) {
             // Sounds are played by the session handler before this runs;
             // reaching this match means the clip was already handled.
             ScriptEvent::PlaySound { .. } => {}
+            // The session persisted the save file before this runs.
+            ScriptEvent::SaveValue { .. } | ScriptEvent::EraseValue { .. } => {}
             ScriptEvent::Log(message) => log::info!("script: {message}"),
             ScriptEvent::Diagnostic {
                 entity,
