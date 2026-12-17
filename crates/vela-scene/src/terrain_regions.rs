@@ -480,6 +480,63 @@ pub struct TerrainChunkSelection {
 }
 
 impl TerrainStorage {
+    /// Exports every region as a 16-bit grayscale PNG heightmap (one pixel
+    /// per global vertex, spanning the regions' bounding box). Returns the
+    /// pixel size.
+    pub fn export_heightmap(&self, path: &Path) -> std::io::Result<(u32, u32)> {
+        let mut min_x = i64::MAX;
+        let mut min_z = i64::MAX;
+        let mut max_x = i64::MIN;
+        let mut max_z = i64::MIN;
+        for coord in self.regions.keys() {
+            let x0 = coord.x as i64 * TERRAIN_REGION_CELLS as i64;
+            let z0 = coord.z as i64 * TERRAIN_REGION_CELLS as i64;
+            min_x = min_x.min(x0);
+            min_z = min_z.min(z0);
+            max_x = max_x.max(x0 + TERRAIN_REGION_CELLS as i64);
+            max_z = max_z.max(z0 + TERRAIN_REGION_CELLS as i64);
+        }
+        if min_x == i64::MAX {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no terrain regions to export",
+            ));
+        }
+        let width = (max_x - min_x + 1) as u32;
+        let height = (max_z - min_z + 1) as u32;
+        let map = image::ImageBuffer::<image::Luma<u16>, Vec<u16>>::from_fn(
+            width,
+            height,
+            |column, row| {
+                let value = height_to_u16(
+                    self.vertex(min_x + column as i64, min_z + row as i64)
+                        .unwrap_or(0.0),
+                );
+                image::Luma([value])
+            },
+        );
+        map.save(path)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        Ok((width, height))
+    }
+
+    /// Imports a grayscale heightmap (8- or 16-bit PNG among others) into
+    /// region storage: one pixel per global vertex starting at vertex
+    /// (0,0), creating the regions it covers. Returns the pixel size.
+    pub fn import_heightmap(&mut self, path: &Path) -> std::io::Result<(u32, u32)> {
+        let decoded = image::open(path)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        let luma = decoded.to_luma16();
+        let (width, height) = luma.dimensions();
+        for row in 0..height {
+            for column in 0..width {
+                let value = luma.get_pixel(column, row)[0];
+                self.set_vertex(column as i64, row as i64, u16_to_height(value));
+            }
+        }
+        Ok((width, height))
+    }
+
     /// The world size of one region, in metres.
     pub fn chunk_size_m(&self) -> f32 {
         TERRAIN_REGION_CELLS as f32 * self.vertex_spacing_m
@@ -805,6 +862,45 @@ mod tests {
         // region (frustum culling belongs to the renderer).
         let behind = storage.select_chunks([-1000.0, 0.0, 0.0], 2000.0, &none);
         assert_eq!(behind.len(), 2);
+    }
+
+    #[test]
+    fn heightmap_round_trips_through_a_png() {
+        let dir = temp_dir("heightmap");
+        let path = dir.join("map.png");
+        // A region's interior: 64 cells. The 65th vertex is the shared
+        // border, stored by the next region, so import exactly 64.
+        let cells = TERRAIN_REGION_CELLS;
+        let mut source = image::ImageBuffer::<image::Luma<u16>, Vec<u16>>::new(cells, cells);
+        for x in 0..cells {
+            for z in 0..cells {
+                source.put_pixel(x, z, image::Luma([((x * 500 + z * 7) % 65536) as u16]));
+            }
+        }
+        source.save(&path).unwrap();
+
+        let mut storage = TerrainStorage::new(1.0, 10.0, 0.0);
+        assert_eq!(storage.import_heightmap(&path).unwrap(), (cells, cells));
+        assert_eq!(storage.region_count(), 1);
+
+        let out = dir.join("out.png");
+        // Export spans the whole region including its shared border.
+        assert_eq!(
+            storage.export_heightmap(&out).unwrap(),
+            (cells + 1, cells + 1)
+        );
+        let decoded = image::open(&out).unwrap().to_luma16();
+        for x in 0..cells {
+            for z in 0..cells {
+                let expected = ((x * 500 + z * 7) % 65536) as u16;
+                let actual = decoded.get_pixel(x, z)[0];
+                assert!(
+                    (actual as i32 - expected as i32).abs() <= 1,
+                    "{x},{z}: {actual} vs {expected}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
