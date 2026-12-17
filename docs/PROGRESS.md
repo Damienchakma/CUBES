@@ -893,3 +893,38 @@ docs/reports/. Levels: see EVIDENCE.md.
   scored honestly in docs/showcase/EMERALD_HORIZONS_ITERATIONS.md (v1 murky,
   v2 blobs, v3 reads as forest but sparse). Iterations 4-5, the visual gate
   and the independent human review remain.
+
+## 2026-12-18 - terrain completion, skeletal animation, UI, OBJ, save data, physics joints
+
+Continuous engine session on the master mission. Checkpoints (all local, no push):
+- dd8c50a terrain scene component: `vela://` project URIs (`ProjectPaths::resolve_uri`),
+  `TerrainComponent`, load/save to region storage, editor inspector section.
+- 6b4c371 chunk LOD streaming: `TerrainChunkStreamer` (selection with hysteresis, cone
+  culling, per-chunk/LOD meshes, residency budget, reload on external edits), the
+  `terrain_bands` instance attribute for correct paint bands, editor+runtime wiring,
+  runtime character collision, CLI `terrain-import`. Runtime-verified: 16 chunks,
+  126k triangles on a 512 m imported terrain.
+- 596a62d hierarchical quadtree above the region leaves (fully populated squares merge),
+  `grid_chunk_mesh`; runtime frame dropped 16 leaves -> 10 nodes / 7,950 triangles at 1.5 km.
+- c8c706f editor sculpt/smooth on region storage with lockstep terrain undo history and
+  live viewport streaming (`select_with_storage`).
+- 822cf9d region terrain picking + streamer reset on project change.
+- ff8c678 Play mode stands on region terrain.
+- 1860ac5 skeleton/joint clips in vela-scene + glTF skin and animation import.
+- 7890d57 GPU joint skinning (vertex influences, joint palette storage buffer in the scene,
+  shadow and AO prepass passes). Visually verified with a hand-authored skinned glTF.
+- a55a199 Skeletal Animation inspector (clip, play, time, speed, loop).
+- 40aefe6 screen-space UI elements (panel/text/button/bar) with anchored layout, runtime
+  egui HUD drawing, one-frame button press write-back, inspector section; HUD layout is a
+  pure function tested headlessly.
+- 2bf307e Wavefront OBJ import (+ model dispatch by extension).
+- b431fd6 persistent save data for scripts (`vela.save/load/erase`, `.vela/save.json`),
+  verified across two runtime runs.
+- 0e849f8 offline skinning in the full-scene CPU renderer.
+- 1698780 physics joints (ball/hinge/spring/distance) + `JointComponent` bridge.
+- Also: clip blending (`blend_poses`), `TerrainStorage::smooth`, per-project mesh reset.
+
+Regression evidence: every project in `projects/` rendered through the runtime capture with
+0 validation errors after the vertex-format and bind-group changes; Dark Fantasy Village and
+Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clippy
+`-D warnings` clean, fmt clean at every checkpoint.

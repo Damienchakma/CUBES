@@ -148,7 +148,6 @@ live presentation Jan 3.
   providers, splines, skeletal animation (see RESEARCH_TRACEABILITY.md).
 
 ## OmO Ultimate (OpenCode plugin) - 2026-12-18
-
 - Installed: bunx oh-my-openagent install --no-tui --platform=opencode
   (all subscriptions no, --skip-auth). Plugin registered as
   oh-my-openagent@latest in ~/.config/opencode/opencode.json.
@@ -165,3 +164,18 @@ live presentation Jan 3.
   multi-goal orchestration and may delegate, so it trades away single-agent.
 - Engine next task unchanged: terrain scene-component integration (vela://
   region files), then the LOD render pipeline.
+
+## Engine session 2026-12-18 (after OmO install)
+
+Latest checkpoints (git log --oneline has the full list; PROGRESS.md has the
+detail): terrain scene component over vela://, camera-driven chunk LOD
+streaming with a real quadtree, editor sculpting with lockstep undo, region
+terrain picking and Play collision, skeletal animation (glTF skin + clips,
+GPU skinning, inspector, offline skinning), screen-space UI elements, OBJ
+import, script save data and physics joints. Terrain Maker is now usable in
+the editor and runtime; the remaining terrain work is material-layer painting
+and splines (docs/proposals/0001-terrain-chunked-storage-lod.md).
+
+Next territory: deeper animation blending/state machines, morph targets, IK,
+multi-scene projects, asset hot reload and renderer LOD/impostors. Keep
+committing one coherent, fully green checkpoint at a time.
