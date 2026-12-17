@@ -393,6 +393,83 @@ impl TerrainStorage {
     }
 }
 
+/// One undoable terrain stroke: every vertex it touched, with the height
+/// it had BEFORE the stroke (the earliest value, so repeated dabs inside
+/// one stroke still undo to the original).
+#[derive(Clone, Debug, Default)]
+pub struct TerrainEdit {
+    before: std::collections::BTreeMap<(i64, i64), f32>,
+}
+
+impl TerrainEdit {
+    pub fn touched(&self) -> usize {
+        self.before.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.before.is_empty()
+    }
+}
+
+impl TerrainStorage {
+    /// Raises (positive `strength_m`) or lowers the terrain around a world
+    /// position with a smooth falloff, recording the touched vertices into
+    /// `edit` for one-stroke undo. Returns the number of vertices changed.
+    pub fn sculpt(
+        &mut self,
+        centre_x: f32,
+        centre_z: f32,
+        radius_m: f32,
+        strength_m: f32,
+        edit: &mut TerrainEdit,
+    ) -> usize {
+        if !(radius_m.is_finite() && radius_m > 0.0)
+            || !(strength_m.is_finite() && strength_m != 0.0)
+            || !(centre_x.is_finite() && centre_z.is_finite())
+        {
+            return 0;
+        }
+        let spacing = self.vertex_spacing_m;
+        let min_x = ((centre_x - radius_m) / spacing).floor() as i64;
+        let max_x = ((centre_x + radius_m) / spacing).ceil() as i64;
+        let min_z = ((centre_z - radius_m) / spacing).floor() as i64;
+        let max_z = ((centre_z + radius_m) / spacing).ceil() as i64;
+        let mut changed = 0;
+        for vertex_z in min_z..=max_z {
+            for vertex_x in min_x..=max_x {
+                let x = vertex_x as f32 * spacing;
+                let z = vertex_z as f32 * spacing;
+                let distance = ((x - centre_x).powi(2) + (z - centre_z).powi(2)).sqrt();
+                if distance > radius_m {
+                    continue;
+                }
+                let t = 1.0 - distance / radius_m;
+                let falloff = t * t * (3.0 - 2.0 * t); // smoothstep
+                let current = self.vertex(vertex_x, vertex_z).unwrap_or(0.0);
+                let next = (current + strength_m / self.height_scale_m * falloff).clamp(0.0, 1.0);
+                if (next - current).abs() > f32::EPSILON {
+                    self.edit_before(edit, vertex_x, vertex_z, current);
+                    self.set_vertex(vertex_x, vertex_z, next);
+                    changed += 1;
+                }
+            }
+        }
+        changed
+    }
+
+    /// Restores every vertex recorded in `edit`. Returns the count.
+    pub fn undo_edit(&mut self, edit: &TerrainEdit) -> usize {
+        for (&(vertex_x, vertex_z), &height) in &edit.before {
+            self.set_vertex(vertex_x, vertex_z, height);
+        }
+        edit.before.len()
+    }
+
+    fn edit_before(&self, edit: &mut TerrainEdit, vertex_x: i64, vertex_z: i64, height: f32) {
+        edit.before.entry((vertex_x, vertex_z)).or_insert(height);
+    }
+}
+
 /// Encodes a normalised height as 16 bits (clamped, rounded).
 pub fn height_to_u16(height: f32) -> u16 {
     let clamped = if height.is_finite() {
@@ -611,6 +688,27 @@ mod tests {
                 .chunk_mesh(TerrainRegionCoord::new(9, 9), 0)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn sculpt_has_a_smooth_falloff_and_one_stroke_undo() {
+        let mut storage = TerrainStorage::new(1.0, 10.0, 0.0);
+        let mut edit = TerrainEdit::default();
+        let changed = storage.sculpt(10.0, 10.0, 5.0, 2.0, &mut edit);
+        assert!(changed > 0);
+        assert_eq!(edit.touched(), changed);
+        let centre = storage.sample_height(10.0, 10.0);
+        assert!((centre - 0.2).abs() < 1e-3, "{centre}"); // 2 m / 10 m scale
+        // Smooth falloff: inside the radius but off-centre is lower.
+        let off = storage.sample_height(13.0, 10.0);
+        assert!(off > 0.0 && off < centre, "{off}");
+        // Outside the radius nothing changed.
+        assert_eq!(storage.sample_height(20.0, 10.0), 0.0);
+        // A second dab in the same stroke keeps the ORIGINAL before value.
+        storage.sculpt(10.0, 10.0, 5.0, 2.0, &mut edit);
+        assert_eq!(storage.undo_edit(&edit), edit.touched());
+        assert_eq!(storage.sample_height(10.0, 10.0), 0.0);
+        assert_eq!(storage.region_count(), 1);
     }
 
     #[test]
