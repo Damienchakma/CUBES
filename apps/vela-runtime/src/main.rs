@@ -16,9 +16,9 @@ use vela_physics::{EventKind, ScenePhysics};
 use vela_renderer::{
     BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
     PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
-    camera_from_entity, directional_light_from_entity, load_gltf_primitive,
+    TerrainChunkStreamer, camera_from_entity, directional_light_from_entity, load_gltf_primitive,
     point_light_from_entity, split_asset_key, spot_light_from_entity, terrain_paint_from_material,
-    wind_from_material, wind_height_for, write_rgba_png,
+    terrain_render_instance, wind_from_material, wind_height_for, write_rgba_png,
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
@@ -243,20 +243,28 @@ const PLAYER_HEIGHT: f32 = 1.8;
 /// a frame hitch cannot tunnel the player through a thin wall.
 const CHARACTER_STEP: f32 = vela_physics::FIXED_DELTA;
 
-/// One terrain entity as a ground surface: its effective heightfield (the
-/// generated heights plus sculpt deltas, exactly what the renderer draws)
-/// and its world transform, so a world position can be sampled back to a
-/// surface height.
-struct TerrainSurface {
-    params: TerrainParams,
-    heights: Vec<f32>,
-    world: glam::Mat4,
-    inverse: glam::Mat4,
+/// One terrain entity as a ground surface, so a world position can be
+/// sampled back to a surface height: either a legacy single-sheet terrain
+/// primitive (its effective heightfield - generated heights plus sculpt
+/// deltas, exactly what the renderer draws - through its world transform) or
+/// chunked region storage from a `Terrain` component (already in world
+/// metres).
+enum TerrainSurface {
+    Sheet {
+        params: TerrainParams,
+        heights: Vec<f32>,
+        world: glam::Mat4,
+        inverse: glam::Mat4,
+    },
+    Regions(vela_scene::TerrainStorage),
 }
 
 impl TerrainSurface {
-    fn from_entity(scene: &Scene, id: EntityId) -> Option<Self> {
+    fn from_entity(scene: &Scene, id: EntityId, paths: &vela_core::ProjectPaths) -> Option<Self> {
         let entity = scene.entity(id).ok()?;
+        if let Some(Component::Terrain(terrain)) = entity.components.get(&ComponentKind::Terrain) {
+            return terrain.load_storage(paths).ok().map(Self::Regions);
+        }
         let Component::Mesh(mesh) = entity.components.get(&ComponentKind::Mesh)? else {
             return None;
         };
@@ -270,7 +278,7 @@ impl TerrainSurface {
         }
         let params = mesh.terrain_params();
         let heights = effective_heightfield(&params, &mesh.terrain_deltas);
-        Some(Self {
+        Some(Self::Sheet {
             params,
             heights,
             world,
@@ -278,24 +286,33 @@ impl TerrainSurface {
         })
     }
 
-    /// The surface height at a world position, or `None` outside the sheet.
+    /// The surface height at a world position, or `None` outside the sheet
+    /// or the authored regions.
     ///
-    /// The sheet is two metres across in local space (see
+    /// The legacy sheet is two metres across in local space (see
     /// `MeshComponent::terrain_params`); the world transform carries it to
     /// landscape size, heights included.
     fn ground_height(&self, x: f32, z: f32) -> Option<f32> {
         if !x.is_finite() || !z.is_finite() {
             return None;
         }
-        let local = self.inverse.transform_point3(Vec3::new(x, 0.0, z));
-        if local.x.abs() > 1.0 || local.z.abs() > 1.0 {
-            return None;
+        match self {
+            Self::Sheet {
+                params,
+                heights,
+                world,
+                inverse,
+            } => {
+                let local = inverse.transform_point3(Vec3::new(x, 0.0, z));
+                if local.x.abs() > 1.0 || local.z.abs() > 1.0 {
+                    return None;
+                }
+                let height = sample_heightfield(params, heights, local.x, local.z);
+                let surface = world.transform_point3(Vec3::new(local.x, height, local.z));
+                surface.y.is_finite().then_some(surface.y)
+            }
+            Self::Regions(storage) => storage.covers(x, z).then(|| storage.world_height_at(x, z)),
         }
-        let height = sample_heightfield(&self.params, &self.heights, local.x, local.z);
-        let surface = self
-            .world
-            .transform_point3(Vec3::new(local.x, height, local.z));
-        surface.y.is_finite().then_some(surface.y)
     }
 }
 
@@ -428,6 +445,8 @@ struct RuntimeSession {
     /// Whether the benchmark warm-up has finished.
     benchmark_warm: bool,
     loaded_assets: HashSet<String>,
+    /// Camera-driven chunk LOD meshes of the `Terrain` components.
+    terrain_streamer: TerrainChunkStreamer,
 }
 
 /// One `AudioSource` entity with its clip already decoded and registered.
@@ -506,6 +525,7 @@ impl CachedInstance {
             wind: self.wind,
             wind_height: self.wind_height,
             terrain_paint: self.terrain_paint,
+            ..RenderInstance::default()
         }
     }
 }
@@ -636,7 +656,7 @@ impl RuntimeSession {
             .entities
             .keys()
             .copied()
-            .filter_map(|id| TerrainSurface::from_entity(&scene, id))
+            .filter_map(|id| TerrainSurface::from_entity(&scene, id, project.paths()))
             .collect();
         let mut session = Self {
             window,
@@ -711,6 +731,7 @@ impl RuntimeSession {
             benchmark_frames: 0,
             benchmark_warm: false,
             loaded_assets: HashSet::new(),
+            terrain_streamer: TerrainChunkStreamer::new(),
         };
         // The scripts start once the scene is in the session, so a script that
         // changes its entity changes the entity the game runs with. Their
@@ -1095,6 +1116,9 @@ impl RuntimeSession {
                 self.render.msaa_samples,
             ));
         }
+        let cull_start = Instant::now();
+        let instances = self.render_instances(&camera);
+        self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
         let target = self.post_target.as_ref().expect("HDR target");
         // With multisampling the scene pass draws into the multisampled texture and
         // resolves into the single-sample HDR texture the post pass reads.
@@ -1113,9 +1137,6 @@ impl RuntimeSession {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("vela-runtime-encoder"),
             });
-        let cull_start = Instant::now();
-        let instances = self.render_instances(&camera);
-        self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
         // The camera and directional light were resolved at load time; re-scanning the scene
         // every frame was a measurable cost in a 114k-entity scene.
         let context = SceneRenderContext {
@@ -2663,7 +2684,7 @@ impl RuntimeSession {
         self.audio.sync(&descriptions, &listener);
     }
 
-    fn render_instances(&self, camera: &Camera) -> Vec<RenderInstance> {
+    fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
         let center = (
             (camera.position.x / GRID_CELL_SIZE).floor() as i32,
@@ -2821,7 +2842,68 @@ impl RuntimeSession {
                 instances.push(cached.to_render_instance());
             }
         }
+        // Chunked terrain components stream their LOD meshes around the camera.
+        self.append_terrain_instances(&mut instances, camera, forward, draw_distance);
         instances
+    }
+
+    /// Streams the chunk meshes of every `Terrain` component around the camera.
+    ///
+    /// The chunks ride the ordinary asset-mesh path: each visible chunk is one
+    /// instance with an identity model (its geometry is already in world
+    /// metres). Entities sharing a source are streamed once.
+    fn append_terrain_instances(
+        &mut self,
+        instances: &mut Vec<RenderInstance>,
+        camera: &Camera,
+        forward: Vec3,
+        view_distance: f32,
+    ) {
+        let paths = self.project.paths().clone();
+        let mut sources: Vec<(String, vela_scene::MaterialComponent, bool)> = Vec::new();
+        let mut seen = HashSet::new();
+        for entity in self.scene.entities.values() {
+            if !entity.visible {
+                continue;
+            }
+            let Some(Component::Terrain(terrain)) = entity.components.get(&ComponentKind::Terrain)
+            else {
+                continue;
+            };
+            if !terrain.visible || !seen.insert(terrain.source.clone()) {
+                continue;
+            }
+            let material = match entity.components.get(&ComponentKind::Material) {
+                Some(Component::Material(material)) => material.clone(),
+                _ => Default::default(),
+            };
+            sources.push((terrain.source.clone(), material, terrain.cast_shadow));
+        }
+        for (source, material, cast_shadow) in sources {
+            let frame = self.terrain_streamer.select(
+                &paths,
+                &source,
+                camera.position,
+                forward,
+                view_distance,
+            );
+            if let Some(error) = frame.error {
+                log::error!("terrain '{source}': {error}");
+            }
+            for upload in &frame.uploads {
+                let _ = self.renderer.load_asset_mesh(
+                    &self.gpu.device,
+                    upload.key.clone(),
+                    &upload.data,
+                );
+            }
+            if !frame.evicted.is_empty() {
+                self.renderer.remove_asset_meshes(&frame.evicted);
+            }
+            for chunk in &frame.chunks {
+                instances.push(terrain_render_instance(chunk, &material, cast_shadow));
+            }
+        }
     }
 }
 
@@ -3975,7 +4057,7 @@ mod tests {
             glam::Quat::IDENTITY,
             Vec3::new(0.0, 1.0, 0.0),
         );
-        TerrainSurface {
+        TerrainSurface::Sheet {
             params: TerrainParams {
                 seed: 1,
                 resolution: 2,

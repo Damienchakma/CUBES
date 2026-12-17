@@ -14,6 +14,27 @@ pub struct MeshData {
     pub indices: Vec<u32>,
 }
 
+impl MeshData {
+    /// One terrain chunk (already in world metres) as uploadable geometry.
+    pub fn from_terrain_chunk(chunk: &vela_scene::TerrainChunkMesh) -> Self {
+        let vertices = chunk
+            .positions
+            .iter()
+            .zip(&chunk.normals)
+            .zip(&chunk.uvs)
+            .map(|((position, normal), uv)| Vertex {
+                position: *position,
+                normal: *normal,
+                uv: *uv,
+            })
+            .collect();
+        Self {
+            vertices,
+            indices: chunk.indices.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Mesh {
     pub data: MeshData,

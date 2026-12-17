@@ -12,9 +12,9 @@ use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
     BackendPolicy, Camera, GpuContext, HDR_FORMAT, ImportedTexture, MaterialTextures, OverlayLine,
     PointLight, PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext,
-    SceneRenderer, SpotLight, camera_from_entity, directional_light_from_entity,
-    load_gltf_primitive, point_light_from_entity, split_asset_key, spot_light_from_entity,
-    write_rgba_png,
+    SceneRenderer, SpotLight, TerrainChunkStreamer, camera_from_entity,
+    directional_light_from_entity, load_gltf_primitive, point_light_from_entity, split_asset_key,
+    spot_light_from_entity, terrain_render_instance, write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -212,6 +212,8 @@ pub struct EditorApp {
     mcp_sessions: HashMap<String, McpSession>,
     /// Cached world-space bounds, rebuilt only when the scene's entity set changes.
     cull_cache: CullCache,
+    /// Camera-driven chunk LOD meshes of the `Terrain` components.
+    terrain_streamer: TerrainChunkStreamer,
     /// The scene lookups (play camera, sun) so large scenes are not rescanned every frame.
     scene_lookups: SceneLookups,
     /// The entities that changed since the last frame.
@@ -457,6 +459,7 @@ impl EditorApp {
             last_autosave: Instant::now(),
             mcp_sessions: HashMap::new(),
             cull_cache: CullCache::default(),
+            terrain_streamer: TerrainChunkStreamer::new(),
             scene_lookups: SceneLookups::default(),
             frame_changes: vela_scene::ChangedEntities::default(),
             play_mouse: PlayMouse::default(),
@@ -1635,6 +1638,8 @@ impl EditorApp {
         }
         // Live Play-mode particles ride along after the culled meshes.
         instances.extend(self.state.particle_render_instances());
+        // Streamed terrain chunks of every Terrain component.
+        self.append_terrain_instances(&mut instances, &context);
         // The selected meshes, even the ones that are outside the reach: the
         // user has to be able to see what they picked.
         for id in &always {
@@ -1778,7 +1783,76 @@ impl EditorApp {
             // The material's terrain_paint flag decides whether the scene
             // shader bands this surface by slope and sheet height.
             terrain_paint: vela_renderer::terrain_paint_from_material(&material),
+            terrain_bands: [0.0; 2],
         })
+    }
+
+    /// Streams the chunk meshes of every `Terrain` component around the camera.
+    ///
+    /// The chunks ride the ordinary asset-mesh path: each visible chunk is one
+    /// instance with an identity model (its geometry is already in world
+    /// metres), so the scene pass, shadows and materials draw terrain like any
+    /// other mesh. Entities sharing a source are streamed once.
+    fn append_terrain_instances(
+        &mut self,
+        instances: &mut Vec<RenderInstance>,
+        context: &DrawContext,
+    ) {
+        let Some(paths) = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.paths().clone())
+        else {
+            return;
+        };
+        let mut sources: Vec<(String, MaterialComponent, bool)> = Vec::new();
+        let mut seen = HashSet::new();
+        for entity in self.state.scene.entities.values() {
+            if !entity.visible {
+                continue;
+            }
+            let Some(Component::Terrain(terrain)) = entity.components.get(&ComponentKind::Terrain)
+            else {
+                continue;
+            };
+            if !terrain.visible || !seen.insert(terrain.source.clone()) {
+                continue;
+            }
+            let material = match entity.components.get(&ComponentKind::Material) {
+                Some(Component::Material(material)) => material.clone(),
+                _ => MaterialComponent::default(),
+            };
+            sources.push((terrain.source.clone(), material, terrain.cast_shadow));
+        }
+        for (source, material, cast_shadow) in sources {
+            let frame = self.terrain_streamer.select(
+                &paths,
+                &source,
+                context.camera_position,
+                context.forward,
+                context.reach,
+            );
+            if let Some(error) = frame.error {
+                self.state.log(
+                    crate::state::LogLevel::Error,
+                    format!("Terrain '{source}': {error}"),
+                );
+            }
+            for upload in &frame.uploads {
+                let _ = self.scene_renderer.load_asset_mesh(
+                    &self.gpu.device,
+                    upload.key.clone(),
+                    &upload.data,
+                );
+            }
+            if !frame.evicted.is_empty() {
+                self.scene_renderer.remove_asset_meshes(&frame.evicted);
+            }
+            for chunk in &frame.chunks {
+                instances.push(terrain_render_instance(chunk, &material, cast_shadow));
+            }
+        }
     }
 
     fn poll_mcp_sessions(&mut self) {

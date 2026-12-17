@@ -56,5 +56,6 @@ pub use terrain::{
 pub use terrain_regions::{
     TERRAIN_MAX_LOD, TERRAIN_REGION_CELLS, TERRAIN_REGION_EXTENSION, TERRAIN_REGION_VERTICES,
     TerrainChunkMesh, TerrainChunkSelection, TerrainEdit, TerrainRegion, TerrainRegionCoord,
-    TerrainStorage, height_to_u16, lod_for_distance, lod_with_hysteresis, u16_to_height,
+    TerrainStorage, height_to_u16, lod_for_distance, lod_with_hysteresis,
+    terrain_directory_fingerprint, u16_to_height,
 };

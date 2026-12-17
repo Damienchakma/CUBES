@@ -260,6 +260,18 @@ impl TerrainStorage {
         self.translation_y + self.sample_height(world_x, world_z) * self.height_scale_m
     }
 
+    /// Whether any region covers a world position, so the ground there is
+    /// authored rather than the implicit flat zero.
+    pub fn covers(&self, world_x: f32, world_z: f32) -> bool {
+        if !(world_x.is_finite() && world_z.is_finite()) {
+            return false;
+        }
+        let vertex_x = (world_x / self.vertex_spacing_m).round() as i64;
+        let vertex_z = (world_z / self.vertex_spacing_m).round() as i64;
+        self.regions
+            .contains_key(&TerrainRegionCoord::of_vertex(vertex_x, vertex_z))
+    }
+
     /// Writes every region as its own file under `directory`.
     pub fn write_all(&self, directory: &Path) -> std::io::Result<usize> {
         std::fs::create_dir_all(directory)?;
@@ -328,7 +340,23 @@ impl TerrainStorage {
         let base_x = coord.x as i64 * TERRAIN_REGION_CELLS as i64;
         let base_z = coord.z as i64 * TERRAIN_REGION_CELLS as i64;
         let spacing = self.vertex_spacing_m;
-        let eps = spacing.max(0.001);
+        // Inside the region's square the global sample is seamless (neighbouring
+        // regions share their border vertices). On the outer rim, where no
+        // neighbour region exists, the sample clamps to this region's own stored
+        // vertices instead of the global 0.0 fallback, so a lone region ends at
+        // its own height (the skirt drops it) instead of falling into a cliff.
+        let sample = |vertex_x: i64, vertex_z: i64| -> f32 {
+            if let Some(height) = self.vertex(vertex_x, vertex_z) {
+                return height;
+            }
+            let last = TERRAIN_REGION_CELLS as i64 - 1;
+            let clamp_x = vertex_x.clamp(base_x, base_x + last);
+            let clamp_z = vertex_z.clamp(base_z, base_z + last);
+            self.vertex(clamp_x, clamp_z).unwrap_or(0.0)
+        };
+        let height_at = |vertex_x: i64, vertex_z: i64| -> f32 {
+            self.translation_y + sample(vertex_x, vertex_z) * self.height_scale_m
+        };
 
         let mut mesh = TerrainChunkMesh {
             lod,
@@ -340,10 +368,11 @@ impl TerrainStorage {
                 let vz = base_z + row as i64 * step;
                 let x = vx as f32 * spacing;
                 let z = vz as f32 * spacing;
-                let y = self.world_height_at(x, z);
-                let dx = self.world_height_at(x + eps, z) - self.world_height_at(x - eps, z);
-                let dz = self.world_height_at(x, z + eps) - self.world_height_at(x, z - eps);
-                let normal = glam::Vec3::new(-dx, 2.0 * eps, -dz).normalize_or_zero();
+                let y = height_at(vx, vz);
+                let step_len = step as f32 * spacing;
+                let dx = height_at(vx + step, vz) - height_at(vx - step, vz);
+                let dz = height_at(vx, vz + step) - height_at(vx, vz - step);
+                let normal = glam::Vec3::new(-dx, 2.0 * step_len, -dz).normalize_or_zero();
                 mesh.positions.push([x, y, z]);
                 mesh.normals.push(normal.to_array());
                 mesh.uvs.push([x / 8.0, z / 8.0]);
@@ -635,6 +664,31 @@ impl TerrainComponent {
     }
 }
 
+/// Identifies the current state of a terrain directory cheaply: the number
+/// of files, their total byte length and the newest modification time (in
+/// nanoseconds since the epoch). Two different fingerprints mean at least
+/// one region or the metadata was written, so a cached storage is stale.
+pub fn terrain_directory_fingerprint(directory: &Path) -> std::io::Result<(usize, u64, u128)> {
+    let mut files = 0;
+    let mut bytes = 0_u64;
+    let mut newest = 0_u128;
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let metadata = entry.metadata()?;
+        if !metadata.is_file() {
+            continue;
+        }
+        files += 1;
+        bytes += metadata.len();
+        if let Ok(modified) = metadata.modified()
+            && let Ok(since) = modified.duration_since(std::time::UNIX_EPOCH)
+        {
+            newest = newest.max(since.as_nanos());
+        }
+    }
+    Ok((files, bytes, newest))
+}
+
 /// Encodes a normalised height as 16 bits (clamped, rounded).
 pub fn height_to_u16(height: f32) -> u16 {
     let clamped = if height.is_finite() {
@@ -816,8 +870,11 @@ mod tests {
     #[test]
     fn chunk_mesh_topology_normals_and_lod_corners() {
         let mut storage = TerrainStorage::new(2.0, 100.0, -4.0);
-        for x in 0..=TERRAIN_REGION_CELLS as i64 {
-            for z in 0..=TERRAIN_REGION_CELLS as i64 {
+        // Only region (0,0)'s own vertices: writing the shared border at 64
+        // would create region (1,0) with a single set vertex and the rest of
+        // its heights at the sparse 0.0 default.
+        for x in 0..TERRAIN_REGION_CELLS as i64 {
+            for z in 0..TERRAIN_REGION_CELLS as i64 {
                 storage.set_vertex(x, z, 0.5);
             }
         }
@@ -830,14 +887,21 @@ mod tests {
             fine.triangle_count(),
             (TERRAIN_REGION_CELLS * TERRAIN_REGION_CELLS) as usize * 2 + ring * 2
         );
-        // Flat ground: up normals on the interior (the chunk border has no
-        // neighbouring region in this test, so it samples the documented
-        // 0.0 fallback and tilts), world height through the transform.
+        // Flat ground: up normals everywhere, including the outer rim (a
+        // missing neighbour clamps to the region's own border vertex instead
+        // of the 0.0 fallback), and world height through the transform.
         for row in 1..side - 1 {
             for column in 1..side - 1 {
                 let normal = fine.normals[row * side + column];
                 assert!((normal[1] - 1.0).abs() < 1e-4, "{normal:?}");
             }
+        }
+        for index in [0, side - 1, side * (side - 1), side * side - 1] {
+            let normal = fine.normals[index];
+            assert!(
+                (normal[1] - 1.0).abs() < 1e-4,
+                "rim {index} tilted: {normal:?}"
+            );
         }
         assert!((fine.positions[0][1] - 46.0).abs() < 1e-3);
         // Skirt vertices sit below the surface.
@@ -1009,6 +1073,11 @@ mod tests {
         assert!((loaded.sample_height(0.0, 0.0) - 0.1).abs() < 1e-3);
         assert!((loaded.sample_height(128.0, 0.0) - 0.9).abs() < 1e-3);
         assert_eq!(loaded, storage);
+        // Authored ground is distinguishable from the implicit flat zero.
+        assert!(loaded.covers(0.0, 0.0));
+        assert!(loaded.covers(128.0, 0.0));
+        assert!(!loaded.covers(100_000.0, 0.0));
+        assert!(!loaded.covers(f32::NAN, 0.0));
 
         // A corrupted file is an error, not silently zeroed terrain.
         let coord = TerrainRegionCoord::new(0, 0);

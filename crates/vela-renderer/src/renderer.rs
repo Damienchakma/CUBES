@@ -149,6 +149,9 @@ struct InstanceVertex {
     /// term of the emissive (`emissive_factor` times the emissive texture) is
     /// separate: this colour lights the surface even without a map.
     emissive_color: [f32; 4],
+    /// Terrain band normalisation for chunked terrain: (base height, height
+    /// range). A zero range keeps the legacy model-derived bands.
+    terrain_bands: [f32; 2],
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -295,6 +298,10 @@ pub struct RenderInstance {
     /// the material's `terrain_paint` flag by both hosts; `false` leaves
     /// the surface exactly as authored.
     pub terrain_paint: bool,
+    /// Terrain band normalisation for chunked terrain: (base height, height
+    /// range) of the terrain's relief. `[0, 0]` keeps the legacy bands
+    /// derived from the instance model matrix.
+    pub terrain_bands: [f32; 2],
 }
 
 impl Default for RenderInstance {
@@ -320,6 +327,7 @@ impl Default for RenderInstance {
             wind: 0.0,
             wind_height: 0.0,
             terrain_paint: false,
+            terrain_bands: [0.0; 2],
         }
     }
 }
@@ -1293,6 +1301,7 @@ impl SceneRenderer {
                 12 => Float32,
                 13 => Float32,
                 14 => Float32x4,
+                15 => Float32x2,
             ],
         };
 
@@ -1713,6 +1722,7 @@ impl SceneRenderer {
             wind_height: 0.0,
             emissive_factor: [0.0; 4],
             emissive_color: [0.0; 4],
+            terrain_bands: [0.0; 2],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid-instance"),
@@ -1960,6 +1970,17 @@ impl SceneRenderer {
 
     pub fn has_asset_mesh(&self, key: &str) -> bool {
         self.meshes.contains_key(&MeshKey::Asset(key.to_owned()))
+    }
+
+    /// Drops uploaded asset meshes by key.
+    ///
+    /// The caller must not draw them afterwards. Batches are rebuilt on every
+    /// [`Self::prepare`], so dropping between frames is safe; dropping a mesh
+    /// that is still referenced only leaves that batch undrawn.
+    pub fn remove_asset_meshes(&mut self, keys: &[String]) {
+        for key in keys {
+            self.meshes.remove(&MeshKey::Asset(key.clone()));
+        }
     }
 
     /// Uploads the generated mesh for one terrain parameter set on first
@@ -2362,6 +2383,7 @@ impl SceneRenderer {
                     instance.emissive_color[2],
                     0.0,
                 ],
+                terrain_bands: instance.terrain_bands,
             };
             if shadows_requested
                 && instance.cast_shadow

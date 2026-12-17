@@ -166,6 +166,30 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Import a grayscale heightmap into chunked terrain region storage and
+    /// attach (or update) the Terrain component of a scene entity.
+    TerrainImport {
+        /// CUBES project directory.
+        project: PathBuf,
+        /// Heightmap image (8- or 16-bit PNG among others).
+        image: PathBuf,
+        /// Region directory inside the project, addressed through `vela://`.
+        #[arg(long, default_value = "vela://assets/terrain")]
+        source: String,
+        /// Metres between neighbouring vertices.
+        #[arg(long, default_value_t = 2.0)]
+        spacing: f32,
+        /// Vertical metres per unit of normalised height.
+        #[arg(long, default_value_t = 100.0)]
+        height_scale: f32,
+        /// Vertical offset of the terrain, in metres.
+        #[arg(long, default_value_t = 0.0)]
+        translation_y: f32,
+        /// Existing entity to attach the Terrain component to; a new
+        /// "Terrain" entity is created when omitted.
+        #[arg(long)]
+        entity_id: Option<u64>,
+    },
     /// Print the external-agent guide (docs/AGENT_GUIDE.md) and exit.
     AgentGuide,
 }
@@ -280,6 +304,23 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::GenMaterials { output } => gen_materials(&output),
+        Command::TerrainImport {
+            project,
+            image,
+            source,
+            spacing,
+            height_scale,
+            translation_y,
+            entity_id,
+        } => terrain_import(
+            &project,
+            &image,
+            &source,
+            spacing,
+            height_scale,
+            translation_y,
+            entity_id,
+        ),
         Command::AgentGuide => agent_guide(),
     }
 }
@@ -436,6 +477,64 @@ fn set_mood_command(
     run_intent(project_path, dry_run, |scene, dry_run| {
         vela_scene::set_mood(scene, params, dry_run)
     })
+}
+
+/// Imports a heightmap into region storage and attaches the Terrain
+/// component to a scene entity.
+#[allow(clippy::too_many_arguments)]
+fn terrain_import(
+    project_path: &std::path::Path,
+    image_path: &std::path::Path,
+    source: &str,
+    spacing: f32,
+    height_scale: f32,
+    translation_y: f32,
+    entity_id: Option<u64>,
+) -> Result<()> {
+    let (project, mut scene) = load_intent_scene(project_path)?;
+    let mut storage = vela_scene::TerrainStorage::new(spacing, height_scale, translation_y);
+    let (width, height) = storage
+        .import_heightmap(image_path)
+        .with_context(|| format!("heightmap '{}' could not be imported", image_path.display()))?;
+    let component = vela_scene::TerrainComponent {
+        source: source.to_owned(),
+        ..vela_scene::TerrainComponent::default()
+    };
+    let regions = component
+        .save_storage(project.paths(), &storage)
+        .context("terrain regions could not be written")?;
+    let entity = match entity_id {
+        Some(raw) => {
+            let id = vela_core::EntityId(raw);
+            scene.entity(id).context("terrain entity does not exist")?;
+            id
+        }
+        None => scene
+            .entities
+            .values()
+            .find(|entity| {
+                entity
+                    .components
+                    .contains_key(&vela_scene::ComponentKind::Terrain)
+            })
+            .map(|entity| entity.id)
+            .unwrap_or_else(|| scene.create_entity("Terrain")),
+    };
+    scene
+        .add_component(entity, vela_scene::Component::Terrain(component))
+        .context("terrain component could not be attached")?;
+    let scene_path = project
+        .paths()
+        .resolve_for_write(&project.manifest().main_scene)
+        .context("main scene path is outside the project")?;
+    scene
+        .save(&scene_path)
+        .context("scene could not be saved")?;
+    println!("Imported {width}x{height} heightmap into {regions} region file(s) at {source}");
+    println!(
+        "Terrain component on entity {entity} (spacing {spacing} m, height scale {height_scale} m)"
+    );
+    Ok(())
 }
 
 fn print_intent_summary(summary: &vela_scene::IntentSummary) {
@@ -1137,6 +1236,84 @@ mod tests {
             .paths()
             .resolve_existing(&project.manifest().main_scene)
             .unwrap()
+    }
+
+    #[test]
+    fn terrain_import_writes_region_files_and_attaches_the_component() {
+        let root = std::env::temp_dir().join(format!(
+            "cubes-terrain-import-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = Project::create(&root, "Terrain Import").unwrap();
+        let scene_path = project
+            .paths()
+            .resolve_for_write(&project.manifest().main_scene)
+            .unwrap();
+        Scene::starter_scene().save(&scene_path).unwrap();
+
+        let image_path = root.join("height.png");
+        let mut map = image::ImageBuffer::<image::Luma<u16>, Vec<u16>>::new(32, 32);
+        for (x, y, pixel) in map.enumerate_pixels_mut() {
+            *pixel = image::Luma([((x * 500 + y * 7) % 65536) as u16]);
+        }
+        map.save(&image_path).unwrap();
+
+        terrain_import(
+            &root,
+            &image_path,
+            "vela://assets/terrain",
+            1.0,
+            10.0,
+            0.0,
+            None,
+        )
+        .unwrap();
+        // A second run updates the same entity instead of piling up more.
+        terrain_import(
+            &root,
+            &image_path,
+            "vela://assets/terrain",
+            1.0,
+            10.0,
+            0.0,
+            None,
+        )
+        .unwrap();
+
+        let project = Project::open(&root).unwrap();
+        let scene = Scene::load(
+            project
+                .paths()
+                .resolve_existing(&project.manifest().main_scene)
+                .unwrap(),
+        )
+        .unwrap();
+        let terrains: Vec<_> = scene
+            .entities
+            .values()
+            .filter_map(
+                |entity| match entity.components.get(&vela_scene::ComponentKind::Terrain) {
+                    Some(vela_scene::Component::Terrain(terrain)) => Some(terrain.clone()),
+                    _ => None,
+                },
+            )
+            .collect();
+        assert_eq!(terrains.len(), 1, "one terrain entity after two imports");
+        let storage = terrains[0].load_storage(project.paths()).unwrap();
+        assert_eq!(storage.region_count(), 1);
+        // The 32x32 PNG covers half a region; the imported height at vertex
+        // (5, 3) is the 16-bit value of the source pixel.
+        let expected = (5 * 500 + 3 * 7) as u16;
+        let actual = vela_scene::height_to_u16(storage.sample_height(5.0, 3.0));
+        assert!(
+            (actual as i32 - expected as i32).abs() <= 1,
+            "{actual} vs {expected}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

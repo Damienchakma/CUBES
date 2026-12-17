@@ -67,6 +67,15 @@ carve+mask stroke.
    (`TerrainComponent` in `components.rs`, `vela://` resolution in
    `vela_core::ProjectPaths`, load/save in `terrain_regions.rs`, editor
    inspector section).
-3. Quadtree LOD mesh generation + skirts, render pipeline. 
+3. Quadtree LOD mesh generation + skirts, render pipeline.
+   - **DONE (realtime slice):** per-region LOD selection with hysteresis,
+     frustum/distance culling, chunk meshes with edge skirts, and camera-driven
+     streaming in both the editor viewport and the runtime through
+     `vela_renderer::TerrainChunkStreamer` (asset-mesh path, bounded residency,
+     reload on external edits, runtime character collision). Verified with a
+     captured runtime frame (16 chunks at mixed LOD, 126k triangles).
+   - Remaining: hierarchical merging of regions into coarser chunks (a true
+     quadtree above the region leaves), offline snapshot/Render Lab support,
+     and editor brushes writing back through `TerrainComponent`. 
 4. Editor brushes on storage with undo.
 5. Material layers and splines.

@@ -17,6 +17,9 @@ struct VertexInput {
     @location(13) wind_height: f32,
     /// The colour of the light that the surface gives off by itself.
     @location(14) emissive_color: vec4<f32>,
+    /// Terrain band normalisation for chunked terrain: (base height, height
+    /// range). A zero range keeps the model-derived bands below.
+    @location(15) terrain_bands: vec2<f32>,
 };
 
 struct VertexOutput {
@@ -146,10 +149,17 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
     // The sheet-normalised height the terrain bands read, mirroring the
     // offline path's `local`: (world height above the instance base) over
     // the instance's Y scale times the canonical sheet relief (0.42 m).
-    // The wind displacement below never moves a vertex in Y, so this reads
-    // the same before and after it.
-    let sheet_height_range = max(length(model[1].xyz) * 0.42, 0.001);
-    let terrain_height = (world_position.y - model[3].y) / sheet_height_range;
+    // Chunked terrain is already in world metres with an identity model, so
+    // its host supplies the real (base, range) instead. The wind
+    // displacement below never moves a vertex in Y, so this reads the same
+    // before and after it.
+    var terrain_base = model[3].y;
+    var sheet_height_range = max(length(model[1].xyz) * 0.42, 0.001);
+    if (input.terrain_bands.y > 0.0) {
+        terrain_base = input.terrain_bands.x;
+        sheet_height_range = input.terrain_bands.y;
+    }
+    let terrain_height = (world_position.y - terrain_base) / sheet_height_range;
     // The vegetation moves with the wind. The shadow pass applies the same
     // displacement, so the shadow of a tree stays under the tree.
     world_position += wind_offset(
