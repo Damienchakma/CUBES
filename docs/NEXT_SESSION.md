@@ -146,3 +146,22 @@ live presentation Jan 3.
   implement storage + persistence with tests before touching rendering.
 - Then: material layers, tree species, vegetation LOD/impostors, asset
   providers, splines, skeletal animation (see RESEARCH_TRACEABILITY.md).
+
+## OmO Ultimate (OpenCode plugin) - 2026-12-18
+
+- Installed: bunx oh-my-openagent install --no-tui --platform=opencode
+  (all subscriptions no, --skip-auth). Plugin registered as
+  oh-my-openagent@latest in ~/.config/opencode/opencode.json.
+- Backups: OpenCode config at ~/omo-config-backup-2026-12-18, omo.jsonc at
+  ~/.omo/omo.jsonc.backup-20261218. Nothing was uninstalled or overwritten.
+- Agent model mappings fixed from the nonexistent opencode/gpt-6-luna to
+  ofm-local/deepseek-v4.1-flash-free (the user's existing default). Doctor:
+  only optional ast-grep/comment-checker warnings remain.
+- Loads on the NEXT OpenCode launch (cannot restart the host from inside its
+  own session). Single-agent preserved: Team Mode is opt-in and not enabled;
+  avoid the ultrawork/ulw keyword if you want to stay single-agent.
+- Persistent goal: in the new session run /goal <text> (set/show/pause/
+  resume/clear, auto-continues); /handoff for a context summary; ulw-loop is
+  multi-goal orchestration and may delegate, so it trades away single-agent.
+- Engine next task unchanged: terrain scene-component integration (vela://
+  region files), then the LOD render pipeline.
