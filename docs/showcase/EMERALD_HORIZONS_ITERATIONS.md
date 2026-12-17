@@ -37,3 +37,11 @@ aerial/ground bookmarks. Independent review is owed.
 Iteration 5 camera (scene Main Camera): position [0.0, 19.72, 60.0] (ground 17.12 + 2.6 m), target [18.0, 10.0, -12.0], FOV 55.
 
 Bookmark views requested by the overnight order (3 ground, 2 aerial) are NOT captured yet - the hero was captured and reviewed; the bookmark captures remain the next forest step.
+
+| 6 | v6.png | Clearing/cabin moved to z=20 (about 50 m from the camera), stream re-anchored to the pond, canopy denser | 3.5 | 3.5 | 3 | 4 | Dense layered stand with a bright opening; the cabin STILL does not read as a structure at this distance in the capture, so the focal-point requirement is not met yet. Next: enlarge/move the cabin nearer the path end or frame it against the opening, and verify against the actual capture. |
+
+## Status after iteration 6
+
+The forest reads well as a dense stand; the cabin focal point is not yet readable.
+Camera bookmarks (3 ground + 2 aerial) are not captured yet. Independent review
+is owed. All captures are runtime screenshots of the real engine (debug build).

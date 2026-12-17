@@ -97,3 +97,13 @@ live presentation Jan 3.
   (2) reframe the hero so the cabin reads (or move it nearer the path end);
   (3) connect a subagent provider and resume the dispatched stability work;
   (4) crash-path audit in editor/runtime main.rs.
+
+### Update after the v4 directive (same night)
+
+- HEAD moved from f60b712 to the commit that adds iteration 6 (see git log).
+- Subagent capacity is STILL blocked ("Free usage limit reached"); no parallel
+  agents could run. Work continued solo.
+- Fixed the Settings growth root cause (8e70c08, bottom-up footer overshoot).
+- Emerald Horizons is now at iteration 6; the cabin still does not read from
+  the hero camera. Next: reframe the cabin, capture the 5 bookmarks, independent
+  review.

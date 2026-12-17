@@ -54,7 +54,7 @@ MUSHROOM_COUNT = 20
 FIREFLY_COUNT = 15
 
 # The sunlit clearing: no trees inside, understory allowed.
-CLEARING_X, CLEARING_Z, CLEARING_R = 18.0, -12.0, 24.0
+CLEARING_X, CLEARING_Z, CLEARING_R = 18.0, 20.0, 24.0
 
 # Camera stands on the south ridge, looking north into the stand.
 CAM_X, CAM_Z, CAM_EYE = 0.0, 60.0, 2.6
@@ -108,8 +108,8 @@ def build_world():
     stream_points = []
     for step in range(24):
         t = step / 23.0
-        stream_points.append((12.0 - 10.0 * t + math.sin(t * 5.0) * 2.5,
-                              -10.0 + 58.0 * t))
+        stream_points.append((CLEARING_X - 6.0 - 10.0 * t + math.sin(t * 5.0) * 2.5,
+                              CLEARING_Z + 2.0 + 26.0 * t))
     carve_depth_world = 1.1
     carve_width_m = 3.5
     stride = spec.params.resolution + 1
