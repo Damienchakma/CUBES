@@ -450,6 +450,8 @@ struct RuntimeSession {
     loaded_assets: HashSet<String>,
     /// Camera-driven chunk LOD meshes of the `Terrain` components.
     terrain_streamer: TerrainChunkStreamer,
+    /// Decoded HUD image element textures, by project-relative path.
+    hud_textures: HashMap<String, egui::TextureHandle>,
     /// The game save file scripts persist their values into.
     save_path: PathBuf,
     /// A scene a script asked to load; applied after the frame.
@@ -740,6 +742,7 @@ impl RuntimeSession {
             benchmark_warm: false,
             loaded_assets: HashSet::new(),
             terrain_streamer: TerrainChunkStreamer::new(),
+            hud_textures: HashMap::new(),
             save_path: root.join(".vela").join("save.json"),
             pending_scene: None,
         };
@@ -1862,8 +1865,48 @@ impl RuntimeSession {
             time: Some(self.elapsed as f64),
             ..Default::default()
         };
-        let (output, pressed) =
-            run_hud_ui(&self.egui_ctx, input, screen, &objective, &hint, &elements); // A button press is visible to the scripts for exactly one frame:
+        // Image elements: decode each texture once into an egui handle.
+        let mut hud_textures: HashMap<String, egui::TextureHandle> = HashMap::new();
+        for (_, element) in &elements {
+            if element.kind != vela_scene::UiElementKind::Image {
+                continue;
+            }
+            let Some(path) = element.texture.as_ref() else {
+                continue;
+            };
+            if !self.hud_textures.contains_key(path) {
+                let loaded = self
+                    .project
+                    .paths()
+                    .resolve_existing(path)
+                    .ok()
+                    .and_then(|resolved| image::open(resolved).ok());
+                if let Some(decoded) = loaded {
+                    let rgba = decoded.to_rgba8();
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    let handle =
+                        self.egui_ctx
+                            .load_texture(path, image, egui::TextureOptions::LINEAR);
+                    self.hud_textures.insert(path.clone(), handle);
+                }
+            }
+            if let Some(handle) = self.hud_textures.get(path) {
+                hud_textures.insert(path.clone(), handle.clone());
+            }
+        }
+        let (output, pressed) = run_hud_ui(
+            &self.egui_ctx,
+            input,
+            screen,
+            &objective,
+            &hint,
+            &elements,
+            &hud_textures,
+        );
+        // A button press is visible to the scripts for exactly one frame:
         // every element's flag is rewritten from this frame's clicks.
         for (id, _) in &elements {
             if let Ok(Component::UiElement(element)) =
@@ -3338,6 +3381,7 @@ fn run_hud_ui(
     objective: &str,
     hint: &str,
     elements: &[(EntityId, vela_scene::UiElementComponent)],
+    textures: &HashMap<String, egui::TextureHandle>,
 ) -> (egui::FullOutput, Vec<EntityId>) {
     let mut pressed = Vec::new();
     let output = context.run_ui(input, |ui| {
@@ -3372,7 +3416,7 @@ fn run_hud_ui(
                 .order(egui::Order::Foreground)
                 .interactable(matches!(element.kind, vela_scene::UiElementKind::Button))
                 .show(ui.ctx(), |ui| {
-                    draw_ui_element(ui, element, &mut pressed, *id);
+                    draw_ui_element(ui, element, textures, &mut pressed, *id);
                 });
         }
     });
@@ -3383,6 +3427,7 @@ fn run_hud_ui(
 fn draw_ui_element(
     ui: &mut egui::Ui,
     element: &vela_scene::UiElementComponent,
+    textures: &HashMap<String, egui::TextureHandle>,
     pressed: &mut Vec<EntityId>,
     id: EntityId,
 ) {
@@ -3439,6 +3484,19 @@ fn draw_ui_element(
                     egui::Color32::WHITE,
                 );
             }
+        }
+        UiElementKind::Image => {
+            let handle = element.texture.as_ref().and_then(|path| textures.get(path));
+            let Some(handle) = handle else {
+                ui.label(egui::RichText::new("missing image").color(color).small());
+                return;
+            };
+            let native = handle.size_vec2();
+            let desired = egui::vec2(
+                if size.x > 0.0 { size.x } else { native.x },
+                if size.y > 0.0 { size.y } else { native.y },
+            );
+            ui.add(egui::Image::new((handle.id(), desired)));
         }
     }
 }
@@ -4566,6 +4624,31 @@ mod tests {
     }
 
     #[test]
+    fn an_image_element_without_its_texture_still_lays_out() {
+        let context = egui::Context::default();
+        let screen = [400.0, 300.0];
+        let elements = vec![(
+            EntityId(4),
+            vela_scene::UiElementComponent {
+                kind: vela_scene::UiElementKind::Image,
+                texture: Some("assets/missing.png".to_owned()),
+                ..Default::default()
+            },
+        )];
+        let (mut output, pressed) = run_hud_ui(
+            &context,
+            hud_input(screen, Vec::new()),
+            screen,
+            "",
+            "",
+            &elements,
+            &HashMap::new(),
+        );
+        output.textures_delta.clear();
+        assert!(pressed.is_empty());
+    }
+
+    #[test]
     fn a_click_on_a_button_element_is_reported() {
         let context = egui::Context::default();
         let screen = [800.0, 600.0];
@@ -4589,6 +4672,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         // egui hit-tests with the pointer position known at the start of a
@@ -4600,6 +4684,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         let press = vec![egui::Event::PointerButton {
@@ -4615,6 +4700,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         let release = vec![egui::Event::PointerButton {
@@ -4630,6 +4716,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         assert_eq!(pressed, vec![EntityId(3)]);
@@ -4642,6 +4729,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         let press = vec![egui::Event::PointerButton {
@@ -4663,6 +4751,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         let (mut output, pressed) = run_hud_ui(
@@ -4672,6 +4761,7 @@ mod tests {
             "",
             "",
             &elements,
+            &HashMap::new(),
         );
         output.textures_delta.clear();
         assert!(pressed.is_empty());

@@ -4452,6 +4452,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                             vela_scene::UiElementKind::Button,
                             vela_scene::UiElementKind::Bar,
                             vela_scene::UiElementKind::Panel,
+                            vela_scene::UiElementKind::Image,
                         ] {
                             if ui
                                 .selectable_label(element.kind == kind, format!("{kind:?}"))
@@ -4494,6 +4495,18 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             });
             ui_row!("Text", UiText, |ui| {
                 ui.text_edit_singleline(&mut element.text).changed()
+            });
+            ui_row!("Image", UiTexture, |ui| {
+                let mut texture = element.texture.clone().unwrap_or_default();
+                let changed = ui.text_edit_singleline(&mut texture).changed();
+                if changed {
+                    element.texture = if texture.is_empty() {
+                        None
+                    } else {
+                        Some(texture)
+                    };
+                }
+                changed
             });
             ui_row!("Offset X", UiOffsetX, |ui| {
                 ui.add(

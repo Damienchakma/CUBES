@@ -26,6 +26,8 @@ pub enum UiElementKind {
     Button,
     /// A horizontal progress bar: background plus a `value`-fraction fill.
     Bar,
+    /// A texture drawn at its size (`texture` is the project-relative path).
+    Image,
 }
 
 /// The screen point an element is placed from.
@@ -65,6 +67,8 @@ pub struct UiElementComponent {
     pub kind: UiElementKind,
     /// The text of a text, button or panel element.
     pub text: String,
+    /// The project-relative texture path of an image element.
+    pub texture: Option<String>,
     pub anchor: UiAnchor,
     /// Offset from the anchor's point, in points (positive right/down).
     pub offset: [f32; 2],
@@ -90,6 +94,7 @@ impl Default for UiElementComponent {
         Self {
             kind: UiElementKind::Text,
             text: String::new(),
+            texture: None,
             anchor: UiAnchor::Center,
             offset: [0.0, 0.0],
             size: [0.0, 0.0],
@@ -180,6 +185,18 @@ mod tests {
         let restored: UiElementComponent = serde_json::from_value(json).unwrap();
         assert_eq!(restored, element);
         assert_eq!(restored.fill(), 0.25);
+        // An image keeps its texture path.
+        let image = UiElementComponent {
+            kind: UiElementKind::Image,
+            texture: Some("assets/textures/icon.png".to_owned()),
+            ..UiElementComponent::default()
+        };
+        let restored: UiElementComponent =
+            serde_json::from_value(serde_json::to_value(&image).unwrap()).unwrap();
+        assert_eq!(
+            restored.texture.as_deref(),
+            Some("assets/textures/icon.png")
+        );
         // A legacy file without the optional fields gets the defaults.
         let legacy: UiElementComponent =
             serde_json::from_str(r#"{"kind":"text","text":"Hi"}"#).unwrap();

@@ -99,6 +99,7 @@ pub enum PropertyKey {
     UiVisible,
     UiColor,
     UiBackground,
+    UiTexture,
     SplineKind,
     SplineWidth,
     SplineDepth,
@@ -793,6 +794,13 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "dark",
     },
     PropertyDescriptor {
+        key: PropertyKey::UiTexture,
+        label: "Image",
+        section: "UI Element",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
         key: PropertyKey::SplineKind,
         label: "Kind",
         section: "Spline",
@@ -1106,6 +1114,7 @@ impl PropertyKey {
             K::UiVisible => PropertyValue::Bool(true),
             K::UiColor => PropertyValue::Color([1.0, 1.0, 1.0, 1.0]),
             K::UiBackground => PropertyValue::Color([0.05, 0.07, 0.09, 0.85]),
+            K::UiTexture => PropertyValue::Text(String::new()),
             K::SplineKind => PropertyValue::Choice("path".to_owned()),
             K::SplineWidth => PropertyValue::Float(vela_scene::SplineComponent::default().width),
             K::SplineDepth => PropertyValue::Float(vela_scene::SplineComponent::default().depth),
@@ -1401,7 +1410,8 @@ impl PropertyKey {
             | K::UiLayer
             | K::UiVisible
             | K::UiColor
-            | K::UiBackground => {
+            | K::UiBackground
+            | K::UiTexture => {
                 let Some(Component::UiElement(element)) = component(ComponentKind::UiElement)
                 else {
                     return None;
@@ -1418,6 +1428,9 @@ impl PropertyKey {
                     K::UiLayer => Some(PropertyValue::Float(element.layer as f32)),
                     K::UiVisible => Some(PropertyValue::Bool(element.visible)),
                     K::UiColor => Some(PropertyValue::Color(element.color)),
+                    K::UiTexture => Some(PropertyValue::Text(
+                        element.texture.clone().unwrap_or_default(),
+                    )),
                     _ => Some(PropertyValue::Color(element.background)),
                 }
             }
@@ -2115,7 +2128,8 @@ impl PropertyKey {
             | K::UiLayer
             | K::UiVisible
             | K::UiColor
-            | K::UiBackground => {
+            | K::UiBackground
+            | K::UiTexture => {
                 let Some(Component::UiElement(element)) =
                     entity.components.get_mut(&ComponentKind::UiElement)
                 else {
@@ -2182,6 +2196,17 @@ impl PropertyKey {
                     K::UiColor => match value.as_color4() {
                         Some(color) => {
                             element.color = color;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::UiTexture => match value.as_text() {
+                        Some(texture) => {
+                            element.texture = if texture.is_empty() {
+                                None
+                            } else {
+                                Some(texture)
+                            };
                             true
                         }
                         None => false,
@@ -2411,6 +2436,7 @@ impl PropertyKey {
                 | Self::ScriptPath
                 | Self::AudioAsset
                 | Self::TerrainSource
+                | Self::UiTexture
                 | Self::SplatTexture
                 | Self::Layer1Texture
                 | Self::Layer2Texture
