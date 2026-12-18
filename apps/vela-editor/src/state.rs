@@ -1313,6 +1313,10 @@ pub struct EditorState {
     play_scripts: Option<vela_scripting::SceneScripts>,
     /// Seconds since Play started, handed to scripts as `vela.time`.
     play_elapsed: f32,
+    /// Whether Play mode's world step is paused (scripts keep running).
+    pub play_paused: bool,
+    /// A script's request for the mouse cursor: `Some(true)` means show it.
+    pub play_cursor_request: Option<bool>,
     /// The terrain being sculpted by the current pointer drag, if any.
     sculpt_active: Option<vela_core::EntityId>,
     /// Region terrain loaded for the viewport and the tools, by `vela://`
@@ -1517,6 +1521,8 @@ impl Default for EditorState {
             play_audio_voices: Vec::new(),
             play_scripts: None,
             play_elapsed: 0.0,
+            play_paused: false,
+            play_cursor_request: None,
             sculpt_active: None,
             terrain_storages: HashMap::new(),
             terrain_revisions: HashMap::new(),
@@ -2301,6 +2307,8 @@ impl EditorState {
                     self.set_scene(scene);
                     self.load_terrain_heightmap();
                 }
+                self.play_paused = false;
+                self.play_cursor_request = None;
                 self.play_demo = None;
                 self.physics = None;
                 self.audio = None;
@@ -3151,6 +3159,10 @@ impl EditorState {
                              standalone runtime, not in the editor preview"
                         ),
                     );
+                }
+                ScriptEvent::SetPaused { paused } => self.play_paused = paused,
+                ScriptEvent::SetCursorVisible { visible } => {
+                    self.play_cursor_request = Some(visible);
                 }
             }
         }

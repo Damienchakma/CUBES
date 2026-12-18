@@ -56,6 +56,10 @@ pub enum ScriptEvent {
     EraseValue { key: String },
     /// A script asked to load another scene of the project.
     LoadScene { path: String },
+    /// A script asked to stop or resume the world step.
+    SetPaused { paused: bool },
+    /// A script asked to show or hide the mouse cursor.
+    SetCursorVisible { visible: bool },
 }
 
 /// The result of binding the scripts to a scene.
@@ -451,6 +455,12 @@ fn apply_commands(
             }
             ScriptCommand::LoadScene { path } => {
                 events.push(ScriptEvent::LoadScene { path: path.clone() });
+            }
+            ScriptCommand::SetPaused { paused } => {
+                events.push(ScriptEvent::SetPaused { paused: *paused });
+            }
+            ScriptCommand::SetCursorVisible { visible } => {
+                events.push(ScriptEvent::SetCursorVisible { visible: *visible });
             }
             ScriptCommand::SetComponent {
                 entity,

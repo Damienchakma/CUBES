@@ -584,6 +584,12 @@ impl EditorApp {
         if mode != PlayMode::Playing {
             return;
         }
+        // A script asked for the cursor (a menu) or for it to be captured.
+        match self.state.play_cursor_request.take() {
+            Some(true) => self.release_play_mouse(),
+            Some(false) => self.capture_play_mouse(),
+            None => {}
+        }
         let controls = self.state.play_controls_rect;
         let (escape, click) = self.egui_context.input(|input| {
             let escape = input.key_pressed(egui::Key::Escape);
@@ -2140,7 +2146,11 @@ impl EditorApp {
         // The bodies of the scene move with the same world the runtime uses,
         // and its scripts run on the same inputs, before the demo character
         // steps. Write-back marks entities changed, so the caches follow.
-        self.state.step_play_physics(delta);
+        // A paused game keeps running its scripts (a menu is one) and stops
+        // the world.
+        if !self.state.play_paused {
+            self.state.step_play_physics(delta);
+        }
         let script_inputs = std::collections::BTreeMap::from([
             (
                 "move".to_owned(),
@@ -2152,9 +2162,11 @@ impl EditorApp {
             ("jump".to_owned(), if jump { 1.0 } else { 0.0 }),
         ]);
         self.state.step_play_scripts(delta, &script_inputs);
-        self.state.step_play_skeletal_animations(delta);
-        self.state
-            .step_play_demo(delta, forward, right, sprint, jump, look);
+        if !self.state.play_paused {
+            self.state.step_play_skeletal_animations(delta);
+            self.state
+                .step_play_demo(delta, forward, right, sprint, jump, look);
+        }
     }
 }
 

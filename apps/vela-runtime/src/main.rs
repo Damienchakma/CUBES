@@ -456,6 +456,8 @@ struct RuntimeSession {
     save_path: PathBuf,
     /// A scene a script asked to load; applied after the frame.
     pending_scene: Option<String>,
+    /// Whether the world step is paused (scripts and UI keep running).
+    paused: bool,
 }
 
 /// One `AudioSource` entity with its clip already decoded and registered.
@@ -746,6 +748,7 @@ impl RuntimeSession {
             hud_textures: HashMap::new(),
             save_path: root.join(".vela").join("save.json"),
             pending_scene: None,
+            paused: false,
         };
         // The scripts start once the scene is in the session, so a script that
         // changes its entity changes the entity the game runs with. Their
@@ -1752,6 +1755,14 @@ impl RuntimeSession {
                     }
                 }
                 ScriptEvent::LoadScene { path } => self.pending_scene = Some(path),
+                ScriptEvent::SetPaused { paused } => self.paused = paused,
+                ScriptEvent::SetCursorVisible { visible } => {
+                    if visible {
+                        self.release_cursor();
+                    } else {
+                        self.grab_cursor();
+                    }
+                }
                 other => logged.push(other),
             }
         }
@@ -1999,10 +2010,15 @@ impl RuntimeSession {
         if self.input.action_pressed(&self.input_map, "cancel") {
             self.release_cursor();
         }
-        self.update_first_person_camera(delta);
-        self.update_animations(delta);
+        if !self.paused {
+            self.update_first_person_camera(delta);
+            self.update_animations(delta);
+        }
+        // Scripts keep running while the world is paused: a menu is one.
         self.update_scripts(delta);
-        self.update_physics(delta);
+        if !self.paused {
+            self.update_physics(delta);
+        }
         self.refresh_changed_instances();
         self.input.advance_frame();
     }
@@ -3563,6 +3579,8 @@ fn report_script_events(events: Vec<ScriptEvent>) {
             ScriptEvent::SaveValue { .. } | ScriptEvent::EraseValue { .. } => {}
             // The session switches the scene after the frame.
             ScriptEvent::LoadScene { .. } => {}
+            // The session applied the pause and cursor changes.
+            ScriptEvent::SetPaused { .. } | ScriptEvent::SetCursorVisible { .. } => {}
             ScriptEvent::Log(message) => log::info!("script: {message}"),
             ScriptEvent::Diagnostic {
                 entity,

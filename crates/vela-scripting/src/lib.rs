@@ -52,6 +52,8 @@
 //! | `vela.erase(key)` | removes a saved value |
 //! | `vela.set_animation_parameter(name, value)` | sets a parameter of the entity's animation state machine |
 //! | `vela.load_scene(path)` | loads another scene of the project (a level change) |
+//! | `vela.set_paused(bool)` | stops or resumes the world step (scripts keep running) |
+//! | `vela.set_cursor_visible(bool)` | shows or hides the mouse cursor |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -143,6 +145,10 @@ pub enum ScriptCommand {
     },
     /// Load another scene of the project (a level change or a menu).
     LoadScene { path: String },
+    /// Stop or resume the world step (scripts and UI keep running).
+    SetPaused { paused: bool },
+    /// Show or hide the mouse cursor (a menu wants it, gameplay does not).
+    SetCursorVisible { visible: bool },
 }
 
 /// What a script can see during one call.
@@ -878,6 +884,38 @@ impl ScriptInstance {
                 }
             })
             .expect("the scene loader of the script"),
+        );
+
+        let _ = table.set(
+            "set_paused",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (paused,): (bool,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context.commands.push(ScriptCommand::SetPaused { paused });
+                    Ok(())
+                }
+            })
+            .expect("the pause setter of the script"),
+        );
+
+        let _ = table.set(
+            "set_cursor_visible",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (visible,): (bool,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context
+                        .commands
+                        .push(ScriptCommand::SetCursorVisible { visible });
+                    Ok(())
+                }
+            })
+            .expect("the cursor setter of the script"),
         );
 
         let _ = lua.globals().set("vela", table);
