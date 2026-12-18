@@ -291,6 +291,16 @@ impl TerrainStorage {
         self.vertex(vertex_x, vertex_z)
     }
 
+    /// The material layer weights at one global vertex (bytes), if authored.
+    pub fn layer_weight_bytes(&self, vertex_x: i64, vertex_z: i64) -> Option<[u8; 4]> {
+        self.weight_bytes(vertex_x, vertex_z)
+    }
+
+    /// Writes the material layer weights of one vertex.
+    pub fn set_layer_weight_bytes(&mut self, vertex_x: i64, vertex_z: i64, weights: [u8; 4]) {
+        self.set_weight_bytes(vertex_x, vertex_z, weights);
+    }
+
     /// Writes one vertex, creating the region on first touch. Returns the
     /// previous height when a region already existed.
     pub fn set_vertex(&mut self, vertex_x: i64, vertex_z: i64, height: f32) -> Option<f32> {
@@ -337,6 +347,83 @@ impl TerrainStorage {
         let vertex_z = (world_z / self.vertex_spacing_m).round() as i64;
         self.regions
             .contains_key(&TerrainRegionCoord::of_vertex(vertex_x, vertex_z))
+    }
+
+    /// Renders the material layers as an RGBA8 splat map over the fixed
+    /// world texture domain the scene shader samples with
+    /// `uv = world/1000 + 0.5`: R = layer 1, G = layer 2, B = layer 3 and
+    /// the implicit base layer 0 is whatever is left. `None` with no
+    /// regions. Texels outside every region stay on the base layer.
+    pub fn layer_image(&self, resolution: u32) -> Option<(u32, u32, Vec<u8>)> {
+        let resolution = resolution.clamp(16, 4096);
+        if self.regions.is_empty() {
+            return None;
+        }
+        // RGBA 0,0,0,255 = the base layer alone.
+        let mut pixels = vec![0_u8; (resolution * resolution * 4) as usize];
+        for texel in pixels.as_chunks_mut::<4>().0 {
+            texel[3] = 255;
+        }
+        let spacing = self.vertex_spacing_m;
+        let domain = 1000.0_f32;
+        let cells = TERRAIN_REGION_CELLS as i64;
+        for (coord, region) in &self.regions {
+            let base_x = coord.x as i64 * cells;
+            let base_z = coord.z as i64 * cells;
+            // The texels whose world position falls inside this region.
+            let to_texel = |world: f32| ((world / domain + 0.5) * resolution as f32).floor() as i64;
+            let min_column = to_texel(base_x as f32 * spacing).max(0);
+            let max_column = to_texel((base_x + cells) as f32 * spacing).min(resolution as i64);
+            let min_row = to_texel(base_z as f32 * spacing).max(0);
+            let max_row = to_texel((base_z + cells) as f32 * spacing).min(resolution as i64);
+            for row in min_row..max_row {
+                let v = (row as f32 + 0.5) / resolution as f32;
+                let world_z = (v - 0.5) * domain;
+                let vertex_z = (world_z / spacing).round() as i64;
+                if vertex_z.div_euclid(cells) != coord.z as i64 {
+                    continue;
+                }
+                let local_z = vertex_z.rem_euclid(cells) as usize;
+                for column in min_column..max_column {
+                    let u = (column as f32 + 0.5) / resolution as f32;
+                    let world_x = (u - 0.5) * domain;
+                    let vertex_x = (world_x / spacing).round() as i64;
+                    if vertex_x.div_euclid(cells) != coord.x as i64 {
+                        continue;
+                    }
+                    let local_x = vertex_x.rem_euclid(cells) as usize;
+                    let weights = region.weights
+                        [local_z * TERRAIN_REGION_VERTICES as usize + local_x]
+                        .map(|weight| weight as f32 / 255.0);
+                    let index = ((row * resolution as i64 + column) * 4) as usize;
+                    pixels[index] = (weights[1] * 255.0).round() as u8;
+                    pixels[index + 1] = (weights[2] * 255.0).round() as u8;
+                    pixels[index + 2] = (weights[3] * 255.0).round() as u8;
+                }
+            }
+        }
+        Some((resolution, resolution, pixels))
+    }
+
+    /// The world-space bounds of the regions in metres: `(min, max)` on
+    /// x/y/z. `None` when empty.
+    pub fn bounds_m(&self) -> Option<([f32; 3], [f32; 3])> {
+        let mut minimum = [f32::INFINITY; 3];
+        let mut maximum = [f32::NEG_INFINITY; 3];
+        for coord in self.regions.keys() {
+            let x0 = coord.x as f32 * self.chunk_size_m();
+            let z0 = coord.z as f32 * self.chunk_size_m();
+            minimum[0] = minimum[0].min(x0);
+            minimum[2] = minimum[2].min(z0);
+            maximum[0] = maximum[0].max(x0 + self.chunk_size_m());
+            maximum[2] = maximum[2].max(z0 + self.chunk_size_m());
+        }
+        if minimum[0] == f32::INFINITY {
+            return None;
+        }
+        minimum[1] = self.translation_y;
+        maximum[1] = self.translation_y + self.height_scale_m;
+        Some((minimum, maximum))
     }
 
     /// Writes every region as its own file under `directory`.
@@ -1595,6 +1682,49 @@ mod tests {
         // Undo restores the base layer.
         storage.undo_edit(&edit);
         assert_eq!(storage.sample_layers(4.0, 4.0), [1.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_layer_image_maps_regions_into_the_shader_domain() {
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0);
+        storage.set_vertex(0, 0, 0.5);
+        let mut edit = TerrainEdit::default();
+        assert!(storage.paint_layer(0.0, 0.0, 64.0, 1, 1.0, &mut edit) > 0);
+        let (width, height, pixels) = storage.layer_image(256).unwrap();
+        assert_eq!((width, height), (256, 256));
+        // World (0,0) is the centre of the shader's 1000 m domain.
+        let index = ((128 * 256 + 128) * 4) as usize;
+        assert!(pixels[index] > 60, "layer 1 painted: {}", pixels[index]);
+        assert_eq!(pixels[index + 1], 0);
+        // Outside every region stays on the base layer, opaque.
+        assert_eq!(pixels[0], 0);
+        assert_eq!(pixels[3], 255);
+
+        let (minimum, maximum) = storage.bounds_m().unwrap();
+        assert_eq!(minimum[0], 0.0);
+        assert_eq!(maximum[0], 64.0);
+        assert_eq!(minimum[1], 0.0);
+        assert_eq!(maximum[1], 1.0);
+        assert!(TerrainStorage::default().bounds_m().is_none());
+        assert!(TerrainStorage::default().layer_image(64).is_none());
+    }
+
+    #[test]
+    fn the_layer_image_paints_regions_off_the_first_row() {
+        // The image is filled region by region: a region at (1, 1) must be
+        // painted too, not only the ones on row zero.
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0);
+        storage.set_vertex(70, 70, 0.5);
+        let mut edit = TerrainEdit::default();
+        assert!(storage.paint_layer(70.0, 70.0, 8.0, 1, 1.0, &mut edit) > 0);
+        let (_, _, pixels) = storage.layer_image(256).unwrap();
+        // World (70,70) -> uv (0.57,0.57) -> texel (145,145).
+        let index = ((145 * 256 + 145) * 4) as usize;
+        assert!(
+            pixels[index] > 60,
+            "region (1,1) was not painted: {}",
+            pixels[index]
+        );
     }
 
     #[test]

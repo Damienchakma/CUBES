@@ -3041,6 +3041,16 @@ impl RuntimeSession {
                 forward,
                 view_distance,
             );
+            if let Some(splat) = &frame.splat {
+                self.renderer.load_data_texture(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &splat.key,
+                    &splat.rgba,
+                    splat.width,
+                    splat.height,
+                );
+            }
             if let Some(error) = frame.error {
                 log::error!("terrain '{source}': {error}");
             }

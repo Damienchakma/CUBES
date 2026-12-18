@@ -45,6 +45,18 @@ pub struct TerrainChunkDraw {
     /// Terrain band normalisation: (base height, height range) of the
     /// source's relief, so the shader's paint bands read the real height.
     pub bands: [f32; 2],
+    /// The material splat texture of the source, when its layers were
+    /// painted: the host binds it to the chunk's material.
+    pub splat_key: Option<String>,
+}
+
+/// A generated splat texture of a terrain's material layers, to upload and
+/// bind to its chunks.
+pub struct TerrainSplatUpload {
+    pub key: String,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 /// A chunk mesh generated this frame that still has to be uploaded.
@@ -58,6 +70,8 @@ pub struct TerrainMeshUpload {
 pub struct TerrainFrame {
     pub chunks: Vec<TerrainChunkDraw>,
     pub uploads: Vec<TerrainMeshUpload>,
+    /// A regenerated material splat texture, when the painted layers changed.
+    pub splat: Option<TerrainSplatUpload>,
     /// Resident chunk meshes that were evicted and must be dropped from the
     /// renderer before the frame is drawn.
     pub evicted: Vec<String>,
@@ -100,6 +114,12 @@ struct SourceEntry {
     /// own region or one of its eight neighbours (sampled across the border)
     /// is edited.
     region_hashes: BTreeMap<TerrainRegionCoord, u64>,
+    /// Hash of each region's material layer weights, for the splat texture.
+    layer_hashes: BTreeMap<TerrainRegionCoord, u64>,
+    /// The combined layer hash the current splat texture was made from.
+    splat_hash: u64,
+    /// The splat texture key the chunks bind, when layers were painted.
+    splat_key: Option<String>,
     previous_lod: HashMap<TerrainLodKey, u32>,
     resident: HashMap<String, ResidentChunk>,
     frame: u64,
@@ -115,6 +135,9 @@ impl SourceEntry {
             directory: None,
             storage: None,
             region_hashes: BTreeMap::new(),
+            layer_hashes: BTreeMap::new(),
+            splat_hash: 0,
+            splat_key: None,
             previous_lod: HashMap::new(),
             resident: HashMap::new(),
             frame: 0,
@@ -208,8 +231,12 @@ impl TerrainChunkStreamer {
             bytes: 0,
             newest: 0,
         });
+        let (region_hashes, layer_hashes) = hash_regions(&storage);
         Ok(SourceEntry {
-            region_hashes: hash_regions(&storage),
+            region_hashes,
+            layer_hashes,
+            splat_hash: 0,
+            splat_key: None,
             directory: Some(directory),
             storage: Some(storage),
             previous_lod: HashMap::new(),
@@ -333,12 +360,22 @@ impl TerrainChunkStreamer {
             .or_insert_with(SourceEntry::detached);
         if entry.revision != revision {
             entry.revision = revision;
-            entry.region_hashes = hash_regions(storage);
+            let (heights, layers) = hash_regions(storage);
+            entry.region_hashes = heights;
+            entry.layer_hashes = layers;
         }
         entry.frame += 1;
+        let splat = refresh_splat(
+            storage,
+            &entry.layer_hashes,
+            &mut entry.splat_hash,
+            &mut entry.splat_key,
+            source,
+        );
         let (chunks, uploads, evicted) = select_core(
             storage,
             &entry.region_hashes,
+            entry.splat_key.as_deref(),
             &mut entry.previous_lod,
             &mut entry.resident,
             entry.frame,
@@ -351,6 +388,7 @@ impl TerrainChunkStreamer {
         TerrainFrame {
             chunks,
             uploads,
+            splat,
             evicted,
             error: None,
         }
@@ -384,7 +422,9 @@ impl TerrainChunkStreamer {
             {
                 match TerrainStorage::read_all(&directory) {
                     Ok(storage) => {
-                        entry.region_hashes = hash_regions(&storage);
+                        let (heights, layers) = hash_regions(&storage);
+                        entry.region_hashes = heights;
+                        entry.layer_hashes = layers;
                         entry.storage = Some(storage);
                         entry.stamp = Some(stamp);
                     }
@@ -401,9 +441,17 @@ impl TerrainChunkStreamer {
             .storage
             .as_ref()
             .expect("a source reaching select_loaded has a storage");
+        let splat = refresh_splat(
+            storage,
+            &entry.layer_hashes,
+            &mut entry.splat_hash,
+            &mut entry.splat_key,
+            source,
+        );
         let (chunks, uploads, evicted) = select_core(
             storage,
             &entry.region_hashes,
+            entry.splat_key.as_deref(),
             &mut entry.previous_lod,
             &mut entry.resident,
             frame_number,
@@ -416,6 +464,7 @@ impl TerrainChunkStreamer {
         TerrainFrame {
             chunks,
             uploads,
+            splat,
             evicted,
             error,
         }
@@ -428,6 +477,7 @@ impl TerrainChunkStreamer {
 fn select_core(
     storage: &TerrainStorage,
     region_hashes: &BTreeMap<TerrainRegionCoord, u64>,
+    splat_key: Option<&str>,
     previous_lod: &mut HashMap<TerrainLodKey, u32>,
     resident: &mut HashMap<String, ResidentChunk>,
     frame_number: u64,
@@ -472,6 +522,7 @@ fn select_core(
                     radius: chunk.radius,
                     lod,
                     bands,
+                    splat_key: splat_key.map(str::to_owned),
                 });
             }
             continue;
@@ -502,6 +553,7 @@ fn select_core(
             radius,
             lod,
             bands,
+            splat_key: splat_key.map(str::to_owned),
         });
     }
 
@@ -524,8 +576,38 @@ fn select_core(
     (chunks, uploads, evicted)
 }
 
+/// How wide the generated material splat texture is, in texels over the
+/// shader's fixed 1000 m domain. 512 gives about 2 m per texel: enough to
+/// read painted layers while staying cheap to regenerate after a stroke.
+pub const TERRAIN_SPLAT_RESOLUTION: u32 = 512;
+
+/// Regenerates a terrain's material splat texture when its painted layers
+/// changed, and remembers the key. Returns the image to upload.
+fn refresh_splat(
+    storage: &TerrainStorage,
+    layer_hashes: &BTreeMap<TerrainRegionCoord, u64>,
+    splat_hash: &mut u64,
+    splat_key: &mut Option<String>,
+    source: &str,
+) -> Option<TerrainSplatUpload> {
+    let layer_key = combined_hash(layer_hashes);
+    if *splat_hash == layer_key {
+        return None;
+    }
+    *splat_hash = layer_key;
+    let (width, height, rgba) = storage.layer_image(TERRAIN_SPLAT_RESOLUTION)?;
+    let key = format!("terrain-splat/{source}/{layer_key:016x}");
+    *splat_key = Some(key.clone());
+    Some(TerrainSplatUpload {
+        key,
+        width,
+        height,
+        rgba,
+    })
+}
+
 /// FNV-1a over one region's 16-bit heights.
-fn region_hash(region: &TerrainRegion) -> u64 {
+fn height_hash(region: &TerrainRegion) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for &height in &region.heights {
         hash ^= height as u64;
@@ -534,12 +616,43 @@ fn region_hash(region: &TerrainRegion) -> u64 {
     hash
 }
 
-fn hash_regions(storage: &TerrainStorage) -> BTreeMap<TerrainRegionCoord, u64> {
-    storage
-        .regions()
-        .iter()
-        .map(|(&coord, region)| (coord, region_hash(region)))
-        .collect()
+/// FNV-1a over one region's material layer weights.
+fn layer_hash(region: &TerrainRegion) -> u64 {
+    let mut hash = 0x8422_2325_cbf2_9ce4_u64;
+    for weight in &region.weights {
+        hash ^= u32::from_le_bytes(*weight) as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+type RegionHashes = (
+    BTreeMap<TerrainRegionCoord, u64>,
+    BTreeMap<TerrainRegionCoord, u64>,
+);
+
+fn hash_regions(storage: &TerrainStorage) -> RegionHashes {
+    let mut heights = BTreeMap::new();
+    let mut layers = BTreeMap::new();
+    for (&coord, region) in storage.regions() {
+        heights.insert(coord, height_hash(region));
+        layers.insert(coord, layer_hash(region));
+    }
+    (heights, layers)
+}
+
+/// One order-stable number for a set of region hashes.
+fn combined_hash(hashes: &BTreeMap<TerrainRegionCoord, u64>) -> u64 {
+    let mut hash = 0x9e37_79b9_7f4a_7c15_u64;
+    for (coord, value) in hashes {
+        hash ^= coord.x as u32 as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        hash ^= coord.z as u32 as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        hash ^= *value;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 /// The hash of a node's regions and the ring around them: the mesh of a
@@ -602,13 +715,17 @@ pub fn terrain_render_instance(
             metallic_roughness: material.metallic_roughness_texture.clone(),
             occlusion: material.occlusion_texture.clone(),
             emissive: material.emissive_texture.clone(),
-            splat: material.splat_texture.clone(),
+            // A painted terrain's generated splat wins over an authored one.
+            splat: draw
+                .splat_key
+                .clone()
+                .or_else(|| material.splat_texture.clone()),
             layer1: material.layer1_texture.clone(),
             layer2: material.layer2_texture.clone(),
             layer3: material.layer3_texture.clone(),
         },
         emissive_factor: material.emissive_factor,
-        splat_blend: material.splat_texture.is_some(),
+        splat_blend: draw.splat_key.is_some() || material.splat_texture.is_some(),
         alpha_cutout: material.alpha_cutout,
         alpha_threshold: material.alpha_threshold,
         // The geometry IS terrain: band it by slope and height even when the
@@ -847,6 +964,40 @@ mod tests {
     }
 
     #[test]
+    fn painted_layers_generate_one_splat_texture_per_change() {
+        let mut storage = TerrainStorage::new(1.0, 1.0, 0.0);
+        storage.set_vertex(4, 4, 0.5);
+        let mut streamer = TerrainChunkStreamer::new();
+        let camera = Vec3::new(4.0, 0.0, 4.0);
+        // The first selection makes the initial splat from the base layers.
+        let first =
+            streamer.select_with_storage("vela://live", &storage, 1, camera, Vec3::NEG_Z, 500.0);
+        let first_splat = first.splat.expect("the first splat");
+        assert!(
+            first
+                .chunks
+                .iter()
+                .all(|chunk| chunk.splat_key.as_deref() == Some(first_splat.key.as_str()))
+        );
+        // An unchanged revision makes no new splat.
+        let second =
+            streamer.select_with_storage("vela://live", &storage, 1, camera, Vec3::NEG_Z, 500.0);
+        assert!(second.splat.is_none());
+        // Painting a layer makes a new one.
+        storage.paint_layer(4.0, 4.0, 8.0, 1, 1.0, &mut Default::default());
+        let third =
+            streamer.select_with_storage("vela://live", &storage, 2, camera, Vec3::NEG_Z, 500.0);
+        let third_splat = third.splat.expect("the painted splat");
+        assert_ne!(third_splat.key, first_splat.key);
+        assert!(
+            third
+                .chunks
+                .iter()
+                .all(|chunk| chunk.splat_key.as_deref() == Some(third_splat.key.as_str()))
+        );
+    }
+
+    #[test]
     fn a_chunk_instance_carries_the_material_and_identity_model() {
         let draw = TerrainChunkDraw {
             key: "terrain-chunk/x".to_owned(),
@@ -854,6 +1005,7 @@ mod tests {
             radius: 1.0,
             lod: 0,
             bands: [-4.0, 40.0],
+            splat_key: None,
         };
         let material = MaterialComponent {
             base_color: [0.2, 0.4, 0.6, 1.0],

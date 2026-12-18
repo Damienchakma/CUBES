@@ -1188,8 +1188,10 @@ fn run_render_job(
 pub struct TerrainStroke {
     /// The `vela://` source directory the stroke was made in.
     pub source: String,
-    /// `(vertex x, vertex z, before, after)` per touched vertex.
+    /// `(vertex x, vertex z, before, after)` per touched height.
     pub vertices: Vec<(i64, i64, f32, f32)>,
+    /// `(vertex x, vertex z, before, after)` per touched layer weight.
+    pub weights: Vec<(i64, i64, [u8; 4], [u8; 4])>,
 }
 
 pub struct EditorState {
@@ -1319,6 +1321,9 @@ pub struct EditorState {
     pub terrain_revisions: HashMap<String, u64>,
     /// The region stroke in progress: its source and the vertices touched.
     terrain_stroke: Option<(String, vela_scene::TerrainEdit)>,
+    /// Which material layer the terrain brush paints: `None` sculpts heights,
+    /// `Some(layer)` paints that layer's weights.
+    pub terrain_paint_layer: Option<usize>,
     /// Terrain strokes per undo entry, parallel to `undo_stack`.
     terrain_history: Vec<Vec<TerrainStroke>>,
     /// Terrain strokes per redo entry, parallel to `redo_stack`.
@@ -1514,6 +1519,7 @@ impl Default for EditorState {
             terrain_storages: HashMap::new(),
             terrain_revisions: HashMap::new(),
             terrain_stroke: None,
+            terrain_paint_layer: None,
             terrain_history: Vec::new(),
             terrain_redo: Vec::new(),
             play_particle_emitters: Vec::new(),
@@ -3863,6 +3869,9 @@ impl EditorState {
         for &(x, z, before, after) in &stroke.vertices {
             storage.set_vertex(x, z, if forward { after } else { before });
         }
+        for &(x, z, before, after) in &stroke.weights {
+            storage.set_layer_weight_bytes(x, z, if forward { after } else { before });
+        }
         self.bump_terrain_revision(&stroke.source);
         self.persist_terrain(&stroke.source);
     }
@@ -4088,13 +4097,23 @@ impl EditorState {
                     .map(|after| (x, z, before, after))
             })
             .collect();
-        if vertices.is_empty() {
+        let weights: Vec<(i64, i64, [u8; 4], [u8; 4])> = edit
+            .before_layer_weights()
+            .iter()
+            .filter_map(|(&(x, z), &before)| {
+                storage
+                    .layer_weight_bytes(x, z)
+                    .map(|after| (x, z, before, after))
+            })
+            .collect();
+        if vertices.is_empty() && weights.is_empty() {
             return;
         }
         if let Some(entry) = self.terrain_history.last_mut() {
             entry.push(TerrainStroke {
                 source: source.clone(),
                 vertices,
+                weights,
             });
         }
         self.persist_terrain(&source);
@@ -4158,6 +4177,18 @@ impl EditorState {
         };
         let changed = if smooth {
             storage.smooth(world_point.x, world_point.z, BRUSH_RADIUS_M, 0.5, edit)
+        } else if let Some(layer) = self.terrain_paint_layer {
+            // Painting adds the brush's share to one layer and renormalises
+            // the rest; the amount scales like the height brush.
+            let strength = (amount * 60.0).clamp(0.02, 1.0);
+            storage.paint_layer(
+                world_point.x,
+                world_point.z,
+                BRUSH_RADIUS_M,
+                layer,
+                strength,
+                edit,
+            )
         } else {
             let strength = amount * storage.height_scale_m.max(0.001);
             storage.sculpt(world_point.x, world_point.z, BRUSH_RADIUS_M, strength, edit)
@@ -8543,6 +8574,18 @@ mod tests {
         assert!(state.redo());
         let again = state.terrain_storages[source].sample_height(8.0, 8.0);
         assert!((again - raised).abs() < 1e-4, "{again} vs {raised}");
+
+        // A layer paint stroke is another undoable, persisted step.
+        state.terrain_paint_layer = Some(1);
+        state.checkpoint();
+        state.terrain_stroke = Some((source.to_owned(), vela_scene::TerrainEdit::default()));
+        assert!(state.apply_sculpt_at(id, Vec3::new(8.0, 0.5, 8.0), 0.0025, false));
+        state.sculpt_end();
+        let painted = state.terrain_storages[source].sample_layers(8.0, 8.0)[1];
+        assert!(painted > 0.1, "the layer was not painted: {painted}");
+        assert!(state.undo());
+        let unpainted = state.terrain_storages[source].sample_layers(8.0, 8.0)[1];
+        assert!(unpainted < 1e-5, "undo left {unpainted} of the layer");
         let _ = std::fs::remove_dir_all(&root);
     }
 

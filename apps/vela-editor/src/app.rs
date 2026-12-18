@@ -1880,6 +1880,16 @@ impl EditorApp {
                     context.reach,
                 ),
             };
+            if let Some(splat) = &frame.splat {
+                self.scene_renderer.load_data_texture(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &splat.key,
+                    &splat.rgba,
+                    splat.width,
+                    splat.height,
+                );
+            }
             if let Some(error) = frame.error {
                 self.state.log(
                     crate::state::LogLevel::Error,

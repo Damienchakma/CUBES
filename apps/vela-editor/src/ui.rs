@@ -3885,6 +3885,38 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 state.set_terrain(terrain.clone());
             }
 
+            // The brush selector: height sculpting or painting one of the
+            // four material layers (region terrain only).
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("Brush");
+                let mut brush = state.terrain_paint_layer;
+                egui::ComboBox::from_id_salt("terrain-brush")
+                    .selected_text(match brush {
+                        None => "Height".to_owned(),
+                        Some(layer) => format!("Layer {}", layer + 1),
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut brush, None, "Height");
+                        for layer in 0..4 {
+                            ui.selectable_value(
+                                &mut brush,
+                                Some(layer),
+                                format!("Layer {}", layer + 1),
+                            );
+                        }
+                    });
+                state.terrain_paint_layer = brush;
+            });
+            ui.label(
+                RichText::new(
+                    "Height: drag raises, Shift lowers, Alt smooths. \
+                     Layer: drag paints that material layer.",
+                )
+                .weak()
+                .small(),
+            );
+
             ui.label(
                 RichText::new(
                     "Each region is one {x}_{z}.velaterrain file plus terrain-meta.json \
