@@ -583,7 +583,7 @@ fn terrain_export(
         // the ring exists to hide rendering cracks, not for the export.
         let step = 1_i64 << lod.min(vela_scene::TERRAIN_MAX_LOD);
         let side = (vela_scene::TERRAIN_REGION_CELLS as i64 / step + 1) as u32;
-        let surface = (side * side) as u32;
+        let surface = side * side;
         // The chunk's vertices are shared by many triangles and the skirts
         // are dropped, so only the referenced ones are written.
         let mut remap: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
