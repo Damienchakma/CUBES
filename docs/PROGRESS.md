@@ -949,3 +949,16 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - Every checkpoint: workspace tests green, clippy `-D warnings` clean,
   fmt clean. All projects re-captured through the runtime with 0 validation
   errors after the vertex-format and bind-group changes.
+
+### 2026-12-18 (continued): morph targets and mesh LOD
+
+- 75fe976 morph targets (blend shapes): glTF import into MeshData, the
+  MorphWeightsComponent, CPU application in the snapshot, tests.
+- 8d4b793 GPU morphing: per-mesh morph delta storage bind groups, the
+  morph weights instance attribute, scene/shadow/AO shaders apply the
+  deltas before skinning. Runtime-verified with a skinned worm glTF whose
+  blend shape shifts it 2 m while the joint animation still plays.
+- dc1a007 editor blend-shape weight sliders.
+- 18fde50-ish render(lod): vertex-clustering decimation, LOD asset
+  variants uploaded at import, distance-based selection per instance.
+  Runtime-verified on a sphere (2408 triangles near vs 2184 at 150 m).
