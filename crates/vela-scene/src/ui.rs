@@ -110,16 +110,17 @@ impl Default for UiElementComponent {
 
 impl UiElementComponent {
     /// The element's top-left corner in points for a screen of `screen`
-    /// points: the anchor point plus the offset, minus half the element on an
-    /// axis the anchor centres there (so a TopCenter element grows both ways).
-    /// A zero size is the anchor point itself.
+    /// points: the anchor's point of the screen aligned with the same point
+    /// of the element (its top-left on a TopLeft anchor, its centre on a
+    /// centred one, its bottom-right on a BottomRight one), shifted by the
+    /// offset.
     pub fn position(&self, screen: [f32; 2]) -> [f32; 2] {
         let (fx, fy) = self.anchor.fractions();
         let width = self.size[0].max(0.0);
         let height = self.size[1].max(0.0);
         [
-            screen[0] * fx + self.offset[0] - width * 0.5,
-            screen[1] * fy + self.offset[1] - height * 0.5,
+            fx * (screen[0] - width) + self.offset[0],
+            fy * (screen[1] - height) + self.offset[1],
         ]
     }
 
@@ -166,7 +167,15 @@ mod tests {
             size: [100.0, 20.0],
             ..UiElementComponent::default()
         };
-        assert_eq!(margin.position(screen), [1214.0, 698.0]);
+        assert_eq!(margin.position(screen), [1164.0, 688.0]);
+        // A corner anchor aligns the element's own corner, not its centre.
+        let health = UiElementComponent {
+            anchor: UiAnchor::BottomLeft,
+            offset: [16.0, -16.0],
+            size: [240.0, 18.0],
+            ..UiElementComponent::default()
+        };
+        assert_eq!(health.position(screen), [16.0, 686.0]);
     }
 
     #[test]
