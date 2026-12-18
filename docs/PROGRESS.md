@@ -962,3 +962,8 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - 18fde50-ish render(lod): vertex-clustering decimation, LOD asset
   variants uploaded at import, distance-based selection per instance.
   Runtime-verified on a sphere (2408 triangles near vs 2184 at 150 m).
+
+- CI workflow added (.github/workflows/ci.yml): fmt, clippy -D warnings and
+  the workspace tests on Windows, Linux and macOS. It is unverified until
+  it first runs on GitHub; the Linux job installs the usual winit/cpal
+  development libraries.
