@@ -320,3 +320,31 @@ vela-scene 127, vela-renderer 119, vela-scripting 49, vela-physics 36,
 vela-runtime 32, vela-core 27, vela-assets 16, vela-mcp 14, vela-input 11,
 vela-cli 11, vela-audio 8, vela-platform 3, vela-ecs 2, vela-bench 0.
 Total 661.
+
+## Delta 2026-12-18 (later engine session)
+
+The rows above are the 2026-12-16 baseline. These capabilities changed since,
+each backed by committed, tested code (see PROGRESS.md and git log):
+
+| Old row | Now | Evidence |
+|---|---|---|
+| A3 11-kind component enum | 17 kinds: Terrain, SkeletalAnimation, UiElement, Joint, Spline, MorphWeights added | `crates/vela-scene/src/components.rs` |
+| A5 no nested scenes | Runtime scene transitions from scripts (`vela.load_scene`); multi-scene projects still missing | `e838157` |
+| B21 no mesh LOD | Asset LOD variants (vertex clustering) selected by distance | `a17b29c` |
+| B25 no GPU eviction | Terrain chunk residency budget; asset meshes/textures dropped on project or scene change | `6b4c371`, `2fdf15c` |
+| D6 no layer painting | Region layer weights (v2 format), paint brush, generated splat texture, splat/layer inspector rows | `cdb1906`, `7887968`, `5bd21a6` |
+| D7 no splines | Spline data + sampling/resampling, ribbon rendering, inspector, spline-to-terrain roads/rivers | `adb24a6`, `8079815` |
+| D9/D10 no terrain chunking/LOD | Sparse region storage over `vela://`, quadtree LOD with skirts, streaming in editor and runtime, offline support | `dd8c50a`..`9e20b35` |
+| E5/E6 no ragdoll or joints | Physics joints (ball/hinge/spring/distance) + `JointComponent`; ragdoll still missing | `1698780` |
+| E8-E12 no skeletal animation | glTF skin/clip import, GPU skinning, clip blending, state machine, IK, events, morph targets (GPU + offline); root motion and ragdoll still missing | `1860ac5`..`8d4b793` |
+| F10 no audio buses | Named mix buses and a per-source bus field; streaming still missing | `77c4f94` |
+| G3 OBJ/FBX refused | OBJ import and export (`cubes terrain-export`); FBX still missing | `2bf307e`, `e52f4fe` |
+| I6 no hot reload | Polling hot reload of textures, meshes and open scripts (editor and runtime) | `f504832` |
+| - (new) | In-game UI elements (text/panel/button/bar/image) drawn by the runtime HUD, with pause/cursor control for menus | `40aefe6`, `c0a4d34`, `5122ff1` |
+| - (new) | Persistent game save data (`vela.save/load/erase`, `.vela/save.json`) | `b431fd6` |
+| - (new) | Prefab spawning from scripts | `6bcc6e8` |
+
+Still missing at this date: multi-scene projects, FBX/KTX2/HDR import, point-light
+shadows, impostors, morph-target LODs, root motion, ragdoll, audio streaming and
+non-WAV formats, game-UI focus navigation, verified Linux/macOS/Pi support, CI,
+signed installers, and a comprehensive final audit.
