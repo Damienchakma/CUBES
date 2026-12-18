@@ -4490,6 +4490,9 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                             vela_scene::UiElementKind::Bar,
                             vela_scene::UiElementKind::Panel,
                             vela_scene::UiElementKind::Image,
+                            vela_scene::UiElementKind::Checkbox,
+                            vela_scene::UiElementKind::Slider,
+                            vela_scene::UiElementKind::TextInput,
                         ] {
                             if ui
                                 .selectable_label(element.kind == kind, format!("{kind:?}"))

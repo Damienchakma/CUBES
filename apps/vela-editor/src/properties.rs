@@ -2539,6 +2539,10 @@ fn parse_ui_kind(text: &str) -> Option<vela_scene::UiElementKind> {
         "text" => Some(vela_scene::UiElementKind::Text),
         "button" => Some(vela_scene::UiElementKind::Button),
         "bar" => Some(vela_scene::UiElementKind::Bar),
+        "image" => Some(vela_scene::UiElementKind::Image),
+        "checkbox" => Some(vela_scene::UiElementKind::Checkbox),
+        "slider" => Some(vela_scene::UiElementKind::Slider),
+        "textinput" => Some(vela_scene::UiElementKind::TextInput),
         _ => None,
     }
 }

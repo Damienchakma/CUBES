@@ -1941,22 +1941,22 @@ impl RuntimeSession {
                 hud_textures.insert(path.clone(), handle.clone());
             }
         }
-        let (output, pressed) = run_hud_ui(
+        let (output, changed) = run_hud_ui(
             &self.egui_ctx,
             input,
             screen,
             &objective,
             &hint,
-            &elements,
+            &mut elements,
             &hud_textures,
         );
-        // A button press is visible to the scripts for exactly one frame:
-        // every element's flag is rewritten from this frame's clicks.
-        for (id, _) in &elements {
-            if let Ok(Component::UiElement(element)) =
-                self.scene.component_mut(*id, ComponentKind::UiElement)
+        // A widget's new value (a button press, a toggled checkbox, a moved
+        // slider, typed text) is written back to its component.
+        for (id, element) in changed {
+            if let Ok(Component::UiElement(current)) =
+                self.scene.component_mut(id, ComponentKind::UiElement)
             {
-                element.pressed = pressed.contains(id);
+                *current = element;
             }
         }
         let clipped_primitives = self
@@ -3607,10 +3607,13 @@ fn run_hud_ui(
     screen: [f32; 2],
     objective: &str,
     hint: &str,
-    elements: &[(EntityId, vela_scene::UiElementComponent)],
+    elements: &mut [(EntityId, vela_scene::UiElementComponent)],
     textures: &HashMap<String, egui::TextureHandle>,
-) -> (egui::FullOutput, Vec<EntityId>) {
-    let mut pressed = Vec::new();
+) -> (
+    egui::FullOutput,
+    Vec<(EntityId, vela_scene::UiElementComponent)>,
+) {
+    let mut changed = Vec::new();
     let output = context.run_ui(input, |ui| {
         if !objective.is_empty() {
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
@@ -3636,27 +3639,35 @@ fn run_hud_ui(
                     });
             });
         }
-        for (id, element) in elements {
+        for (id, element) in elements.iter_mut() {
+            let before = element.clone();
             let position = element.position(screen);
             egui::Area::new(egui::Id::unique(("ui-element", id.raw())))
                 .fixed_pos(egui::pos2(position[0], position[1]))
                 .order(egui::Order::Foreground)
-                .interactable(matches!(element.kind, vela_scene::UiElementKind::Button))
+                .interactable(matches!(
+                    element.kind,
+                    vela_scene::UiElementKind::Button
+                        | vela_scene::UiElementKind::Checkbox
+                        | vela_scene::UiElementKind::Slider
+                        | vela_scene::UiElementKind::TextInput
+                ))
                 .show(ui.ctx(), |ui| {
-                    draw_ui_element(ui, element, textures, &mut pressed, *id);
+                    draw_ui_element(ui, element, textures);
                 });
+            if *element != before {
+                changed.push((*id, element.clone()));
+            }
         }
     });
-    (output, pressed)
+    (output, changed)
 }
 
 /// Draws one UI element; the caller's `Area` already placed it.
 fn draw_ui_element(
     ui: &mut egui::Ui,
-    element: &vela_scene::UiElementComponent,
+    element: &mut vela_scene::UiElementComponent,
     textures: &HashMap<String, egui::TextureHandle>,
-    pressed: &mut Vec<EntityId>,
-    id: EntityId,
 ) {
     use vela_scene::UiElementKind;
     let color = ui_color(element.color);
@@ -3688,9 +3699,8 @@ fn draw_ui_element(
             } else {
                 ui.add(button)
             };
-            if response.clicked() {
-                pressed.push(id);
-            }
+            // Scripts poll the flag; it lasts exactly the frame of the click.
+            element.pressed = response.clicked();
         }
         UiElementKind::Bar => {
             let desired = egui::vec2(size.x.max(120.0), size.y.max(14.0));
@@ -3724,6 +3734,18 @@ fn draw_ui_element(
                 if size.y > 0.0 { size.y } else { native.y },
             );
             ui.add(egui::Image::new((handle.id(), desired)));
+        }
+        UiElementKind::Checkbox => {
+            let mut checked = element.value > 0.5;
+            if ui.checkbox(&mut checked, &element.text).changed() {
+                element.value = if checked { 1.0 } else { 0.0 };
+            }
+        }
+        UiElementKind::Slider => {
+            ui.add(egui::Slider::new(&mut element.value, 0.0..=1.0).text(&element.text));
+        }
+        UiElementKind::TextInput => {
+            ui.text_edit_singleline(&mut element.text);
         }
     }
 }
@@ -4858,7 +4880,7 @@ mod tests {
     fn an_image_element_without_its_texture_still_lays_out() {
         let context = egui::Context::default();
         let screen = [400.0, 300.0];
-        let elements = vec![(
+        let mut elements = vec![(
             EntityId(4),
             vela_scene::UiElementComponent {
                 kind: vela_scene::UiElementKind::Image,
@@ -4872,7 +4894,7 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
@@ -4883,7 +4905,7 @@ mod tests {
     fn a_click_on_a_button_element_is_reported() {
         let context = egui::Context::default();
         let screen = [800.0, 600.0];
-        let elements = vec![(
+        let mut elements = vec![(
             EntityId(3),
             vela_scene::UiElementComponent {
                 kind: vela_scene::UiElementKind::Button,
@@ -4902,7 +4924,7 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
@@ -4914,7 +4936,7 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
@@ -4930,7 +4952,7 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
@@ -4940,17 +4962,19 @@ mod tests {
             pressed: false,
             modifiers: egui::Modifiers::default(),
         }];
-        let (mut output, pressed) = run_hud_ui(
+        let (mut output, changed) = run_hud_ui(
             &context,
             hud_input(screen, release),
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
-        assert_eq!(pressed, vec![EntityId(3)]);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].0, EntityId(3));
+        assert!(changed[0].1.pressed);
         // A click away from the button presses nothing.
         let away = egui::pos2(50.0, 50.0);
         let (mut output, _) = run_hud_ui(
@@ -4959,7 +4983,7 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
@@ -4981,7 +5005,7 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
@@ -4991,11 +5015,64 @@ mod tests {
             screen,
             "",
             "",
-            &elements,
+            &mut elements,
             &HashMap::new(),
         );
         output.textures_delta.clear();
         assert!(pressed.is_empty());
+    }
+
+    #[test]
+    fn a_click_on_a_checkbox_writes_its_value_back() {
+        let context = egui::Context::default();
+        let screen = [800.0, 600.0];
+        let mut elements = vec![(
+            EntityId(5),
+            vela_scene::UiElementComponent {
+                kind: vela_scene::UiElementKind::Checkbox,
+                text: "Sound".to_owned(),
+                anchor: vela_scene::UiAnchor::Center,
+                size: [160.0, 24.0],
+                value: 0.0,
+                ..Default::default()
+            },
+        )];
+        // Centred and 160x24: the row starts at (320, 288); the box is at
+        // its left.
+        let point = egui::pos2(332.0, 300.0);
+        let frames = [
+            Vec::new(),
+            vec![egui::Event::PointerMoved(point)],
+            vec![egui::Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            }],
+            vec![egui::Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+        ];
+        let mut changed = Vec::new();
+        for events in frames {
+            let (mut output, frame_changed) = run_hud_ui(
+                &context,
+                hud_input(screen, events),
+                screen,
+                "",
+                "",
+                &mut elements,
+                &HashMap::new(),
+            );
+            output.textures_delta.clear();
+            changed = frame_changed;
+        }
+        assert_eq!(changed.len(), 1, "the checkbox changed");
+        assert_eq!(changed[0].0, EntityId(5));
+        assert_eq!(changed[0].1.value, 1.0, "it is on now");
     }
 
     #[test]

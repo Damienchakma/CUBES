@@ -28,6 +28,12 @@ pub enum UiElementKind {
     Bar,
     /// A texture drawn at its size (`texture` is the project-relative path).
     Image,
+    /// A labelled checkbox; `value` is 0 (off) or 1 (on).
+    Checkbox,
+    /// A horizontal slider of `value` in 0..1, labelled with `text`.
+    Slider,
+    /// A single-line text field; `text` is edited.
+    TextInput,
 }
 
 /// The screen point an element is placed from.
