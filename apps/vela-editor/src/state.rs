@@ -1295,6 +1295,10 @@ pub struct EditorState {
     /// the cursor while the user wants to press Pause or Stop.
     pub play_controls_rect: Option<egui::Rect>,
     pub last_input_time: Option<f64>,
+    /// File stamps of the project for hot reload (assets and scripts).
+    file_watch: vela_core::reload::FileWatch,
+    /// When the project was last polled for changed files.
+    last_file_poll: Instant,
     pub performance: PerformanceStats,
     pub graphics: GraphicsStatus,
     pub play_backup: Option<Scene>,
@@ -1513,6 +1517,8 @@ impl Default for EditorState {
             viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)),
             play_controls_rect: None,
             last_input_time: None,
+            file_watch: vela_core::reload::FileWatch::new(),
+            last_file_poll: Instant::now(),
             performance: PerformanceStats::default(),
             graphics: GraphicsStatus::default(),
             play_backup: None,
@@ -2224,6 +2230,28 @@ impl EditorState {
         {
             self.rename_target = None;
         }
+    }
+
+    /// How often the project's files are checked for hot reload.
+    pub const HOT_RELOAD_INTERVAL: Duration = Duration::from_secs(1);
+
+    /// Polls the project's asset and script folders for changed files.
+    ///
+    /// Throttled to [`Self::HOT_RELOAD_INTERVAL`]; the first poll after a
+    /// project opens only records a baseline. Returns what changed since the
+    /// last poll, in path order.
+    pub fn poll_asset_changes(&mut self) -> Vec<vela_core::reload::FileChange> {
+        let roots = {
+            let Some(project) = self.project.as_ref() else {
+                return Vec::new();
+            };
+            vec![project.paths().assets_dir(), project.paths().scripts_dir()]
+        };
+        if self.last_file_poll.elapsed() < Self::HOT_RELOAD_INTERVAL {
+            return Vec::new();
+        }
+        self.last_file_poll = Instant::now();
+        self.file_watch.poll(&roots)
     }
 
     pub fn checkpoint(&mut self) {
@@ -3538,6 +3566,9 @@ impl EditorState {
         self.clear_history();
         self.terrain_storages.clear();
         self.terrain_revisions.clear();
+        // The file watch belongs to the opened project.
+        self.file_watch.clear();
+        self.last_file_poll = Instant::now();
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -3572,6 +3603,9 @@ impl EditorState {
         self.clear_history();
         self.terrain_storages.clear();
         self.terrain_revisions.clear();
+        // The file watch belongs to the opened project.
+        self.file_watch.clear();
+        self.last_file_poll = Instant::now();
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -7355,6 +7389,37 @@ mod tests {
             (state.terrain_storages["vela://assets/terrain"].sample_height(10.0, 4.0) - 0.5).abs()
                 < 1e-4
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_hot_reload_poller_reports_changed_project_files() {
+        let root = std::env::temp_dir().join(format!(
+            "cubes-hot-reload-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = vela_core::Project::create(&root, "Hot Reload").unwrap();
+        let texture = root.join("assets").join("tone.png");
+        std::fs::write(&texture, b"a").unwrap();
+        let mut state = EditorState {
+            project: Some(project),
+            ..EditorState::default()
+        };
+        // The first poll records the baseline silently.
+        state.last_file_poll = Instant::now() - Duration::from_secs(10);
+        assert!(state.poll_asset_changes().is_empty());
+        // A rewrite is reported once the throttle window has passed.
+        std::fs::write(&texture, b"bb").unwrap();
+        state.last_file_poll = Instant::now() - Duration::from_secs(10);
+        let expected = vela_core::reload::FileChange::Changed(texture.canonicalize().unwrap());
+        assert_eq!(state.poll_asset_changes(), vec![expected]);
+        // Inside the window nothing is scanned at all.
+        std::fs::write(&texture, b"ccc").unwrap();
+        assert!(state.poll_asset_changes().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

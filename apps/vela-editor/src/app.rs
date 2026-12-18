@@ -731,6 +731,7 @@ impl EditorApp {
         self.autosave_if_due(now);
         self.poll_mcp_sessions();
         self.apply_mcp_requests();
+        self.apply_hot_reload();
         let ui_scale = self
             .state
             .project
@@ -2056,6 +2057,89 @@ impl EditorApp {
                 ..RenderInstance::default()
             });
         }
+    }
+
+    /// Applies hot-reloaded project files: a changed texture or model is
+    /// re-imported and re-uploaded under its existing renderer keys, and the
+    /// script editor refreshes an open, clean script from disk.
+    fn apply_hot_reload(&mut self) {
+        for change in self.state.poll_asset_changes() {
+            let vela_core::reload::FileChange::Changed(path) = change else {
+                continue;
+            };
+            let Some(relative) = self.project_relative(&path) else {
+                continue;
+            };
+            let extension = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            match extension.as_str() {
+                "png" | "jpg" | "jpeg" | "webp" => {
+                    let Ok(decoded) = image::open(&path) else {
+                        continue;
+                    };
+                    let rgba = decoded.to_rgba8();
+                    let (width, height) = rgba.dimensions();
+                    if self.scene_renderer.reload_texture(
+                        &self.gpu.device,
+                        &self.gpu.queue,
+                        &relative,
+                        &rgba,
+                        width,
+                        height,
+                    ) {
+                        self.state.log(
+                            crate::state::LogLevel::Info,
+                            format!("Hot reload: texture '{relative}'"),
+                        );
+                    }
+                }
+                "glb" | "gltf" | "obj" => {
+                    let keys = self.scene_renderer.asset_mesh_keys_with_prefix(&relative);
+                    for key in keys {
+                        let (_, primitive_index) = vela_renderer::split_asset_key(&key);
+                        let Ok(imported) =
+                            vela_renderer::load_model_primitive(&path, primitive_index)
+                        else {
+                            continue;
+                        };
+                        if self.scene_renderer.reload_asset_mesh(
+                            &self.gpu.device,
+                            &key,
+                            &imported.data,
+                        ) {
+                            self.state.log(
+                                crate::state::LogLevel::Info,
+                                format!("Hot reload: mesh '{key}'"),
+                            );
+                        }
+                    }
+                }
+                "lua" => {
+                    if self.state.script_path.as_deref() == Some(relative.as_str())
+                        && self.state.script_source == self.state.script_saved_source
+                        && let Ok(source) = std::fs::read_to_string(&path)
+                    {
+                        self.state.script_source = source.clone();
+                        self.state.script_saved_source = source;
+                        self.state.log(
+                            crate::state::LogLevel::Info,
+                            format!("Hot reload: script '{relative}'"),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The project-relative, forward-slash path of an absolute project file.
+    fn project_relative(&self, path: &Path) -> Option<String> {
+        let root = self.state.project.as_ref()?.paths().root();
+        let relative = path.strip_prefix(root).ok()?;
+        Some(relative.to_string_lossy().replace('\\', "/"))
     }
 
     fn poll_mcp_sessions(&mut self) {

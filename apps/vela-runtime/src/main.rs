@@ -454,6 +454,10 @@ struct RuntimeSession {
     hud_textures: HashMap<String, egui::TextureHandle>,
     /// The game save file scripts persist their values into.
     save_path: PathBuf,
+    /// File stamps of the project for hot reload (development convenience).
+    file_watch: vela_core::reload::FileWatch,
+    /// When the project was last polled for changed files.
+    last_file_poll: Instant,
     /// A scene a script asked to load; applied after the frame.
     pending_scene: Option<String>,
     /// Whether the world step is paused (scripts and UI keep running).
@@ -747,6 +751,8 @@ impl RuntimeSession {
             terrain_streamer: TerrainChunkStreamer::new(),
             hud_textures: HashMap::new(),
             save_path: root.join(".vela").join("save.json"),
+            file_watch: vela_core::reload::FileWatch::new(),
+            last_file_poll: Instant::now(),
             pending_scene: None,
             paused: false,
         };
@@ -783,6 +789,9 @@ impl RuntimeSession {
         // The meshes and textures of the new scene are loaded again; the old
         // ones can never be drawn and are dropped.
         self.renderer.clear_asset_resources();
+        // The file watch belongs to the content being played.
+        self.file_watch.clear();
+        self.last_file_poll = Instant::now();
         self.mesh_assets_loaded = false;
         self.loaded_assets.clear();
         self.authored_textures_loaded = false;
@@ -1140,6 +1149,7 @@ impl RuntimeSession {
         let camera = self.camera();
         self.sync_audio(&camera);
         self.update_particles(delta);
+        self.apply_hot_reload();
 
         // A hidden benchmark window may have no swapchain texture to present to.
         // Its frames still render into the HDR target (which is also where the
@@ -3241,6 +3251,73 @@ impl RuntimeSession {
                 alpha_threshold: material.alpha_threshold,
                 ..RenderInstance::default()
             });
+        }
+    }
+
+    /// Re-imports project files that changed on disk while the game runs (a
+    /// development convenience): a texture or model is re-uploaded under its
+    /// existing renderer keys. Scripts are not reloaded mid-run.
+    fn apply_hot_reload(&mut self) {
+        if self.last_file_poll.elapsed() < std::time::Duration::from_secs(1) {
+            return;
+        }
+        self.last_file_poll = Instant::now();
+        let roots = vec![
+            self.project.paths().assets_dir(),
+            self.project.paths().scripts_dir(),
+        ];
+        let root = self.project.paths().root().to_path_buf();
+        for change in self.file_watch.poll(&roots) {
+            let vela_core::reload::FileChange::Changed(path) = change else {
+                continue;
+            };
+            let Some(relative) = path
+                .strip_prefix(&root)
+                .ok()
+                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+            else {
+                continue;
+            };
+            let extension = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            match extension.as_str() {
+                "png" | "jpg" | "jpeg" | "webp" => {
+                    let Ok(decoded) = image::open(&path) else {
+                        continue;
+                    };
+                    let rgba = decoded.to_rgba8();
+                    let (width, height) = rgba.dimensions();
+                    if self.renderer.reload_texture(
+                        &self.gpu.device,
+                        &self.gpu.queue,
+                        &relative,
+                        &rgba,
+                        width,
+                        height,
+                    ) {
+                        log::info!("hot reload: texture '{relative}'");
+                    }
+                }
+                "glb" | "gltf" | "obj" => {
+                    let keys = self.renderer.asset_mesh_keys_with_prefix(&relative);
+                    for key in keys {
+                        let (_, primitive_index) = split_asset_key(&key);
+                        let Ok(imported) = load_model_primitive(&path, primitive_index) else {
+                            continue;
+                        };
+                        if self
+                            .renderer
+                            .reload_asset_mesh(&self.gpu.device, &key, &imported.data)
+                        {
+                            log::info!("hot reload: mesh '{key}'");
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
     }
 

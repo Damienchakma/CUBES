@@ -478,6 +478,16 @@ struct MeshGpu {
     morph_bind_group: Option<wgpu::BindGroup>,
 }
 
+/// What a texture was uploaded as, so a hot reload can reuse it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TextureSettings {
+    srgb: bool,
+    mipmaps: bool,
+    preserve_alpha: bool,
+    /// Approximate VRAM bytes (the mip chain included).
+    bytes: u64,
+}
+
 /// Upper bound on the number of distinct uploaded meshes.
 ///
 /// A scene that references the same GLB from many entities must upload it once. If a bug
@@ -691,6 +701,8 @@ pub struct SceneRenderer {
     material_bind_groups: HashMap<MaterialTextures, wgpu::BindGroup>,
     texture_views: HashMap<String, wgpu::TextureView>,
     textures: HashMap<String, wgpu::Texture>,
+    /// The settings each texture was uploaded with, for hot reload.
+    texture_settings: HashMap<String, TextureSettings>,
     default_view: wgpu::TextureView,
     neutral_normal_view: wgpu::TextureView,
     black_view: wgpu::TextureView,
@@ -1889,6 +1901,7 @@ impl SceneRenderer {
             default_texture_bind_group,
             material_bind_groups: HashMap::new(),
             texture_views: HashMap::new(),
+            texture_settings: HashMap::new(),
             textures: HashMap::new(),
             default_view: default_texture_view.clone(),
             neutral_normal_view,
@@ -2126,6 +2139,7 @@ impl SceneRenderer {
             .retain(|key, _| matches!(key, MeshKey::Primitive(_) | MeshKey::Terrain(_)));
         self.textures.clear();
         self.texture_views.clear();
+        self.texture_settings.clear();
         self.material_bind_groups.clear();
         self.texture_vram_bytes = 0;
     }
@@ -2139,6 +2153,33 @@ impl SceneRenderer {
         for key in keys {
             self.meshes.remove(&MeshKey::Asset(key.clone()));
         }
+    }
+
+    /// Re-uploads one asset mesh under its existing key (hot reload).
+    ///
+    /// Its LOD variants are dropped too: the caller regenerates them from
+    /// the new geometry. Returns false when the key was never loaded.
+    pub fn reload_asset_mesh(&mut self, device: &wgpu::Device, key: &str, data: &MeshData) -> bool {
+        if !self.meshes.contains_key(&MeshKey::Asset(key.to_owned())) {
+            return false;
+        }
+        self.remove_asset_meshes(&[key.to_owned()]);
+        self.load_asset_mesh(device, key, data)
+    }
+
+    /// Every uploaded asset-mesh key that starts with `prefix` - an asset
+    /// path with its primitive and LOD variants - for hot reload.
+    pub fn asset_mesh_keys_with_prefix(&self, prefix: &str) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .meshes
+            .keys()
+            .filter_map(|key| match key {
+                MeshKey::Asset(path) if path.starts_with(prefix) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        keys.sort();
+        keys
     }
 
     /// Uploads the generated mesh for one terrain parameter set on first
@@ -2327,7 +2368,54 @@ impl SceneRenderer {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.texture_vram_bytes = self.texture_vram_bytes.saturating_add(bytes);
         self.textures.insert(key.clone(), texture);
-        self.texture_views.insert(key, view);
+        self.texture_views.insert(key.clone(), view);
+        self.texture_settings.insert(
+            key,
+            TextureSettings {
+                srgb,
+                mipmaps,
+                preserve_alpha,
+                bytes,
+            },
+        );
+    }
+
+    /// Re-uploads one texture under its existing key with the settings it
+    /// was loaded with (hot reload).
+    ///
+    /// The cached material bind groups are dropped, so the next frame binds
+    /// the new view. Returns false when the key was never loaded.
+    pub fn reload_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> bool {
+        let Some(settings) = self.texture_settings.get(key).copied() else {
+            return false;
+        };
+        // The old texture's memory leaves before the new one is budgeted.
+        self.texture_vram_bytes = self.texture_vram_bytes.saturating_sub(settings.bytes);
+        self.textures.remove(key);
+        self.texture_views.remove(key);
+        self.texture_settings.remove(key);
+        self.upload_texture(
+            device,
+            queue,
+            key.to_owned(),
+            rgba,
+            width,
+            height,
+            settings.srgb,
+            settings.mipmaps,
+            settings.preserve_alpha,
+        );
+        // Every bind group holds the old view.
+        self.material_bind_groups.clear();
+        self.textures.contains_key(key)
     }
 
     /// Approximate bytes currently held by uploaded textures.

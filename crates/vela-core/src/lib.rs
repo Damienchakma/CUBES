@@ -5,6 +5,7 @@ pub mod ids;
 pub mod math;
 pub mod preferences;
 pub mod project;
+pub mod reload;
 pub mod save;
 
 pub use error::{Error, Result};
