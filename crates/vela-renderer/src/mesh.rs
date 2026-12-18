@@ -28,10 +28,24 @@ impl Vertex {
     }
 }
 
+/// One blend shape: per-vertex position and normal deltas relative to the
+/// base mesh, applied with a weight.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MorphTarget {
+    /// Position delta per vertex (empty when the target only moves normals).
+    pub positions: Vec<[f32; 3]>,
+    /// Normal delta per vertex.
+    pub normals: Vec<[f32; 3]>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MeshData {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// Blend shapes of the mesh, in the asset's order.
+    pub morph_targets: Vec<MorphTarget>,
+    /// The asset's default weight per target.
+    pub morph_weights: Vec<f32>,
 }
 
 impl MeshData {
@@ -47,6 +61,44 @@ impl MeshData {
         Self {
             vertices,
             indices: chunk.indices.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// A copy of the mesh with its blend shapes applied at `weights` (a
+    /// missing weight counts as zero). Normals are renormalised afterwards.
+    pub fn morphed(&self, weights: &[f32]) -> Self {
+        let mut morphed = self.clone();
+        morphed.apply_morph(weights);
+        morphed
+    }
+
+    /// Applies the blend shapes in place. Weights beyond the targets are
+    /// ignored; non-finite weights count as zero.
+    pub fn apply_morph(&mut self, weights: &[f32]) {
+        for (target, weight) in self.morph_targets.iter().zip(weights) {
+            let weight = if weight.is_finite() { *weight } else { 0.0 };
+            if weight == 0.0 {
+                continue;
+            }
+            for (index, vertex) in self.vertices.iter_mut().enumerate() {
+                if let Some(delta) = target.positions.get(index) {
+                    for axis in 0..3 {
+                        vertex.position[axis] += delta[axis] * weight;
+                    }
+                }
+                if let Some(delta) = target.normals.get(index) {
+                    for axis in 0..3 {
+                        vertex.normal[axis] += delta[axis] * weight;
+                    }
+                }
+            }
+        }
+        for vertex in &mut self.vertices {
+            let normal = glam::Vec3::from_array(vertex.normal);
+            if normal.length_squared() > 1e-12 {
+                vertex.normal = normal.normalize().to_array();
+            }
         }
     }
 }
@@ -427,6 +479,29 @@ fn cylinder(segments: usize) -> MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn morph_targets_move_vertices_by_their_weights() {
+        let mut data = MeshData::default();
+        data.vertices
+            .push(Vertex::new([0.0; 3], [0.0, 0.0, 1.0], [0.0; 2]));
+        data.morph_targets.push(MorphTarget {
+            positions: vec![[1.0, 0.0, 0.0]],
+            normals: vec![[0.0, 1.0, 0.0]],
+        });
+        let morphed = data.morphed(&[0.5]);
+        assert_eq!(morphed.vertices[0].position, [0.5, 0.0, 0.0]);
+        // The normal delta is applied and the result renormalised.
+        let normal = glam::Vec3::from_array(morphed.vertices[0].normal);
+        assert!((normal.length() - 1.0).abs() < 1e-5);
+        // Zero, garbage and missing weights change nothing.
+        assert_eq!(data.morphed(&[0.0]).vertices[0].position, [0.0, 0.0, 0.0]);
+        assert_eq!(
+            data.morphed(&[f32::NAN]).vertices[0].position,
+            [0.0, 0.0, 0.0]
+        );
+        assert_eq!(data.morphed(&[]).vertices[0].position, [0.0, 0.0, 0.0]);
+    }
 
     #[test]
     fn a_spline_ribbon_follows_the_curve_with_upward_normals() {

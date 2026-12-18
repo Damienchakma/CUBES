@@ -216,6 +216,15 @@ fn snapshot_data(
         textures,
         joints: skin.map(|skin| skin.joints.clone()).unwrap_or_default(),
         weights: skin.map(|skin| skin.weights.clone()).unwrap_or_default(),
+        morph_targets: data
+            .morph_targets
+            .iter()
+            .map(|target| vela_scene::SnapshotMorphTarget {
+                positions: target.positions.clone(),
+                normals: target.normals.clone(),
+            })
+            .collect(),
+        morph_weights: data.morph_weights.clone(),
     }
 }
 

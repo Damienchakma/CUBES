@@ -141,8 +141,11 @@ pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
         } else {
             world_transform
         };
+        // The blend-shape weights belong to the mesh, shared by its
+        // primitives.
+        let morph_weights: Vec<f32> = mesh.weights().map(<[f32]>::to_vec).unwrap_or_default();
         for primitive in mesh.primitives() {
-            if let Some(imported) = read_primitive(
+            if let Some(mut imported) = read_primitive(
                 path,
                 &primitive,
                 &context,
@@ -150,6 +153,7 @@ pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
                 &name,
                 skin.clone(),
             )? {
+                imported.data.morph_weights = morph_weights.clone();
                 primitives.push(imported);
             }
         }
@@ -461,6 +465,34 @@ fn read_primitive(
     } else {
         data.indices.extend(0..data.vertices.len() as u32);
     }
+    // Blend shapes: per-target position/normal deltas in the same vertex
+    // order as the base mesh, transformed like the base geometry, plus the
+    // mesh's default weights.
+    for (positions, normals, _tangents) in reader.read_morph_targets() {
+        data.morph_targets.push(crate::mesh::MorphTarget {
+            positions: positions
+                .map(|iter| {
+                    iter.map(|delta| {
+                        world_transform
+                            .transform_vector3(glam::Vec3::from_array(delta))
+                            .to_array()
+                    })
+                    .collect()
+                })
+                .unwrap_or_default(),
+            normals: normals
+                .map(|iter| {
+                    iter.map(|delta| {
+                        world_transform
+                            .transform_vector3(glam::Vec3::from_array(delta))
+                            .to_array()
+                    })
+                    .collect()
+                })
+                .unwrap_or_default(),
+        });
+    }
+    data.morph_weights = Vec::new();
     if data.vertices.is_empty() || data.indices.is_empty() {
         return Err(RendererError::EmptyAsset(path.display().to_string()));
     }
@@ -773,6 +805,76 @@ mod tests {
             "{:?}",
             half[1].rotation
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_morph_targets_and_default_weights() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-gltf-morph-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut bin = Vec::new();
+        for value in [
+            // positions
+            0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, // normals
+            0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, // morph position deltas
+            0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+        ] {
+            bin.extend_from_slice(&value.to_le_bytes());
+        }
+        let indices = [0_u16, 1, 2]
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        bin.extend_from_slice(&indices);
+        std::fs::write(root.join("morph.bin"), &bin).unwrap();
+
+        let manifest = r#"{
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [0] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "meshes": [ { "weights": [0.5], "primitives": [ {
+    "attributes": { "POSITION": 0, "NORMAL": 1 },
+    "indices": 2,
+    "targets": [ { "POSITION": 3 } ],
+    "mode": 4
+  } ] } ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+    { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+    { "bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR" },
+    { "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC3" }
+  ],
+  "bufferViews": [
+    { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+    { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
+    { "buffer": 0, "byteOffset": 108, "byteLength": 6 },
+    { "buffer": 0, "byteOffset": 72, "byteLength": 36 }
+  ],
+  "buffers": [ { "uri": "morph.bin", "byteLength": 114 } ]
+}"#;
+        let path = root.join("morph.gltf");
+        std::fs::write(&path, manifest).unwrap();
+
+        let imported = load_gltf_mesh(&path).unwrap();
+        assert_eq!(imported.data.morph_targets.len(), 1);
+        assert_eq!(imported.data.morph_targets[0].positions[0], [0.0, 1.0, 0.0]);
+        assert!(imported.data.morph_targets[0].normals.is_empty());
+        assert_eq!(imported.data.morph_weights, vec![0.5]);
+
+        // Half of the delta moves the vertex half way.
+        let morphed = imported.data.morphed(&imported.data.morph_weights);
+        assert_eq!(morphed.vertices[0].position, [0.0, 0.5, 0.0]);
+        // A zero weight changes nothing.
+        let rest = imported.data.morphed(&[0.0]);
+        assert_eq!(rest.vertices[0].position, [0.0, 0.0, 0.0]);
         std::fs::remove_dir_all(root).unwrap();
     }
 

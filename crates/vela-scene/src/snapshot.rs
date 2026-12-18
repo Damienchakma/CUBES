@@ -468,6 +468,14 @@ pub struct SnapshotMaterialOverride {
     pub emissive_factor: [f32; 3],
 }
 
+/// One blend shape of a snapshot mesh: per-vertex position and normal
+/// deltas in the mesh's space.
+#[derive(Clone, Debug, Default)]
+pub struct SnapshotMorphTarget {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+}
+
 /// Geometry for one mesh entity, in local space.
 #[derive(Clone, Debug, Default)]
 pub struct SnapshotMeshData {
@@ -488,6 +496,10 @@ pub struct SnapshotMeshData {
     /// entity also carries a skeletal animation component.
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
+    /// Blend shapes of the mesh, in the asset's order.
+    pub morph_targets: Vec<SnapshotMorphTarget>,
+    /// The asset's default weight per morph target.
+    pub morph_weights: Vec<f32>,
 }
 
 /// One terrain chunk supplied by a provider, already in world metres.
@@ -902,6 +914,13 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             stats.skipped_no_mesh += 1;
             continue;
         };
+        // Blend shapes first (the glTF order): the entity's weights win
+        // over the asset's defaults.
+        let morph_weights: Vec<f32> = match entity.components.get(&ComponentKind::MorphWeights) {
+            Some(Component::MorphWeights(component)) => component.weights.clone(),
+            _ => mesh_data.morph_weights.clone(),
+        };
+        apply_morph(&mut mesh_data, &morph_weights);
         // A skinned mesh is posed by its skeleton before it is flattened:
         // the snapshot is what the viewport shows, not the bind pose.
         if let Some(Component::SkeletalAnimation(animation)) =
@@ -949,6 +968,39 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
 
 fn transform_point(world: Mat4, point: [f32; 3]) -> [f32; 3] {
     world.transform_point3(Vec3::from_array(point)).to_array()
+}
+
+/// Applies blend shapes to a snapshot mesh's positions and normals.
+fn apply_morph(mesh_data: &mut SnapshotMeshData, weights: &[f32]) {
+    if mesh_data.morph_targets.is_empty() {
+        return;
+    }
+    for (target, weight) in mesh_data.morph_targets.iter().zip(weights) {
+        let weight = if weight.is_finite() { *weight } else { 0.0 };
+        if weight == 0.0 {
+            continue;
+        }
+        for (index, position) in mesh_data.positions.iter_mut().enumerate() {
+            if let Some(delta) = target.positions.get(index) {
+                for axis in 0..3 {
+                    position[axis] += delta[axis] * weight;
+                }
+            }
+        }
+        for (index, normal) in mesh_data.normals.iter_mut().enumerate() {
+            if let Some(delta) = target.normals.get(index) {
+                for axis in 0..3 {
+                    normal[axis] += delta[axis] * weight;
+                }
+            }
+        }
+    }
+    for normal in &mut mesh_data.normals {
+        let vector = Vec3::from_array(*normal);
+        if vector.length_squared() > 1e-12 {
+            *normal = vector.normalize().to_array();
+        }
+    }
 }
 
 /// Emits the triangles of one mesh (a scene mesh or a terrain chunk) into the
@@ -1846,6 +1898,8 @@ mod tests {
             textures: SnapshotTextureSet::default(),
             joints: Vec::new(),
             weights: Vec::new(),
+            morph_targets: Vec::new(),
+            morph_weights: Vec::new(),
         }
     }
 
@@ -2436,6 +2490,63 @@ mod tests {
     }
 
     #[test]
+    fn a_morphed_mesh_is_flattened_with_its_blend_shape() {
+        let mut scene = Scene::default();
+        let id = scene.create_entity("Face");
+        scene
+            .add_component(
+                id,
+                Component::Mesh(MeshComponent {
+                    primitive: PrimitiveKind::Cube,
+                    ..MeshComponent::default()
+                }),
+            )
+            .unwrap();
+        let data = SnapshotMeshData {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            indices: vec![0, 1, 2],
+            morph_targets: vec![crate::SnapshotMorphTarget {
+                positions: vec![[0.0, 2.0, 0.0]; 3],
+                normals: Vec::new(),
+            }],
+            ..SnapshotMeshData::default()
+        };
+        let mut provider = RecordingProvider {
+            data: data.clone(),
+            requested: Vec::new(),
+        };
+        // No component: the asset's own default weight applies (none here).
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.triangles[0].vertices[0], [0.0, 0.0, 0.0]);
+
+        // The entity's weights drive the blend shape.
+        scene
+            .add_component(
+                id,
+                Component::MorphWeights(crate::MorphWeightsComponent { weights: vec![0.5] }),
+            )
+            .unwrap();
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.triangles[0].vertices[0], [0.0, 1.0, 0.0]);
+
+        // The asset defaults apply when the component is absent but the
+        // mesh has default weights.
+        scene
+            .remove_component(id, ComponentKind::MorphWeights)
+            .unwrap();
+        let mut provider = RecordingProvider {
+            data: SnapshotMeshData {
+                morph_weights: vec![0.25],
+                ..data
+            },
+            requested: Vec::new(),
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert_eq!(snapshot.triangles[0].vertices[0], [0.0, 0.5, 0.0]);
+    }
+
+    #[test]
     fn a_skinned_mesh_is_flattened_in_its_posed_shape() {
         let mut scene = Scene::default();
         let id = scene.create_entity("Skinned");
@@ -2478,6 +2589,8 @@ mod tests {
                 textures: SnapshotTextureSet::default(),
                 joints: vec![[0, 0, 0, 0]; 3],
                 weights: vec![[1.0, 0.0, 0.0, 0.0]; 3],
+                morph_targets: Vec::new(),
+                morph_weights: Vec::new(),
             },
             requested: Vec::new(),
         };

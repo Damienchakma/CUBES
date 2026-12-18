@@ -28,9 +28,9 @@ pub use character::{
 pub use components::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, JointComponent, JointType, LightComponent, LightType,
-    MaterialComponent, MeshComponent, ParticleEmitterComponent, PhysicsComponent, PrimitiveKind,
-    Projection, SPOT_INNER_COS_DEFAULT, SPOT_OUTER_COS_DEFAULT, ScriptComponent, TerrainComponent,
-    Transform, WaterVolumeComponent,
+    MaterialComponent, MeshComponent, MorphWeightsComponent, ParticleEmitterComponent,
+    PhysicsComponent, PrimitiveKind, Projection, SPOT_INNER_COS_DEFAULT, SPOT_OUTER_COS_DEFAULT,
+    ScriptComponent, TerrainComponent, Transform, WaterVolumeComponent,
 };
 pub use environment::{
     SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,
@@ -54,8 +54,8 @@ pub use skeleton::{
 pub use snapshot::{
     Bvh, BvhStats, RayHit, SceneSnapshot, SnapshotDirectionalLight, SnapshotEnvironment,
     SnapshotImage, SnapshotMaterial, SnapshotMaterialOverride, SnapshotMeshData,
-    SnapshotMeshProvider, SnapshotPointLight, SnapshotSpotLight, SnapshotStats,
-    SnapshotTerrainChunk, SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle,
+    SnapshotMeshProvider, SnapshotMorphTarget, SnapshotPointLight, SnapshotSpotLight,
+    SnapshotStats, SnapshotTerrainChunk, SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle,
     SnapshotWaterVolume, snapshot_from_scene,
 };
 pub use spline::{Spline, SplineComponent, SplineInterpolation, SplineKind};

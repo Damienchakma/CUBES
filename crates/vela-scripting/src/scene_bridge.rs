@@ -617,6 +617,7 @@ fn component_kind_name(kind: ComponentKind) -> String {
         ComponentKind::UiElement => "uiElement",
         ComponentKind::Joint => "joint",
         ComponentKind::Spline => "spline",
+        ComponentKind::MorphWeights => "morphWeights",
     }
     .to_owned()
 }

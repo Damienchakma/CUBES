@@ -6342,6 +6342,9 @@ impl EditorState {
                 }
                 ComponentKind::Joint => Component::Joint(vela_scene::JointComponent::default()),
                 ComponentKind::Spline => Component::Spline(vela_scene::SplineComponent::default()),
+                ComponentKind::MorphWeights => {
+                    Component::MorphWeights(vela_scene::MorphWeightsComponent::default())
+                }
                 ComponentKind::Transform => unreachable!(),
             };
             if self.scene.add_component(id, component).is_ok() {

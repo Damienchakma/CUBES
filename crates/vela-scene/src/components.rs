@@ -21,6 +21,7 @@ pub enum ComponentKind {
     UiElement,
     Joint,
     Spline,
+    MorphWeights,
 }
 
 impl ComponentKind {
@@ -42,6 +43,7 @@ impl ComponentKind {
             Self::UiElement => "UiElement",
             Self::Joint => "Joint",
             Self::Spline => "Spline",
+            Self::MorphWeights => "MorphWeights",
         }
     }
 }
@@ -67,6 +69,7 @@ impl FromStr for ComponentKind {
             "UiElement" => Ok(Self::UiElement),
             "Joint" => Ok(Self::Joint),
             "Spline" => Ok(Self::Spline),
+            "MorphWeights" => Ok(Self::MorphWeights),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -94,6 +97,7 @@ pub enum Component {
     UiElement(crate::ui::UiElementComponent),
     Joint(JointComponent),
     Spline(crate::spline::SplineComponent),
+    MorphWeights(MorphWeightsComponent),
 }
 
 impl Component {
@@ -115,6 +119,7 @@ impl Component {
             Self::UiElement(_) => ComponentKind::UiElement,
             Self::Joint(_) => ComponentKind::Joint,
             Self::Spline(_) => ComponentKind::Spline,
+            Self::MorphWeights(_) => ComponentKind::MorphWeights,
         }
     }
 }
@@ -443,6 +448,25 @@ impl Default for JointComponent {
             anchor: [0.0; 3],
             target_anchor: [0.0; 3],
         }
+    }
+}
+
+/// The blend-shape weights of an entity's mesh: one weight per morph target
+/// in the asset's order. An empty list means "the asset's default weights".
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MorphWeightsComponent {
+    pub weights: Vec<f32>,
+}
+
+impl MorphWeightsComponent {
+    /// The weight of one target, or zero when the list is shorter.
+    pub fn weight(&self, target: usize) -> f32 {
+        self.weights
+            .get(target)
+            .copied()
+            .filter(|weight| weight.is_finite())
+            .unwrap_or(0.0)
     }
 }
 
