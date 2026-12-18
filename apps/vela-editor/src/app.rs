@@ -1129,6 +1129,9 @@ impl EditorApp {
         };
         if self.loaded_project_root.as_ref() != Some(&root) {
             self.loaded_assets.clear();
+            // The previous project's meshes and textures can never be drawn
+            // again: drop them instead of holding their VRAM.
+            self.scene_renderer.clear_asset_resources();
             self.loaded_project_root = Some(root.clone());
             self.scene_assets_loaded = false;
             self.authored_textures_loaded = false;

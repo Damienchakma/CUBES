@@ -777,7 +777,9 @@ impl RuntimeSession {
             .filter_map(|id| TerrainSurface::from_entity(&self.scene, id, self.project.paths()))
             .collect();
         self.terrain_streamer.clear();
-        // The meshes and textures of the new scene are loaded again.
+        // The meshes and textures of the new scene are loaded again; the old
+        // ones can never be drawn and are dropped.
+        self.renderer.clear_asset_resources();
         self.mesh_assets_loaded = false;
         self.loaded_assets.clear();
         self.authored_textures_loaded = false;

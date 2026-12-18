@@ -2045,6 +2045,19 @@ impl SceneRenderer {
         self.meshes.contains_key(&MeshKey::Asset(key.to_owned()))
     }
 
+    /// Drops every uploaded asset mesh and texture, for a project or scene
+    /// change: the content they belonged to is gone, so they can never be
+    /// drawn again (the primitive and generated terrain meshes stay - they
+    /// are engine-defined and deterministic).
+    pub fn clear_asset_resources(&mut self) {
+        self.meshes
+            .retain(|key, _| matches!(key, MeshKey::Primitive(_) | MeshKey::Terrain(_)));
+        self.textures.clear();
+        self.texture_views.clear();
+        self.material_bind_groups.clear();
+        self.texture_vram_bytes = 0;
+    }
+
     /// Drops uploaded asset meshes by key.
     ///
     /// The caller must not draw them afterwards. Batches are rebuilt on every
