@@ -463,6 +463,7 @@ struct CachedVoice {
     entity: EntityId,
     clip: String,
     volume: f32,
+    bus: String,
     spatial: bool,
     looping: bool,
 }
@@ -2348,6 +2349,7 @@ impl RuntimeSession {
                         entity: entity.id,
                         clip: key,
                         volume: source.volume,
+                        bus: source.bus.clone(),
                         spatial: source.spatial,
                         looping: source.looping,
                     });
@@ -2815,6 +2817,7 @@ impl RuntimeSession {
                 entity: voice.entity,
                 clip: voice.clip.clone(),
                 volume: voice.volume,
+                bus: voice.bus.clone(),
                 spatial: voice.spatial,
                 looping: voice.looping,
                 position: if voice.spatial {

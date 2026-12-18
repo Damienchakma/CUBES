@@ -4869,6 +4869,21 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             }
             audio_bool_row!(properties::PropertyKey::AudioLooping, "Looping", looping);
             audio_bool_row!(properties::PropertyKey::AudioSpatial, "Spatial", spatial);
+
+            let key = properties::PropertyKey::AudioBus;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Mix bus",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.text_edit_singleline(&mut audio.bus).changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.set_audio(audio.clone());
+            }
         });
     }
 

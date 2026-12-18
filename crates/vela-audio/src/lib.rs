@@ -200,6 +200,9 @@ pub struct VoiceDesc {
     /// Clip registration key (the asset path the runtime resolved).
     pub clip: String,
     pub volume: f32,
+    /// The mix bus the voice plays on ("master" when the scene does not
+    /// say). A bus gain of 0 silences it.
+    pub bus: String,
     pub spatial: bool,
     pub looping: bool,
     /// World position for spatial voices; ignored otherwise.
@@ -286,6 +289,8 @@ pub struct Mixer {
     clips: BTreeMap<String, Arc<DecodedClip>>,
     voices: BTreeMap<u64, Voice>,
     master_gain: f32,
+    /// Gain of each named bus; an unknown bus plays at full volume.
+    buses: BTreeMap<String, f32>,
     /// Id source for transient voices, kept in the top half of the key
     /// space so it can never collide with a real entity id.
     next_transient_id: u64,
@@ -302,6 +307,7 @@ impl Mixer {
             clips: BTreeMap::new(),
             voices: BTreeMap::new(),
             master_gain: 1.0,
+            buses: BTreeMap::new(),
             next_transient_id: 1 << 63,
         }
     }
@@ -316,6 +322,21 @@ impl Mixer {
         } else {
             0.0
         };
+    }
+
+    /// Sets the gain of one named mix bus (0 silences it, missing = 1.0).
+    pub fn set_bus_gain(&mut self, bus: &str, gain: f32) {
+        let gain = if gain.is_finite() {
+            gain.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        self.buses.insert(bus.to_owned(), gain);
+    }
+
+    /// The gain of one named bus; an unknown bus is at full volume.
+    pub fn bus_gain(&self, bus: &str) -> f32 {
+        self.buses.get(bus).copied().unwrap_or(1.0)
     }
 
     /// Registers (or replaces) a clip under a key the voice descriptions use.
@@ -353,12 +374,16 @@ impl Mixer {
                 continue;
             };
             wanted.insert(description.entity.raw());
-            let (gain_l, gain_r) = spatial_gains(
+            let (mut gain_l, mut gain_r) = spatial_gains(
                 description.volume,
                 description.spatial,
                 description.position,
                 listener,
             );
+            // The bus gain rides on top of the voice's own gains.
+            let bus = self.bus_gain(&description.bus);
+            gain_l *= bus;
+            gain_r *= bus;
             match self.voices.get_mut(&description.entity.raw()) {
                 Some(voice) => {
                     if voice.clip_key != description.clip {
@@ -563,6 +588,13 @@ impl AudioEngine {
         }
     }
 
+    /// Sets the gain of one named mix bus (shared by every voice on it).
+    pub fn set_bus_gain(&self, bus: &str, gain: f32) {
+        if let Ok(mut mixer) = self.mixer.lock() {
+            mixer.set_bus_gain(bus, gain);
+        }
+    }
+
     /// Advances the voice set for this frame. Cheap when nothing sounds.
     pub fn sync(&self, descriptions: &[VoiceDesc], listener: &Listener) {
         if let Ok(mut mixer) = self.mixer.lock() {
@@ -699,6 +731,7 @@ mod tests {
             entity: EntityId(entity),
             clip: clip.to_owned(),
             volume,
+            bus: "master".to_owned(),
             spatial: false,
             looping,
             position: [0.0, 0.0, 0.0],
@@ -786,6 +819,28 @@ mod tests {
             out.iter().all(|value| *value == 1.0),
             "output must clamp: {out:?}"
         );
+    }
+
+    #[test]
+    fn a_bus_gain_scales_its_voices_and_a_muted_bus_is_silent() {
+        let mut mixer = Mixer::new(48_000);
+        mixer.register_clip("tone", clip(vec![0.5, 0.5, 0.5, 0.5], 48_000));
+        let listener = Listener::default();
+        mixer.set_bus_gain("music", 0.5);
+        let mut voice = desc(1, "tone", 1.0, true);
+        voice.bus = "music".to_owned();
+        mixer.sync(&[voice.clone()], &listener);
+        let mut out = vec![0.0; 4];
+        mixer.render(&mut out);
+        assert!((out[0] - 0.25).abs() < 1e-6, "{out:?}");
+        // Silencing the bus silences the voice.
+        mixer.set_bus_gain("music", 0.0);
+        mixer.sync(&[voice], &listener);
+        let mut out = vec![0.0; 4];
+        mixer.render(&mut out);
+        assert!(out.iter().all(|value| *value == 0.0), "{out:?}");
+        // An unknown bus plays at full volume.
+        assert_eq!(mixer.bus_gain("effects"), 1.0);
     }
 
     #[test]

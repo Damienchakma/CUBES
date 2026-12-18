@@ -110,6 +110,7 @@ pub enum PropertyKey {
     AudioVolume,
     AudioLooping,
     AudioSpatial,
+    AudioBus,
     // World
     SkyMode,
     SkyTopColor,
@@ -871,6 +872,13 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "false",
     },
     PropertyDescriptor {
+        key: PropertyKey::AudioBus,
+        label: "Mix bus",
+        section: "AudioSource",
+        kind: PropertyKind::Text,
+        default: "master",
+    },
+    PropertyDescriptor {
         key: PropertyKey::SkyMode,
         label: "Sky mode",
         section: "World",
@@ -1128,6 +1136,7 @@ impl PropertyKey {
             K::AudioVolume => PropertyValue::Float(AudioSourceComponent::default().volume),
             K::AudioLooping => PropertyValue::Bool(AudioSourceComponent::default().looping),
             K::AudioSpatial => PropertyValue::Bool(AudioSourceComponent::default().spatial),
+            K::AudioBus => PropertyValue::Text(AudioSourceComponent::default().bus),
             K::SkyMode => PropertyValue::Choice(format!("{:?}", SkyMode::default())),
             K::SkyTopColor => PropertyValue::Color(rgba(WorldEnvironment::default().sky.top_color)),
             K::SkyHorizonColor => {
@@ -1460,7 +1469,7 @@ impl PropertyKey {
                     _ => Some(PropertyValue::Bool(script.enabled)),
                 }
             }
-            K::AudioAsset | K::AudioVolume | K::AudioLooping | K::AudioSpatial => {
+            K::AudioAsset | K::AudioVolume | K::AudioLooping | K::AudioSpatial | K::AudioBus => {
                 let Some(Component::AudioSource(audio)) = component(ComponentKind::AudioSource)
                 else {
                     return None;
@@ -1471,6 +1480,7 @@ impl PropertyKey {
                     }
                     K::AudioVolume => Some(PropertyValue::Float(audio.volume)),
                     K::AudioLooping => Some(PropertyValue::Bool(audio.looping)),
+                    K::AudioBus => Some(PropertyValue::Text(audio.bus.clone())),
                     _ => Some(PropertyValue::Bool(audio.spatial)),
                 }
             }
@@ -2286,7 +2296,7 @@ impl PropertyKey {
                     },
                 }
             }
-            K::AudioAsset | K::AudioVolume | K::AudioLooping | K::AudioSpatial => {
+            K::AudioAsset | K::AudioVolume | K::AudioLooping | K::AudioSpatial | K::AudioBus => {
                 let Some(Component::AudioSource(audio)) =
                     entity.components.get_mut(&ComponentKind::AudioSource)
                 else {
@@ -2310,6 +2320,17 @@ impl PropertyKey {
                     K::AudioLooping => match value.as_bool() {
                         Some(looping) => {
                             audio.looping = looping;
+                            true
+                        }
+                        None => false,
+                    },
+                    K::AudioBus => match value.as_text() {
+                        Some(bus) => {
+                            audio.bus = if bus.trim().is_empty() {
+                                "master".to_owned()
+                            } else {
+                                bus
+                            };
                             true
                         }
                         None => false,

@@ -65,6 +65,7 @@ struct PlayVoice {
     entity: vela_core::EntityId,
     clip: String,
     volume: f32,
+    bus: String,
     spatial: bool,
     looping: bool,
 }
@@ -2924,6 +2925,7 @@ impl EditorState {
                 entity: entity.id,
                 clip: asset.clone(),
                 volume: source.volume,
+                bus: source.bus.clone(),
                 spatial: source.spatial,
                 looping: source.looping,
             });
@@ -3236,6 +3238,7 @@ impl EditorState {
                 entity: voice.entity,
                 clip: voice.clip.clone(),
                 volume: voice.volume,
+                bus: voice.bus.clone(),
                 spatial: voice.spatial,
                 looping: voice.looping,
                 position: if voice.spatial {
@@ -6888,6 +6891,7 @@ mod tests {
                 volume: 0.5,
                 spatial: false,
                 looping: true,
+                ..Default::default()
             }),
         );
         state.set_play_mode(PlayMode::Playing);

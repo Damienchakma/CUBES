@@ -675,6 +675,14 @@ pub struct AudioSourceComponent {
     pub volume: f32,
     pub spatial: bool,
     pub looping: bool,
+    /// The mix bus the source plays on ("master" when absent). The host
+    /// scales the bus gain over the voice.
+    #[serde(default = "default_audio_bus")]
+    pub bus: String,
+}
+
+fn default_audio_bus() -> String {
+    "master".to_owned()
 }
 
 impl Default for AudioSourceComponent {
@@ -684,6 +692,7 @@ impl Default for AudioSourceComponent {
             volume: 1.0,
             spatial: false,
             looping: false,
+            bus: default_audio_bus(),
         }
     }
 }
