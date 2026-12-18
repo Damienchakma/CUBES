@@ -54,6 +54,8 @@ pub enum ScriptEvent {
     SaveValue { key: String, value: Json },
     /// A script erased a saved value: the host persists the removal.
     EraseValue { key: String },
+    /// A script asked to load another scene of the project.
+    LoadScene { path: String },
 }
 
 /// The result of binding the scripts to a scene.
@@ -446,6 +448,9 @@ fn apply_commands(
                 if let Err(error) = set_animation_parameter(scene, *entity, name, *value) {
                     events.push(diagnostic_event(script, *entity, error));
                 }
+            }
+            ScriptCommand::LoadScene { path } => {
+                events.push(ScriptEvent::LoadScene { path: path.clone() });
             }
             ScriptCommand::SetComponent {
                 entity,
@@ -1059,6 +1064,27 @@ mod tests {
         assert_eq!(scripts.hint_text(), "");
         scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
         assert_eq!(scripts.hint_text(), "Press E");
+    }
+
+    #[test]
+    fn a_script_asks_for_another_scene() {
+        let (mut scene, _id) = scene_with_script("go.lua", true);
+        let mut scripts = SceneScripts::new();
+        scripts
+            .add_script(
+                "go.lua",
+                "function on_update() vela.load_scene('scenes/level2.velascene') end",
+            )
+            .unwrap();
+        scripts.bind(&scene);
+        let events = scripts.update(&mut scene, 0.016, 0.016, &BTreeMap::new(), None);
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                ScriptEvent::LoadScene { path } if path == "scenes/level2.velascene"
+            )),
+            "{events:?}"
+        );
     }
 
     #[test]

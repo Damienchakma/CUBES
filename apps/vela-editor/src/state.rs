@@ -3135,6 +3135,15 @@ impl EditorState {
                         );
                     }
                 }
+                ScriptEvent::LoadScene { path } => {
+                    self.log(
+                        LogLevel::Warning,
+                        format!(
+                            "the script asked for scene '{path}': scene changes run in the \
+                             standalone runtime, not in the editor preview"
+                        ),
+                    );
+                }
             }
         }
     }

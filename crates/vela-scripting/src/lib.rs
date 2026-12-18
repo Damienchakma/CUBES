@@ -51,6 +51,7 @@
 //! | `vela.load(key)` | reads a saved value, or nil |
 //! | `vela.erase(key)` | removes a saved value |
 //! | `vela.set_animation_parameter(name, value)` | sets a parameter of the entity's animation state machine |
+//! | `vela.load_scene(path)` | loads another scene of the project (a level change) |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -140,6 +141,8 @@ pub enum ScriptCommand {
         name: String,
         value: f32,
     },
+    /// Load another scene of the project (a level change or a menu).
+    LoadScene { path: String },
 }
 
 /// What a script can see during one call.
@@ -862,6 +865,21 @@ impl ScriptInstance {
             .expect("the animation parameter setter of the script"),
         );
 
+        let _ = table.set(
+            "load_scene",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (path,): (String,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context.commands.push(ScriptCommand::LoadScene { path });
+                    Ok(())
+                }
+            })
+            .expect("the scene loader of the script"),
+        );
+
         let _ = lua.globals().set("vela", table);
     }
 }
@@ -1423,6 +1441,22 @@ mod tests {
                     emissive: [6.0, 3.4, 1.0]
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn loading_a_scene_records_a_command() {
+        let mut script = ScriptInstance::new("go.lua");
+        script
+            .execute("function on_update() vela.load_scene('scenes/level2.velascene') end")
+            .unwrap();
+        let mut context = context();
+        script.call_update(&mut context).unwrap();
+        assert_eq!(
+            context.commands,
+            vec![ScriptCommand::LoadScene {
+                path: "scenes/level2.velascene".to_owned()
+            }]
         );
     }
 

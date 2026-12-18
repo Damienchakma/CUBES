@@ -452,6 +452,8 @@ struct RuntimeSession {
     terrain_streamer: TerrainChunkStreamer,
     /// The game save file scripts persist their values into.
     save_path: PathBuf,
+    /// A scene a script asked to load; applied after the frame.
+    pending_scene: Option<String>,
 }
 
 /// One `AudioSource` entity with its clip already decoded and registered.
@@ -739,30 +741,48 @@ impl RuntimeSession {
             loaded_assets: HashSet::new(),
             terrain_streamer: TerrainChunkStreamer::new(),
             save_path: root.join(".vela").join("save.json"),
+            pending_scene: None,
         };
         // The scripts start once the scene is in the session, so a script that
         // changes its entity changes the entity the game runs with. Their
         // events are handled after the cache and camera exist below, so an
         // `on_start` sound finds its clip registered and its listener set.
         // Saved values from the last run are visible to `vela.load` first.
-        let saved = vela_core::read_save(&session.save_path);
-        session.scripts.set_save_data(saved);
-        let start_events = session.scripts.start(&mut session.scene);
+        session.enter_scene()?;
+        Ok(session)
+    }
+
+    /// (Re)builds everything that depends on the current scene - scripts,
+    /// terrain ground, the instance cache and the cached camera/light ids -
+    /// after a load or a scene change. The window and GPU resources stay.
+    fn enter_scene(&mut self) -> Result<()> {
+        let root = self.project.paths().root().to_path_buf();
+        self.terrain_heights = None;
         let height_path = root.join("assets/terrain_height.png");
         if let Ok(decoded) = image::open(&height_path) {
             let image = decoded.to_luma16();
             let (width, height) = image.dimensions();
-            session.terrain_heights =
-                Some((width as usize, height as usize, image.as_raw().clone()));
+            self.terrain_heights = Some((width as usize, height as usize, image.as_raw().clone()));
             log::info!("loaded terrain heightmap {width}x{height} for ground collision");
         }
+        self.terrain_surfaces = self
+            .scene
+            .entities
+            .keys()
+            .copied()
+            .filter_map(|id| TerrainSurface::from_entity(&self.scene, id, self.project.paths()))
+            .collect();
+        self.terrain_streamer.clear();
+        // The meshes and textures of the new scene are loaded again.
+        self.mesh_assets_loaded = false;
+        self.loaded_assets.clear();
+        self.authored_textures_loaded = false;
         // The cache is indexed directly by entity id: a hash lookup per candidate was a
         // measurable cost when tens of thousands of candidates are tested every frame.
-        // It is built again after the meshes are loaded, so the real bounds are known.
-        session.build_instance_cache();
+        self.build_instance_cache();
         // The camera and the sun are resolved once: scanning 114k entities per frame for them
         // was a large part of the frame cost.
-        session.active_camera = session
+        self.active_camera = self
             .scene
             .entities
             .values()
@@ -775,14 +795,13 @@ impl RuntimeSession {
             })
             .map(|entity| entity.id)
             .or_else(|| {
-                session
-                    .scene
+                self.scene
                     .entities
                     .values()
                     .find(|entity| entity.components.contains_key(&ComponentKind::Camera))
                     .map(|entity| entity.id)
             });
-        session.active_light = session
+        self.active_light = self
             .scene
             .entities
             .values()
@@ -793,7 +812,7 @@ impl RuntimeSession {
                 )
             })
             .map(|entity| entity.id);
-        session.point_light_ids = session
+        self.point_light_ids = self
             .scene
             .entities
             .values()
@@ -805,7 +824,7 @@ impl RuntimeSession {
             })
             .map(|entity| entity.id)
             .collect();
-        session.spot_light_ids = session
+        self.spot_light_ids = self
             .scene
             .entities
             .values()
@@ -817,11 +836,33 @@ impl RuntimeSession {
             })
             .map(|entity| entity.id)
             .collect();
-        if has_first_person_camera(&session.scene) {
-            session.grab_cursor();
+        self.scripts = load_scripts(&self.project, &self.scene)?;
+        let saved = vela_core::read_save(&self.save_path);
+        self.scripts.set_save_data(saved);
+        let start_events = self.scripts.start(&mut self.scene);
+        if has_first_person_camera(&self.scene) {
+            self.grab_cursor();
         }
-        session.handle_script_events(start_events);
-        Ok(session)
+        self.handle_script_events(start_events);
+        Ok(())
+    }
+
+    /// Loads another scene of the project into the running session (a level
+    /// change or a menu). The next frame uses it.
+    fn switch_scene(&mut self, path: &str) -> Result<()> {
+        let resolved = self
+            .project
+            .paths()
+            .resolve_existing(path)
+            .context("the scene path is outside the project")?;
+        let scene = Scene::load(resolved).context("the scene could not be loaded")?;
+        self.scene = scene;
+        self.character = None;
+        self.camera_controller = None;
+        self.elapsed = 0.0;
+        self.enter_scene()?;
+        log::info!("scene switched to '{path}'");
+        Ok(())
     }
 
     fn request_redraw(&mut self) {
@@ -1296,6 +1337,14 @@ impl RuntimeSession {
         }
         self.frame_cpu_ms = now.elapsed().as_secs_f32() * 1_000.0;
 
+        // A script may have asked for another scene: switch after the frame
+        // so the captured/submitted one stays intact.
+        if let Some(path) = self.pending_scene.take()
+            && let Err(error) = self.switch_scene(&path)
+        {
+            log::error!("the scene '{path}' could not be loaded: {error:#}");
+        }
+
         // The frame period is measured between the starts of consecutive frames.
         let frame_ms = now.duration_since(self.last_frame_start).as_secs_f32() * 1_000.0;
         self.last_frame_start = now;
@@ -1676,7 +1725,7 @@ impl RuntimeSession {
     }
 
     /// Plays the sounds scripts asked for and logs everything else.
-    fn handle_script_events(&self, events: Vec<ScriptEvent>) {
+    fn handle_script_events(&mut self, events: Vec<ScriptEvent>) {
         let mut logged = Vec::new();
         for event in events {
             match event {
@@ -1696,6 +1745,7 @@ impl RuntimeSession {
                         log::warn!("the game save could not be written: {error}");
                     }
                 }
+                ScriptEvent::LoadScene { path } => self.pending_scene = Some(path),
                 other => logged.push(other),
             }
         }
@@ -3419,6 +3469,8 @@ fn report_script_events(events: Vec<ScriptEvent>) {
             ScriptEvent::PlaySound { .. } => {}
             // The session persisted the save file before this runs.
             ScriptEvent::SaveValue { .. } | ScriptEvent::EraseValue { .. } => {}
+            // The session switches the scene after the frame.
+            ScriptEvent::LoadScene { .. } => {}
             ScriptEvent::Log(message) => log::info!("script: {message}"),
             ScriptEvent::Diagnostic {
                 entity,
