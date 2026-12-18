@@ -7,6 +7,7 @@ mod culling;
 mod foliage;
 mod gltf;
 mod ibl;
+mod lod;
 mod mesh;
 mod model;
 mod obj;
@@ -39,6 +40,7 @@ pub use gltf::{
 pub use ibl::{
     BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,
 };
+pub use lod::{decimate, lod_asset_key, lod_level_for_distance, lod_mesh, triangle_count};
 pub use mesh::{
     MORPH_GPU_TARGETS, Mesh, MeshData, MorphTarget, Vertex, morph_delta_data, spline_ribbon,
     spline_ribbon_key, terrain_mesh, terrain_mesh_with_deltas, write_obj,

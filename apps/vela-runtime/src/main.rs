@@ -2664,6 +2664,24 @@ impl RuntimeSession {
                         "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
                     );
                 }
+                // Coarser LODs for the distance selection. Skinned and
+                // morphing meshes keep their base (their per-vertex data is
+                // not decimated) and tiny meshes are not worth it.
+                if imported.skin.is_none()
+                    && imported.data.morph_targets.is_empty()
+                    && imported.data.indices.len() >= 96
+                {
+                    for level in 1..=2 {
+                        let lod = vela_renderer::lod_mesh(&imported.data, level);
+                        if lod.indices.is_empty()
+                            || lod.indices.len() >= imported.data.indices.len()
+                        {
+                            continue;
+                        }
+                        let key = vela_renderer::lod_asset_key(&asset, level);
+                        let _ = self.renderer.load_asset_mesh(&self.gpu.device, key, &lod);
+                    }
+                }
                 if let Some(skin) = imported.skin {
                     let component = vela_scene::SkeletalAnimationComponent {
                         active_clip: (!skin.clips.is_empty()).then_some(0),
@@ -3059,6 +3077,20 @@ impl RuntimeSession {
                         continue;
                     }
                     let mut instance = cached.to_render_instance();
+                    // Distant meshes swap to a coarser LOD when one is uploaded.
+                    if let Some(asset) = &cached.asset {
+                        let level = vela_renderer::lod_level_for_distance(
+                            to_instance.length().max(1.0),
+                            cached.radius,
+                        );
+                        for candidate in (1..=level).rev() {
+                            let key = vela_renderer::lod_asset_key(asset, candidate);
+                            if self.renderer.has_asset_mesh(&key) {
+                                instance.asset = Some(key);
+                                break;
+                            }
+                        }
+                    }
                     if let Some(palette) = palettes.get(&EntityId(*slot as u64)) {
                         instance.joints = Some(palette.clone());
                     }

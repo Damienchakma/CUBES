@@ -1203,6 +1203,23 @@ impl EditorApp {
             bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
         }
         self.state.set_asset_bounds(asset, bounds_min, bounds_max);
+        // Coarser LODs for the distance selection (skinned and morphing
+        // meshes keep their base; tiny meshes are not worth it).
+        if imported.skin.is_none()
+            && imported.data.morph_targets.is_empty()
+            && imported.data.indices.len() >= 96
+        {
+            for level in 1..=2 {
+                let lod = vela_renderer::lod_mesh(&imported.data, level);
+                if lod.indices.is_empty() || lod.indices.len() >= imported.data.indices.len() {
+                    continue;
+                }
+                let key = vela_renderer::lod_asset_key(asset, level);
+                let _ = self
+                    .scene_renderer
+                    .load_asset_mesh(&self.gpu.device, key, &lod);
+            }
+        }
         if let Some(skin) = imported.skin {
             let component = vela_scene::SkeletalAnimationComponent {
                 active_clip: (!skin.clips.is_empty()).then_some(0),
@@ -1775,7 +1792,22 @@ impl EditorApp {
                 .then(|| vela_renderer::TerrainMeshParams::from_mesh_component(mesh)),
             terrain_overrides: (!mesh.terrain_deltas.is_empty())
                 .then(|| std::sync::Arc::from(mesh.terrain_deltas.as_slice())),
-            asset: mesh.asset.clone(),
+            // Distant meshes swap to a coarser LOD when one is uploaded.
+            asset: mesh.asset.as_ref().map(|asset| {
+                let level = vela_renderer::lod_level_for_distance(
+                    (candidate.center - context.camera_position)
+                        .length()
+                        .max(1.0),
+                    candidate.radius,
+                );
+                for candidate_level in (1..=level).rev() {
+                    let key = vela_renderer::lod_asset_key(asset, candidate_level);
+                    if self.scene_renderer.has_asset_mesh(&key) {
+                        return key;
+                    }
+                }
+                asset.clone()
+            }),
             texture: material.base_color_texture.clone(),
             model,
             base_color: if selected {
