@@ -967,3 +967,14 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   the workspace tests on Windows, Linux and macOS. It is unverified until
   it first runs on GitHub; the Linux job installs the usual winit/cpal
   development libraries.
+
+### 2026-12-18 (continued): hot reload, interactive UI, CI
+
+- f504832 asset hot reload: vela-core FileWatch (stamp polling), renderer
+  reload_texture/reload_asset_mesh primitives with material-bind-group
+  invalidation, editor throttled poller (tested) applying texture/mesh/script
+  reloads, runtime poller. Verified live: a texture rewritten on disk four
+  seconds into a runtime capture turned the pyramid red in the final frame.
+- 0ead623 interactive game-UI widgets: checkbox, slider, text field with
+  generic widget write-back to the component (headless click test).
+- CI workflow for Windows/Linux/macOS (unverified until it first runs).
