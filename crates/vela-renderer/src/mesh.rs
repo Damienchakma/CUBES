@@ -1,3 +1,5 @@
+use crate::backend::RendererError;
+use std::path::Path;
 use vela_scene::PrimitiveKind;
 
 #[repr(C)]
@@ -305,6 +307,38 @@ pub fn spline_ribbon_key(spline: &vela_scene::Spline, width: f32, samples: usize
     width.to_bits().hash(&mut hasher);
     samples.hash(&mut hasher);
     format!("spline-ribbon/{:016x}", hasher.finish())
+}
+
+/// Writes a mesh as Wavefront OBJ (`v`/`vt`/`vn` pools and one `f` per
+/// triangle, 1-based like the format).
+pub fn write_obj(path: &Path, mesh: &MeshData) -> Result<(), RendererError> {
+    use std::fmt::Write as _;
+    let mut text = String::with_capacity(mesh.vertices.len() * 48 + mesh.indices.len() * 12);
+    text.push_str("# CUBES OBJ export\n");
+    for vertex in &mesh.vertices {
+        let _ = writeln!(
+            text,
+            "v {} {} {}",
+            vertex.position[0], vertex.position[1], vertex.position[2]
+        );
+    }
+    for vertex in &mesh.vertices {
+        let _ = writeln!(text, "vt {} {}", vertex.uv[0], vertex.uv[1]);
+    }
+    for vertex in &mesh.vertices {
+        let _ = writeln!(
+            text,
+            "vn {} {} {}",
+            vertex.normal[0], vertex.normal[1], vertex.normal[2]
+        );
+    }
+    for triangle in mesh.indices.as_chunks::<3>().0 {
+        let [a, b, c] = triangle.map(|index| index + 1);
+        let _ = writeln!(text, "f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}");
+    }
+    std::fs::write(path, text).map_err(|error| {
+        RendererError::Model(format!("{} could not be written: {error}", path.display()))
+    })
 }
 
 fn sphere(segments: usize, rings: usize) -> MeshData {

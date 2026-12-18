@@ -190,6 +190,20 @@ enum Command {
         #[arg(long)]
         entity_id: Option<u64>,
     },
+    /// Export a project's chunked terrain as a Wavefront OBJ (edges and
+    /// skirts dropped) for DCC tools.
+    TerrainExport {
+        /// CUBES project directory.
+        project: PathBuf,
+        /// Output OBJ path.
+        output: PathBuf,
+        /// Region directory inside the project, addressed through `vela://`.
+        #[arg(long, default_value = "vela://assets/terrain")]
+        source: String,
+        /// LOD level: 0 is full detail.
+        #[arg(long, default_value_t = 0)]
+        lod: u32,
+    },
     /// Print the external-agent guide (docs/AGENT_GUIDE.md) and exit.
     AgentGuide,
 }
@@ -321,6 +335,12 @@ fn main() -> Result<()> {
             translation_y,
             entity_id,
         ),
+        Command::TerrainExport {
+            project,
+            output,
+            source,
+            lod,
+        } => terrain_export(&project, &output, &source, lod),
         Command::AgentGuide => agent_guide(),
     }
 }
@@ -533,6 +553,81 @@ fn terrain_import(
     println!("Imported {width}x{height} heightmap into {regions} region file(s) at {source}");
     println!(
         "Terrain component on entity {entity} (spacing {spacing} m, height scale {height_scale} m)"
+    );
+    Ok(())
+}
+
+/// Exports a project's chunked terrain to Wavefront OBJ: every region's
+/// surface at one LOD, skirts dropped (the edge ring exists for rendering
+/// crack hiding, not for the exported model).
+fn terrain_export(
+    project_path: &std::path::Path,
+    output: &std::path::Path,
+    source: &str,
+    lod: u32,
+) -> Result<()> {
+    let project = Project::open(project_path).context("project could not be opened")?;
+    let component = vela_scene::TerrainComponent {
+        source: source.to_owned(),
+        ..vela_scene::TerrainComponent::default()
+    };
+    let storage = component
+        .load_storage(project.paths())
+        .with_context(|| format!("terrain '{source}' could not be loaded"))?;
+    let mut combined = vela_renderer::MeshData::default();
+    for coord in storage.regions().keys().copied().collect::<Vec<_>>() {
+        let Some(chunk) = storage.chunk_mesh(coord, lod) else {
+            continue;
+        };
+        // The surface grid is the whole mesh minus the border skirt ring;
+        // the ring exists to hide rendering cracks, not for the export.
+        let step = 1_i64 << lod.min(vela_scene::TERRAIN_MAX_LOD);
+        let side = (vela_scene::TERRAIN_REGION_CELLS as i64 / step + 1) as u32;
+        let surface = (side * side) as u32;
+        // The chunk's vertices are shared by many triangles and the skirts
+        // are dropped, so only the referenced ones are written.
+        let mut remap: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+        let mut used: Vec<u32> = Vec::new();
+        let mut local_indices: Vec<u32> = Vec::new();
+        for triangle in chunk.indices.as_chunks::<3>().0 {
+            if triangle.iter().any(|index| *index >= surface) {
+                continue;
+            }
+            for index in triangle {
+                let next = *remap.entry(*index).or_insert_with(|| {
+                    used.push(*index);
+                    (used.len() - 1) as u32
+                });
+                local_indices.push(next);
+            }
+        }
+        let base = combined.vertices.len() as u32;
+        combined.vertices.extend(used.into_iter().map(|index| {
+            let index = index as usize;
+            vela_renderer::Vertex::new(
+                chunk.positions[index],
+                chunk.normals[index],
+                chunk.uvs[index],
+            )
+        }));
+        combined
+            .indices
+            .extend(local_indices.iter().map(|index| index + base));
+    }
+    if combined.vertices.is_empty() {
+        anyhow::bail!("terrain '{source}' has no regions to export");
+    }
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    vela_renderer::write_obj(output, &combined).map_err(anyhow::Error::from)?;
+    println!(
+        "Exported {} vertices / {} triangles to {}",
+        combined.vertices.len(),
+        combined.indices.len() / 3,
+        output.display()
     );
     Ok(())
 }
@@ -1236,6 +1331,43 @@ mod tests {
             .paths()
             .resolve_existing(&project.manifest().main_scene)
             .unwrap()
+    }
+
+    #[test]
+    fn terrain_export_writes_a_parseable_obj() {
+        let root = std::env::temp_dir().join(format!(
+            "cubes-terrain-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = Project::create(&root, "Terrain Export").unwrap();
+        let mut storage = vela_scene::TerrainStorage::new(1.0, 1.0, 0.0);
+        for x in 0..8 {
+            for z in 0..8 {
+                storage.set_vertex(x, z, 0.5);
+            }
+        }
+        vela_scene::TerrainComponent {
+            source: "vela://assets/terrain".to_owned(),
+            ..Default::default()
+        }
+        .save_storage(project.paths(), &storage)
+        .unwrap();
+        let output = root.join("exports").join("terrain.obj");
+        terrain_export(&root, &output, "vela://assets/terrain", 0).unwrap();
+        let text = std::fs::read_to_string(&output).unwrap();
+        let parsed = vela_renderer::parse_obj(&text, &output).unwrap();
+        // One full region surface at LOD 0, skirts compacted away.
+        let side = vela_scene::TERRAIN_REGION_CELLS + 1;
+        assert_eq!(parsed.data.vertices.len(), (side * side) as usize);
+        assert_eq!(
+            parsed.data.indices.len(),
+            (vela_scene::TERRAIN_REGION_CELLS * vela_scene::TERRAIN_REGION_CELLS * 6) as usize
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

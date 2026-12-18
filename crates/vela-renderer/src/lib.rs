@@ -41,7 +41,7 @@ pub use ibl::{
 };
 pub use mesh::{
     Mesh, MeshData, Vertex, spline_ribbon, spline_ribbon_key, terrain_mesh,
-    terrain_mesh_with_deltas,
+    terrain_mesh_with_deltas, write_obj,
 };
 pub use model::{is_obj, load_model_primitive, model_primitive_count};
 pub use obj::{load_obj_scene, parse_obj};
