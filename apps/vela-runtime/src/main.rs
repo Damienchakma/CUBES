@@ -2232,14 +2232,43 @@ impl RuntimeSession {
 
     /// Advances the keyframe animations and moves the entities they drive.
     fn update_animations(&mut self, delta: f32) {
-        // Skeletons play on their own clock; the palette is rebuilt each
-        // frame when the mesh is drawn.
+        // Skeletons play on their own clock; crossed clip events become
+        // sounds, and the palette is rebuilt each frame when the mesh is drawn.
+        let mut animation_events: Vec<(EntityId, String)> = Vec::new();
         for id in self.skeletal_entities.clone() {
             if let Ok(Component::SkeletalAnimation(animation)) = self
                 .scene
                 .component_mut(id, ComponentKind::SkeletalAnimation)
             {
                 animation.advance(delta);
+                animation_events.extend(
+                    std::mem::take(&mut animation.pending_events)
+                        .into_iter()
+                        .map(|event| (id, event)),
+                );
+            }
+        }
+        if !animation_events.is_empty() {
+            let camera = self.camera();
+            let listener = vela_audio::Listener {
+                position: camera.position.to_array(),
+                forward: (camera.target - camera.position).to_array(),
+            };
+            for (id, event) in animation_events {
+                let position = self
+                    .scene
+                    .world_transform(id)
+                    .map(|model| model.w_axis.truncate().to_array())
+                    .unwrap_or_default();
+                if !self.audio.has_clip(&event) {
+                    self.load_project_clip(&event);
+                }
+                if !self
+                    .audio
+                    .play_sound(&event, 1.0, true, position, &listener)
+                {
+                    log::debug!("the animation event '{event}' of {id} is not an audio clip");
+                }
             }
         }
         if self.animated_entities.is_empty() {

@@ -47,8 +47,8 @@ pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use skeleton::{
-    AnimationState, AnimationStateMachine, AnimationTransition, IkGoal, Joint, JointChannel,
-    JointKeyframe, JointProperty, SkeletalAnimationComponent, SkeletalClip, Skeleton,
+    AnimationEvent, AnimationState, AnimationStateMachine, AnimationTransition, IkGoal, Joint,
+    JointChannel, JointKeyframe, JointProperty, SkeletalAnimationComponent, SkeletalClip, Skeleton,
     TransitionComparison, blend_poses, skin_mesh, skin_vertex, solve_two_bone_ik,
 };
 pub use snapshot::{

@@ -396,6 +396,7 @@ fn read_clips(
             clips.push(vela_scene::SkeletalClip {
                 name: animation.name().unwrap_or("Animation").to_owned(),
                 channels,
+                events: Vec::new(),
             });
         }
     }

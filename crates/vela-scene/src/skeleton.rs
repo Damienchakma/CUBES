@@ -251,12 +251,24 @@ impl JointChannel {
     }
 }
 
+/// One named event at a time in a skeletal clip (a footstep, an impact).
+/// The host decides what it means - the runtime plays the name as an audio
+/// clip when one is registered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimationEvent {
+    pub time: f32,
+    pub name: String,
+}
+
 /// Keyframed joint animation, as a glTF animation or an authored clip.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkeletalClip {
     pub name: String,
     pub channels: Vec<JointChannel>,
+    #[serde(default)]
+    pub events: Vec<AnimationEvent>,
 }
 
 impl SkeletalClip {
@@ -267,6 +279,33 @@ impl SkeletalClip {
             .flat_map(|channel| channel.keyframes.iter())
             .map(|keyframe| keyframe.time)
             .fold(0.0, f32::max)
+    }
+
+    /// The names of the events crossed when the clip time goes from `from`
+    /// to `to`. A wrapped time (a loop) crosses the end and then the start;
+    /// a backwards move (a rewind) crosses nothing.
+    pub fn events_between(&self, from: f32, to: f32) -> Vec<String> {
+        if self.events.is_empty() || !(from.is_finite() && to.is_finite()) || to < from {
+            return Vec::new();
+        }
+        let duration = self.duration().max(1e-6);
+        let mut crossed = Vec::new();
+        let mut collect = |start: f32, end: f32| {
+            for event in &self.events {
+                if event.time > start && event.time <= end {
+                    crossed.push(event.name.clone());
+                }
+            }
+        };
+        if to > duration {
+            // The time wrapped at least once: the rest of the clip, then
+            // the start of the next pass.
+            collect(from, duration);
+            collect(0.0, to.rem_euclid(duration));
+        } else {
+            collect(from, to);
+        }
+        crossed
     }
 
     /// Samples the clip at `time` over the base pose: animated properties
@@ -441,6 +480,9 @@ pub struct SkeletalAnimationComponent {
     /// while it plays.
     #[serde(default)]
     pub state_machine: Option<AnimationStateMachine>,
+    /// Events crossed since the host last drained them (not saved).
+    #[serde(skip)]
+    pub pending_events: Vec<String>,
     #[serde(default)]
     pub time: f32,
     #[serde(default = "default_speed")]
@@ -465,6 +507,7 @@ impl Default for SkeletalAnimationComponent {
             blend: 0.0,
             ik: Vec::new(),
             state_machine: None,
+            pending_events: Vec::new(),
             time: 0.0,
             speed: 1.0,
             playing: false,
@@ -516,8 +559,21 @@ impl SkeletalAnimationComponent {
         if duration <= 0.0 {
             return;
         }
+        let previous = self.time;
         let time = self.time + delta * self.speed.max(0.0);
-        self.time = fold_clip_time(time, duration, self.loop_mode);
+        let folded = fold_clip_time(time, duration, self.loop_mode);
+        // Events crossed on the way, loop included: a wrapped time first
+        // crosses the rest of the clip, then the start of the next pass.
+        let crossed = self.active().map_or_else(Vec::new, |clip| {
+            let to = if time > duration {
+                duration + folded
+            } else {
+                folded
+            };
+            clip.events_between(previous, to)
+        });
+        self.time = folded;
+        self.pending_events.extend(crossed);
         if self.loop_mode == LoopMode::Once && time >= duration {
             self.playing = false;
         }
@@ -804,6 +860,7 @@ mod tests {
         ];
         let clip = SkeletalClip {
             name: "Walk".to_owned(),
+            events: Vec::new(),
             channels: vec![JointChannel {
                 joint: 0,
                 property: JointProperty::Translation,
@@ -1039,6 +1096,7 @@ mod tests {
         // A component with a blend clip samples both clips at its time.
         let clip = |x: f32| SkeletalClip {
             name: format!("x{x}"),
+            events: Vec::new(),
             channels: vec![JointChannel {
                 joint: 0,
                 property: JointProperty::Translation,
@@ -1056,6 +1114,54 @@ mod tests {
             ..SkeletalAnimationComponent::default()
         };
         assert_eq!(component.local_pose()[0].translation.x, 2.5);
+    }
+
+    #[test]
+    fn clip_events_fire_when_their_time_is_crossed() {
+        let clip = SkeletalClip {
+            name: "Step".to_owned(),
+            channels: vec![JointChannel {
+                joint: 0,
+                property: JointProperty::Translation,
+                keyframes: vec![
+                    JointKeyframe::new(0.0, [0.0; 4]),
+                    JointKeyframe::new(2.0, [1.0, 0.0, 0.0, 0.0]),
+                ],
+            }],
+            events: vec![
+                AnimationEvent {
+                    time: 0.5,
+                    name: "step_left".to_owned(),
+                },
+                AnimationEvent {
+                    time: 1.5,
+                    name: "step_right".to_owned(),
+                },
+            ],
+        };
+        assert_eq!(clip.duration(), 2.0);
+        assert_eq!(clip.events_between(0.4, 0.6), vec!["step_left"]);
+        assert_eq!(clip.events_between(0.6, 1.6), vec!["step_right"]);
+        // A backwards move (a rewind) crosses nothing.
+        assert!(clip.events_between(1.6, 0.6).is_empty());
+        // A wrapped move crosses the end and then the start.
+        assert_eq!(clip.events_between(1.6, 2.6), vec!["step_left"]);
+
+        // The component collects the crossed events for the host.
+        let mut component = SkeletalAnimationComponent {
+            skeleton: Skeleton {
+                joints: vec![joint("root", None, 0.0)],
+            },
+            clips: vec![clip],
+            active_clip: Some(0),
+            playing: true,
+            loop_mode: LoopMode::Loop,
+            ..SkeletalAnimationComponent::default()
+        };
+        component.advance(0.6);
+        assert_eq!(component.pending_events, vec!["step_left"]);
+        component.advance(1.0);
+        assert_eq!(component.pending_events, vec!["step_left", "step_right"]);
     }
 
     #[test]
@@ -1103,6 +1209,7 @@ mod tests {
                 SkeletalClip::default(),
                 SkeletalClip {
                     name: "Walk".to_owned(),
+                    events: Vec::new(),
                     channels: vec![JointChannel {
                         joint: 0,
                         property: JointProperty::Translation,
@@ -1138,6 +1245,7 @@ mod tests {
             },
             clips: vec![SkeletalClip {
                 name: "Idle".to_owned(),
+                events: Vec::new(),
                 channels: vec![JointChannel {
                     joint: 0,
                     property: JointProperty::Translation,

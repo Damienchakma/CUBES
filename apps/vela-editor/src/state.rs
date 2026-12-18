@@ -3052,6 +3052,12 @@ impl EditorState {
                 .component_mut(id, ComponentKind::SkeletalAnimation)
             {
                 animation.advance(delta);
+                for event in std::mem::take(&mut animation.pending_events) {
+                    self.log(
+                        LogLevel::Info,
+                        format!("animation event '{event}' on entity {id}"),
+                    );
+                }
             }
         }
     }
