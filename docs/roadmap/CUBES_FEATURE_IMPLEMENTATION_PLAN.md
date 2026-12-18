@@ -16,7 +16,7 @@ in `docs/product/CURRENT_CAPABILITY_AUDIT.md`.
 | Rendering (PBR, CSM, IBL, SSAO, SSR, fog, water, bloom, post) | Runtime-verified | GGX PBR, 3-cascade CSM, IBL, SSAO, SSR water, analytic fog, sky modes, HDR/ACES post | Point-light shadows, mesh LOD/impostors, GPU resource eviction |
 | Terrain | Visually-verified | Sparse 16-bit region storage + `TerrainStorage` persistence, `Terrain` scene component over `vela://`, quadtree LOD with skirts (realtime + offline), editor sculpt/smooth with undo, picking, Play collision, CLI heightmap import | Material layers/splat painting, splines, biomes, scatter on region storage |
 | Scene management | Tested | One scene per project, `Arc` records, prefabs (baked), change tracking | Nested scenes / scene instances, multi-scene projects |
-| Skeletal animation | Tested | glTF skin + clip import, joint poses/sampling, GPU skinning in scene/shadow/AO passes, runtime playback, inspector | Blending/state machines, morph targets, IK, offline skinning |
+| Skeletal animation | Tested | glTF skin + clip import, joint poses/sampling, GPU skinning in scene/shadow/AO passes, runtime playback, inspector, clip blending, state machine, IK, morph targets (GPU + offline) | Root motion, ragdoll, more verification |
 | Materials & shaders | Runtime-verified | PBR maps, water/terrain paint, splat shader (unauthorable) | Splat/layer authoring, material graph |
 | Vegetation & environment | Partial | Procedural scatter, wind sway, distance thinning | LOD/impostors, species library, biome-driven scatter |
 | Physics & collision | Tested | Fixed-step solver, scene bridge, capsule character | Joints/constraints, ragdoll, dynamic-character interaction |

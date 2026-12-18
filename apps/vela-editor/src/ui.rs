@@ -4416,6 +4416,43 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    // MorphWeights: the blend-shape weights of the mesh, one slider each.
+    if let Some(mut morph) = snapshot.morph_weights.clone()
+        && properties::section_matches("Morph Weights", &query)
+    {
+        design::property_section(ui, "inspector-morph", "Morph Weights", |ui| {
+            let mut changed = false;
+            if morph.weights.is_empty() {
+                ui.label(
+                    RichText::new("No weights: the asset's defaults apply.")
+                        .weak()
+                        .small(),
+                );
+            }
+            let mut removed = None;
+            for (index, weight) in morph.weights.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("#{index}"));
+                    changed |= ui.add(egui::Slider::new(weight, 0.0..=1.0)).changed();
+                    if ui.small_button("x").clicked() {
+                        removed = Some(index);
+                    }
+                });
+            }
+            if let Some(index) = removed {
+                morph.weights.remove(index);
+                changed = true;
+            }
+            if ui.small_button("Add weight").clicked() {
+                morph.weights.push(0.0);
+                changed = true;
+            }
+            if changed {
+                state.update_morph_weights(morph.clone());
+            }
+        });
+    }
+
     // UiElement: the screen-space UI of the game (panel, text, button,
     // bar) as data. The runtime draws it over the frame; scripts read and
     // write the same component.

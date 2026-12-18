@@ -496,6 +496,7 @@ pub struct InspectorSnapshot {
     pub particles: Option<vela_scene::ParticleEmitterComponent>,
     pub terrain: Option<vela_scene::TerrainComponent>,
     pub skeletal: Option<vela_scene::SkeletalAnimationComponent>,
+    pub morph_weights: Option<vela_scene::MorphWeightsComponent>,
     pub ui_element: Option<vela_scene::UiElementComponent>,
     pub spline: Option<vela_scene::SplineComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
@@ -4850,6 +4851,10 @@ impl EditorState {
             Some(Component::SkeletalAnimation(skeletal)) => Some(skeletal),
             _ => None,
         };
+        let morph_weights = match component(ComponentKind::MorphWeights) {
+            Some(Component::MorphWeights(component)) => Some(component),
+            _ => None,
+        };
         let ui_element = match component(ComponentKind::UiElement) {
             Some(Component::UiElement(element)) => Some(element),
             _ => None,
@@ -4884,6 +4889,7 @@ impl EditorState {
             particles,
             terrain,
             skeletal,
+            morph_weights,
             ui_element,
             spline,
             water_volume,
@@ -5971,6 +5977,21 @@ impl EditorState {
                 Component::MorphWeights(vela_scene::MorphWeightsComponent { weights }),
             );
         }
+    }
+
+    /// Writes the selected entities' blend-shape weights back, one undo step.
+    pub fn update_morph_weights(&mut self, component: vela_scene::MorphWeightsComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::MorphWeights(current)) =
+                scene.component_mut(id, ComponentKind::MorphWeights)
+            {
+                *current = component.clone();
+                true
+            } else {
+                false
+            }
+        });
     }
 
     /// The animation component of the selected entity, if it has one.
