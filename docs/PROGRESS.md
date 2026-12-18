@@ -928,3 +928,24 @@ Regression evidence: every project in `projects/` rendered through the runtime c
 0 validation errors after the vertex-format and bind-group changes; Dark Fantasy Village and
 Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clippy
 `-D warnings` clean, fmt clean at every checkpoint.
+
+### Later on 2026-12-18 (same session, more checkpoints)
+
+- 1860ac5 skeleton/clip model + glTF skin and animation import; 7890d57 GPU
+  joint skinning (scene/shadow/AO passes, joint palette storage buffer);
+  a55a199 Skeletal Animation inspector; a2d5f9c two-bone IK goals;
+  27946db parameter-driven state machine + `vela.set_animation_parameter`.
+- 40aefe6 screen-space UI elements (panel/text/button/bar) with the HUD
+  drawn by egui in the runtime; c0a4d34 image elements.
+- b431fd6 script save data (`vela.save/load/erase`); e838157 runtime scene
+  transitions (`vela.load_scene`); 2bf307e OBJ import; e52f4fe OBJ export
+  and `cubes terrain-export`.
+- 1698780 physics joints (ball/hinge/spring/distance) + `JointComponent`.
+- adb24a6 splines (+ ribbon rendering); 8079815 spline inspector and
+  spline-to-terrain roads/rivers; cdb1906 material layer weights in region
+  storage (format v2, v1 still reads); 7887968 painted layers render via a
+  generated splat texture; 5bd21a6 splat/layer texture rows in the inspector.
+- 77c4f94 audio mix buses; 5f65de2 scatter follows sculpt deltas.
+- Every checkpoint: workspace tests green, clippy `-D warnings` clean,
+  fmt clean. All projects re-captured through the runtime with 0 validation
+  errors after the vertex-format and bind-group changes.
