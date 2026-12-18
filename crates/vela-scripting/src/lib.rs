@@ -54,6 +54,7 @@
 //! | `vela.load_scene(path)` | loads another scene of the project (a level change) |
 //! | `vela.set_paused(bool)` | stops or resumes the world step (scripts keep running) |
 //! | `vela.set_cursor_visible(bool)` | shows or hides the mouse cursor |
+//! | `vela.spawn_prefab(path, x, y, z)` | instantiates a prefab scene at a position |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -149,6 +150,8 @@ pub enum ScriptCommand {
     SetPaused { paused: bool },
     /// Show or hide the mouse cursor (a menu wants it, gameplay does not).
     SetCursorVisible { visible: bool },
+    /// Instantiate a prefab scene into the running scene at a position.
+    SpawnPrefab { path: String, position: [f32; 3] },
 }
 
 /// What a script can see during one call.
@@ -916,6 +919,28 @@ impl ScriptInstance {
                 }
             })
             .expect("the cursor setter of the script"),
+        );
+
+        let _ = table.set(
+            "spawn_prefab",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (path, x, y, z): (String, Option<f64>, Option<f64>, Option<f64>)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context.commands.push(ScriptCommand::SpawnPrefab {
+                        path,
+                        position: [
+                            x.unwrap_or(0.0) as f32,
+                            y.unwrap_or(0.0) as f32,
+                            z.unwrap_or(0.0) as f32,
+                        ],
+                    });
+                    Ok(())
+                }
+            })
+            .expect("the prefab spawner of the script"),
         );
 
         let _ = lua.globals().set("vela", table);

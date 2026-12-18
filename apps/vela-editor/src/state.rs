@@ -3164,8 +3164,34 @@ impl EditorState {
                 ScriptEvent::SetCursorVisible { visible } => {
                     self.play_cursor_request = Some(visible);
                 }
+                ScriptEvent::SpawnPrefab { path, position } => {
+                    match self.spawn_play_prefab(&path, position) {
+                        Ok(root) => self.log(
+                            LogLevel::Info,
+                            format!("spawned prefab '{path}' as entity {root}"),
+                        ),
+                        Err(error) => self.log(
+                            LogLevel::Warning,
+                            format!("prefab '{path}' was not spawned: {error}"),
+                        ),
+                    }
+                }
             }
         }
+    }
+
+    /// Instantiates a prefab scene from the project into the Play scene.
+    fn spawn_play_prefab(&mut self, path: &str, position: [f32; 3]) -> Result<u64> {
+        let project = self.project.as_ref().context("no project is open")?;
+        let resolved = project
+            .paths()
+            .resolve_existing(path)
+            .context("the prefab path is outside the project")?;
+        let prefab = Scene::load(resolved).context("the prefab could not be loaded")?;
+        let root =
+            vela_scene::append_prefab(&mut self.scene, &prefab, None, Vec3::from_array(position))
+                .context("the prefab has no root entity")?;
+        Ok(root.raw())
     }
 
     /// Collects the scene's particle emitters for Play mode.

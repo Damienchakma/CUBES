@@ -60,6 +60,8 @@ pub enum ScriptEvent {
     SetPaused { paused: bool },
     /// A script asked to show or hide the mouse cursor.
     SetCursorVisible { visible: bool },
+    /// A script asked to instantiate a prefab at a position.
+    SpawnPrefab { path: String, position: [f32; 3] },
 }
 
 /// The result of binding the scripts to a scene.
@@ -461,6 +463,12 @@ fn apply_commands(
             }
             ScriptCommand::SetCursorVisible { visible } => {
                 events.push(ScriptEvent::SetCursorVisible { visible: *visible });
+            }
+            ScriptCommand::SpawnPrefab { path, position } => {
+                events.push(ScriptEvent::SpawnPrefab {
+                    path: path.clone(),
+                    position: *position,
+                });
             }
             ScriptCommand::SetComponent {
                 entity,

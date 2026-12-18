@@ -856,6 +856,21 @@ impl RuntimeSession {
         Ok(())
     }
 
+    /// Instantiates a prefab scene from the project into the running scene.
+    fn spawn_prefab(&mut self, path: &str, position: [f32; 3]) -> Result<()> {
+        let resolved = self
+            .project
+            .paths()
+            .resolve_existing(path)
+            .context("the prefab path is outside the project")?;
+        let prefab = Scene::load(resolved).context("the prefab could not be loaded")?;
+        let root =
+            vela_scene::append_prefab(&mut self.scene, &prefab, None, Vec3::from_array(position))
+                .context("the prefab has no root entity")?;
+        log::info!("spawned prefab '{path}' as entity {root}");
+        Ok(())
+    }
+
     /// Loads another scene of the project into the running session (a level
     /// change or a menu). The next frame uses it.
     fn switch_scene(&mut self, path: &str) -> Result<()> {
@@ -1761,6 +1776,11 @@ impl RuntimeSession {
                         self.release_cursor();
                     } else {
                         self.grab_cursor();
+                    }
+                }
+                ScriptEvent::SpawnPrefab { path, position } => {
+                    if let Err(error) = self.spawn_prefab(&path, position) {
+                        log::warn!("prefab '{path}' was not spawned: {error}");
                     }
                 }
                 other => logged.push(other),
@@ -3581,6 +3601,8 @@ fn report_script_events(events: Vec<ScriptEvent>) {
             ScriptEvent::LoadScene { .. } => {}
             // The session applied the pause and cursor changes.
             ScriptEvent::SetPaused { .. } | ScriptEvent::SetCursorVisible { .. } => {}
+            // The session instantiated the prefab.
+            ScriptEvent::SpawnPrefab { .. } => {}
             ScriptEvent::Log(message) => log::info!("script: {message}"),
             ScriptEvent::Diagnostic {
                 entity,
