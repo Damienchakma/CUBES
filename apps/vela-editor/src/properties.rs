@@ -99,6 +99,10 @@ pub enum PropertyKey {
     UiVisible,
     UiColor,
     UiBackground,
+    SplineKind,
+    SplineWidth,
+    SplineDepth,
+    SplineVisible,
     ScriptPath,
     ScriptEnabled,
     AudioAsset,
@@ -789,6 +793,34 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
         default: "dark",
     },
     PropertyDescriptor {
+        key: PropertyKey::SplineKind,
+        label: "Kind",
+        section: "Spline",
+        kind: PropertyKind::Choice,
+        default: "path",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SplineWidth,
+        label: "Width",
+        section: "Spline",
+        kind: PropertyKind::Float,
+        default: "4",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SplineDepth,
+        label: "Depth",
+        section: "Spline",
+        kind: PropertyKind::Float,
+        default: "1",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SplineVisible,
+        label: "Visible",
+        section: "Spline",
+        kind: PropertyKind::Bool,
+        default: "true",
+    },
+    PropertyDescriptor {
         key: PropertyKey::ScriptPath,
         label: "Script path",
         section: "Script",
@@ -1074,6 +1106,10 @@ impl PropertyKey {
             K::UiVisible => PropertyValue::Bool(true),
             K::UiColor => PropertyValue::Color([1.0, 1.0, 1.0, 1.0]),
             K::UiBackground => PropertyValue::Color([0.05, 0.07, 0.09, 0.85]),
+            K::SplineKind => PropertyValue::Choice("path".to_owned()),
+            K::SplineWidth => PropertyValue::Float(vela_scene::SplineComponent::default().width),
+            K::SplineDepth => PropertyValue::Float(vela_scene::SplineComponent::default().depth),
+            K::SplineVisible => PropertyValue::Bool(vela_scene::SplineComponent::default().visible),
             // `ScriptComponent` has no `Default` impl (its path is authored);
             // the editor's Add-component action creates it enabled, matching
             // the descriptor default above.
@@ -1383,6 +1419,23 @@ impl PropertyKey {
                     K::UiVisible => Some(PropertyValue::Bool(element.visible)),
                     K::UiColor => Some(PropertyValue::Color(element.color)),
                     _ => Some(PropertyValue::Color(element.background)),
+                }
+            }
+            K::SplineKind | K::SplineWidth | K::SplineDepth | K::SplineVisible => {
+                let Some(Component::Spline(spline)) = component(ComponentKind::Spline) else {
+                    return None;
+                };
+                match self {
+                    K::SplineKind => Some(PropertyValue::Choice(
+                        match spline.kind {
+                            vela_scene::SplineKind::Path => "path",
+                            vela_scene::SplineKind::River => "river",
+                        }
+                        .to_owned(),
+                    )),
+                    K::SplineWidth => Some(PropertyValue::Float(spline.width)),
+                    K::SplineDepth => Some(PropertyValue::Float(spline.depth)),
+                    _ => Some(PropertyValue::Bool(spline.visible)),
                 }
             }
             K::ScriptPath | K::ScriptEnabled => {
@@ -2136,6 +2189,49 @@ impl PropertyKey {
                     _ => match value.as_color4() {
                         Some(color) => {
                             element.background = color;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            K::SplineKind | K::SplineWidth | K::SplineDepth | K::SplineVisible => {
+                let Some(Component::Spline(spline)) =
+                    entity.components.get_mut(&ComponentKind::Spline)
+                else {
+                    return false;
+                };
+                match self {
+                    K::SplineKind => {
+                        match value.as_text().map(|text| text.trim().to_ascii_lowercase()) {
+                            Some(text) if text == "path" => {
+                                spline.kind = vela_scene::SplineKind::Path;
+                                true
+                            }
+                            Some(text) if text == "river" => {
+                                spline.kind = vela_scene::SplineKind::River;
+                                true
+                            }
+                            _ => false,
+                        }
+                    }
+                    K::SplineWidth => match value.as_float() {
+                        Some(number) if number.is_finite() => {
+                            spline.width = number.clamp(0.0, 1000.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    K::SplineDepth => match value.as_float() {
+                        Some(number) if number.is_finite() => {
+                            spline.depth = number.clamp(0.0, 1000.0);
+                            true
+                        }
+                        _ => false,
+                    },
+                    _ => match value.as_bool() {
+                        Some(visible) => {
+                            spline.visible = visible;
                             true
                         }
                         None => false,

@@ -496,6 +496,7 @@ pub struct InspectorSnapshot {
     pub terrain: Option<vela_scene::TerrainComponent>,
     pub skeletal: Option<vela_scene::SkeletalAnimationComponent>,
     pub ui_element: Option<vela_scene::UiElementComponent>,
+    pub spline: Option<vela_scene::SplineComponent>,
     pub water_volume: Option<WaterVolumeComponent>,
     pub script: Option<vela_scene::ScriptComponent>,
     pub audio: Option<vela_scene::AudioSourceComponent>,
@@ -4797,6 +4798,10 @@ impl EditorState {
             Some(Component::UiElement(element)) => Some(element),
             _ => None,
         };
+        let spline = match component(ComponentKind::Spline) {
+            Some(Component::Spline(spline)) => Some(spline),
+            _ => None,
+        };
         let script = match component(ComponentKind::Script) {
             Some(Component::Script(script)) => Some(script),
             _ => None,
@@ -4824,6 +4829,7 @@ impl EditorState {
             terrain,
             skeletal,
             ui_element,
+            spline,
             water_volume,
             script,
             audio,
@@ -5801,6 +5807,103 @@ impl EditorState {
                 false
             }
         });
+    }
+
+    /// Writes the selected entities' spline back, one undo step.
+    pub fn update_spline(&mut self, spline: vela_scene::SplineComponent) {
+        self.checkpoint();
+        self.for_each_selected(|scene, id| {
+            if let Ok(Component::Spline(current)) = scene.component_mut(id, ComponentKind::Spline) {
+                *current = spline.clone();
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    /// Turns the selected spline into terrain: a `Path` flattens the ground
+    /// to the curve (a road), a `River` carves it down (a channel). One undo
+    /// step, saved like any terrain stroke. Returns a summary line.
+    pub fn apply_spline_to_terrain(&mut self) -> Result<String, String> {
+        let spline_id = self
+            .selected
+            .ok_or_else(|| "select a spline entity first".to_owned())?;
+        let entity = self
+            .scene
+            .entity(spline_id)
+            .map_err(|_| "the selected entity is gone".to_owned())?;
+        let Some(Component::Spline(spline)) = entity.components.get(&ComponentKind::Spline) else {
+            return Err("the selected entity has no Spline component".to_owned());
+        };
+        if spline.spline.points.len() < 2 {
+            return Err("the spline needs at least two points".to_owned());
+        }
+        let spline = spline.clone();
+        let world = self
+            .scene
+            .world_transform(spline_id)
+            .map_err(|error| error.to_string())?;
+        let samples = spline.spline.resample(2.0);
+        if samples.is_empty() {
+            return Err("the spline is empty".to_owned());
+        }
+        let source = self
+            .scene
+            .entities
+            .values()
+            .find_map(
+                |entity| match entity.components.get(&ComponentKind::Terrain) {
+                    Some(Component::Terrain(terrain)) => Some(terrain.source.clone()),
+                    _ => None,
+                },
+            )
+            .ok_or_else(|| "the scene has no Terrain component".to_owned())?;
+        let _ = self.terrain_storage(&source);
+        self.checkpoint();
+        self.terrain_stroke = Some((source.clone(), vela_scene::TerrainEdit::default()));
+        let radius = (spline.width * 0.5 + 1.0).max(1.0);
+        let mut touched = 0;
+        for point in &samples {
+            let world_point = world.transform_point3(*point);
+            touched += match spline.kind {
+                vela_scene::SplineKind::Path => {
+                    let Some((_, edit)) = self.terrain_stroke.as_mut() else {
+                        break;
+                    };
+                    match self.terrain_storages.get_mut(&source) {
+                        Some(storage) => storage.flatten(
+                            world_point.x,
+                            world_point.z,
+                            radius,
+                            world_point.y,
+                            0.6,
+                            edit,
+                        ),
+                        None => break,
+                    }
+                }
+                vela_scene::SplineKind::River => {
+                    let Some((_, edit)) = self.terrain_stroke.as_mut() else {
+                        break;
+                    };
+                    match self.terrain_storages.get_mut(&source) {
+                        Some(storage) => storage.sculpt(
+                            world_point.x,
+                            world_point.z,
+                            radius,
+                            -spline.depth * 0.2,
+                            edit,
+                        ),
+                        None => break,
+                    }
+                }
+            };
+        }
+        self.sculpt_end();
+        Ok(format!(
+            "Applied the spline to {source}: {touched} vertices changed"
+        ))
     }
 
     /// The animation component of the selected entity, if it has one.
@@ -7083,6 +7186,84 @@ mod tests {
         assert!(state.undo());
         let restored = state.inspector_snapshot().unwrap().ui_element.unwrap();
         assert_eq!(restored.kind, vela_scene::UiElementKind::Text);
+    }
+
+    #[test]
+    fn applying_a_spline_flattens_the_terrain_along_it() {
+        let root = std::env::temp_dir().join(format!(
+            "cubes-spline-terrain-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = vela_core::Project::create(&root, "Spline Terrain").unwrap();
+        let mut state = EditorState {
+            project: Some(project),
+            ..EditorState::default()
+        };
+        let terrain = state.scene.create_entity("Terrain");
+        state
+            .scene
+            .add_component(
+                terrain,
+                Component::Terrain(vela_scene::TerrainComponent {
+                    source: "vela://assets/terrain".to_owned(),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        // Flat ground at 10 m world height.
+        let mut seeded = vela_scene::TerrainStorage::new(1.0, 20.0, 0.0);
+        for x in 0..24 {
+            for z in 0..24 {
+                seeded.set_vertex(x, z, 0.5);
+            }
+        }
+        state
+            .terrain_storages
+            .insert("vela://assets/terrain".to_owned(), seeded);
+        state
+            .terrain_revisions
+            .insert("vela://assets/terrain".to_owned(), 1);
+
+        let road = state.scene.create_entity("Road");
+        state
+            .scene
+            .add_component(
+                road,
+                Component::Spline(vela_scene::SplineComponent {
+                    spline: vela_scene::Spline {
+                        points: vec![
+                            glam::Vec3::new(4.0, 5.0, 4.0),
+                            glam::Vec3::new(16.0, 5.0, 4.0),
+                        ],
+                        interpolation: vela_scene::SplineInterpolation::Linear,
+                        ..vela_scene::Spline::default()
+                    },
+                    width: 4.0,
+                    ..vela_scene::SplineComponent::default()
+                }),
+            )
+            .unwrap();
+        state.select_only(road);
+        let summary = state.apply_spline_to_terrain().expect("the spline applies");
+        assert!(summary.contains("vertices changed"), "{summary}");
+
+        let storage = &state.terrain_storages["vela://assets/terrain"];
+        // On the curve the ground is pulled from 10 m towards 5 m...
+        let on = storage.sample_height(10.0, 4.0) * 20.0;
+        assert!(on < 9.0, "not flattened: {on} m");
+        // ...while ground away from it is untouched.
+        assert!((storage.sample_height(20.0, 20.0) - 0.5).abs() < 1e-4);
+        // The whole road is one undo step.
+        assert!(state.undo());
+        assert!(
+            (state.terrain_storages["vela://assets/terrain"].sample_height(10.0, 4.0) - 0.5).abs()
+                < 1e-4
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

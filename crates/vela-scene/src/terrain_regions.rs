@@ -700,6 +700,60 @@ impl TerrainStorage {
         edit.touched()
     }
 
+    /// Moves the terrain around a world position towards a target height,
+    /// with a smooth falloff, recording the touched vertices into `edit` for
+    /// one-stroke undo. The strength (0..1) is how much of the difference one
+    /// dab removes. Returns the number of vertices changed.
+    pub fn flatten(
+        &mut self,
+        centre_x: f32,
+        centre_z: f32,
+        radius_m: f32,
+        target_height_m: f32,
+        strength: f32,
+        edit: &mut TerrainEdit,
+    ) -> usize {
+        if !(radius_m.is_finite() && radius_m > 0.0)
+            || !(strength.is_finite() && strength > 0.0)
+            || !target_height_m.is_finite()
+            || !(centre_x.is_finite() && centre_z.is_finite())
+        {
+            return 0;
+        }
+        let target_local =
+            ((target_height_m - self.translation_y) / self.height_scale_m).clamp(0.0, 1.0);
+        let spacing = self.vertex_spacing_m;
+        let min_x = ((centre_x - radius_m) / spacing).floor() as i64;
+        let max_x = ((centre_x + radius_m) / spacing).ceil() as i64;
+        let min_z = ((centre_z - radius_m) / spacing).floor() as i64;
+        let max_z = ((centre_z + radius_m) / spacing).ceil() as i64;
+        let mut changed = 0;
+        for vertex_z in min_z..=max_z {
+            for vertex_x in min_x..=max_x {
+                let x = vertex_x as f32 * spacing;
+                let z = vertex_z as f32 * spacing;
+                let distance = ((x - centre_x).powi(2) + (z - centre_z).powi(2)).sqrt();
+                if distance > radius_m {
+                    continue;
+                }
+                let Some(current) = self.vertex(vertex_x, vertex_z) else {
+                    continue;
+                };
+                let t = 1.0 - distance / radius_m;
+                let falloff = t * t * (3.0 - 2.0 * t);
+                let next = (current
+                    + (target_local - current) * falloff * strength.clamp(0.0, 1.0))
+                .clamp(0.0, 1.0);
+                if (next - current).abs() > f32::EPSILON {
+                    self.edit_before(edit, vertex_x, vertex_z, current);
+                    self.set_vertex(vertex_x, vertex_z, next);
+                    changed += 1;
+                }
+            }
+        }
+        changed
+    }
+
     /// Smooths the terrain around a world position towards the average of
     /// each vertex's four neighbours, recording the touched vertices into
     /// `edit` for one-stroke undo. Returns the number of vertices changed.
@@ -1545,6 +1599,29 @@ mod tests {
                 .grid_chunk_mesh(TerrainRegionCoord::new(9, 9), 2, 0)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn flatten_moves_towards_a_target_and_undoes() {
+        let mut storage = TerrainStorage::new(1.0, 10.0, 0.0);
+        for x in 0..8 {
+            for z in 0..8 {
+                storage.set_vertex(x, z, 0.8);
+            }
+        }
+        let mut edit = TerrainEdit::default();
+        let changed = storage.flatten(3.0, 3.0, 4.0, 2.0, 1.0, &mut edit);
+        assert!(changed > 0);
+        // Target 2 m at height scale 10 = 0.2 normalised at the centre.
+        let centre = storage.sample_height(3.0, 3.0);
+        assert!((centre - 0.2).abs() < 1e-3, "{centre}");
+        // The falloff leaves the rim higher than the centre.
+        let rim = storage.sample_height(3.0, 6.5);
+        assert!(rim > centre, "rim {rim} vs centre {centre}");
+        // Outside the radius nothing changed.
+        assert!((storage.sample_height(20.0, 20.0) - 0.0).abs() < 1e-6);
+        storage.undo_edit(&edit);
+        assert!((storage.sample_height(3.0, 3.0) - 0.8).abs() < 1e-3);
     }
 
     #[test]

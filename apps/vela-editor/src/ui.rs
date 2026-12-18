@@ -3956,6 +3956,166 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
         });
     }
 
+    // Spline: the curve, its width and kind, its control points and the
+    // action that turns it into terrain (a road flattens, a river carves).
+    if let Some(mut spline) = snapshot.spline.clone()
+        && properties::section_matches("Spline", &query)
+    {
+        design::property_section(ui, "inspector-spline", "Spline", |ui| {
+            let key = properties::PropertyKey::SplineKind;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Kind",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("spline-kind")
+                        .selected_text(format!("{:?}", spline.kind))
+                        .show_ui(ui, |ui| {
+                            for kind in
+                                [vela_scene::SplineKind::Path, vela_scene::SplineKind::River]
+                            {
+                                if ui
+                                    .selectable_label(spline.kind == kind, format!("{kind:?}"))
+                                    .clicked()
+                                {
+                                    spline.kind = kind;
+                                    changed = true;
+                                }
+                            }
+                        });
+                    changed
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_spline(spline.clone());
+            }
+
+            let key = properties::PropertyKey::SplineWidth;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Width",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut spline.width)
+                            .speed(0.1)
+                            .range(0.0..=200.0)
+                            .suffix(" m"),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_spline(spline.clone());
+            }
+
+            let key = properties::PropertyKey::SplineDepth;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Depth",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut spline.depth)
+                            .speed(0.05)
+                            .range(0.0..=50.0)
+                            .suffix(" m"),
+                    )
+                    .changed()
+                },
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_spline(spline.clone());
+            }
+
+            let key = properties::PropertyKey::SplineVisible;
+            let (changed, revert) = design::property_row(
+                ui,
+                "Visible",
+                &revert_tooltip(key),
+                state.property_is_modified(key),
+                |ui| ui.checkbox(&mut spline.visible, "").changed(),
+            );
+            if revert {
+                state.revert_property(key);
+            }
+            if changed {
+                state.update_spline(spline.clone());
+            }
+
+            ui.separator();
+            let mut points_changed = false;
+            ui.horizontal(|ui| {
+                ui.label("Points");
+                if ui.small_button("+").clicked() {
+                    let last = spline
+                        .spline
+                        .points
+                        .last()
+                        .copied()
+                        .unwrap_or(glam::Vec3::ZERO);
+                    spline.spline.points.push(last + glam::Vec3::Y);
+                    points_changed = true;
+                }
+                points_changed |= ui.checkbox(&mut spline.spline.closed, "Closed").changed();
+            });
+            let mut removed = None;
+            for (index, point) in spline.spline.points.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{index}"));
+                    for (label, value) in [
+                        ("x", &mut point.x),
+                        ("y", &mut point.y),
+                        ("z", &mut point.z),
+                    ] {
+                        points_changed |= ui
+                            .add(
+                                egui::DragValue::new(value)
+                                    .speed(0.1)
+                                    .prefix(format!("{label} ")),
+                            )
+                            .changed();
+                    }
+                    if ui.small_button("x").clicked() {
+                        removed = Some(index);
+                    }
+                });
+            }
+            if let Some(index) = removed {
+                spline.spline.points.remove(index);
+                points_changed = true;
+            }
+            if points_changed {
+                state.update_spline(spline.clone());
+            }
+
+            ui.separator();
+            if ui
+                .button("Apply to terrain")
+                .on_hover_text("Flatten a path or carve a river along the curve")
+                .clicked()
+            {
+                match state.apply_spline_to_terrain() {
+                    Ok(summary) => state.log(crate::state::LogLevel::Info, summary),
+                    Err(error) => state.log(crate::state::LogLevel::Warning, error),
+                }
+            }
+        });
+    }
+
     // SkeletalAnimation: the clip choice, playback and loop mode of an
     // imported skinned mesh. The skeleton itself is authored by the asset.
     if let Some(mut skeletal) = snapshot.skeletal.clone()
