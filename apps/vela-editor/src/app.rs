@@ -1216,6 +1216,12 @@ impl EditorApp {
                 self.state.set_skeletal_animation(*id, component.clone());
             }
         }
+        if !imported.data.morph_weights.is_empty() {
+            let weights = imported.data.morph_weights.clone();
+            for id in entity_ids {
+                self.state.set_morph_weights(*id, weights.clone());
+            }
+        }
         let Some(material) = imported.material else {
             // The glTF has no material of its own: the material authored in the scene
             // stays in charge. Applying the glTF default (white, fully metallic) would
@@ -1817,6 +1823,15 @@ impl EditorApp {
                     Some(std::sync::Arc::from(animation.joint_matrices()))
                 }
                 _ => None,
+            },
+            morph_weights: match entity.components.get(&ComponentKind::MorphWeights) {
+                Some(Component::MorphWeights(component)) => [
+                    component.weight(0),
+                    component.weight(1),
+                    component.weight(2),
+                    component.weight(3),
+                ],
+                _ => [0.0; 4],
             },
         })
     }

@@ -18,6 +18,8 @@ struct VertexInput {
     @location(17) weights: vec4<f32>,
     /// First matrix of this instance in the joint palette.
     @location(18) joint_offset: u32,
+    /// Blend-shape weights (four supported targets).
+    @location(19) morph_weights: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -43,17 +45,32 @@ struct Cascade {
 // The joint palette, bound as group 3: the shadow of a skinned mesh must be
 // posed like the mesh, not cast from its bind pose.
 @group(3) @binding(0) var<storage, read> joint_matrices: array<mat4x4<f32>>;
+// The blend-shape deltas of the mesh being drawn (group 4).
+@group(4) @binding(0) var<storage, read> morph_deltas: array<vec4<f32>>;
 
 @vertex
-fn vertex_main(input: VertexInput) -> VertexOutput {
+fn vertex_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     let model = mat4x4<f32>(
         input.model_0,
         input.model_1,
         input.model_2,
         input.model_3,
     );
+    // Blend shapes first, like the scene pass, so the shadow follows them.
+    var morph_position = vec3<f32>(0.0);
+    let morph_total = input.morph_weights.x + input.morph_weights.y
+        + input.morph_weights.z + input.morph_weights.w;
+    if (morph_total != 0.0) {
+        let base = vertex_index * 8u;
+        for (var blend = 0u; blend < 4u; blend = blend + 1u) {
+            let weight = input.morph_weights[blend];
+            if (weight != 0.0) {
+                morph_position += morph_deltas[base + blend * 2u].xyz * weight;
+            }
+        }
+    }
     // The same skinning as the scene pass, so the shadow follows the pose.
-    var local_position = vec4<f32>(input.position, 1.0);
+    var local_position = vec4<f32>(input.position + morph_position, 1.0);
     let total_weight = input.weights.x + input.weights.y + input.weights.z + input.weights.w;
     if (total_weight > 0.0) {
         var skin = mat4x4<f32>(

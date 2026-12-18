@@ -2674,9 +2674,36 @@ impl RuntimeSession {
                         ..Default::default()
                     };
                     for id in &entity_ids {
+                        // An authored component keeps its clip choice.
+                        let has = self.scene.entity(*id).is_ok_and(|entity| {
+                            entity
+                                .components
+                                .contains_key(&ComponentKind::SkeletalAnimation)
+                        });
+                        if has {
+                            continue;
+                        }
                         let _ = self
                             .scene
                             .add_component(*id, Component::SkeletalAnimation(component.clone()));
+                    }
+                }
+                if !imported.data.morph_weights.is_empty() {
+                    let weights = imported.data.morph_weights.clone();
+                    for id in &entity_ids {
+                        // An authored weight list wins over the asset's.
+                        let has = self.scene.entity(*id).is_ok_and(|entity| {
+                            entity.components.contains_key(&ComponentKind::MorphWeights)
+                        });
+                        if has {
+                            continue;
+                        }
+                        let _ = self.scene.add_component(
+                            *id,
+                            Component::MorphWeights(vela_scene::MorphWeightsComponent {
+                                weights: weights.clone(),
+                            }),
+                        );
                     }
                 }
                 let Some(material) = imported.material else {
@@ -2911,6 +2938,24 @@ impl RuntimeSession {
                 palettes.insert(*id, Arc::from(animation.joint_matrices()));
             }
         }
+        // Blend-shape weights per entity, read live so a script's change
+        // reaches the frame.
+        let mut morph_weights: HashMap<EntityId, [f32; 4]> = HashMap::new();
+        for entity in self.scene.entities.values() {
+            if let Some(Component::MorphWeights(component)) =
+                entity.components.get(&ComponentKind::MorphWeights)
+            {
+                morph_weights.insert(
+                    entity.id,
+                    [
+                        component.weight(0),
+                        component.weight(1),
+                        component.weight(2),
+                        component.weight(3),
+                    ],
+                );
+            }
+        }
         let center = (
             (camera.position.x / GRID_CELL_SIZE).floor() as i32,
             (camera.position.z / GRID_CELL_SIZE).floor() as i32,
@@ -3016,6 +3061,9 @@ impl RuntimeSession {
                     let mut instance = cached.to_render_instance();
                     if let Some(palette) = palettes.get(&EntityId(*slot as u64)) {
                         instance.joints = Some(palette.clone());
+                    }
+                    if let Some(weights) = morph_weights.get(&EntityId(*slot as u64)) {
+                        instance.morph_weights = *weights;
                     }
                     instances.push(instance);
                 }

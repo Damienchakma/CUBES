@@ -155,6 +155,8 @@ struct InstanceVertex {
     /// First matrix of this instance in the joint palette. Only read when
     /// the mesh has skinning weights.
     joint_offset: u32,
+    /// Blend-shape weights (four supported targets).
+    morph_weights: [f32; 4],
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -305,6 +307,9 @@ pub struct RenderInstance {
     /// range) of the terrain's relief. `[0, 0]` keeps the legacy bands
     /// derived from the instance model matrix.
     pub terrain_bands: [f32; 2],
+    /// Blend-shape weights of the instance's mesh (four supported targets).
+    /// All zero on a mesh without blend shapes.
+    pub morph_weights: [f32; 4],
     /// The skinning palette of this instance (world * inverse bind per
     /// joint). `None` draws the mesh rigid, as its vertices were authored.
     pub joints: Option<std::sync::Arc<[Mat4]>>,
@@ -334,6 +339,7 @@ impl Default for RenderInstance {
             wind_height: 0.0,
             terrain_paint: false,
             terrain_bands: [0.0; 2],
+            morph_weights: [0.0; 4],
             joints: None,
         }
     }
@@ -468,6 +474,8 @@ struct MeshGpu {
     index_count: u32,
     local_min: [f32; 3],
     local_max: [f32; 3],
+    /// Blend-shape deltas of a morphing mesh (group 6 of the scene pass).
+    morph_bind_group: Option<wgpu::BindGroup>,
 }
 
 /// Upper bound on the number of distinct uploaded meshes.
@@ -708,6 +716,12 @@ pub struct SceneRenderer {
     joint_layout: wgpu::BindGroupLayout,
     /// Matrices the joint buffer can hold.
     joint_capacity: usize,
+    /// The layout of a mesh's blend-shape storage buffer.
+    morph_layout: wgpu::BindGroupLayout,
+    /// Bound for every mesh without blend shapes (all-zero deltas).
+    empty_morph_bind_group: wgpu::BindGroup,
+    /// Keeps the stand-in buffer alive beside its bind group.
+    _empty_morph_buffer: wgpu::Buffer,
     /// The layout of the bind group that holds the environment maps.
     ibl_layout: wgpu::BindGroupLayout,
     /// The environment maps of the image based lighting.
@@ -1033,6 +1047,21 @@ impl SceneRenderer {
                 count: None,
             }],
         });
+        // The seventh bind group of the scene shader (fifth of the shadow
+        // pass): the blend-shape deltas of the mesh being drawn.
+        let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vela-morph-layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(16),
+                },
+                count: None,
+            }],
+        });
         // The fifth bind group of the scene shader: the ambient occlusion.
         let ao_pass = crate::ao::AoPass::new(device, &bind_group_layout);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1044,6 +1073,7 @@ impl SceneRenderer {
                 Some(&ibl_layout),
                 Some(&ao_pass.read_layout),
                 Some(&joint_layout),
+                Some(&morph_layout),
             ],
             immediate_size: 0,
         });
@@ -1063,6 +1093,7 @@ impl SceneRenderer {
                     Some(&shadow_cascade_layout),
                     Some(&texture_bind_group_layout),
                     Some(&joint_layout),
+                    Some(&morph_layout),
                 ],
                 immediate_size: 0,
             });
@@ -1331,6 +1362,23 @@ impl SceneRenderer {
             }],
         });
 
+        // A mesh without blend shapes still binds a group: one delta that
+        // is never read because its weights are all zero.
+        let empty_morph_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vela-morph-empty"),
+            size: (std::mem::size_of::<[f32; 4]>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let empty_morph_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-morph-empty-bind-group"),
+            layout: &morph_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: empty_morph_buffer.as_entire_binding(),
+            }],
+        });
+
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -1360,6 +1408,7 @@ impl SceneRenderer {
                 14 => Float32x4,
                 15 => Float32x2,
                 18 => Uint32,
+                19 => Float32x4,
             ],
         };
 
@@ -1543,6 +1592,7 @@ impl SceneRenderer {
                 Some(&ibl_layout),
                 Some(&ao_pass.read_layout),
                 Some(&joint_layout),
+                Some(&morph_layout),
             ],
             immediate_size: 0,
         });
@@ -1792,6 +1842,7 @@ impl SceneRenderer {
             emissive_color: [0.0; 4],
             terrain_bands: [0.0; 2],
             joint_offset: 0,
+            morph_weights: [0.0; 4],
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid-instance"),
@@ -1856,6 +1907,9 @@ impl SceneRenderer {
             joint_bind_group,
             joint_layout,
             joint_capacity,
+            morph_layout,
+            empty_morph_bind_group,
+            _empty_morph_buffer: empty_morph_buffer,
             ibl_layout: ibl_layout.clone(),
             ibl: crate::ibl::IblMaps::build(
                 device,
@@ -2036,8 +2090,26 @@ impl SceneRenderer {
             );
             return false;
         }
-        self.meshes
-            .insert(key, upload_mesh(device, data, "asset-mesh"));
+        let mut mesh = upload_mesh(device, data, "asset-mesh");
+        if !data.morph_targets.is_empty() {
+            // Up to four targets are packed for the vertex shader; the rest
+            // stay available to the CPU paths.
+            let packed = crate::mesh::morph_delta_data(data);
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("asset-morph-deltas"),
+                contents: bytemuck::cast_slice(&packed),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+            mesh.morph_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("asset-morph-bind-group"),
+                layout: &self.morph_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            }));
+        }
+        self.meshes.insert(key, mesh);
         true
     }
 
@@ -2523,6 +2595,7 @@ impl SceneRenderer {
                 ],
                 terrain_bands: instance.terrain_bands,
                 joint_offset: *joint_offset,
+                morph_weights: instance.morph_weights,
             };
             if shadows_requested
                 && instance.cast_shadow
@@ -2890,6 +2963,13 @@ impl SceneRenderer {
                 .get(&key.maps)
                 .unwrap_or(&self.default_texture_bind_group);
             pass.set_bind_group(1, material_bind_group, &[]);
+            pass.set_bind_group(
+                6,
+                mesh.morph_bind_group
+                    .as_ref()
+                    .unwrap_or(&self.empty_morph_bind_group),
+                &[],
+            );
             pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
@@ -3239,6 +3319,13 @@ impl SceneRenderer {
                 .get(&key.maps)
                 .unwrap_or(&self.default_texture_bind_group);
             render_pass.set_bind_group(1, material_bind_group, &[]);
+            render_pass.set_bind_group(
+                6,
+                mesh.morph_bind_group
+                    .as_ref()
+                    .unwrap_or(&self.empty_morph_bind_group),
+                &[],
+            );
             render_pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             render_pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
@@ -3425,6 +3512,13 @@ impl SceneRenderer {
                     .get(&key.maps)
                     .unwrap_or(&self.default_texture_bind_group);
                 pass.set_bind_group(2, material_bind_group, &[]);
+                pass.set_bind_group(
+                    4,
+                    mesh.morph_bind_group
+                        .as_ref()
+                        .unwrap_or(&self.empty_morph_bind_group),
+                    &[],
+                );
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_vertex_buffer(1, self.shadow_instance_buffers[index].slice(..));
@@ -3612,6 +3706,7 @@ fn upload_mesh(device: &wgpu::Device, mesh: &MeshData, label: &str) -> MeshGpu {
         index_count: mesh.indices.len() as u32,
         local_min,
         local_max,
+        morph_bind_group: None,
     }
 }
 

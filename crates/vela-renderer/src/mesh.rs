@@ -123,6 +123,34 @@ impl Mesh {
     }
 }
 
+/// The most morph targets the GPU path blends (the shader unrolls four).
+/// Further targets are imported and applied by the CPU paths only.
+pub const MORPH_GPU_TARGETS: usize = 4;
+
+/// The GPU layout of a mesh's blend shapes: per vertex, for each of the four
+/// supported targets, the position delta and then the normal delta as one
+/// vec4 each (unused targets and axes are zero).
+pub fn morph_delta_data(data: &MeshData) -> Vec<[f32; 4]> {
+    let mut packed = vec![[0.0; 4]; data.vertices.len() * MORPH_GPU_TARGETS * 2];
+    for (target_index, target) in data
+        .morph_targets
+        .iter()
+        .take(MORPH_GPU_TARGETS)
+        .enumerate()
+    {
+        for vertex in 0..data.vertices.len() {
+            let base = vertex * MORPH_GPU_TARGETS * 2 + target_index * 2;
+            if let Some(delta) = target.positions.get(vertex) {
+                packed[base] = [delta[0], delta[1], delta[2], 0.0];
+            }
+            if let Some(delta) = target.normals.get(vertex) {
+                packed[base + 1] = [delta[0], delta[1], delta[2], 0.0];
+            }
+        }
+    }
+    packed
+}
+
 fn push_vertex(data: &mut MeshData, position: [f32; 3], normal: [f32; 3], uv: [f32; 2]) -> u32 {
     let index = data.vertices.len() as u32;
     data.vertices.push(Vertex::new(position, normal, uv));
@@ -479,6 +507,32 @@ fn cylinder(segments: usize) -> MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn morph_deltas_pack_into_the_gpu_layout() {
+        let data = MeshData {
+            vertices: vec![
+                Vertex::new([0.0; 3], [0.0; 3], [0.0; 2]),
+                Vertex::new([1.0, 0.0, 0.0], [0.0; 3], [0.0; 2]),
+            ],
+            morph_targets: vec![MorphTarget {
+                positions: vec![[0.0, 2.0, 0.0], [0.5, 0.0, 0.0]],
+                normals: vec![[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
+            }],
+            ..MeshData::default()
+        };
+        let packed = morph_delta_data(&data);
+        assert_eq!(packed.len(), 2 * MORPH_GPU_TARGETS * 2);
+        // Vertex 0, target 0: position then normal.
+        assert_eq!(packed[0], [0.0, 2.0, 0.0, 0.0]);
+        assert_eq!(packed[1], [0.0, 0.0, 1.0, 0.0]);
+        // Vertex 1, target 0.
+        let base = MORPH_GPU_TARGETS * 2;
+        assert_eq!(packed[base], [0.5, 0.0, 0.0, 0.0]);
+        assert_eq!(packed[base + 1], [1.0, 0.0, 0.0, 0.0]);
+        // Unused targets are zero.
+        assert_eq!(packed[2], [0.0; 4]);
+    }
 
     #[test]
     fn morph_targets_move_vertices_by_their_weights() {

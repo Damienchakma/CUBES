@@ -5962,6 +5962,17 @@ impl EditorState {
         ))
     }
 
+    /// Sets an entity's blend-shape weights (an import keeps the asset's
+    /// defaults; scripts and the inspector can change them).
+    pub fn set_morph_weights(&mut self, id: EntityId, weights: Vec<f32>) {
+        if let Ok(entity) = self.scene.entity_mut(id) {
+            entity.components.insert(
+                ComponentKind::MorphWeights,
+                Component::MorphWeights(vela_scene::MorphWeightsComponent { weights }),
+            );
+        }
+    }
+
     /// The animation component of the selected entity, if it has one.
     pub fn animation_snapshot(&self) -> Option<AnimationComponent> {
         let id = self.selected?;
