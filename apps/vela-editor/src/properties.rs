@@ -36,6 +36,10 @@ pub enum PropertyKey {
     MetallicRoughnessTexture,
     OcclusionTexture,
     EmissiveTexture,
+    SplatTexture,
+    Layer1Texture,
+    Layer2Texture,
+    Layer3Texture,
     EmissiveFactor,
     MaterialWater,
     AlphaCutout,
@@ -339,6 +343,34 @@ pub static PROPERTIES: &[PropertyDescriptor] = &[
     PropertyDescriptor {
         key: PropertyKey::EmissiveTexture,
         label: "Emissive map",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::SplatTexture,
+        label: "Splat map",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::Layer1Texture,
+        label: "Layer 1 texture",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::Layer2Texture,
+        label: "Layer 2 texture",
+        section: "Material",
+        kind: PropertyKind::Text,
+        default: "none",
+    },
+    PropertyDescriptor {
+        key: PropertyKey::Layer3Texture,
+        label: "Layer 3 texture",
         section: "Material",
         kind: PropertyKind::Text,
         default: "none",
@@ -956,7 +988,11 @@ impl PropertyKey {
             | K::NormalTexture
             | K::MetallicRoughnessTexture
             | K::OcclusionTexture
-            | K::EmissiveTexture => PropertyValue::Text(String::new()),
+            | K::EmissiveTexture
+            | K::SplatTexture
+            | K::Layer1Texture
+            | K::Layer2Texture
+            | K::Layer3Texture => PropertyValue::Text(String::new()),
             K::EmissiveFactor => {
                 PropertyValue::Vector3(MaterialComponent::default().emissive_factor)
             }
@@ -1145,7 +1181,11 @@ impl PropertyKey {
             | K::NormalTexture
             | K::MetallicRoughnessTexture
             | K::OcclusionTexture
-            | K::EmissiveTexture => {
+            | K::EmissiveTexture
+            | K::SplatTexture
+            | K::Layer1Texture
+            | K::Layer2Texture
+            | K::Layer3Texture => {
                 let Some(Component::Material(material)) = component(ComponentKind::Material) else {
                     return None;
                 };
@@ -1166,6 +1206,10 @@ impl PropertyKey {
                             K::MetallicRoughnessTexture => &material.metallic_roughness_texture,
                             K::OcclusionTexture => &material.occlusion_texture,
                             K::EmissiveTexture => &material.emissive_texture,
+                            K::SplatTexture => &material.splat_texture,
+                            K::Layer1Texture => &material.layer1_texture,
+                            K::Layer2Texture => &material.layer2_texture,
+                            K::Layer3Texture => &material.layer3_texture,
                             _ => &material.base_color_texture,
                         }
                         .clone()
@@ -1524,7 +1568,11 @@ impl PropertyKey {
             | K::NormalTexture
             | K::MetallicRoughnessTexture
             | K::OcclusionTexture
-            | K::EmissiveTexture => {
+            | K::EmissiveTexture
+            | K::SplatTexture
+            | K::Layer1Texture
+            | K::Layer2Texture
+            | K::Layer3Texture => {
                 let Some(Component::Material(material)) =
                     entity.components.get_mut(&ComponentKind::Material)
                 else {
@@ -1611,6 +1659,10 @@ impl PropertyKey {
                                 }
                                 K::OcclusionTexture => material.occlusion_texture = value,
                                 K::EmissiveTexture => material.emissive_texture = value,
+                                K::SplatTexture => material.splat_texture = value,
+                                K::Layer1Texture => material.layer1_texture = value,
+                                K::Layer2Texture => material.layer2_texture = value,
+                                K::Layer3Texture => material.layer3_texture = value,
                                 _ => material.base_color_texture = value,
                             }
                             true
@@ -2263,6 +2315,10 @@ impl PropertyKey {
                 | Self::ScriptPath
                 | Self::AudioAsset
                 | Self::TerrainSource
+                | Self::SplatTexture
+                | Self::Layer1Texture
+                | Self::Layer2Texture
+                | Self::Layer3Texture
         ) {
             return None;
         }

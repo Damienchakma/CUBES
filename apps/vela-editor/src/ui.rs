@@ -3242,6 +3242,34 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                 "Emissive map",
                 emissive_texture
             );
+            pbr_map_row!(
+                properties::PropertyKey::SplatTexture,
+                "Splat map",
+                splat_texture
+            );
+            pbr_map_row!(
+                properties::PropertyKey::Layer1Texture,
+                "Layer 1 texture",
+                layer1_texture
+            );
+            pbr_map_row!(
+                properties::PropertyKey::Layer2Texture,
+                "Layer 2 texture",
+                layer2_texture
+            );
+            pbr_map_row!(
+                properties::PropertyKey::Layer3Texture,
+                "Layer 3 texture",
+                layer3_texture
+            );
+            ui.label(
+                RichText::new(
+                    "Splat: R = layer 1, G = layer 2, B = layer 3, base = the rest, \
+                     sampled over world XZ.",
+                )
+                .weak()
+                .small(),
+            );
         });
     }
 
