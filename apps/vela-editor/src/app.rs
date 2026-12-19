@@ -36,6 +36,8 @@ pub struct EditorOptions {
     pub window_size: Option<(f32, f32)>,
     /// The workspace to apply after opening the project.
     pub workspace: Option<crate::state::Workspace>,
+    /// The bottom dock tab to select after opening the project.
+    pub bottom_tab: Option<vela_core::BottomDockTab>,
 }
 
 pub struct EditorApplication {
@@ -294,6 +296,7 @@ impl EditorApp {
             software,
             window_size,
             workspace,
+            bottom_tab,
             ..
         } = options;
         let mut state = EditorState::default();
@@ -305,6 +308,9 @@ impl EditorApp {
         }
         if let Some(workspace) = workspace {
             state.apply_workspace(workspace);
+        }
+        if let Some(tab) = bottom_tab {
+            state.set_bottom_tab(tab);
         }
         let project_render = state
             .project

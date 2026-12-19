@@ -27,7 +27,7 @@ use vela_input::{
 use vela_mcp::McpStatus;
 use vela_renderer::Camera;
 use vela_scene::{
-    AnimationProperty, CameraControllerMode, ComponentKind, Interpolation, LightType,
+    AnimationProperty, CameraControllerMode, Component, ComponentKind, Interpolation, LightType,
     PrimitiveKind, SkyMode, ToneMappingMode,
 };
 
@@ -5450,7 +5450,9 @@ fn bottom_overlay(root: &mut Ui, state: &mut EditorState, effective: &EffectiveD
 }
 
 fn bottom_tabs_row(ui: &mut Ui, state: &mut EditorState) {
-    ui.horizontal(|ui| {
+    // Wraps rather than clips: at the 960pt minimum window the eleven tabs do
+    // not fit on one line, and a hidden tab is an inaccessible workspace.
+    ui.horizontal_wrapped(|ui| {
         // Tabs carry their §4.2 glyph where one exists (Console and
         // Debugger have no §4.2 glyph and stay text-only); the text
         // label always remains, so the icon is never load-bearing.
@@ -5581,6 +5583,23 @@ fn bottom_tabs_row(ui: &mut Ui, state: &mut EditorState) {
                 ui.ctx(),
             );
         }
+        design::draw_svg_icon(
+            ui,
+            "entity-terrain",
+            16.0,
+            if state.preferences.layout.bottom_tab == BottomDockTab::Terrain {
+                ACCENT
+            } else {
+                ui.visuals().text_color()
+            },
+        );
+        if design::tab_button(
+            ui,
+            "Terrain",
+            state.preferences.layout.bottom_tab == BottomDockTab::Terrain,
+        ) {
+            state.set_bottom_tab(BottomDockTab::Terrain);
+        }
     });
 }
 
@@ -5593,6 +5612,7 @@ fn bottom_body(ui: &mut Ui, state: &mut EditorState) {
         BottomDockTab::Script => script_editor(ui, state),
         BottomDockTab::Debugger => debugger_panel(ui, state),
         BottomDockTab::Renders => render_gallery(ui, state),
+        BottomDockTab::Terrain => terrain_maker(ui, state),
     }
 }
 
@@ -6072,6 +6092,95 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
         open_render_in_os_viewer(state, &path);
     }
     render_preview_strip(ui, state, &files);
+}
+
+/// The Terrain Maker: the brush of the region terrain and a summary of the
+/// terrain being edited. The stroke itself is the viewport's Sculpt tool.
+fn terrain_maker(ui: &mut Ui, state: &mut EditorState) {
+    fill_dock(ui);
+    design::panel_heading(ui, "Terrain Maker", Some("region terrain"));
+    let source =
+        state.selected.and_then(
+            |id| match state.scene.component(id, ComponentKind::Terrain) {
+                Ok(Component::Terrain(terrain)) => Some(terrain.source.clone()),
+                _ => None,
+            },
+        );
+    match &source {
+        Some(source) => ui.label(RichText::new(source.as_str()).monospace().small()),
+        None => ui.label(
+            RichText::new(
+                "Select an entity with a Terrain component, or add one from the Add menu.",
+            )
+            .weak()
+            .small(),
+        ),
+    };
+    ui.horizontal(|ui| {
+        ui.label("Brush");
+        let mut brush = state.terrain_paint_layer;
+        egui::ComboBox::from_id_salt("terrain-maker-brush")
+            .selected_text(match brush {
+                None => "Height".to_owned(),
+                Some(layer) => format!("Layer {}", layer + 1),
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut brush, None, "Height");
+                for layer in 0..4 {
+                    ui.selectable_value(&mut brush, Some(layer), format!("Layer {}", layer + 1));
+                }
+            });
+        state.terrain_paint_layer = brush;
+    });
+    ui.add(egui::Slider::new(&mut state.terrain_brush_radius, 1.0..=64.0).text("Radius (m)"));
+    ui.add(egui::Slider::new(&mut state.terrain_brush_strength, 0.1..=4.0).text("Strength"));
+    ui.label(
+        RichText::new(
+            "Sculpt tool: drag raises, Shift lowers, Alt smooths. \
+             A layer brush paints its material weights.",
+        )
+        .weak()
+        .small(),
+    );
+    design::separator(ui);
+    let Some(source) = source else {
+        return;
+    };
+    let regions = state
+        .terrain_storages
+        .get(&source)
+        .map(|storage| storage.region_count());
+    let revision = state.terrain_revision(&source);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!(
+                "{} regions · revision {revision}",
+                regions
+                    .map(|count| count.to_string())
+                    .unwrap_or_else(|| "not loaded".to_owned()),
+            ))
+            .small(),
+        );
+        if ui
+            .small_button("Reload")
+            .on_hover_text("Forget the cached regions and read them from disk again")
+            .clicked()
+        {
+            state.terrain_storages.remove(&source);
+            state.terrain_revisions.remove(&source);
+            let _ = state.terrain_storage(&source);
+        }
+        if ui
+            .small_button("Apply spline")
+            .on_hover_text("Flatten a path or carve a river along the selected spline")
+            .clicked()
+        {
+            match state.apply_spline_to_terrain() {
+                Ok(summary) => state.log(crate::state::LogLevel::Info, summary),
+                Err(error) => state.log(crate::state::LogLevel::Warning, error),
+            }
+        }
+    });
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {

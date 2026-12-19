@@ -44,6 +44,7 @@ fn run() -> Result<()> {
         software: arguments.iter().any(|value| value == "--software"),
         window_size: parse_window_size(&arguments),
         workspace: parse_workspace_argument(&arguments),
+        bottom_tab: parse_bottom_tab_argument(&arguments),
     };
     let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;
@@ -107,6 +108,29 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
             return Some(PathBuf::from(path));
         }
         index += 1;
+    }
+    None
+}
+
+/// Parses `--bottom-tab <assets|console|profiler|animation|script|debugger|renders|terrain>`:
+/// the bottom dock tab selected after the project opens.
+fn parse_bottom_tab_argument(arguments: &[String]) -> Option<vela_core::BottomDockTab> {
+    use vela_core::BottomDockTab;
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--bottom-tab" {
+            return match iter.next()?.to_ascii_lowercase().as_str() {
+                "assets" => Some(BottomDockTab::Assets),
+                "console" => Some(BottomDockTab::Console),
+                "profiler" => Some(BottomDockTab::Profiler),
+                "animation" => Some(BottomDockTab::Animation),
+                "script" => Some(BottomDockTab::Script),
+                "debugger" => Some(BottomDockTab::Debugger),
+                "renders" => Some(BottomDockTab::Renders),
+                "terrain" => Some(BottomDockTab::Terrain),
+                _ => None,
+            };
+        }
     }
     None
 }

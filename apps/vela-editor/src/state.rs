@@ -1341,6 +1341,10 @@ pub struct EditorState {
     /// Which material layer the terrain brush paints: `None` sculpts heights,
     /// `Some(layer)` paints that layer's weights.
     pub terrain_paint_layer: Option<usize>,
+    /// The region-terrain brush radius, in metres.
+    pub terrain_brush_radius: f32,
+    /// The region-terrain brush strength multiplier.
+    pub terrain_brush_strength: f32,
     /// Terrain strokes per undo entry, parallel to `undo_stack`.
     terrain_history: Vec<Vec<TerrainStroke>>,
     /// Terrain strokes per redo entry, parallel to `redo_stack`.
@@ -1546,6 +1550,8 @@ impl Default for EditorState {
             terrain_revisions: HashMap::new(),
             terrain_stroke: None,
             terrain_paint_layer: None,
+            terrain_brush_radius: 10.0,
+            terrain_brush_strength: 1.0,
             terrain_history: Vec::new(),
             terrain_redo: Vec::new(),
             play_particle_emitters: Vec::new(),
@@ -4352,7 +4358,8 @@ impl EditorState {
         amount: f32,
         smooth: bool,
     ) -> bool {
-        const BRUSH_RADIUS_M: f32 = 10.0;
+        let radius = self.terrain_brush_radius.clamp(1.0, 64.0);
+        let strength_scale = self.terrain_brush_strength.clamp(0.1, 4.0);
         let Some((_, edit)) = self.terrain_stroke.as_mut() else {
             return false;
         };
@@ -4360,22 +4367,21 @@ impl EditorState {
             return false;
         };
         let changed = if smooth {
-            storage.smooth(world_point.x, world_point.z, BRUSH_RADIUS_M, 0.5, edit)
+            storage.smooth(
+                world_point.x,
+                world_point.z,
+                radius,
+                0.5 * strength_scale,
+                edit,
+            )
         } else if let Some(layer) = self.terrain_paint_layer {
             // Painting adds the brush's share to one layer and renormalises
             // the rest; the amount scales like the height brush.
-            let strength = (amount * 60.0).clamp(0.02, 1.0);
-            storage.paint_layer(
-                world_point.x,
-                world_point.z,
-                BRUSH_RADIUS_M,
-                layer,
-                strength,
-                edit,
-            )
+            let strength = (amount * 60.0 * strength_scale).clamp(0.02, 1.0);
+            storage.paint_layer(world_point.x, world_point.z, radius, layer, strength, edit)
         } else {
-            let strength = amount * storage.height_scale_m.max(0.001);
-            storage.sculpt(world_point.x, world_point.z, BRUSH_RADIUS_M, strength, edit)
+            let strength = amount * storage.height_scale_m.max(0.001) * strength_scale;
+            storage.sculpt(world_point.x, world_point.z, radius, strength, edit)
         };
         if changed > 0 {
             self.bump_terrain_revision(source);
