@@ -11446,6 +11446,76 @@ mod tests {
         assert!(!state.command_palette_open, "Esc closes it");
     }
 
+    /// The screen position of a world point in the viewport (the same
+    /// projection the editor camera uses).
+    fn project_world_point(state: &EditorState, point: Vec3, viewport: egui::Rect) -> egui::Pos2 {
+        let camera = state.editor_camera();
+        let clip = camera.view_projection(viewport.width() / viewport.height()) * point.extend(1.0);
+        let ndc = clip.truncate() / clip.w;
+        egui::Pos2::new(
+            viewport.min.x + (ndc.x + 1.0) * 0.5 * viewport.width(),
+            viewport.min.y + (1.0 - ndc.y) * 0.5 * viewport.height(),
+        )
+    }
+
+    /// The starter scene's cube entity.
+    fn starter_cube(state: &EditorState) -> vela_core::EntityId {
+        state
+            .scene
+            .entities
+            .values()
+            .find(|entity| {
+                matches!(
+                    entity.components.get(&ComponentKind::Mesh),
+                    Some(vela_scene::Component::Mesh(mesh))
+                        if mesh.primitive == vela_scene::PrimitiveKind::Cube
+                )
+            })
+            .map(|entity| entity.id)
+            .expect("the starter scene has a cube")
+    }
+
+    #[test]
+    fn a_click_in_the_viewport_selects_the_entity_under_it() {
+        // Pointer-driven interaction through the real UI: click where the
+        // starter cube projects, and the release picks it.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        state.show_welcome = false;
+        settled_editor(&context, &mut state);
+        let cube = starter_cube(&state);
+        assert!(state.selected.is_none());
+        let viewport = state.viewport_rect;
+        let pointer = project_world_point(&state, Vec3::ZERO, viewport);
+        assert!(viewport.contains(pointer), "the cube projects into view");
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerMoved(pointer)],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerButton {
+                pos: pointer,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerButton {
+                pos: pointer,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(state.selected, Some(cube), "the click selected the cube");
+    }
+
     #[test]
     fn play_mode_starts_and_stops_from_the_keyboard() {
         // F6 plays, F8 stops - through the same real UI and command dispatch.
