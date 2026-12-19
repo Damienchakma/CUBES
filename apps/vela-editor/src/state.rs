@@ -1347,6 +1347,12 @@ pub struct EditorState {
     pub terrain_brush_strength: f32,
     /// Whether the editor window is fullscreen (mirrored from the window).
     pub editor_fullscreen: bool,
+    /// Whether gizmo drags snap to the grid and the angle step.
+    pub transform_snap: bool,
+    /// The grid step of snapping, in metres.
+    pub snap_translation_m: f32,
+    /// The angle step of snapping, in degrees.
+    pub snap_rotation_degrees: f32,
     /// Viewport display modes: lighting, shadows and global illumination.
     pub viewport_lit: bool,
     pub viewport_shadows: bool,
@@ -1562,6 +1568,9 @@ impl Default for EditorState {
             terrain_brush_strength: 1.0,
             editor_fullscreen: false,
             fullscreen_request: None,
+            transform_snap: false,
+            snap_translation_m: 0.5,
+            snap_rotation_degrees: 15.0,
             viewport_lit: true,
             viewport_shadows: true,
             viewport_gi: true,
@@ -3565,6 +3574,19 @@ impl EditorState {
     }
 
     pub fn apply_gizmo_drag(&mut self, drag: GizmoDrag, axis_delta: f32, rotation_delta: f32) {
+        // Snapping rounds the gesture to the grid (metres) and the angle step
+        // (degrees) before it is applied. Scale keeps its raw delta.
+        let (axis_delta, rotation_delta) = if self.transform_snap {
+            (
+                (axis_delta / self.snap_translation_m).round() * self.snap_translation_m,
+                (rotation_delta.to_degrees() / self.snap_rotation_degrees).round()
+                    * self.snap_rotation_degrees
+                    * std::f32::consts::PI
+                    / 180.0,
+            )
+        } else {
+            (axis_delta, rotation_delta)
+        };
         let mut primary = drag.start_transform;
         match drag.tool {
             TransformTool::Translate => {
@@ -8828,6 +8850,39 @@ mod tests {
         assert!(!state.update_viewport_pointer(press + egui::vec2(3.0, 0.0)));
         assert!(state.update_viewport_pointer(press + egui::vec2(5.0, 0.0)));
         assert_eq!(state.finish_viewport_press(), Some((press, true)));
+    }
+
+    #[test]
+    fn snapping_rounds_gizmo_drags_to_the_grid_and_the_angle_step() {
+        let mut state = EditorState::default();
+        let id = state.scene.create_entity("Crate".to_owned());
+        state.select_only(id);
+        let start = state.selected_transform_snapshot().unwrap();
+        let translate = GizmoDrag {
+            tool: TransformTool::Translate,
+            axis: GizmoAxis::X,
+            start_transform: start,
+            start_transforms: vec![(id, start)],
+            start_pointer: egui::Pos2::ZERO,
+        };
+        // Without snapping the raw delta applies.
+        state.apply_gizmo_drag(translate.clone(), 0.7, 0.0);
+        let moved = state.selected_transform_snapshot().unwrap();
+        assert!((moved.translation[0] - 0.7).abs() < 1e-4, "{moved:?}");
+        // With a 0.5 m grid it rounds to the nearest step.
+        state.transform_snap = true;
+        state.snap_translation_m = 0.5;
+        state.apply_gizmo_drag(translate.clone(), 0.7, 0.0);
+        let moved = state.selected_transform_snapshot().unwrap();
+        assert!((moved.translation[0] - 0.5).abs() < 1e-4, "{moved:?}");
+        // Rotation snaps to its own 15 degree step.
+        let rotate = GizmoDrag {
+            tool: TransformTool::Rotate,
+            ..translate
+        };
+        state.apply_gizmo_drag(rotate, 0.0, 20f32.to_radians());
+        let moved = state.selected_transform_snapshot().unwrap();
+        assert!((moved.rotation_degrees[0] - 15.0).abs() < 1e-3, "{moved:?}");
     }
 
     fn selected_cube(state: &EditorState) -> EntityId {

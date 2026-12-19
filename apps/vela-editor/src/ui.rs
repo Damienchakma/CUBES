@@ -7662,6 +7662,10 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                         state.viewport_gi = !state.viewport_gi;
                     }
                     ui.separator();
+                    if design::tab_button(ui, "Snap", state.transform_snap) {
+                        state.transform_snap = !state.transform_snap;
+                    }
+                    ui.separator();
                     ui.label(
                         RichText::new(match state.play_mode {
                             PlayMode::Editing => "Editing",
