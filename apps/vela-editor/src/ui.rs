@@ -11476,6 +11476,54 @@ mod tests {
     }
 
     #[test]
+    fn dragging_in_the_viewport_orbits_the_camera() {
+        // A pointer-driven panel action: a right-button drag inside the
+        // viewport must move the editor camera.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        state.show_welcome = false;
+        settled_editor(&context, &mut state);
+        let viewport = state.viewport_rect;
+        let centre = viewport.center();
+        let before = state.editor_camera().position;
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerMoved(centre)],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerButton {
+                pos: centre,
+                button: egui::PointerButton::Secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerMoved(centre + egui::vec2(120.0, 40.0))],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerButton {
+                pos: centre + egui::vec2(120.0, 40.0),
+                button: egui::PointerButton::Secondary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        let after = state.editor_camera().position;
+        assert!(
+            (after - before).length() > 0.5,
+            "the camera orbited: {before:?} -> {after:?}"
+        );
+    }
+
+    #[test]
     fn a_click_in_the_viewport_selects_the_entity_under_it() {
         // Pointer-driven interaction through the real UI: click where the
         // starter cube projects, and the release picks it.
