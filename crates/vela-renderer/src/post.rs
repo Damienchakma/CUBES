@@ -294,9 +294,11 @@ pub fn capture_texture(
     height: u32,
 ) -> Result<CapturedFrame, CaptureError> {
     let format = source.texture().format();
+    // The sRGB variants hold the same bytes; the colour space only matters
+    // when the texture is sampled, not when it is copied out.
     let swapped = match format {
-        wgpu::TextureFormat::Rgba8Unorm => false,
-        wgpu::TextureFormat::Bgra8Unorm => true,
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => false,
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => true,
         _ => return Err(CaptureError::Format(format)),
     };
     let (width, height, pitch, rows) = read_back(device, queue, source, width, height, 4)?;

@@ -37,7 +37,8 @@ fn run() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let project_path = parse_project_argument(arguments.iter().cloned());
     let auto_play = arguments.iter().any(|value| value == "--play");
-    let mut application = EditorApplication::new(project_path, auto_play);
+    let capture = parse_capture_argument(&arguments);
+    let mut application = EditorApplication::new(project_path, auto_play, capture);
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.take_error() {
         return Err(error);
@@ -101,4 +102,73 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
         index += 1;
     }
     None
+}
+
+/// Parses `--capture <path> [--capture-frames N]`: an offscreen capture run
+/// that renders N frames (default 3), writes the PNG and exits.
+fn parse_capture_argument(arguments: &[String]) -> Option<(PathBuf, u32)> {
+    let mut path = None;
+    let mut frames = 3_u32;
+    let mut index = 0;
+    while index < arguments.len() {
+        match arguments[index].as_str() {
+            "--capture" => {
+                path = arguments.get(index + 1).map(PathBuf::from);
+                index += 1;
+            }
+            "--capture-frames" => {
+                if let Some(value) = arguments
+                    .get(index + 1)
+                    .and_then(|value| value.parse().ok())
+                {
+                    frames = value;
+                }
+                index += 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    path.map(|path| (path, frames.max(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arguments(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn the_capture_arguments_parse() {
+        assert_eq!(
+            parse_capture_argument(&arguments(&[
+                "--capture",
+                "shot.png",
+                "--capture-frames",
+                "5"
+            ])),
+            Some((PathBuf::from("shot.png"), 5))
+        );
+        // The frame count defaults to three and clamps to one.
+        assert_eq!(
+            parse_capture_argument(&arguments(&["--capture", "shot.png"])),
+            Some((PathBuf::from("shot.png"), 3))
+        );
+        assert_eq!(
+            parse_capture_argument(&arguments(&[
+                "--capture",
+                "shot.png",
+                "--capture-frames",
+                "0"
+            ])),
+            Some((PathBuf::from("shot.png"), 1))
+        );
+        // No path, no capture.
+        assert_eq!(
+            parse_capture_argument(&arguments(&["--capture-frames", "5"])),
+            None
+        );
+    }
 }

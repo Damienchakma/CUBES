@@ -27,15 +27,22 @@ pub struct EditorApplication {
     app: Option<EditorApp>,
     project_path: Option<PathBuf>,
     auto_play: bool,
+    /// An offscreen capture: path and frames to render before writing it.
+    capture: Option<(PathBuf, u32)>,
     init_error: Option<anyhow::Error>,
 }
 
 impl EditorApplication {
-    pub fn new(project_path: Option<PathBuf>, auto_play: bool) -> Self {
+    pub fn new(
+        project_path: Option<PathBuf>,
+        auto_play: bool,
+        capture: Option<(PathBuf, u32)>,
+    ) -> Self {
         Self {
             app: None,
             project_path,
             auto_play,
+            capture,
             init_error: None,
         }
     }
@@ -50,7 +57,11 @@ impl ApplicationHandler for EditorApplication {
         if self.app.is_some() || self.init_error.is_some() {
             return;
         }
-        match pollster::block_on(EditorApp::new(event_loop, self.project_path.take())) {
+        match pollster::block_on(EditorApp::new(
+            event_loop,
+            self.project_path.take(),
+            self.capture.take(),
+        )) {
             Ok(mut app) => {
                 if self.auto_play {
                     app.state.set_play_mode(crate::state::PlayMode::Playing);
@@ -78,6 +89,11 @@ impl ApplicationHandler for EditorApplication {
         if redraw {
             if let Err(error) = app.draw() {
                 log::error!("editor draw failed: {error:#}");
+            }
+            if app.capture_done() {
+                // A capture run is a test run: it must not rewrite the
+                // user's saved layout or preferences.
+                event_loop.exit();
             }
             if app.state.close_requested {
                 app.state.save_preferences_now();
@@ -228,6 +244,19 @@ pub struct EditorApp {
     play_mouse: PlayMouse,
     /// The time of the next frame.
     next_frame: Instant,
+    /// An offscreen frame capture, when the editor was started to take one.
+    capture: Option<CaptureRequest>,
+}
+
+/// An offscreen frame capture: the editor renders into its own texture -
+/// never a screen grab of a presenting swapchain (docs/GPU_SAFETY.md) - and
+/// writes a PNG after `frames_left` frames.
+struct CaptureRequest {
+    path: PathBuf,
+    frames_left: u32,
+    /// The texture and view, created on the first draw when the surface size
+    /// is known.
+    target: Option<(wgpu::Texture, wgpu::TextureView)>,
 }
 
 /// Entities resolved once per scene change instead of once per frame.
@@ -255,7 +284,11 @@ struct DrawContext {
 }
 
 impl EditorApp {
-    pub async fn new(event_loop: &ActiveEventLoop, project_path: Option<PathBuf>) -> Result<Self> {
+    pub async fn new(
+        event_loop: &ActiveEventLoop,
+        project_path: Option<PathBuf>,
+        capture: Option<(PathBuf, u32)>,
+    ) -> Result<Self> {
         let mut state = EditorState::default();
         state.load_preferences();
         if let Some(path) = project_path {
@@ -468,7 +501,19 @@ impl EditorApp {
             frame_changes: vela_scene::ChangedEntities::default(),
             play_mouse: PlayMouse::default(),
             next_frame: Instant::now(),
+            capture: capture.map(|(path, frames)| CaptureRequest {
+                path,
+                frames_left: frames.max(1),
+                target: None,
+            }),
         })
+    }
+
+    /// Whether a capture run has written its frame and can exit.
+    pub fn capture_done(&self) -> bool {
+        self.capture
+            .as_ref()
+            .is_some_and(|capture| capture.frames_left == 0)
     }
 
     pub fn handle_window_event(&mut self, event: &WindowEvent, event_loop: &ActiveEventLoop) {
@@ -754,7 +799,10 @@ impl EditorApp {
             egui_context.run_ui(raw_input, |root| ui::show(root, state))
         };
         let ui_time_ms = ui_start.elapsed().as_secs_f32() * 1_000.0;
-        self.state.save_preferences_if_dirty();
+        if self.capture.is_none() {
+            // A capture run must not rewrite the user's saved layout.
+            self.state.save_preferences_if_dirty();
+        }
         // The entities that changed since the last frame are collected once, after
         // the interface has had its say, so the cull cache and the scene lookups
         // can both use them.
@@ -778,6 +826,41 @@ impl EditorApp {
         let surface_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        // In capture mode the frame is drawn into an offscreen texture of the
+        // same size and format and read back after the submit - never from the
+        // swapchain (docs/GPU_SAFETY.md forbids screen grabs).
+        if let Some(capture) = self.capture.as_mut()
+            && capture.target.is_none()
+        {
+            let width = self.surface_config.width.max(1);
+            let height = self.surface_config.height.max(1);
+            let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vela-editor-capture"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.surface_config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            capture.target = Some((texture, view));
+        }
+        // The target is taken out of self while rendering: the passes hold
+        // its view across calls that borrow self mutably.
+        let capture_target = self
+            .capture
+            .as_mut()
+            .and_then(|capture| capture.target.take());
+        let target_view = capture_target
+            .as_ref()
+            .map(|(_, view)| view)
+            .unwrap_or(&surface_view);
         let mut encoder = self
             .gpu
             .device
@@ -933,12 +1016,12 @@ impl EditorApp {
                         Some(view) => (view, Some(&target.hdr_view)),
                         None => (&target.hdr_view, None),
                     },
-                    None => (&surface_view, None),
+                    None => (target_view, None),
                 }
             } else {
                 match &self.msaa_color_view {
-                    Some(view) => (view, Some(&surface_view)),
-                    None => (&surface_view, None),
+                    Some(view) => (view, Some(target_view)),
+                    None => (target_view, None),
                 }
             };
             let mut scene_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1001,7 +1084,7 @@ impl EditorApp {
                 let mut post_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("vela-editor-viewport-post"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &surface_view,
+                        view: target_view,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color {
@@ -1078,7 +1161,7 @@ impl EditorApp {
             let ui_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vela-editor-ui"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &surface_view,
+                    view: target_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
@@ -1122,6 +1205,45 @@ impl EditorApp {
 
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
+        if let Some(capture) = self.capture.as_mut() {
+            capture.target = capture_target;
+        }
+
+        // Read the offscreen frame back and write it when the last capture
+        // frame is done.
+        if let Some(capture) = self.capture.as_mut()
+            && let Some((_, view)) = capture.target.as_ref()
+        {
+            let width = self.surface_config.width.max(1);
+            let height = self.surface_config.height.max(1);
+            match vela_renderer::capture_texture(
+                &self.gpu.device,
+                &self.gpu.queue,
+                view,
+                width,
+                height,
+            ) {
+                Ok(captured) => {
+                    capture.frames_left = capture.frames_left.saturating_sub(1);
+                    if capture.frames_left == 0 {
+                        match vela_renderer::write_rgba_png(
+                            &capture.path,
+                            &captured.pixels,
+                            captured.width,
+                            captured.height,
+                        ) {
+                            Ok(()) => {
+                                log::info!("editor capture written to {}", capture.path.display())
+                            }
+                            Err(error) => {
+                                log::error!("editor capture could not be written: {error}")
+                            }
+                        }
+                    }
+                }
+                Err(error) => log::error!("editor capture failed: {error:?}"),
+            }
+        }
         Ok(())
     }
 
