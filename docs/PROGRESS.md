@@ -1053,3 +1053,19 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   editor and runtime run on the Microsoft Basic Render Driver (--software).
   GPU-dependent visual verification is limited to software rendering until
   the hardware is available again.
+
+### 2026-12-19 (continued): Game Settings card, fullscreen, inspector clipping
+
+- 7a8a492 the World tab leads with a Game Settings card (output/window
+  resolution, fullscreen toggle, VSync, quality preset, shadows, MSAA,
+  Apply through EditorState::apply_render_settings). F11 and --fullscreen
+  toggle borderless fullscreen. The 960pt inspector clipping is fixed
+  (wrapping environment row, truncating quick-action buttons) - the first
+  truncation attempt inflated the inspector to 600pt and was caught by the
+  dock-size regression test.
+- Hardware note: the RTX 3060 Ti (Vulkan, driver 621.47) was available again
+  this turn and every capture ran on it; no --software was used and no GPU
+  configuration was changed. The earlier 'no GPU' session state was an
+  environment condition, reported then and gone now.
+- A server restart interrupted a file write and left ui.rs full of nulls;
+  it was restored from HEAD and the edits re-applied.
