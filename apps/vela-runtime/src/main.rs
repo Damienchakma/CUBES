@@ -2674,13 +2674,10 @@ impl RuntimeSession {
                         "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
                     );
                 }
-                // Coarser LODs for the distance selection. Skinned and
-                // morphing meshes keep their base (their per-vertex data is
-                // not decimated) and tiny meshes are not worth it.
-                if imported.skin.is_none()
-                    && imported.data.morph_targets.is_empty()
-                    && imported.data.indices.len() >= 96
-                {
+                // Coarser LODs for the distance selection. Skinned meshes
+                // keep their base (their influences are not decimated) and
+                // tiny meshes are not worth it.
+                if imported.skin.is_none() && imported.data.indices.len() >= 96 {
                     for level in 1..=2 {
                         let lod = vela_renderer::lod_mesh(&imported.data, level);
                         if lod.indices.is_empty()

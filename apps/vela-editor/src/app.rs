@@ -1204,12 +1204,9 @@ impl EditorApp {
             bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
         }
         self.state.set_asset_bounds(asset, bounds_min, bounds_max);
-        // Coarser LODs for the distance selection (skinned and morphing
-        // meshes keep their base; tiny meshes are not worth it).
-        if imported.skin.is_none()
-            && imported.data.morph_targets.is_empty()
-            && imported.data.indices.len() >= 96
-        {
+        // Coarser LODs for the distance selection (skinned meshes keep
+        // their base; tiny meshes are not worth it).
+        if imported.skin.is_none() && imported.data.indices.len() >= 96 {
             for level in 1..=2 {
                 let lod = vela_renderer::lod_mesh(&imported.data, level);
                 if lod.indices.is_empty() || lod.indices.len() >= imported.data.indices.len() {

@@ -9,8 +9,8 @@
 //!
 //! The grid is sized relative to the mesh: [`lod_mesh`] halves the detail
 //! every level, so a level is meaningful whatever the asset's units are.
-//! Meshes with blend shapes keep their base mesh - their per-target deltas
-//! are not remapped by the clustering.
+//! Blend shapes are remapped with the vertices (a cluster's delta is the
+//! mean of its vertices'), so a morphing mesh gets LODs too.
 
 use crate::mesh::{MeshData, Vertex};
 
@@ -80,18 +80,52 @@ pub fn decimate(mesh: &MeshData, clusters: u32) -> MeshData {
         }
         indices.extend_from_slice(&mapped);
     }
+    // Blend shapes follow the clustering: a cluster's delta is the mean of
+    // its vertices' deltas, so the shape stays meaningful at every LOD.
+    let morph_targets = mesh
+        .morph_targets
+        .iter()
+        .map(|target| {
+            let mut positions = vec![[0.0; 3]; vertices.len()];
+            let mut normals = vec![[0.0; 3]; vertices.len()];
+            let mut counts = vec![0.0_f32; vertices.len()];
+            for (old, &cluster) in remap.iter().enumerate() {
+                let cluster = cluster as usize;
+                counts[cluster] += 1.0;
+                if let Some(delta) = target.positions.get(old) {
+                    for axis in 0..3 {
+                        positions[cluster][axis] += delta[axis];
+                    }
+                }
+                if let Some(delta) = target.normals.get(old) {
+                    for axis in 0..3 {
+                        normals[cluster][axis] += delta[axis];
+                    }
+                }
+            }
+            for cluster in 0..vertices.len() {
+                let count = counts[cluster].max(1.0);
+                for axis in 0..3 {
+                    positions[cluster][axis] /= count;
+                    normals[cluster][axis] /= count;
+                }
+            }
+            crate::mesh::MorphTarget { positions, normals }
+        })
+        .collect();
     MeshData {
         vertices,
         indices,
-        ..MeshData::default()
+        morph_targets,
+        morph_weights: mesh.morph_weights.clone(),
     }
 }
 
 /// One LOD of a mesh: level 0 is the original, every level halves the
 /// cluster resolution (so a level-1 mesh has roughly a quarter of the
-/// vertices of level 0). A mesh with blend shapes is returned unchanged.
+/// vertices of level 0). Blend shapes are remapped with the vertices.
 pub fn lod_mesh(mesh: &MeshData, level: u32) -> MeshData {
-    if level == 0 || !mesh.morph_targets.is_empty() {
+    if level == 0 {
         return mesh.clone();
     }
     let clusters = (64_u32 >> level.min(5)).max(4);
@@ -210,12 +244,25 @@ mod tests {
     }
 
     #[test]
-    fn morphing_meshes_keep_their_base_mesh() {
-        let mut mesh = Mesh::primitive(PrimitiveKind::Cube).data;
-        mesh.morph_targets.push(MorphTarget::default());
+    fn blend_shapes_follow_the_clustering() {
+        let mut mesh = Mesh::primitive(PrimitiveKind::Sphere).data;
+        mesh.morph_targets.push(MorphTarget {
+            positions: mesh.vertices.iter().map(|_| [0.5, 0.0, 0.0]).collect(),
+            normals: Vec::new(),
+        });
+        mesh.morph_weights.push(0.0);
         let lod = lod_mesh(&mesh, 2);
-        assert_eq!(lod.vertices.len(), mesh.vertices.len());
-        assert_eq!(triangle_count(&lod), triangle_count(&mesh));
+        assert!(lod.vertices.len() < mesh.vertices.len());
+        assert_eq!(lod.morph_targets.len(), 1);
+        assert_eq!(lod.morph_targets[0].positions.len(), lod.vertices.len());
+        assert_eq!(lod.morph_weights, vec![0.0]);
+        // A uniform delta stays uniform through the averaging.
+        for delta in &lod.morph_targets[0].positions {
+            assert!((delta[0] - 0.5).abs() < 1e-5, "{delta:?}");
+        }
+        // Applying the shape moves the decimated vertices.
+        let morphed = lod.morphed(&[1.0]);
+        assert!((morphed.vertices[0].position[0] - lod.vertices[0].position[0] - 0.5).abs() < 1e-4);
         // Level 0 is always the original.
         let flat = Mesh::primitive(PrimitiveKind::Cube).data;
         assert_eq!(lod_mesh(&flat, 0).vertices.len(), flat.vertices.len());
