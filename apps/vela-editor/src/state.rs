@@ -3095,16 +3095,41 @@ impl EditorState {
             .map(|entity| entity.id)
             .collect();
         for id in ids {
+            // Root motion: the entity moves by the pending motion (the pose
+            // was compensated for it), in its own space so a turned character
+            // walks where it faces - exactly like the runtime.
+            let mut motion = Vec3::ZERO;
+            let mut events: Vec<String> = Vec::new();
             if let Ok(Component::SkeletalAnimation(animation)) = self
                 .scene
                 .component_mut(id, ComponentKind::SkeletalAnimation)
             {
                 animation.advance(delta);
-                for event in std::mem::take(&mut animation.pending_events) {
-                    self.log(
-                        LogLevel::Info,
-                        format!("animation event '{event}' on entity {id}"),
-                    );
+                events = std::mem::take(&mut animation.pending_events);
+                motion = std::mem::take(&mut animation.root_motion);
+            }
+            for event in events {
+                self.log(
+                    LogLevel::Info,
+                    format!("animation event '{event}' on entity {id}"),
+                );
+            }
+            if motion != Vec3::ZERO
+                && let Ok(world) = self.scene.world_transform(id)
+            {
+                let (_, rotation, _) = world.to_scale_rotation_translation();
+                let parent_rotation = self
+                    .scene
+                    .entity(id)
+                    .ok()
+                    .and_then(|entity| entity.parent)
+                    .and_then(|parent| self.scene.world_transform(parent).ok())
+                    .map(|world| world.to_scale_rotation_translation().1)
+                    .unwrap_or(Quat::IDENTITY);
+                if let Ok(Component::Transform(transform)) =
+                    self.scene.component_mut(id, ComponentKind::Transform)
+                {
+                    transform.translation += parent_rotation.inverse() * rotation * motion;
                 }
             }
         }
@@ -5914,18 +5939,33 @@ impl EditorState {
         });
     }
 
-    /// Replaces an entity's skeletal animation component (used when a
-    /// skinned asset is imported onto it).
-    pub fn set_skeletal_animation(
+    /// Folds an imported skin into an entity's skeletal component: the asset
+    /// owns the skeleton and clips, while the scene keeps its playback
+    /// settings (chosen clip, weights, root motion, ...).
+    pub fn adopt_skeletal_asset(
         &mut self,
         id: EntityId,
-        component: vela_scene::SkeletalAnimationComponent,
+        skeleton: vela_scene::Skeleton,
+        clips: Vec<vela_scene::SkeletalClip>,
     ) {
-        if let Ok(entity) = self.scene.entity_mut(id) {
-            entity.components.insert(
-                ComponentKind::SkeletalAnimation,
-                Component::SkeletalAnimation(component),
-            );
+        let Ok(entity) = self.scene.entity_mut(id) else {
+            return;
+        };
+        match entity.components.get_mut(&ComponentKind::SkeletalAnimation) {
+            Some(Component::SkeletalAnimation(animation)) => {
+                animation.adopt_asset(skeleton, clips);
+            }
+            _ => {
+                let mut component = vela_scene::SkeletalAnimationComponent {
+                    loop_mode: vela_scene::LoopMode::Loop,
+                    ..Default::default()
+                };
+                component.adopt_asset(skeleton, clips);
+                entity.components.insert(
+                    ComponentKind::SkeletalAnimation,
+                    Component::SkeletalAnimation(component),
+                );
+            }
         }
     }
 

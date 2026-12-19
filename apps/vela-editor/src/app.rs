@@ -1219,16 +1219,9 @@ impl EditorApp {
             }
         }
         if let Some(skin) = imported.skin {
-            let component = vela_scene::SkeletalAnimationComponent {
-                active_clip: (!skin.clips.is_empty()).then_some(0),
-                playing: !skin.clips.is_empty(),
-                loop_mode: vela_scene::LoopMode::Loop,
-                clips: skin.clips,
-                skeleton: skin.skeleton,
-                ..Default::default()
-            };
             for id in entity_ids {
-                self.state.set_skeletal_animation(*id, component.clone());
+                self.state
+                    .adopt_skeletal_asset(*id, skin.skeleton.clone(), skin.clips.clone());
             }
         }
         if !imported.data.morph_weights.is_empty() {

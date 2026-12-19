@@ -3,7 +3,7 @@ mod controller;
 use anyhow::{Context, Result, anyhow};
 use controller::{FirstPersonController, world_to_local_transform};
 use gilrs::{Axis as GilrsAxis, Button as GilrsButton, EventType as GilrsEvent, GamepadId, Gilrs};
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -2489,6 +2489,38 @@ impl RuntimeSession {
                 }
             }
         }
+        // Root motion: the entity moves by the pending motion (the pose was
+        // compensated for it), in its own space so a turned character walks
+        // where it faces.
+        let mut root_motions: Vec<(EntityId, Vec3)> = Vec::new();
+        for id in self.skeletal_entities.clone() {
+            if let Ok(Component::SkeletalAnimation(animation)) = self
+                .scene
+                .component_mut(id, ComponentKind::SkeletalAnimation)
+                && animation.root_motion != Vec3::ZERO
+            {
+                root_motions.push((id, std::mem::take(&mut animation.root_motion)));
+            }
+        }
+        for (id, motion) in root_motions {
+            let Ok(world) = self.scene.world_transform(id) else {
+                continue;
+            };
+            let (_, rotation, _) = world.to_scale_rotation_translation();
+            let parent_rotation = self
+                .scene
+                .entity(id)
+                .ok()
+                .and_then(|entity| entity.parent)
+                .and_then(|parent| self.scene.world_transform(parent).ok())
+                .map(|world| world.to_scale_rotation_translation().1)
+                .unwrap_or(Quat::IDENTITY);
+            if let Ok(Component::Transform(transform)) =
+                self.scene.component_mut(id, ComponentKind::Transform)
+            {
+                transform.translation += parent_rotation.inverse() * rotation * motion;
+            }
+        }
         if self.animated_entities.is_empty() {
             return;
         }
@@ -2862,27 +2894,27 @@ impl RuntimeSession {
                     }
                 }
                 if let Some(skin) = imported.skin {
-                    let component = vela_scene::SkeletalAnimationComponent {
-                        active_clip: (!skin.clips.is_empty()).then_some(0),
-                        playing: !skin.clips.is_empty(),
-                        loop_mode: vela_scene::LoopMode::Loop,
-                        clips: skin.clips,
-                        skeleton: skin.skeleton,
-                        ..Default::default()
-                    };
                     for id in &entity_ids {
-                        // An authored component keeps its clip choice.
-                        let has = self.scene.entity(*id).is_ok_and(|entity| {
-                            entity
-                                .components
-                                .contains_key(&ComponentKind::SkeletalAnimation)
-                        });
-                        if has {
-                            continue;
-                        }
-                        let _ = self
+                        // The asset owns the skeleton and clips; an authored
+                        // component keeps its playback settings.
+                        match self
                             .scene
-                            .add_component(*id, Component::SkeletalAnimation(component.clone()));
+                            .component_mut(*id, ComponentKind::SkeletalAnimation)
+                        {
+                            Ok(Component::SkeletalAnimation(existing)) => {
+                                existing.adopt_asset(skin.skeleton.clone(), skin.clips.clone());
+                            }
+                            _ => {
+                                let mut component = vela_scene::SkeletalAnimationComponent {
+                                    loop_mode: vela_scene::LoopMode::Loop,
+                                    ..Default::default()
+                                };
+                                component.adopt_asset(skin.skeleton.clone(), skin.clips.clone());
+                                let _ = self
+                                    .scene
+                                    .add_component(*id, Component::SkeletalAnimation(component));
+                            }
+                        }
                     }
                 }
                 if !imported.data.morph_weights.is_empty() {

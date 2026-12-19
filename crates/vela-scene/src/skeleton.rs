@@ -460,7 +460,7 @@ impl AnimationStateMachine {
 
 /// A scene entity's skeleton, its clips and its playback state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct SkeletalAnimationComponent {
     pub skeleton: Skeleton,
     pub clips: Vec<SkeletalClip>,
@@ -487,6 +487,22 @@ pub struct SkeletalAnimationComponent {
     /// saved).
     #[serde(skip)]
     pub override_pose: Option<Vec<Transform>>,
+    /// Whether the root joint's motion is extracted for the host instead of
+    /// moving the mesh (a locomotion clip driving the entity).
+    #[serde(default)]
+    pub root_motion_enabled: bool,
+    /// Root motion the host has not applied yet, in the entity's space:
+    /// the host moves the entity by it and clears it. Not saved.
+    #[serde(skip)]
+    pub root_motion: Vec3,
+    /// Root motion already handed to the host, subtracted from the sampled
+    /// pose so the mesh does not move twice. Not saved.
+    #[serde(skip)]
+    pub root_motion_offset: Vec3,
+    /// The clip the last advance sampled, so a clip change can reset the
+    /// root-motion compensation.
+    #[serde(skip)]
+    pub last_clip: Option<usize>,
     #[serde(default)]
     pub time: f32,
     #[serde(default = "default_speed")]
@@ -513,6 +529,10 @@ impl Default for SkeletalAnimationComponent {
             state_machine: None,
             pending_events: Vec::new(),
             override_pose: None,
+            root_motion_enabled: false,
+            root_motion: Vec3::ZERO,
+            root_motion_offset: Vec3::ZERO,
+            last_clip: None,
             time: 0.0,
             speed: 1.0,
             playing: false,
@@ -558,6 +578,13 @@ impl SkeletalAnimationComponent {
             machine.advance(delta);
             self.apply_state_machine();
         }
+        // A clip change starts the root-motion extraction over: the old
+        // clip's root has nothing to do with the new one's.
+        if self.last_clip != self.active_clip {
+            self.last_clip = self.active_clip;
+            self.root_motion = Vec3::ZERO;
+            self.root_motion_offset = Vec3::ZERO;
+        }
         let Some(duration) = self.active().map(SkeletalClip::duration) else {
             return;
         };
@@ -567,6 +594,25 @@ impl SkeletalAnimationComponent {
         let previous = self.time;
         let time = self.time + delta * self.speed.max(0.0);
         let folded = fold_clip_time(time, duration, self.loop_mode);
+        // Root motion: the root joint's translation delta between the two
+        // sampled times, in the entity's space. Only when the component asks
+        // for it - otherwise the root simply moves the mesh. A wrapped
+        // (looped) or rewound time restarts the clip in place, so no delta is
+        // reported - the host keeps the motion it already applied - and the
+        // compensation resets.
+        if self.root_motion_enabled {
+            if folded + 1e-6 < previous {
+                self.root_motion_offset = Vec3::ZERO;
+            } else if folded > previous {
+                let before = self.root_translation_at(previous);
+                let after = self.root_translation_at(folded);
+                let motion = after - before;
+                if motion.is_finite() {
+                    self.root_motion += motion;
+                    self.root_motion_offset += motion;
+                }
+            }
+        }
         // Events crossed on the way, loop included: a wrapped time first
         // crosses the rest of the clip, then the start of the next pass.
         let crossed = self.active().map_or_else(Vec::new, |clip| {
@@ -582,6 +628,26 @@ impl SkeletalAnimationComponent {
         if self.loop_mode == LoopMode::Once && time >= duration {
             self.playing = false;
         }
+    }
+
+    /// The root joint's translation at a clip time (its rest translation
+    /// when the clip does not animate it).
+    fn root_translation_at(&self, time: f32) -> Vec3 {
+        let rest = self
+            .skeleton
+            .joints
+            .first()
+            .map(|joint| joint.rest_local.translation)
+            .unwrap_or(Vec3::ZERO);
+        let Some(clip) = self.active() else {
+            return rest;
+        };
+        clip.channels
+            .iter()
+            .find(|channel| channel.joint == 0 && channel.property == JointProperty::Translation)
+            .and_then(|channel| channel.sample(time))
+            .map(|value| Vec3::new(value[0], value[1], value[2]))
+            .unwrap_or(rest)
     }
 
     /// The local joint pose: the rest pose when no clip plays, otherwise the
@@ -601,6 +667,13 @@ impl SkeletalAnimationComponent {
             let blended = blend_clip.sample(self.time, &self.skeleton.rest_pose());
             pose = blend_poses(&pose, &blended, self.blend);
         }
+        // The host moves the entity by the root motion; the pose is pulled
+        // back by the same amount so the mesh does not move twice.
+        if self.root_motion_offset != Vec3::ZERO
+            && let Some(root) = pose.first_mut()
+        {
+            root.translation -= self.root_motion_offset;
+        }
         for goal in &self.ik {
             solve_two_bone_ik(&self.skeleton, &mut pose, goal);
         }
@@ -610,6 +683,18 @@ impl SkeletalAnimationComponent {
     /// The skinning palette of the current pose.
     pub fn joint_matrices(&self) -> Vec<Mat4> {
         self.skeleton.joint_matrices(&self.local_pose())
+    }
+
+    /// Takes the skeleton and clips of an imported asset, keeping the
+    /// playback settings the component already has (chosen clip, weights,
+    /// root motion, ...). A first import starts the first clip.
+    pub fn adopt_asset(&mut self, skeleton: Skeleton, clips: Vec<SkeletalClip>) {
+        self.skeleton = skeleton;
+        self.clips = clips;
+        if self.active_clip.is_none() && !self.clips.is_empty() {
+            self.active_clip = Some(0);
+            self.playing = true;
+        }
     }
 
     /// Folds the state machine's current state into the clip fields.
@@ -1171,6 +1256,97 @@ mod tests {
         assert_eq!(component.pending_events, vec!["step_left"]);
         component.advance(1.0);
         assert_eq!(component.pending_events, vec!["step_left", "step_right"]);
+    }
+
+    #[test]
+    fn root_motion_is_extracted_compensated_and_reset_on_a_loop() {
+        // A one-joint skeleton whose clip walks the root 2 m over 2 s.
+        let skeleton = Skeleton {
+            joints: vec![joint("root", None, 0.0)],
+        };
+        let clip = SkeletalClip {
+            name: "Run".to_owned(),
+            channels: vec![JointChannel {
+                joint: 0,
+                property: JointProperty::Translation,
+                keyframes: vec![
+                    JointKeyframe::new(0.0, [0.0; 4]),
+                    JointKeyframe::new(2.0, [2.0, 0.0, 0.0, 0.0]),
+                ],
+            }],
+            events: Vec::new(),
+        };
+        let mut component = SkeletalAnimationComponent {
+            skeleton,
+            clips: vec![clip],
+            active_clip: Some(0),
+            playing: true,
+            loop_mode: LoopMode::Loop,
+            root_motion_enabled: true,
+            ..SkeletalAnimationComponent::default()
+        };
+        // Forward: half the clip is half the motion, and the pose keeps the
+        // root where it was - the host moves the entity instead.
+        component.advance(1.0);
+        assert!(
+            (component.root_motion.x - 1.0).abs() < 1e-4,
+            "{:?}",
+            component.root_motion
+        );
+        assert!(component.local_pose()[0].translation.x.abs() < 1e-4);
+        // The host consumes the pending value.
+        component.root_motion = Vec3::ZERO;
+        // Loop: a wrap restarts the clip in place - no negative delta is
+        // reported, and the compensation resets while the host keeps what
+        // it already moved.
+        component.advance(1.5); // 1.0 -> 2.5 wraps to 0.5
+        assert_eq!(component.root_motion, Vec3::ZERO);
+        assert_eq!(component.root_motion_offset, Vec3::ZERO);
+        assert!((component.local_pose()[0].translation.x - 0.5).abs() < 1e-4);
+        // Rewind: a ping-pong step backwards moves nothing either.
+        component.loop_mode = LoopMode::PingPong;
+        component.time = 1.5;
+        component.root_motion = Vec3::ZERO;
+        component.root_motion_offset = Vec3::ZERO;
+        component.advance(2.0); // 3.5 -> folded back to 0.5
+        assert!((component.time - 0.5).abs() < 1e-4);
+        assert_eq!(
+            component.root_motion,
+            Vec3::ZERO,
+            "a rewind reports nothing"
+        );
+        assert_eq!(component.root_motion_offset, Vec3::ZERO);
+        // Once: the clamp keeps the last delta and no more.
+        component.loop_mode = LoopMode::Once;
+        component.time = 0.5;
+        component.root_motion = Vec3::ZERO;
+        component.root_motion_offset = Vec3::ZERO;
+        component.advance(5.0);
+        assert!(!component.playing);
+        assert!(
+            (component.root_motion.x - 1.5).abs() < 1e-4,
+            "{:?}",
+            component.root_motion
+        );
+        component.advance(1.0);
+        assert!(
+            (component.root_motion.x - 1.5).abs() < 1e-4,
+            "{:?}",
+            component.root_motion
+        );
+        // A stopped clip adds nothing more.
+        component.root_motion = Vec3::ZERO;
+        component.advance(1.0);
+        assert_eq!(component.root_motion, Vec3::ZERO, "the clip ended");
+        // Another clip starts the extraction over.
+        component.time = 0.0;
+        component.active_clip = None;
+        // The once clip stopped; play again for the next advances.
+        component.playing = true;
+        component.advance(0.1);
+        component.active_clip = Some(0);
+        component.advance(0.1);
+        assert_eq!(component.root_motion_offset, Vec3::new(0.1, 0.0, 0.0));
     }
 
     #[test]
