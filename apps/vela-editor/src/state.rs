@@ -1345,6 +1345,10 @@ pub struct EditorState {
     pub terrain_brush_radius: f32,
     /// The region-terrain brush strength multiplier.
     pub terrain_brush_strength: f32,
+    /// Whether the editor window is fullscreen (mirrored from the window).
+    pub editor_fullscreen: bool,
+    /// A pending fullscreen change the window applies next frame.
+    pub fullscreen_request: Option<bool>,
     /// Terrain strokes per undo entry, parallel to `undo_stack`.
     terrain_history: Vec<Vec<TerrainStroke>>,
     /// Terrain strokes per redo entry, parallel to `redo_stack`.
@@ -1552,6 +1556,8 @@ impl Default for EditorState {
             terrain_paint_layer: None,
             terrain_brush_radius: 10.0,
             terrain_brush_strength: 1.0,
+            editor_fullscreen: false,
+            fullscreen_request: None,
             terrain_history: Vec::new(),
             terrain_redo: Vec::new(),
             play_particle_emitters: Vec::new(),
@@ -3710,6 +3716,36 @@ impl EditorState {
             );
         }
         Ok(())
+    }
+
+    /// Saves the project's render settings (the Game Settings panel) with
+    /// the same validate-and-rollback rule as the Settings window. Returns
+    /// whether the manifest now holds them.
+    pub fn apply_render_settings(&mut self, mut render: RenderSettings) -> bool {
+        render.validate();
+        let Some(project) = self.project.as_mut() else {
+            self.log(LogLevel::Warning, "Project settings need an open project");
+            return false;
+        };
+        if project.manifest().render == render {
+            return true;
+        }
+        let original = project.manifest().render.clone();
+        project.manifest_mut().render = render;
+        if let Err(error) = project.save_manifest() {
+            project.manifest_mut().render = original;
+            self.log(
+                LogLevel::Error,
+                format!("Project settings could not be saved: {error:#}"),
+            );
+            return false;
+        }
+        self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
+        self.log(
+            LogLevel::Info,
+            "Project settings saved; restart to apply graphics changes",
+        );
+        true
     }
 
     pub fn save_scene(&mut self) -> Result<()> {

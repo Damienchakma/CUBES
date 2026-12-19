@@ -38,6 +38,8 @@ pub struct EditorOptions {
     pub workspace: Option<crate::state::Workspace>,
     /// The bottom dock tab to select after opening the project.
     pub bottom_tab: Option<vela_core::BottomDockTab>,
+    /// Start in borderless fullscreen (F11 toggles it at runtime).
+    pub fullscreen: bool,
 }
 
 pub struct EditorApplication {
@@ -251,6 +253,8 @@ pub struct EditorApp {
     next_frame: Instant,
     /// An offscreen frame capture, when the editor was started to take one.
     capture: Option<CaptureRequest>,
+    /// Whether the window is in borderless fullscreen.
+    fullscreen: bool,
 }
 
 /// An offscreen frame capture: the editor renders into its own texture -
@@ -297,6 +301,7 @@ impl EditorApp {
             window_size,
             workspace,
             bottom_tab,
+            fullscreen,
             ..
         } = options;
         let mut state = EditorState::default();
@@ -337,6 +342,9 @@ impl EditorApp {
                 .create_window(attributes)
                 .context("editor window could not be created")?,
         );
+        if fullscreen {
+            window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        }
 
         let display_handle = event_loop.owned_display_handle();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -531,7 +539,19 @@ impl EditorApp {
                 frames_left: frames.max(1),
                 target: None,
             }),
+            fullscreen,
         })
+    }
+
+    /// Toggles borderless fullscreen (F11).
+    fn toggle_fullscreen(&mut self) {
+        self.fullscreen = !self.fullscreen;
+        if self.fullscreen {
+            self.window
+                .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        } else {
+            self.window.set_fullscreen(None);
+        }
     }
 
     /// Whether a capture run has written its frame and can exit.
@@ -550,6 +570,15 @@ impl EditorApp {
             }
             WindowEvent::DroppedFile(path) => {
                 self.state.drop_files(std::slice::from_ref(path));
+            }
+            // F11 is the usual fullscreen key and no panel uses it.
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == winit::event::ElementState::Pressed
+                    && event.physical_key
+                        == winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::F11) =>
+            {
+                self.toggle_fullscreen();
+                self.state.editor_fullscreen = self.fullscreen;
             }
             WindowEvent::Resized(size) => {
                 if size.width > 0 && size.height > 0 {
@@ -794,6 +823,13 @@ impl EditorApp {
             self.frame_times.push_back(elapsed);
         }
 
+        // A fullscreen request from the UI (the Game Settings checkbox).
+        if let Some(request) = self.state.fullscreen_request.take()
+            && request != self.fullscreen
+        {
+            self.toggle_fullscreen();
+        }
+        self.state.editor_fullscreen = self.fullscreen;
         self.update_play_preview(elapsed / 1000.0);
         // The animation timeline runs on the editor clock, so it also works while the
         // editor is not in play mode.

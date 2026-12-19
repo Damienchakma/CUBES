@@ -45,6 +45,7 @@ fn run() -> Result<()> {
         window_size: parse_window_size(&arguments),
         workspace: parse_workspace_argument(&arguments),
         bottom_tab: parse_bottom_tab_argument(&arguments),
+        fullscreen: arguments.iter().any(|value| value == "--fullscreen"),
     };
     let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;

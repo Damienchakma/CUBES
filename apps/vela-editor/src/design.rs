@@ -470,7 +470,6 @@ pub fn panel_frame(dark: bool) -> Frame {
         )
     };
     Frame::new()
-        .outer_margin(egui::Margin::same(4))
         .inner_margin(egui::Margin::same(SPACING_MD as i8))
         .corner_radius((SURFACE_RADIUS + 4) as f32)
         .fill(fill)

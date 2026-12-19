@@ -2446,7 +2446,10 @@ fn quick_action_button(
     let button = match design::icon_image(ui.ctx(), icon, 16.0, tint) {
         Some(image) => egui::Button::image_and_text(image, label),
         None => egui::Button::new(label),
-    };
+    }
+    // Truncates instead of allocating past the panel edge: an over-wide
+    // button widened the whole inspector content at the 960pt minimum.
+    .truncate();
     let clicked = ui.add_enabled(enabled, button).clicked();
     if clicked {
         commands::execute(CommandRequest::new(command), state, ui.ctx());
@@ -2562,7 +2565,10 @@ fn inspector_empty_state(ui: &mut Ui, state: &mut EditorState) {
         ui.add_space(design::SPACING_XS);
         scene_counts_grid(ui, &summary);
         ui.add_space(design::SPACING_SM);
-        ui.horizontal(|ui| {
+        // Wraps: the environment line plus the link is wider than the
+        // inspector at the 960pt minimum, and an overflowing row widens the
+        // whole scroll content (everything after it is then clipped).
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!("Environment: {}", summary.environment_label))
                     .weak()
@@ -4991,6 +4997,9 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
     // §6.2 clause 2: the scene summary leads the World tab (adapted —
     // see `world_summary_lead_in` for which card parts carry over).
     world_summary_lead_in(ui, state);
+    // Project output/quality settings live beside the summary, not at the
+    // end of a long scroll.
+    game_settings_section(ui, state);
     let mut environment = state.environment_snapshot();
     let mut discrete_changed = false;
     let mut continuous_changed = false;
@@ -5275,6 +5284,124 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
     if gesture_stopped {
         state.end_environment_edit();
     }
+}
+
+/// The Game Settings card of the World tab: the project's output, quality
+/// and runtime toggles (the same values as Settings -> Project, saved
+/// through the same manifest path), and this window's fullscreen toggle.
+fn game_settings_section(ui: &mut Ui, state: &mut EditorState) {
+    let Some(project) = state.project.as_ref() else {
+        return;
+    };
+    let mut render = project.manifest().render.clone();
+    render.apply_preset();
+    design::separator(ui);
+    design::property_section(ui, "game-settings", "Game Settings", |ui| {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Output").weak());
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut render.width)
+                        .range(1..=16384)
+                        .suffix(" px"),
+                )
+                .changed();
+            ui.label("x");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut render.height)
+                        .range(1..=16384)
+                        .suffix(" px"),
+                )
+                .changed();
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Window").weak());
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut render.window_width)
+                        .range(320..=7680)
+                        .suffix(" px"),
+                )
+                .changed();
+            ui.label("x");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut render.window_height)
+                        .range(240..=4320)
+                        .suffix(" px"),
+                )
+                .changed();
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Fullscreen").weak());
+            // Toggles this editor window; F11 does the same.
+            if ui.checkbox(&mut state.editor_fullscreen, "on").changed() {
+                state.fullscreen_request = Some(state.editor_fullscreen);
+            }
+        });
+        if ui.checkbox(&mut render.vsync, "VSync").changed() {
+            changed = true;
+            render.preset = GraphicsPreset::Custom;
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Quality").weak());
+            egui::ComboBox::from_id_salt("game-settings-quality")
+                .selected_text(render.preset.as_str())
+                .show_ui(ui, |ui| {
+                    for preset in [
+                        GraphicsPreset::Low,
+                        GraphicsPreset::Balanced,
+                        GraphicsPreset::High,
+                        GraphicsPreset::Ultra,
+                        GraphicsPreset::Cinematic,
+                    ] {
+                        if ui
+                            .selectable_label(render.preset == preset, preset.as_str())
+                            .clicked()
+                        {
+                            render.preset = preset;
+                            render.apply_preset();
+                            changed = true;
+                        }
+                    }
+                });
+        });
+        if ui
+            .checkbox(&mut render.shadows_enabled, "Shadows")
+            .changed()
+        {
+            changed = true;
+            render.preset = GraphicsPreset::Custom;
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Anti-aliasing").weak());
+            egui::ComboBox::from_id_salt("game-settings-msaa")
+                .selected_text(format!("{}x MSAA", render.msaa_samples))
+                .show_ui(ui, |ui| {
+                    for samples in [1_u32, 2, 4] {
+                        if ui
+                            .selectable_label(render.msaa_samples == samples, format!("{samples}x"))
+                            .clicked()
+                        {
+                            render.msaa_samples = samples;
+                            changed = true;
+                        }
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(changed, egui::Button::new("Apply"))
+                .on_hover_text("Save these settings to the project manifest")
+                .clicked()
+            {
+                state.apply_render_settings(render.clone());
+            }
+            ui.label(RichText::new("Saved to project.vela.json").weak().small());
+        });
+    });
 }
 
 fn color_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool, bool) {
