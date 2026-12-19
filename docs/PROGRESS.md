@@ -991,3 +991,17 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   between shadowed and unshadowed captures of the same geometry, zero
   validation errors; the village renders at 53 FPS with the shadow pass
   at 0.17 ms.
+
+### 2026-12-19 (continued): shadows, multi-scene, LOD, UI focus, panic log
+
+- 517c3aa point-light shadows (cube shadow maps, linear depth, per-face
+  fixed-offset bind groups). Real bugs fixed: cube face orientation and
+  an 80-byte uniform in a 64-byte slot.
+- dd3c0ef editor multi-scene: Save writes the open scene (it used to
+  overwrite the startup scene - data loss), New Scene and Set as Startup
+  Scene commands.
+- 9910706 blend shapes are remapped by LOD decimation.
+- 616ff60 keyboard/gamepad focus navigation for the game UI (paused only),
+  focus ring, tested focus walk and widget activation.
+- 0d5cefd one shared panic-to-file hook in vela-core, installed by the
+  editor, runtime, CLI and MCP server (the last two had none).
