@@ -3202,6 +3202,7 @@ impl SceneRenderer {
                 SkyMode::Gradient => 1.0,
                 SkyMode::Procedural => 2.0,
                 SkyMode::Atmosphere => 3.0,
+                SkyMode::Hdri => 4.0,
             }
         };
         let tone_mapping = if self.target_is_hdr {

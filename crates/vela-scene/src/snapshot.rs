@@ -368,7 +368,9 @@ impl SnapshotEnvironment {
         let sky = environment.sky;
         let (top, horizon, bottom) = match sky.mode {
             SkyMode::Solid => (sky.solid_color, sky.solid_color, sky.solid_color),
-            SkyMode::Gradient | SkyMode::Procedural | SkyMode::Atmosphere => {
+            // An HDRI sky is a texture the CPU renderer does not sample;
+            // its authored colours are the fallback.
+            SkyMode::Gradient | SkyMode::Procedural | SkyMode::Atmosphere | SkyMode::Hdri => {
                 (sky.top_color, sky.horizon_color, sky.bottom_color)
             }
         };

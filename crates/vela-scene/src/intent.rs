@@ -261,6 +261,7 @@ fn sky_mode_name(environment: &WorldEnvironment) -> &'static str {
         crate::SkyMode::Gradient => "gradient",
         crate::SkyMode::Procedural => "procedural",
         crate::SkyMode::Atmosphere => "atmosphere",
+        crate::SkyMode::Hdri => "hdri",
     }
 }
 

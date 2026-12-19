@@ -77,6 +77,11 @@ pub struct Scene {
     pub next_entity_id: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<WorldEnvironment>,
+    /// The equirectangular HDR image of the sky when its mode is `Hdri`
+    /// (project-relative). Kept beside the environment rather than inside
+    /// it: the environment is `Copy` and passed around by value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_hdri: Option<String>,
     /// A number that changes whenever the hierarchy of the scene changes.
     ///
     /// The editor keeps an index of the tree so it does not have to walk 113,703
@@ -144,6 +149,7 @@ impl Default for Scene {
             entities: BTreeMap::new(),
             next_entity_id: 1,
             environment: Some(WorldEnvironment::default()),
+            sky_hdri: None,
             hierarchy_revision: 0,
             scene_id: next_scene_id(),
             content_revision: 0,
@@ -943,5 +949,22 @@ mod tests {
         let ensured = loaded.ensure_environment();
         assert_eq!(ensured.sky.solid_color, effective.sky.solid_color);
         assert!(loaded.environment.is_some());
+    }
+
+    #[test]
+    fn the_hdri_sky_path_round_trips_and_defaults_to_none() {
+        let mut scene = Scene::default();
+        assert_eq!(scene.sky_hdri, None);
+        scene.sky_hdri = Some("assets/sky.hdr".to_owned());
+        let json = serde_json::to_string(&scene).unwrap();
+        let loaded: Scene = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.sky_hdri.as_deref(), Some("assets/sky.hdr"));
+        // A scene written before the field existed loads with no path.
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value.as_object_mut().unwrap().remove("skyHdri");
+        let legacy: Scene = serde_json::from_value(value).unwrap();
+        assert_eq!(legacy.sky_hdri, None);
+        // The mode is part of the environment and has a stable number.
+        assert_eq!(crate::SkyMode::Hdri.as_u32(), 4);
     }
 }

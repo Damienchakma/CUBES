@@ -13,6 +13,9 @@ pub enum SkyMode {
     /// The sky, the light and the reflection in the water stay consistent with each
     /// other, because they all use the same direction.
     Atmosphere,
+    /// An equirectangular HDR image lights the sky (the path is the scene's
+    /// `skyHdri`). The colours above are the fallback while it loads.
+    Hdri,
 }
 
 impl SkyMode {
@@ -26,6 +29,7 @@ impl SkyMode {
             Self::Gradient => 1,
             Self::Procedural => 2,
             Self::Atmosphere => 3,
+            Self::Hdri => 4,
         }
     }
 }
@@ -404,7 +408,11 @@ impl WorldEnvironment {
     pub fn background_color(&self) -> [f32; 3] {
         match self.sky.mode {
             SkyMode::Solid => self.sky.solid_color,
-            SkyMode::Gradient | SkyMode::Procedural | SkyMode::Atmosphere => self.sky.horizon_color,
+            // The HDRI's own colour is a texture; the horizon is the
+            // fallback while it loads or in the CPU paths.
+            SkyMode::Gradient | SkyMode::Procedural | SkyMode::Atmosphere | SkyMode::Hdri => {
+                self.sky.horizon_color
+            }
         }
     }
 }

@@ -5114,6 +5114,7 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
                     SkyMode::Gradient,
                     SkyMode::Procedural,
                     SkyMode::Atmosphere,
+                    SkyMode::Hdri,
                 ] {
                     if ui
                         .selectable_label(environment.sky.mode == mode, format!("{mode:?}"))
@@ -5125,7 +5126,29 @@ fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
                 }
             });
 
-        if environment.sky.mode == SkyMode::Solid {
+        if environment.sky.mode == SkyMode::Hdri {
+            // The equirectangular image of the sky, project-relative (a
+            // .hdr is tone-mapped on import). It lives on the scene, not the
+            // Copy environment.
+            let mut path = state.scene.sky_hdri.clone().unwrap_or_default();
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut path)
+                        .hint_text("assets/sky.hdr")
+                        .desired_width(f32::INFINITY),
+                )
+                .on_hover_text("Equirectangular HDR image, project-relative")
+                .changed()
+            {
+                state.checkpoint();
+                state.scene.sky_hdri = if path.trim().is_empty() {
+                    None
+                } else {
+                    Some(path)
+                };
+                state.dirty = true;
+            }
+        } else if environment.sky.mode == SkyMode::Solid {
             let (changed, started, stopped) =
                 color_editor(ui, "Colour", &mut environment.sky.solid_color);
             continuous_changed |= changed;
