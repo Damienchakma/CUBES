@@ -1347,6 +1347,10 @@ pub struct EditorState {
     pub terrain_brush_strength: f32,
     /// Whether the editor window is fullscreen (mirrored from the window).
     pub editor_fullscreen: bool,
+    /// Viewport display modes: lighting, shadows and global illumination.
+    pub viewport_lit: bool,
+    pub viewport_shadows: bool,
+    pub viewport_gi: bool,
     /// A pending fullscreen change the window applies next frame.
     pub fullscreen_request: Option<bool>,
     /// Terrain strokes per undo entry, parallel to `undo_stack`.
@@ -1558,6 +1562,9 @@ impl Default for EditorState {
             terrain_brush_strength: 1.0,
             editor_fullscreen: false,
             fullscreen_request: None,
+            viewport_lit: true,
+            viewport_shadows: true,
+            viewport_gi: true,
             terrain_history: Vec::new(),
             terrain_redo: Vec::new(),
             play_particle_emitters: Vec::new(),

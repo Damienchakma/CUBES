@@ -209,13 +209,10 @@ pub fn modal_backdrop_color() -> Color32 {
     Color32::from_rgba_unmultiplied(3, 18, 26, 120)
 }
 
-/// The viewport toolbar chip: deep translucent ocean glass in both themes.
+/// The viewport toolbar chip: dark translucent surface in both themes.
 pub fn chip_fill() -> Color32 {
-    Color32::from_rgba_unmultiplied(14, 64, 80, 205)
+    Color32::from_rgba_unmultiplied(24, 27, 32, 220)
 }
-pub const CHIP_TEXT: Color32 = Color32::from_rgb(240, 252, 254);
-pub const CHIP_ACCENT: Color32 = Color32::from_rgb(140, 224, 238);
-pub const CHIP_MUTED: Color32 = Color32::from_rgb(160, 200, 210);
 
 /// The Aero gloss band: one translucent white line along the top edge of a
 /// raised surface. Painted last in a panel so it sits over the fill. The
@@ -561,26 +558,25 @@ pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     .clicked()
 }
 
-/// A tab of a dock, in the style of the reference: the active tab is a glossy
-/// aqua chip, the others quiet text.
+/// A tab of a dock, in the professional direction: quiet text with a single
+/// accent underline for the active one (no filled chip).
 pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     let color = if selected {
-        Color32::WHITE
+        ui.visuals().strong_text_color()
     } else {
         ui.visuals().text_color()
     };
-    let button = Button::new(RichText::new(label).strong().color(color))
-        .min_size(vec2(0.0, 24.0))
-        .corner_radius(CornerRadius::same(CONTROL_RADIUS));
-    let button = if selected {
-        button.fill(ACCENT_MUTED).stroke(Stroke::new(
-            HAIRLINE_PT,
-            Color32::from_rgba_unmultiplied(150, 230, 244, 120),
-        ))
-    } else {
-        button.fill(Color32::TRANSPARENT)
-    };
-    ui.add(button).on_hover_text(label).clicked()
+    let response = ui
+        .selectable_label(false, RichText::new(label).strong().color(color))
+        .on_hover_text(label);
+    if selected {
+        let rect = response.rect;
+        ui.painter_at(rect).line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            Stroke::new(2.0, ACCENT),
+        );
+    }
+    response.clicked()
 }
 
 /// A full-width sideways-nav row (settings sidebar): filled when active,

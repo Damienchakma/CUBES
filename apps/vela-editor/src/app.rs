@@ -980,15 +980,26 @@ impl EditorApp {
                 self.rebuild_scene_renderer(want_hdr, &render_settings);
             }
             self.ensure_post_target();
+            // The viewport display modes: GI off removes the ambient and sky
+            // light, Lit off removes the sun, Shadows off skips the maps.
+            let mut environment = self.state.scene.effective_environment();
+            if !self.state.viewport_gi {
+                environment.ambient_intensity = 0.0;
+                environment.sky.ibl_intensity = 0.0;
+            }
+            let directional_light = if self.state.viewport_lit {
+                self.directional_light()
+                    .and_then(|id| directional_light_from_entity(&self.state.scene, id))
+            } else {
+                None
+            };
             let context = SceneRenderContext {
-                environment: self.state.scene.effective_environment(),
-                directional_light: self
-                    .directional_light()
-                    .and_then(|id| directional_light_from_entity(&self.state.scene, id)),
+                environment,
+                directional_light,
                 point_lights: self.point_lights(),
                 spot_lights: self.spot_lights(),
                 show_grid: editing,
-                shadows_enabled: render_settings.shadows_enabled,
+                shadows_enabled: render_settings.shadows_enabled && self.state.viewport_shadows,
                 legacy_background: self.state.scene.environment.is_none(),
                 ambient_occlusion: vela_renderer::AoSettings {
                     enabled: render_settings.ambient_occlusion,

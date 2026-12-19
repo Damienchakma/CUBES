@@ -7582,28 +7582,40 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
             }
         }
 
-        // The viewport toolbar: glass chips carrying the camera mode, the
-        // play state, the selection and the frame action, instead of a bare
-        // row of labels the 3D view could swallow.
+        // The viewport toolbar: display-mode tabs (the reference's
+        // Perspective / Lit / Shadows / GI), the play state, the selection
+        // and the frame action.
         egui::Frame::new()
             .fill(design::chip_fill())
-            .stroke(Stroke::new(1.0, ACCENT))
-            .corner_radius(8.0)
-            .inner_margin(egui::Margin::symmetric(10, 6))
+            .stroke(Stroke::new(
+                design::HAIRLINE_PT,
+                ui.visuals().widgets.noninteractive.bg_stroke.color,
+            ))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::symmetric(10, 4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    viewport_chip(ui, "Perspective", design::CHIP_TEXT, true, ACCENT);
-                    viewport_chip(
-                        ui,
-                        match state.play_mode {
+                    ui.label(RichText::new("Perspective").strong());
+                    ui.separator();
+                    if design::tab_button(ui, "Lit", state.viewport_lit) {
+                        state.viewport_lit = !state.viewport_lit;
+                    }
+                    if design::tab_button(ui, "Shadows", state.viewport_shadows) {
+                        state.viewport_shadows = !state.viewport_shadows;
+                    }
+                    if design::tab_button(ui, "GI", state.viewport_gi) {
+                        state.viewport_gi = !state.viewport_gi;
+                    }
+                    ui.separator();
+                    ui.label(
+                        RichText::new(match state.play_mode {
                             PlayMode::Editing => "Editing",
                             PlayMode::Playing => "Playing",
                             PlayMode::Paused => "Paused",
-                        },
-                        ACCENT,
-                        false,
-                        Color32::from_rgba_unmultiplied(18, 158, 190, 60),
+                        })
+                        .color(ACCENT),
                     );
+                    ui.separator();
                     if let Some(id) = state.selected {
                         let name = state
                             .scene
@@ -7611,21 +7623,9 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                             .get(&id)
                             .map(|entity| entity.name.as_str())
                             .unwrap_or("Missing entity");
-                        viewport_chip(
-                            ui,
-                            name,
-                            design::CHIP_ACCENT,
-                            true,
-                            Color32::from_rgba_unmultiplied(18, 158, 190, 40),
-                        );
+                        ui.label(RichText::new(name).strong());
                     } else {
-                        viewport_chip(
-                            ui,
-                            "Nothing selected",
-                            design::CHIP_MUTED,
-                            false,
-                            Color32::TRANSPARENT,
-                        );
+                        ui.label(RichText::new("Nothing selected").weak());
                     }
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         if design::toolbar_button(
@@ -7645,34 +7645,6 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 });
             });
     });
-}
-
-/// One glass chip of the viewport toolbar: a rounded translucent pill with a
-/// hairline edge around a short text.
-fn viewport_chip(
-    ui: &mut Ui,
-    text: &str,
-    color: Color32,
-    strong: bool,
-    fill: Color32,
-) -> egui::Response {
-    egui::Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(
-            design::HAIRLINE_PT,
-            Color32::from_rgba_unmultiplied(150, 226, 240, 80),
-        ))
-        .corner_radius(design::CONTROL_RADIUS as f32)
-        .inner_margin(egui::Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            let text = RichText::new(text).color(color);
-            if strong {
-                ui.label(text.strong())
-            } else {
-                ui.label(text)
-            }
-        })
-        .inner
 }
 
 fn world_to_screen(point: Vec3, camera: &Camera, rect: Rect, aspect: f32) -> Option<Pos2> {
