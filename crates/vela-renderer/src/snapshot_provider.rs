@@ -164,12 +164,8 @@ impl SnapshotMeshProvider for ProjectMeshProvider {
                 return None;
             }
         };
-        match image::open(&resolved) {
-            Ok(decoded) => {
-                let rgba = decoded.to_rgba8();
-                let (width, height) = rgba.dimensions();
-                SnapshotImage::new(width, height, rgba.into_raw(), srgb)
-            }
+        match crate::ktx2::decode_texture_file(&resolved) {
+            Ok((width, height, rgba)) => SnapshotImage::new(width, height, rgba, srgb),
             Err(error) => {
                 eprintln!("snapshot: texture '{path}' could not be decoded: {error}");
                 None

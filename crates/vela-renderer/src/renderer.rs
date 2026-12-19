@@ -2683,9 +2683,7 @@ impl SceneRenderer {
         if self.textures.contains_key(key) {
             return Ok(());
         }
-        let decoded = image::open(path).map_err(|error| error.to_string())?;
-        let rgba = decoded.to_rgba8();
-        let (width, height) = rgba.dimensions();
+        let (width, height, rgba) = crate::ktx2::decode_texture_file(path)?;
         self.upload_texture(
             device,
             queue,
