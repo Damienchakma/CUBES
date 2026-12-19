@@ -6666,6 +6666,7 @@ fn console(ui: &mut Ui, state: &mut EditorState) {
         }
         counts
     });
+    let query = state.console_search.to_ascii_lowercase();
     ui.horizontal(|ui| {
         ui.toggle_value(&mut state.console_show_info, format!("Info {infos}"));
         ui.toggle_value(
@@ -6673,12 +6674,39 @@ fn console(ui: &mut Ui, state: &mut EditorState) {
             format!("Warning {warnings}"),
         );
         ui.toggle_value(&mut state.console_show_error, format!("Error {errors}"));
-        let remaining = ui.available_width() - 56.0;
+        let remaining = ui.available_width() - 120.0;
         ui.add(
             egui::TextEdit::singleline(&mut state.console_search)
                 .hint_text("Search output...")
                 .desired_width(remaining.max(80.0)),
         );
+        if ui
+            .button("Copy")
+            .on_hover_text("Copy the visible output to the clipboard")
+            .clicked()
+        {
+            let text: String = state
+                .logs
+                .iter()
+                .filter(|entry| match entry.level {
+                    LogLevel::Info => state.console_show_info,
+                    LogLevel::Warning => state.console_show_warning,
+                    LogLevel::Error => state.console_show_error,
+                })
+                .filter(|entry| {
+                    query.is_empty() || entry.message.to_ascii_lowercase().contains(&query)
+                })
+                .map(|entry| {
+                    format!(
+                        "{} {:?} {}\n",
+                        log_time(entry.timestamp),
+                        entry.level,
+                        entry.message
+                    )
+                })
+                .collect();
+            ui.ctx().copy_text(text);
+        }
         if ui
             .button("Clear")
             .on_hover_text("Clear the Output dock")
@@ -6688,7 +6716,6 @@ fn console(ui: &mut Ui, state: &mut EditorState) {
         }
     });
     design::separator(ui);
-    let query = state.console_search.to_ascii_lowercase();
     egui::ScrollArea::vertical()
         .stick_to_bottom(true)
         .show(ui, |ui| {
