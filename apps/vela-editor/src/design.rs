@@ -682,11 +682,26 @@ pub fn property_section_with_default(
     force_open: Option<bool>,
     content: impl FnOnce(&mut Ui),
 ) {
-    egui::CollapsingHeader::new(RichText::new(title).strong())
-        .id_salt(id)
-        .default_open(default_open)
-        .open(force_open)
-        .show(ui, content);
+    // The reference's component cards: one raised surface per component,
+    // its header a slightly brighter strip with the accent-tinted name.
+    let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    Frame::new()
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(Stroke::new(HAIRLINE_PT, border))
+        .corner_radius(RADIUS_INSET as f32)
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            egui::CollapsingHeader::new(
+                RichText::new(title)
+                    .strong()
+                    .color(ui.visuals().strong_text_color()),
+            )
+            .id_salt(id)
+            .default_open(default_open)
+            .open(force_open)
+            .show(ui, content);
+        });
+    ui.add_space(SPACING_XS);
 }
 
 /// A labelled inspector row with an optional revert action when the value is non-default.
