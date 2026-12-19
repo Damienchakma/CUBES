@@ -1,5 +1,15 @@
 # CUBES editor — art direction (single source of truth)
 
+> **2026-12-20 - direction change.** The Frutiger Aero language is retired
+> for CUBES. The editor is moving to a grounded, professional native-tool
+> interface: dark graphite and blue-gray surfaces, one restrained blue
+> accent, professional typography and iconography, minimal decoration (no
+> gradient chrome, glass cards or glowing panels). Godot's usability and
+> layout discipline is the inspiration; CUBES keeps its own identity. The
+> reference image supplied on 2026-12-20 is the visual target. Sections
+> below that describe Frutiger Aero materials are research history, not
+> instructions.
+
 Status: **supersedes** `DESIGN_RESEARCH.md`, `FRUTIGER_AERO_ART_DIRECTION.md`,
 `UI_COMPONENT_SYSTEM.md`, `BRYCE_INSPIRED_CREATIVE_WORKFLOW.md`,
 `RENDERING_ART_DIRECTION.md` and `RETRO_DARK_FANTASY_ART_DIRECTION.md` as the

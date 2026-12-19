@@ -179,3 +179,12 @@ and splines (docs/proposals/0001-terrain-chunked-storage-lod.md).
 Next territory: deeper animation blending/state machines, morph targets, IK,
 multi-scene projects, asset hot reload and renderer LOD/impostors. Keep
 committing one coherent, fully green checkpoint at a time.
+
+## 2026-12-20 - UI design direction change (active goal)
+
+The Frutiger Aero x Bryce 3D direction is RETIRED. The active direction is a
+grounded, professional native-tool interface: dark graphite and blue-gray
+surfaces, one restrained blue accent, professional typography, minimal
+decoration, following the 2026-12-20 CUBES reference image and the layout
+discipline of Godot. All remaining UI work follows that; the Aero sections of
+docs/design/ART_DIRECTION.md are history.
