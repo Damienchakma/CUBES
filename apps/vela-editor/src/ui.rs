@@ -11476,6 +11476,51 @@ mod tests {
     }
 
     #[test]
+    fn dragging_the_bottom_splitter_resizes_the_dock() {
+        // A pointer-driven panel action on real chrome: the splitter between
+        // the viewport and the bottom dock, at a position derived from the
+        // recorded layout, not guessed pixels.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        state.show_welcome = false;
+        state.preferences.show_bottom_panel = true;
+        settled_editor(&context, &mut state);
+        let before = state.preferences.layout.bottom_height;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        // The splitter is the dock's top edge; drag it upwards.
+        let grab = egui::pos2(640.0, screen.height() - before);
+        let target = grab - egui::vec2(0.0, 60.0);
+        editor_frame(&context, &mut state, vec![egui::Event::PointerMoved(grab)]);
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerButton {
+                pos: grab,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerMoved(target)],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::PointerButton {
+                pos: target,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        let after = state.preferences.layout.bottom_height;
+        assert!(after > before + 20.0, "the dock grew: {before} -> {after}");
+    }
+
+    #[test]
     fn dragging_in_the_viewport_orbits_the_camera() {
         // A pointer-driven panel action: a right-button drag inside the
         // viewport must move the editor camera.
