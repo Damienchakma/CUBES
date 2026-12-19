@@ -239,6 +239,8 @@ pub struct EditorApp {
     /// The project root the terrain streamer's residency belongs to; a
     /// different project drops it so stale chunk meshes cannot be reused.
     terrain_project_root: Option<PathBuf>,
+    /// The HDRI sky path last uploaded to the renderer.
+    loaded_hdri: Option<String>,
     /// The scene lookups (play camera, sun) so large scenes are not rescanned every frame.
     scene_lookups: SceneLookups,
     /// The entities that changed since the last frame.
@@ -528,6 +530,7 @@ impl EditorApp {
             cull_cache: CullCache::default(),
             terrain_streamer: TerrainChunkStreamer::new(),
             terrain_project_root: None,
+            loaded_hdri: None,
             scene_lookups: SceneLookups::default(),
             frame_changes: vela_scene::ChangedEntities::default(),
             play_mouse: PlayMouse::default(),
@@ -835,6 +838,36 @@ impl EditorApp {
         self.poll_mcp_sessions();
         self.apply_mcp_requests();
         self.apply_hot_reload();
+        // The HDRI sky of the scene: uploaded once per path.
+        let hdri_path = self.state.scene.sky_hdri.clone();
+        if hdri_path != self.loaded_hdri {
+            self.loaded_hdri = hdri_path.clone();
+            if let (Some(path), Some(project)) = (hdri_path, self.state.project.as_ref()) {
+                let root = project.paths().root().to_path_buf();
+                match vela_renderer::decode_texture_file(&root.join(&path)) {
+                    Ok((width, height, rgba)) => {
+                        if self.scene_renderer.set_sky_hdri(
+                            &self.gpu.device,
+                            &self.gpu.queue,
+                            width,
+                            height,
+                            &rgba,
+                        ) {
+                            self.state.log(
+                                crate::state::LogLevel::Info,
+                                format!("HDRI sky loaded: {path}"),
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        self.state.log(
+                            crate::state::LogLevel::Warning,
+                            format!("the HDRI sky '{path}' could not be loaded: {error}"),
+                        );
+                    }
+                }
+            }
+        }
         let ui_scale = self
             .state
             .project

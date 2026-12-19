@@ -52,6 +52,9 @@ fn pixel_hash(pixel: vec2<i32>) -> f32 {
     return f32(hash & 0x00FFFFFFu) * (1.0 / 16777216.0);
 }
 
+@group(1) @binding(0) var hdri_texture: texture_2d<f32>;
+@group(1) @binding(1) var hdri_sampler: sampler;
+
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sky_mode = globals.environment_params.y;
@@ -63,7 +66,20 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let far_point = globals.inverse_view_projection * vec4<f32>(input.ndc, 1.0, 1.0);
     let ray = normalize(far_point.xyz / far_point.w - near_point.xyz / near_point.w);
 
-    let color = sky_color(ray);
+    var color: vec3<f32>;
+    if (sky_mode > 3.5) {
+        // An equirectangular HDRI (mode 4): the direction becomes longitude
+        // and latitude. The image is tone-mapped when it is imported, so it
+        // is sampled as ordinary sRGB colour.
+        let direction = normalize(ray);
+        let uv = vec2<f32>(
+            atan2(direction.z, direction.x) / (2.0 * 3.14159265) + 0.5,
+            acos(clamp(direction.y, -1.0, 1.0)) / 3.14159265,
+        );
+        color = textureSample(hdri_texture, hdri_sampler, uv).rgb;
+    } else {
+        color = sky_color(ray);
+    }
 
     let mapped = apply_tone_mapping(color);
     // Ordered dither breaks the visible banding of smooth gradients (the

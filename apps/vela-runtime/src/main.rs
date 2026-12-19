@@ -457,6 +457,8 @@ struct RuntimeSession {
     hud_navigation: Vec2,
     /// The game save file scripts persist their values into.
     save_path: PathBuf,
+    /// The HDRI sky path last uploaded to the renderer.
+    loaded_hdri: Option<String>,
     /// File stamps of the project for hot reload (development convenience).
     file_watch: vela_core::reload::FileWatch,
     /// When the project was last polled for changed files.
@@ -757,6 +759,7 @@ impl RuntimeSession {
             hud_focus: None,
             hud_navigation: Vec2::ZERO,
             save_path: root.join(".vela").join("save.json"),
+            loaded_hdri: None,
             file_watch: vela_core::reload::FileWatch::new(),
             last_file_poll: Instant::now(),
             pending_scene: None,
@@ -1156,6 +1159,30 @@ impl RuntimeSession {
         let delta = (now.duration_since(self.last_frame).as_secs_f32()).min(0.05);
         self.last_frame = now;
 
+        // The HDRI sky of the scene: uploaded once per path.
+        let hdri_path = self.scene.sky_hdri.clone();
+        if hdri_path != self.loaded_hdri {
+            self.loaded_hdri = hdri_path.clone();
+            if let Some(path) = hdri_path {
+                let root = self.project.paths().root().to_path_buf();
+                match vela_renderer::decode_texture_file(&root.join(&path)) {
+                    Ok((width, height, rgba)) => {
+                        if self.renderer.set_sky_hdri(
+                            &self.gpu.device,
+                            &self.gpu.queue,
+                            width,
+                            height,
+                            &rgba,
+                        ) {
+                            log::info!("HDRI sky loaded: {path}");
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("the HDRI sky '{path}' could not be loaded: {error}")
+                    }
+                }
+            }
+        }
         self.step(delta);
         let camera = self.camera();
         self.sync_audio(&camera);

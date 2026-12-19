@@ -203,8 +203,13 @@ fn sky_dome(direction: vec3<f32>) -> vec3<f32> {
         color = sky_gradient(direction);
     } else if (mode > 1.5 && mode < 2.5) {
         color = procedural_sky(direction);
-    } else if (mode > 2.5) {
+    } else if (mode > 2.5 && mode < 3.5) {
         color = atmosphere_sky(direction, sun_direction);
+    } else if (mode > 3.5) {
+        // An HDRI sky lights the scene through its imported image; this
+        // shared path (water, fog, the environment cube) keeps the authored
+        // gradient until the image is sampled there too.
+        color = sky_gradient(direction);
     }
     return color;
 }

@@ -833,6 +833,12 @@ pub struct SceneRenderer {
     _empty_morph_buffer: wgpu::Buffer,
     /// The pipeline of the impostor bake pass, built on the first bake.
     impostor_pipeline: Option<wgpu::RenderPipeline>,
+    /// The equirectangular HDRI of the background sky and its sampler.
+    hdri_layout: wgpu::BindGroupLayout,
+    hdri_sampler: wgpu::Sampler,
+    hdri_bind_group: wgpu::BindGroup,
+    /// A hash of the HDRI pixels, part of the environment-map key.
+    hdri_key: Option<u64>,
     /// The layout of the bind group that holds the environment maps.
     ibl_layout: wgpu::BindGroupLayout,
     /// The environment maps of the image based lighting.
@@ -1215,12 +1221,94 @@ impl SceneRenderer {
             ],
             immediate_size: 0,
         });
+        // The background's HDRI: an equirectangular image sampled by the
+        // environment shader (group 1 of its own pipeline).
+        let hdri_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vela-hdri-layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
         let environment_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("vela-environment-pipeline-layout"),
-                bind_group_layouts: &[Some(&bind_group_layout)],
+                bind_group_layouts: &[Some(&bind_group_layout), Some(&hdri_layout)],
                 immediate_size: 0,
             });
+        let hdri_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("vela-hdri-sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        // A white stand-in until a project supplies an image.
+        let hdri_bind_group = {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vela-hdri-default"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &[255, 255, 255, 255],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4),
+                    rows_per_image: Some(1),
+                },
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("vela-hdri-bind-group"),
+                layout: &hdri_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&hdri_sampler),
+                    },
+                ],
+            })
+        };
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("vela-shadow-pipeline-layout"),
@@ -2177,6 +2265,10 @@ impl SceneRenderer {
             empty_morph_bind_group,
             _empty_morph_buffer: empty_morph_buffer,
             impostor_pipeline: None,
+            hdri_layout,
+            hdri_sampler,
+            hdri_bind_group,
+            hdri_key: None,
             ibl_layout: ibl_layout.clone(),
             ibl: crate::ibl::IblMaps::build(
                 device,
@@ -2377,6 +2469,72 @@ impl SceneRenderer {
             }));
         }
         self.meshes.insert(key, mesh);
+        true
+    }
+
+    /// Uploads the equirectangular HDRI of the background sky (RGBA8, already
+    /// tone-mapped by the importer). Its hash joins the environment-map key, so
+    /// a new image rebuilds the lighting maps. Returns false for an empty image.
+    pub fn set_sky_hdri(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
+        if width == 0 || height == 0 || rgba.len() < (width as usize * height as usize * 4) {
+            return false;
+        }
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vela-hdri"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.hdri_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vela-hdri-bind-group"),
+            layout: &self.hdri_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.hdri_sampler),
+                },
+            ],
+        });
+        self.hdri_key = Some(hash_bytes(rgba));
         true
     }
 
@@ -3384,7 +3542,8 @@ impl SceneRenderer {
         // The environment maps of the image based lighting. They are rebuilt when the
         // sky changes, not on every frame: the sky cube map is rendered into and then
         // convolved, which is far too much work to do every frame.
-        let sky_key = crate::ibl::sky_key(&context.environment, context.directional_light.as_ref());
+        let sky_key = crate::ibl::sky_key(&context.environment, context.directional_light.as_ref())
+            ^ self.hdri_key.unwrap_or(0);
         if self.ibl_key != Some(sky_key) {
             self.ibl = crate::ibl::IblMaps::build(
                 device,
@@ -3848,6 +4007,9 @@ impl SceneRenderer {
     ) -> RenderMetrics {
         render_pass.set_bind_group(0, &self.bind_group, &[]);
         render_pass.set_pipeline(&self.environment_pipeline);
+        // The background's own group: the equirect HDRI (group 1 of the
+        // environment pipeline, rebound below for the scene's materials).
+        render_pass.set_bind_group(1, &self.hdri_bind_group, &[]);
         render_pass.draw(0..3, 0..1);
         let mut metrics = RenderMetrics {
             draw_calls: 1,
