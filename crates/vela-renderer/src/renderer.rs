@@ -3658,6 +3658,9 @@ impl SceneRenderer {
         }
         // The joint palette of the skinned meshes.
         render_pass.set_bind_group(5, &self.joint_bind_group, &[]);
+        // The grid shares the scene layout but has no blend shapes: bind the
+        // empty delta buffer (the batch loop rebinds it per mesh).
+        render_pass.set_bind_group(6, &self.empty_morph_bind_group, &[]);
         if context.show_grid {
             render_pass.set_pipeline(&self.grid_pipeline);
             render_pass.set_vertex_buffer(0, self.grid.vertex_buffer.slice(..));
