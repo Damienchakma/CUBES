@@ -6387,44 +6387,98 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
     };
     let query = state.asset_search.to_ascii_lowercase();
     let file_count = cache.files().len();
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        // Favorites: quick jumps to the folders a creator opens most. A jump
-        // expands the folder (and its ancestors) in the tree below. It lives
-        // in the scroll area so the dock's fixed chrome stays short.
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Favorites").weak().small());
-            for (label, path) in [
-                ("res://", ""),
-                ("scenes", "scenes"),
-                ("models", "assets/models"),
-                ("textures", "assets/textures"),
-                ("materials", "assets/materials"),
-                ("sounds", "assets/sounds"),
-                ("scripts", "scripts"),
-            ] {
-                let tooltip = if path.is_empty() {
-                    "project root"
-                } else {
-                    path
-                };
-                if ui
-                    .link(RichText::new(label).small())
-                    .on_hover_text(tooltip)
-                    .clicked()
-                {
-                    state.reveal_asset_dir(path);
-                }
-            }
+    let root = cache.directories.get("").cloned().unwrap_or_default();
+
+    // The reference's two columns: the folder tree on the left, the grid of
+    // the selected folder on the right.
+    let body_height = (ui.available_height() - 28.0).max(80.0);
+    ui.horizontal(|ui| {
+        let tree_width = 170.0_f32.min((ui.available_width() * 0.45).max(110.0));
+        ui.allocate_ui_with_layout(
+            egui::vec2(tree_width, body_height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("asset-tree-scroll")
+                    .show(ui, |ui| {
+                        // Favorites: quick jumps to the folders a creator
+                        // opens most (they select the folder in the grid).
+                        ui.label(RichText::new("Favorites").weak().small());
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, path) in [
+                                ("res://", ""),
+                                ("scenes", "scenes"),
+                                ("models", "assets/models"),
+                                ("textures", "assets/textures"),
+                                ("materials", "assets/materials"),
+                                ("sounds", "assets/sounds"),
+                                ("scripts", "scripts"),
+                            ] {
+                                let tooltip = if path.is_empty() {
+                                    "project root"
+                                } else {
+                                    path
+                                };
+                                if ui
+                                    .link(RichText::new(label).small())
+                                    .on_hover_text(tooltip)
+                                    .clicked()
+                                {
+                                    state.asset_grid_dir = path.to_owned();
+                                    state.reveal_asset_dir(path);
+                                }
+                            }
+                        });
+                        ui.separator();
+                        draw_asset_tree(ui, state, &root, 0);
+                    });
+            },
+        );
+        ui.separator();
+        ui.vertical(|ui| {
+            asset_breadcrumb(ui, state);
+            design::separator(ui);
+            egui::ScrollArea::vertical()
+                .id_salt("asset-grid-scroll")
+                .show(ui, |ui| {
+                    if file_count == 0 {
+                        design::empty_state(
+                            ui,
+                            "No project files",
+                            "Drop a file into the editor or use Import to add one.",
+                        );
+                        return;
+                    }
+                    if query.is_empty() {
+                        let directory = cache
+                            .directories
+                            .get(&state.asset_grid_dir)
+                            .unwrap_or(&root);
+                        let mut directories = directory.dirs.values().collect::<Vec<_>>();
+                        directories.sort_by(|a, b| a.path.cmp(&b.path));
+                        let mut files = directory.files.values().collect::<Vec<_>>();
+                        files.sort_by(|a, b| a.path.cmp(&b.path));
+                        ui.horizontal_wrapped(|ui| {
+                            for child in directories {
+                                folder_card(ui, state, &child.path);
+                            }
+                            for file in files {
+                                asset_card(ui, state, file);
+                            }
+                        });
+                    } else {
+                        // Searching looks through the whole project.
+                        let mut matches = Vec::new();
+                        collect_matching_files(&root, &query, &mut matches);
+                        matches.sort_by(|a, b| a.path.cmp(&b.path));
+                        ui.horizontal_wrapped(|ui| {
+                            for file in matches {
+                                asset_card(ui, state, file);
+                            }
+                        });
+                    }
+                });
         });
-        if file_count == 0 {
-            design::empty_state(
-                ui,
-                "No project files",
-                "Drop a file into the editor or use Import to add one.",
-            );
-        }
-        let root = cache.directories.get("").cloned().unwrap_or_default();
-        draw_asset_directory(ui, state, &root, 0, &query);
     });
     ui.separator();
     ui.horizontal(|ui| {
@@ -6438,84 +6492,131 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
     });
 }
 
-/// Draws one directory of the FileSystem dock and recurses into its children.
-fn draw_asset_directory(
+/// The folder tree of the Files dock: directories only, the folder the grid
+/// shows selected. The chevron expands, the name navigates.
+fn draw_asset_tree(
     ui: &mut Ui,
     state: &mut EditorState,
     directory: &vela_assets::DirectoryCache,
     depth: usize,
-    query: &str,
 ) {
     let mut directories = directory.dirs.values().collect::<Vec<_>>();
     directories.sort_by(|a, b| a.path.cmp(&b.path));
     for child in directories {
-        let child_path = child.path.clone();
-        let expanded = state.expanded_asset_dirs.contains(&child_path);
-        let has_match = !query.is_empty()
-            && (child_path.to_ascii_lowercase().contains(query)
-                || child
-                    .files
-                    .values()
-                    .any(|file| file.path.to_ascii_lowercase().contains(query)));
-        if query.is_empty() || has_match {
-            ui.horizontal(|ui| {
-                ui.add_space(depth as f32 * 12.0);
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
-                design::draw_svg_icon_at(
-                    ui,
-                    rect,
-                    if expanded {
-                        "chevron-down"
-                    } else {
-                        "chevron-right"
-                    },
-                    ui.visuals().text_color(),
-                );
-                if response
-                    .on_hover_text("Expand or collapse this folder")
-                    .clicked()
-                {
-                    state.toggle_asset_dir(&child_path);
-                }
-                design::draw_svg_icon(
-                    ui,
-                    if expanded { "folder-open" } else { "folder" },
-                    16.0,
-                    ui.visuals().text_color(),
-                );
-                ui.label(RichText::new(
-                    child_path
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(child_path.as_str())
-                        .to_owned(),
-                ));
-            });
-        }
-        if expanded || !query.is_empty() {
-            draw_asset_directory(ui, state, child, depth + 1, query);
+        let path = child.path.clone();
+        let expanded = state.expanded_asset_dirs.contains(&path);
+        let selected = state.asset_grid_dir == path;
+        ui.horizontal(|ui| {
+            ui.add_space(depth as f32 * 10.0);
+            let (rect, chevron) =
+                ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::click());
+            design::draw_svg_icon_at(
+                ui,
+                rect,
+                if expanded {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+                ui.visuals().text_color(),
+            );
+            if chevron.clicked() {
+                state.toggle_asset_dir(&path);
+            }
+            let name = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
+            if ui.selectable_label(selected, name).clicked() {
+                state.asset_grid_dir = path.clone();
+                state.expanded_asset_dirs.insert(path.clone());
+            }
+        });
+        if expanded {
+            draw_asset_tree(ui, state, child, depth + 1);
         }
     }
+}
 
-    let mut files = directory.files.values().collect::<Vec<_>>();
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    let files: Vec<&vela_assets::FileCache> = files
-        .into_iter()
-        .filter(|file| query.is_empty() || file.path.to_ascii_lowercase().contains(query))
-        .collect();
-    if files.is_empty() {
-        return;
-    }
-    // The files of this directory as the reference's thumbnail grid.
+/// The breadcrumb of the grid: res:// and every parent of the shown folder.
+fn asset_breadcrumb(ui: &mut Ui, state: &mut EditorState) {
     ui.horizontal_wrapped(|ui| {
-        for file in files {
-            asset_card(ui, state, file);
+        if ui.link(RichText::new("res://").small()).clicked() {
+            state.asset_grid_dir.clear();
+        }
+        let parts: Vec<String> = state
+            .asset_grid_dir
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let mut prefix = String::new();
+        for part in parts {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(&part);
+            ui.label(RichText::new("/").weak().small());
+            let target = prefix.clone();
+            if ui.link(RichText::new(part).small()).clicked() {
+                state.asset_grid_dir = target;
+            }
         }
     });
 }
 
-/// One asset as a thumbnail card: the decoded image (or the asset kind's
+/// A subdirectory as a card: it navigates into the folder.
+fn folder_card(ui: &mut Ui, state: &mut EditorState, path: &str) {
+    const CARD: egui::Vec2 = egui::vec2(76.0, 86.0);
+    let (rect, response) = ui.allocate_exact_size(CARD, egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    let radius = egui::CornerRadius::same(design::SURFACE_RADIUS);
+    let fill = if response.hovered() {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 26)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+    };
+    painter.rect_filled(rect, radius, fill);
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(
+            design::HAIRLINE_PT,
+            Color32::from_rgba_unmultiplied(120, 210, 228, 60),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let preview = egui::Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.top() + 32.0),
+        egui::vec2(44.0, 44.0),
+    );
+    design::draw_svg_icon_at(ui, preview, "folder", ui.visuals().text_color());
+    let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+    painter.text(
+        egui::pos2(rect.center().x, rect.bottom() - 12.0),
+        egui::Align2::CENTER_CENTER,
+        name,
+        egui::FontId::proportional(design::FONT_SMALL),
+        ui.visuals().text_color(),
+    );
+    if response.on_hover_text(path).clicked() {
+        state.asset_grid_dir = path.to_owned();
+        state.expanded_asset_dirs.insert(path.to_owned());
+    }
+}
+
+/// Every file under `directory` whose path matches the search query.
+fn collect_matching_files<'a>(
+    directory: &'a vela_assets::DirectoryCache,
+    query: &str,
+    out: &mut Vec<&'a vela_assets::FileCache>,
+) {
+    for file in directory.files.values() {
+        if file.path.to_ascii_lowercase().contains(query) {
+            out.push(file);
+        }
+    }
+    for child in directory.dirs.values() {
+        collect_matching_files(child, query, out);
+    }
+}
 /// glyph) over the file name. A click selects it, a double click opens it.
 fn asset_card(ui: &mut Ui, state: &mut EditorState, file: &vela_assets::FileCache) {
     const CARD: egui::Vec2 = egui::vec2(76.0, 86.0);

@@ -1276,6 +1276,8 @@ pub struct EditorState {
     pub selected_asset: Option<String>,
     /// Expanded directories in the FileSystem dock.
     pub expanded_asset_dirs: BTreeSet<String>,
+    /// The folder the asset grid shows (project-relative; empty = root).
+    pub asset_grid_dir: String,
     pub logs: Vec<LogEntry>,
     pub dirty: bool,
     pub dark_theme: bool,
@@ -1529,6 +1531,7 @@ impl Default for EditorState {
             assets: None,
             selected_asset: None,
             expanded_asset_dirs: BTreeSet::new(),
+            asset_grid_dir: String::new(),
             logs: Vec::new(),
             dirty: false,
             dark_theme: true,
