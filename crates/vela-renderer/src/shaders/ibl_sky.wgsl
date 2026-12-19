@@ -14,6 +14,9 @@ struct FaceParams {
 };
 
 @group(1) @binding(0) var<uniform> face_params: FaceParams;
+// The equirectangular HDRI of the sky (group 2 of this pass only).
+@group(2) @binding(0) var hdri_texture: texture_2d<f32>;
+@group(2) @binding(1) var hdri_sampler: sampler;
 
 @vertex
 fn fullscreen_vertex(@builtin(vertex_index) vertex_index: u32) -> @builtin(position) vec4<f32> {
@@ -37,5 +40,14 @@ fn sky_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
     // The sun itself is not part of the environment: the direct light of the sun is
     // already in the scene, and the disc of the sun would make the reflections of a
     // rough surface burn out.
+    if (globals.environment_params.y > 3.5) {
+        // An HDRI sky: the image is the environment, so the lighting maps are
+        // built from it instead of the gradient.
+        let uv = vec2<f32>(
+            atan2(direction.z, direction.x) / (2.0 * 3.14159265) + 0.5,
+            acos(clamp(direction.y, -1.0, 1.0)) / 3.14159265,
+        );
+        return vec4<f32>(textureSample(hdri_texture, hdri_sampler, uv).rgb, 1.0);
+    }
     return vec4<f32>(sky_dome(direction), 1.0);
 }

@@ -2265,10 +2265,6 @@ impl SceneRenderer {
             empty_morph_bind_group,
             _empty_morph_buffer: empty_morph_buffer,
             impostor_pipeline: None,
-            hdri_layout,
-            hdri_sampler,
-            hdri_bind_group,
-            hdri_key: None,
             ibl_layout: ibl_layout.clone(),
             ibl: crate::ibl::IblMaps::build(
                 device,
@@ -2276,8 +2272,14 @@ impl SceneRenderer {
                 &ibl_layout,
                 &bind_group_layout,
                 &bind_group,
+                &hdri_layout,
+                &hdri_bind_group,
             ),
             ibl_key: None,
+            hdri_layout,
+            hdri_sampler,
+            hdri_bind_group,
+            hdri_key: None,
             globals_buffer,
             instance_buffer,
             instance_capacity,
@@ -3551,6 +3553,8 @@ impl SceneRenderer {
                 &self.ibl_layout,
                 &self.globals_layout,
                 &self.bind_group,
+                &self.hdri_layout,
+                &self.hdri_bind_group,
             );
             self.ibl_key = Some(sky_key);
         }

@@ -425,6 +425,8 @@ impl IblMaps {
         layout: &wgpu::BindGroupLayout,
         globals_layout: &wgpu::BindGroupLayout,
         globals_bind_group: &wgpu::BindGroup,
+        hdri_layout: &wgpu::BindGroupLayout,
+        hdri_bind_group: &wgpu::BindGroup,
     ) -> Self {
         let sky_cube = create_cube(device, SKY_CUBE_SIZE, 1, ENVIRONMENT_FORMAT);
         let irradiance_cube = create_cube(device, IRRADIANCE_SIZE, 1, ENVIRONMENT_FORMAT);
@@ -738,7 +740,11 @@ impl IblMaps {
             layout: Some(
                 &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("vela-ibl-sky-pipeline-layout"),
-                    bind_group_layouts: &[Some(globals_layout), Some(&face_layout)],
+                    bind_group_layouts: &[
+                        Some(globals_layout),
+                        Some(&face_layout),
+                        Some(hdri_layout),
+                    ],
                     immediate_size: 0,
                 }),
             ),
@@ -926,6 +932,7 @@ impl IblMaps {
             pass.set_pipeline(&sky_pipeline);
             pass.set_bind_group(0, globals_bind_group, &[]);
             pass.set_bind_group(1, &sky_bind_group, &[(face as usize * face_stride) as u32]);
+            pass.set_bind_group(2, hdri_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
 
