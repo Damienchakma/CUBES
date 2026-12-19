@@ -221,6 +221,8 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                         menu_command(ui, state, CommandId::NewProject);
                         menu_command(ui, state, CommandId::OpenProject);
                         menu_command(ui, state, CommandId::SaveScene);
+                        menu_command(ui, state, CommandId::NewScene);
+                        menu_command(ui, state, CommandId::SetMainScene);
                         ui.menu_button("Open recent", |ui| {
                             let recent = state.preferences.recent_projects.clone();
                             if recent.is_empty() {
@@ -1124,6 +1126,7 @@ fn command_icon(id: CommandId) -> Option<&'static str> {
         CommandId::NewProject => "file-new",
         CommandId::OpenProject | CommandId::OpenSelectedAsset => "file-open",
         CommandId::SaveScene => "file-save",
+        CommandId::NewScene => "file-new",
         CommandId::CloseEditor => "file-close",
         CommandId::ImportAsset => "file-import",
         CommandId::RescanAssetDatabase => "asset-rescan",

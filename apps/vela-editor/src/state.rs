@@ -1213,6 +1213,10 @@ pub struct EditorState {
     /// contents. This number never repeats, so it tells the states apart.
     scene_epoch: u64,
     pub project: Option<Project>,
+    /// The scene file that is being edited (project-relative, forward
+    /// slashes). Save writes here; it starts as the manifest's main scene
+    /// and follows Open Scene / New Scene.
+    pub current_scene_path: Option<String>,
     /// Primary selection; `selected_ids` holds the full scene-tree selection.
     pub selected: Option<EntityId>,
     pub selected_ids: BTreeSet<EntityId>,
@@ -1453,6 +1457,7 @@ impl Default for EditorState {
             hierarchy_index: None,
             scene_epoch: 0,
             project: None,
+            current_scene_path: None,
             selected,
             selected_ids: selected.into_iter().collect(),
             selection_anchor: selected,
@@ -3547,6 +3552,13 @@ impl EditorState {
             .context("main scene is missing")?;
         let scene = Scene::load(scene_path).context("main scene could not be loaded")?;
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
+        self.current_scene_path = Some(
+            project
+                .manifest()
+                .main_scene
+                .to_string_lossy()
+                .replace('\\', "/"),
+        );
         self.project = Some(project);
         self.set_scene(scene);
         self.load_terrain_heightmap();
@@ -3594,6 +3606,13 @@ impl EditorState {
             .context("main scene path is outside the project")?;
         Scene::starter_scene().save(&scene_path)?;
         self.graphics.project_backend = project.manifest().render.backend.as_str().to_owned();
+        self.current_scene_path = Some(
+            project
+                .manifest()
+                .main_scene
+                .to_string_lossy()
+                .replace('\\', "/"),
+        );
         self.project = Some(project);
         self.set_scene(Scene::starter_scene());
         self.clear_selection();
@@ -3635,13 +3654,22 @@ impl EditorState {
             self.log(LogLevel::Warning, "Save skipped: no project is open");
             return Ok(());
         };
+        // The scene being edited, not always the startup one: an opened
+        // scene file must save back to itself.
+        let relative = self.current_scene_path.clone().unwrap_or_else(|| {
+            project
+                .manifest()
+                .main_scene
+                .to_string_lossy()
+                .replace('\\', "/")
+        });
         let path = project
             .paths()
-            .resolve_for_write(&project.manifest().main_scene)
-            .context("main scene path is outside the project")?;
+            .resolve_for_write(&relative)
+            .context("scene path is outside the project")?;
         self.scene.save(&path)?;
         self.dirty = false;
-        self.log(LogLevel::Info, "Scene saved");
+        self.log(LogLevel::Info, format!("Scene saved to '{relative}'"));
         Ok(())
     }
 
@@ -6708,12 +6736,92 @@ impl EditorState {
         let scene = Scene::load(&resolved)
             .map_err(|error| format!("could not open scene '{path}': {error}"))?;
         self.set_scene(scene);
+        self.current_scene_path = Some(path.replace('\\', "/"));
         self.load_terrain_heightmap();
         self.clear_selection();
         self.clear_history();
         self.dirty = false;
         self.log(LogLevel::Info, format!("Opened scene '{path}'"));
         Ok(())
+    }
+
+    /// Creates a starter scene under `scenes/` and opens it. The name is
+    /// slugified into the file name and made unique with a numeric suffix.
+    /// Refuses while the current scene has unsaved changes or during play.
+    /// Returns the project-relative path of the new scene.
+    pub fn new_scene(&mut self, name: &str) -> Result<String, String> {
+        if self.play_mode != PlayMode::Editing {
+            return Err("stop play mode before creating a scene".to_owned());
+        }
+        if self.dirty {
+            return Err("save the current scene before creating another one".to_owned());
+        }
+        let project = self
+            .project
+            .as_ref()
+            .ok_or_else(|| "open a project before creating a scene".to_owned())?;
+        let slug: String = name
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() {
+                    character
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>();
+        let slug = slug.trim_matches('-');
+        let slug = if slug.is_empty() { "scene" } else { slug };
+        let mut relative = format!("scenes/{slug}.velascene");
+        let mut suffix = 2;
+        while project.paths().root().join(&relative).exists() {
+            relative = format!("scenes/{slug}-{suffix}.velascene");
+            suffix += 1;
+            if suffix > 1000 {
+                return Err("no free scene name".to_owned());
+            }
+        }
+        let path = project
+            .paths()
+            .resolve_for_write(&relative)
+            .map_err(|error| error.to_string())?;
+        let mut scene = Scene::starter_scene();
+        scene.name = name.trim().to_owned();
+        scene
+            .save(&path)
+            .map_err(|error| format!("the scene could not be written: {error}"))?;
+        self.open_scene(&relative)?;
+        if let Err(error) = self.refresh_asset_database() {
+            self.log(
+                LogLevel::Warning,
+                format!("Project files could not be rescanned: {error}"),
+            );
+        }
+        Ok(relative)
+    }
+
+    /// Makes the open scene the project's startup scene (the one the runtime
+    /// boots). Returns its project-relative path.
+    pub fn set_main_scene(&mut self) -> Result<String, String> {
+        let relative = self
+            .current_scene_path
+            .clone()
+            .ok_or_else(|| "no scene is open".to_owned())?;
+        let project = self
+            .project
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_owned())?;
+        project.manifest_mut().main_scene = PathBuf::from(&relative);
+        project
+            .save_manifest()
+            .map_err(|error| format!("the project manifest could not be saved: {error}"))?;
+        self.log(
+            LogLevel::Info,
+            format!("'{relative}' is now the startup scene"),
+        );
+        Ok(relative)
     }
 
     /// Opens the selected asset: models are added to the scene, scenes are loaded.
@@ -9221,6 +9329,73 @@ mod tests {
         state.dirty = true;
         assert!(state.open_scene("scenes/other.velascene").is_err());
 
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn saving_writes_the_open_scene_not_the_startup_one() {
+        let (root, mut state) = open_drop_test_project("save-open-scene");
+        let main_relative = "scenes/main.velascene";
+        let mut main_scene = Scene::default();
+        main_scene.create_entity("Main Marker");
+        main_scene.save(root.join(main_relative)).unwrap();
+        state.current_scene_path = Some(main_relative.to_owned());
+
+        let other_relative = "scenes/other.velascene";
+        let mut other = Scene::default();
+        other.create_entity("Other Marker");
+        other.save(root.join(other_relative)).unwrap();
+
+        state.open_scene(other_relative).unwrap();
+        assert_eq!(state.current_scene_path.as_deref(), Some(other_relative));
+        state.scene.create_entity("New Thing");
+        state.dirty = true;
+        state.save_scene().unwrap();
+
+        let saved = Scene::load(root.join(other_relative)).unwrap();
+        assert!(
+            saved
+                .entities
+                .values()
+                .any(|entity| entity.name == "New Thing")
+        );
+        // The startup scene was not touched.
+        let main_after = Scene::load(root.join(main_relative)).unwrap();
+        assert_eq!(main_after.entities.len(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_new_scene_is_created_opened_and_unique() {
+        let (root, mut state) = open_drop_test_project("new-scene");
+        let first = state.new_scene("My Level").unwrap();
+        assert_eq!(first, "scenes/my-level.velascene");
+        assert_eq!(state.current_scene_path.as_deref(), Some(first.as_str()));
+        assert_eq!(state.scene.name, "My Level");
+        assert!(!state.dirty);
+        assert!(root.join(&first).is_file());
+        // The same name gets a numeric suffix.
+        let second = state.new_scene("My Level").unwrap();
+        assert_eq!(second, "scenes/my-level-2.velascene");
+        // Unsaved changes block a new scene.
+        state.dirty = true;
+        assert!(state.new_scene("Third").is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_open_scene_can_become_the_startup_scene() {
+        let (root, mut state) = open_drop_test_project("set-main-scene");
+        let other = Scene::default();
+        other.save(root.join("scenes/other.velascene")).unwrap();
+        state.open_scene("scenes/other.velascene").unwrap();
+        let chosen = state.set_main_scene().unwrap();
+        assert_eq!(chosen, "scenes/other.velascene");
+        let project = state.project.as_ref().unwrap();
+        assert_eq!(
+            project.manifest().main_scene,
+            PathBuf::from("scenes/other.velascene")
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

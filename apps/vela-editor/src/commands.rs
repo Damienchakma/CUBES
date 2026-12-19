@@ -15,6 +15,8 @@ pub enum CommandId {
     NewProject,
     OpenProject,
     SaveScene,
+    NewScene,
+    SetMainScene,
     OpenRecentProject,
     OpenSettings,
     CloseEditor,
@@ -75,6 +77,8 @@ pub const ALL_COMMAND_IDS: &[CommandId] = &[
     CommandId::NewProject,
     CommandId::OpenProject,
     CommandId::SaveScene,
+    CommandId::NewScene,
+    CommandId::SetMainScene,
     CommandId::OpenRecentProject,
     CommandId::OpenSettings,
     CommandId::CloseEditor,
@@ -135,6 +139,8 @@ impl CommandId {
             Self::NewProject => "file.new_project",
             Self::OpenProject => "file.open_project",
             Self::SaveScene => "file.save_scene",
+            Self::NewScene => "file.new_scene",
+            Self::SetMainScene => "file.set_main_scene",
             Self::OpenRecentProject => "file.open_recent_project",
             Self::OpenSettings => "file.open_settings",
             Self::CloseEditor => "file.close_editor",
@@ -349,6 +355,22 @@ pub static COMMANDS: &[CommandSpec] = &[
         shortcuts: &[SAVE_SCENE_SHORTCUT],
         show_in_palette: true,
         is_enabled: project_save_enabled,
+    },
+    CommandSpec {
+        id: CommandId::NewScene,
+        title: "New Scene",
+        category: CommandCategory::File,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: new_scene_enabled,
+    },
+    CommandSpec {
+        id: CommandId::SetMainScene,
+        title: "Set as Startup Scene",
+        category: CommandCategory::File,
+        shortcuts: &[],
+        show_in_palette: true,
+        is_enabled: main_scene_enabled,
     },
     CommandSpec {
         id: CommandId::OpenRecentProject,
@@ -839,6 +861,17 @@ pub fn execute(
             Ok(()) => CommandOutcome::Executed,
             Err(error) => CommandOutcome::Failed(error.to_string()),
         },
+        CommandId::NewScene => match state.new_scene("Untitled") {
+            Ok(path) => {
+                state.log(LogLevel::Info, format!("Created scene '{path}'"));
+                CommandOutcome::Executed
+            }
+            Err(error) => CommandOutcome::Failed(error),
+        },
+        CommandId::SetMainScene => match state.set_main_scene() {
+            Ok(_) => CommandOutcome::Executed,
+            Err(error) => CommandOutcome::Failed(error),
+        },
         CommandId::OpenRecentProject => match request.argument {
             Some(path) => match state.open_project(&path) {
                 Ok(()) => CommandOutcome::Executed,
@@ -1195,6 +1228,14 @@ fn editing_enabled(state: &EditorState) -> bool {
     state.play_mode == PlayMode::Editing
 }
 
+fn new_scene_enabled(state: &EditorState) -> bool {
+    project_save_enabled(state) && !state.dirty
+}
+
+fn main_scene_enabled(state: &EditorState) -> bool {
+    project_save_enabled(state) && state.current_scene_path.is_some()
+}
+
 fn project_save_enabled(state: &EditorState) -> bool {
     editing_enabled(state) && state.project.is_some()
 }
@@ -1286,6 +1327,8 @@ mod tests {
             "file.new_project",
             "file.open_project",
             "file.save_scene",
+            "file.new_scene",
+            "file.set_main_scene",
             "file.open_recent_project",
             "file.open_settings",
             "file.close_editor",
