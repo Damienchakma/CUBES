@@ -29,6 +29,8 @@ pub struct EditorApplication {
     auto_play: bool,
     /// An offscreen capture: path and frames to render before writing it.
     capture: Option<(PathBuf, u32)>,
+    /// Allow the software graphics adapter (no GPU).
+    software: bool,
     init_error: Option<anyhow::Error>,
 }
 
@@ -37,12 +39,14 @@ impl EditorApplication {
         project_path: Option<PathBuf>,
         auto_play: bool,
         capture: Option<(PathBuf, u32)>,
+        software: bool,
     ) -> Self {
         Self {
             app: None,
             project_path,
             auto_play,
             capture,
+            software,
             init_error: None,
         }
     }
@@ -61,6 +65,7 @@ impl ApplicationHandler for EditorApplication {
             event_loop,
             self.project_path.take(),
             self.capture.take(),
+            self.software,
         )) {
             Ok(mut app) => {
                 if self.auto_play {
@@ -288,6 +293,7 @@ impl EditorApp {
         event_loop: &ActiveEventLoop,
         project_path: Option<PathBuf>,
         capture: Option<(PathBuf, u32)>,
+        software: bool,
     ) -> Result<Self> {
         let mut state = EditorState::default();
         state.load_preferences();
@@ -301,7 +307,13 @@ impl EditorApp {
             .as_ref()
             .map(|project| project.manifest().render.effective_values())
             .unwrap_or_default();
-        let backend_policy: BackendPolicy = project_render.backend.into();
+        // An explicit software backend lets a machine without a GPU (or an
+        // automated UI test on a CI runner) open the editor at all.
+        let backend_policy: BackendPolicy = if software {
+            BackendPolicy::Software
+        } else {
+            project_render.backend.into()
+        };
 
         let attributes = Window::default_attributes()
             .with_title("CUBES Editor")

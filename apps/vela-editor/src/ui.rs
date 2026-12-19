@@ -128,7 +128,7 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
 /// its play-mode form.
 fn menu_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("menu_bar")
-        .exact_size(52.0)
+        .exact_size(88.0)
         .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
             // The glossy chrome band of the reference, over the frame fill.
@@ -136,6 +136,50 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
             // Centre the 28pt-tall controls in the 52pt token height (the
             // frame contributes 4pt top/bottom margins).
             ui.add_space(8.0);
+            let total_width = ui.available_width();
+            let project_name: String = state
+                .project
+                .as_ref()
+                .map(|project| project.manifest().name.clone())
+                .unwrap_or_else(|| "Untitled Scene".to_owned());
+            let active_workspace = current_workspace(state);
+            let screen = ui.ctx().viewport_rect();
+            let dock = effective_dock_layout(
+                state.preferences.show_hierarchy,
+                state.preferences.show_inspector,
+                state.preferences.show_bottom_panel,
+                state.preferences.layout.hierarchy_width,
+                state.preferences.layout.inspector_width,
+                state.preferences.layout.bottom_height,
+                screen.width(),
+                screen.height(),
+                tool_rail_width_pt(state.preferences.beginner_mode),
+            );
+            let spacing_x = ui.spacing().item_spacing.x;
+            let mut toggles_labelled_pt = 0.0;
+            let mut toggles_icon_pt = 0.0;
+            if dock.hierarchy_overlay_available {
+                toggles_labelled_pt += button_width_for_text(ui, "Scene", true) + spacing_x;
+                toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
+            }
+            if dock.inspector_overlay_available {
+                toggles_labelled_pt += button_width_for_text(ui, "Inspector", true) + spacing_x;
+                toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
+            }
+            if dock.bottom_overlay_available {
+                toggles_labelled_pt += button_width_for_text(ui, "Bottom", true) + spacing_x;
+                toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
+            }
+            let segments = app_bar_segments(
+                ui,
+                &project_name,
+                state.dirty,
+                state.preferences.beginner_mode,
+                active_workspace,
+                toggles_labelled_pt,
+                toggles_icon_pt,
+            );
+            let fit = app_bar_fit(total_width, &segments);
             ui.horizontal(|ui| {
                 // Measured fit, allocation-ahead: every segment width is
                 // measured from the live fonts (and the dock breakpoints
@@ -143,50 +187,6 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 // pill/menu/truncation decision uses real numbers — the
                 // estimate-based spacer this replaced let the right
                 // cluster paint over the pills at small widths.
-                let total_width = ui.available_width();
-                let project_name: String = state
-                    .project
-                    .as_ref()
-                    .map(|project| project.manifest().name.clone())
-                    .unwrap_or_else(|| "Untitled Scene".to_owned());
-                let active_workspace = current_workspace(state);
-                let screen = ui.ctx().viewport_rect();
-                let dock = effective_dock_layout(
-                    state.preferences.show_hierarchy,
-                    state.preferences.show_inspector,
-                    state.preferences.show_bottom_panel,
-                    state.preferences.layout.hierarchy_width,
-                    state.preferences.layout.inspector_width,
-                    state.preferences.layout.bottom_height,
-                    screen.width(),
-                    screen.height(),
-                    tool_rail_width_pt(state.preferences.beginner_mode),
-                );
-                let spacing_x = ui.spacing().item_spacing.x;
-                let mut toggles_labelled_pt = 0.0;
-                let mut toggles_icon_pt = 0.0;
-                if dock.hierarchy_overlay_available {
-                    toggles_labelled_pt += button_width_for_text(ui, "Scene", true) + spacing_x;
-                    toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
-                }
-                if dock.inspector_overlay_available {
-                    toggles_labelled_pt += button_width_for_text(ui, "Inspector", true) + spacing_x;
-                    toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
-                }
-                if dock.bottom_overlay_available {
-                    toggles_labelled_pt += button_width_for_text(ui, "Bottom", true) + spacing_x;
-                    toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
-                }
-                let segments = app_bar_segments(
-                    ui,
-                    &project_name,
-                    state.dirty,
-                    state.preferences.beginner_mode,
-                    active_workspace,
-                    toggles_labelled_pt,
-                    toggles_icon_pt,
-                );
-                let fit = app_bar_fit(total_width, &segments);
                 // The application identity leads the bar, so the product name
                 // is never mistaken for another tool.
                 app_identity(ui, fit.show_descriptor);
@@ -373,53 +373,10 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                         state.bottom_overlay_open = !state.bottom_overlay_open;
                     }
                 }
-                // Workspace pills (§3 item 5): full pills only when the
-                // measured fit says they genuinely fit beside the right
-                // cluster; otherwise one `Workspace` menu with the same
-                // commands (Custom preserved), so the right-hand
-                // clusters keep their room in narrow windows.
-                if fit.pills_collapsed {
-                    let active = active_workspace;
-                    ui.menu_button("Workspace", |ui| {
-                        for workspace in [
-                            Workspace::Studio,
-                            Workspace::WorldLab,
-                            Workspace::RenderLab,
-                            Workspace::GameStudio,
-                        ] {
-                            if ui
-                                .selectable_label(
-                                    active == Some(workspace),
-                                    workspace_label(workspace),
-                                )
-                                .clicked()
-                            {
-                                apply_workspace(state, workspace);
-                                ui.close();
-                            }
-                        }
-                        if active.is_none() {
-                            ui.add_enabled(false, egui::Button::new("Custom"))
-                                .on_hover_text(CUSTOM_WORKSPACE_TOOLTIP);
-                        }
-                    });
-                } else {
-                    // Centre the pill strip between the menus and the
-                    // right-hand clusters. The fit already proved
-                    // measured pills + right cluster fit in the
-                    // remaining width, so the slack is real room.
-                    let slack =
-                        (ui.available_width() - segments.right_cluster_pt - segments.pills_pt)
-                            .max(0.0);
-                    ui.add_space(slack / 2.0);
-                    workspace_tabs(ui, state);
-                }
                 // Right cluster (§3 items 6-7): right-to-left, so transport
                 // is added first (rightmost) and undo/redo last (leftmost
                 // of the cluster). Disabled states come from the registry.
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    transport_cluster(ui, state, fit.play_icon_only);
-                    design::separator(ui);
                     // The theme glyph names the mode being switched to:
                     // a sun in the dark theme, a moon in the light one.
                     let theme_icon = if state.dark_theme {
@@ -484,8 +441,47 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                         commands::execute(CommandRequest::new(CommandId::Undo), state, ui.ctx());
                     }
                 });
-                design::gloss_top_line(ui);
             });
+            // The reference's second row: the workspaces always visible on
+            // the left, the transport on the right.
+            ui.horizontal(|ui| {
+                let ToolbarFit {
+                    pills_collapsed,
+                    play_icon_only,
+                } = toolbar_fit(ui.available_width(), &segments);
+                if pills_collapsed {
+                    let active = active_workspace;
+                    ui.menu_button("Workspace", |ui| {
+                        for workspace in [
+                            Workspace::Studio,
+                            Workspace::WorldLab,
+                            Workspace::RenderLab,
+                            Workspace::GameStudio,
+                        ] {
+                            if ui
+                                .selectable_label(
+                                    active == Some(workspace),
+                                    workspace_label(workspace),
+                                )
+                                .clicked()
+                            {
+                                apply_workspace(state, workspace);
+                                ui.close();
+                            }
+                        }
+                        if active.is_none() {
+                            ui.add_enabled(false, egui::Button::new("Custom"))
+                                .on_hover_text(CUSTOM_WORKSPACE_TOOLTIP);
+                        }
+                    });
+                } else {
+                    workspace_tabs(ui, state);
+                }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    transport_cluster(ui, state, play_icon_only);
+                });
+            });
+            design::gloss_top_line(ui);
         });
 }
 
@@ -513,8 +509,8 @@ fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     transport_cluster(ui, state, false);
                 });
-                design::gloss_top_line(ui);
             });
+            design::gloss_top_line(ui);
         });
 }
 
@@ -620,10 +616,6 @@ fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
     state.apply_workspace(workspace);
 }
 
-/// Pills never show below this bar width (UI_SPEC §3 item 5 floor);
-/// above it they show only when the measured fit says they genuinely
-/// fit beside the right cluster (see `app_bar_fit`).
-const WORKSPACE_MENU_BREAKPOINT_PT: f32 = 900.0;
 /// Why the `Custom` pill shows (UI_SPEC §3 item 5); Reset Workspace
 /// Layout lives in Settings → Interface today.
 const CUSTOM_WORKSPACE_TOOLTIP: &str = "Arrangement doesn't match a workspace — Reset Workspace Layout to restore (Settings → Interface)";
@@ -691,7 +683,7 @@ fn workspace_pills_width(ui: &Ui, active: Option<Workspace>) -> f32 {
 }
 
 /// Measured widths of every app-bar segment, trailing gaps included
-/// (except the right cluster, which ends the bar).
+/// (except the right cluster, which ends its row).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct AppBarSegments {
     /// Cube + CUBES wordmark + separator, up to the project name.
@@ -708,13 +700,15 @@ struct AppBarSegments {
     toggles_labelled_pt: f32,
     /// The same toggles as icon-only buttons (gaps included).
     toggles_icon_pt: f32,
-    /// Workspace pill strip.
-    pills_pt: f32,
-    /// Collapsed `Workspace ▾` menu button.
-    workspace_menu_pt: f32,
-    /// Undo/redo + AI/MCP + theme + transport, Play labelled (Beginner).
+    /// Row 1's right cluster: undo/redo, AI/MCP and theme.
     right_cluster_pt: f32,
-    /// Amount the right cluster shrinks when Play goes icon-only.
+    /// Row 2's workspace pill strip.
+    pills_pt: f32,
+    /// Row 2's collapsed `Workspace ▾` menu button.
+    workspace_menu_pt: f32,
+    /// Row 2's transport cluster (Play labelled).
+    transport_pt: f32,
+    /// Amount the transport shrinks when Play goes icon-only.
     play_extra_pt: f32,
 }
 
@@ -773,12 +767,12 @@ fn app_bar_segments(
     } else {
         APP_BAR_ICON_BUTTON_PT
     };
-    // Transport (Play/Pause/Stop) + theme + MCP + undo/redo: six 26pt
-    // icon buttons besides Play, two separators, eight item gaps.
-    let right_cluster_pt = play_labelled_pt
-        + 6.0 * APP_BAR_ICON_BUTTON_PT
-        + 2.0 * APP_BAR_SEPARATOR_PT
-        + 8.0 * spacing;
+    // Transport (Play/Pause/Stop) is row 2's right end: Play + two icons
+    // and their item gaps.
+    let transport_pt = play_labelled_pt + 2.0 * APP_BAR_ICON_BUTTON_PT + 2.0 * spacing;
+    // Row 1's right cluster: theme + MCP + undo/redo, four icon buttons, one
+    // separator and their gaps.
+    let right_cluster_pt = 4.0 * APP_BAR_ICON_BUTTON_PT + APP_BAR_SEPARATOR_PT + 4.0 * spacing;
     let play_extra_pt = if beginner_mode {
         play_labelled_pt - APP_BAR_ICON_BUTTON_PT
     } else {
@@ -796,12 +790,13 @@ fn app_bar_segments(
         pills_pt,
         workspace_menu_pt,
         right_cluster_pt,
+        transport_pt,
         play_extra_pt,
     }
 }
 
-/// The measured-fit outcome for one bar width: which degradations the
-/// bar needs so the right cluster is always fully visible.
+/// The measured-fit outcome for row 1 of the bar: which degradations the
+/// menu row needs so its right cluster is always fully visible.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct AppBarFit {
     show_descriptor: bool,
@@ -810,38 +805,29 @@ struct AppBarFit {
     /// False only in the last-resort tier: the name hides entirely and
     /// only the dirty dot (if any) renders.
     show_project_label: bool,
-    pills_collapsed: bool,
-    play_icon_only: bool,
     /// False only when even the collapsed bar cannot fit the menus;
     /// the command palette (Ctrl+K) still reaches every menu command.
     show_menus: bool,
     toggles_icon_only: bool,
 }
 
-/// Pure measured-fit decision (UI_SPEC §3 item 5 + the small-window
-/// fix): priority is identity + project (truncating, min §80pt) → menus
-/// → pills or the collapsed `Workspace` menu → the right cluster
-/// ALWAYS fully visible, never overlapping. Pills show only at/above
-/// the 900pt spec floor AND when every segment fits. Degradation
-/// order: collapse pills (same commands, Custom preserved) → truncate
-/// project → hide the weak descriptor → icon-only Play/toggles →
-/// hide menus → hide the project label. The last two tiers exist
-/// because a 640–800pt bar mathematically cannot hold menus + right
-/// cluster + collapsed menu at once; the window's own 960pt logical
-/// minimum (app.rs) keeps them unreachable at 100% user scale.
+/// The measured-fit outcome for row 2: whether the workspace pills fit
+/// beside the transport and whether Play can keep its label.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ToolbarFit {
+    pills_collapsed: bool,
+    play_icon_only: bool,
+}
+
+/// Pure measured-fit decision for the menu row: identity + project
+/// (truncating, min 80pt) -> menus -> toggles -> the right cluster ALWAYS
+/// fully visible. Degradation order: truncate project -> hide the weak
+/// descriptor -> icon-only toggles -> hide menus -> hide the project label.
 fn app_bar_fit(total_width_pt: f32, segments: &AppBarSegments) -> AppBarFit {
     let total = if total_width_pt.is_finite() && total_width_pt > 0.0 {
         total_width_pt
     } else {
         1920.0
-    };
-    let right_width = |icon_only: bool| {
-        segments.right_cluster_pt
-            - if icon_only {
-                segments.play_extra_pt
-            } else {
-                0.0
-            }
     };
     let toggles_width = |icon_only: bool| {
         if icon_only {
@@ -850,13 +836,7 @@ fn app_bar_fit(total_width_pt: f32, segments: &AppBarSegments) -> AppBarFit {
             segments.toggles_labelled_pt
         }
     };
-    #[allow(clippy::too_many_arguments)]
-    let fits = |descriptor: bool,
-                project_pt: f32,
-                menus: bool,
-                middle_pt: f32,
-                toggles_icon: bool,
-                play_icon: bool| {
+    let fits = |descriptor: bool, project_pt: f32, menus: bool, toggles_icon: bool| {
         total
             >= segments.identity_core_pt
                 + if descriptor {
@@ -867,117 +847,101 @@ fn app_bar_fit(total_width_pt: f32, segments: &AppBarSegments) -> AppBarFit {
                 + project_pt
                 + if menus { segments.menus_pt } else { 0.0 }
                 + toggles_width(toggles_icon)
-                + middle_pt
-                + right_width(play_icon)
+                + segments.right_cluster_pt
     };
-    #[allow(clippy::too_many_arguments)]
-    let project_budget =
-        |descriptor: bool, menus: bool, middle_pt: f32, toggles_icon: bool, play_icon: bool| {
-            let others = segments.identity_core_pt
-                + if descriptor {
-                    segments.descriptor_pt
-                } else {
-                    0.0
-                }
-                + if menus { segments.menus_pt } else { 0.0 }
-                + toggles_width(toggles_icon)
-                + middle_pt
-                + right_width(play_icon);
-            (total - others).clamp(
-                APP_BAR_MIN_PROJECT_PT,
-                segments.project_full_pt.max(APP_BAR_MIN_PROJECT_PT),
-            )
-        };
-    let ws = segments.workspace_menu_pt;
-
-    if total >= WORKSPACE_MENU_BREAKPOINT_PT
-        && fits(
-            true,
-            segments.project_full_pt,
-            true,
-            segments.pills_pt,
-            false,
-            false,
+    let project_budget = |descriptor: bool, menus: bool, toggles_icon: bool| {
+        let others = segments.identity_core_pt
+            + if descriptor {
+                segments.descriptor_pt
+            } else {
+                0.0
+            }
+            + if menus { segments.menus_pt } else { 0.0 }
+            + toggles_width(toggles_icon)
+            + segments.right_cluster_pt;
+        (total - others).clamp(
+            APP_BAR_MIN_PROJECT_PT,
+            segments.project_full_pt.max(APP_BAR_MIN_PROJECT_PT),
         )
-    {
-        // Comfortably wide: the pre-fix rendering, unchanged.
+    };
+
+    if fits(true, segments.project_full_pt, true, false) {
+        // Comfortably wide: everything at full size.
         AppBarFit {
             show_descriptor: true,
             project_width_pt: segments.project_full_pt,
             show_project_label: true,
-            pills_collapsed: false,
-            play_icon_only: false,
             show_menus: true,
             toggles_icon_only: false,
         }
-    } else if fits(true, segments.project_full_pt, true, ws, false, false) {
+    } else if fits(true, APP_BAR_MIN_PROJECT_PT, true, false) {
+        // The project name truncates toward its floor first.
         AppBarFit {
             show_descriptor: true,
-            project_width_pt: segments.project_full_pt,
+            project_width_pt: project_budget(true, true, false),
             show_project_label: true,
-            pills_collapsed: true,
-            play_icon_only: false,
             show_menus: true,
             toggles_icon_only: false,
         }
-    } else if fits(true, APP_BAR_MIN_PROJECT_PT, true, ws, false, false) {
-        AppBarFit {
-            show_descriptor: true,
-            project_width_pt: project_budget(true, true, ws, false, false),
-            show_project_label: true,
-            pills_collapsed: true,
-            play_icon_only: false,
-            show_menus: true,
-            toggles_icon_only: false,
-        }
-    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, ws, false, false) {
+    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, false) {
+        // The weak descriptor goes before anything important.
         AppBarFit {
             show_descriptor: false,
-            project_width_pt: project_budget(false, true, ws, false, false),
+            project_width_pt: project_budget(false, true, false),
             show_project_label: true,
-            pills_collapsed: true,
-            play_icon_only: false,
             show_menus: true,
             toggles_icon_only: false,
         }
-    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, ws, true, true) {
+    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, true) {
+        // The toggles shrink to icons.
         AppBarFit {
             show_descriptor: false,
-            project_width_pt: project_budget(false, true, ws, true, true),
+            project_width_pt: project_budget(false, true, true),
             show_project_label: true,
-            pills_collapsed: true,
-            play_icon_only: true,
             show_menus: true,
             toggles_icon_only: true,
         }
-    } else if fits(false, APP_BAR_MIN_PROJECT_PT, false, ws, false, true) {
-        // Menus go before the project name (priority order kept); the
-        // palette still reaches every menu command at these widths.
+    } else if fits(false, APP_BAR_MIN_PROJECT_PT, false, false) {
+        // Menus go before the project name (the palette still reaches them).
         AppBarFit {
             show_descriptor: false,
-            project_width_pt: project_budget(false, false, ws, false, true),
+            project_width_pt: project_budget(false, false, false),
             show_project_label: true,
-            pills_collapsed: true,
-            play_icon_only: true,
             show_menus: false,
             toggles_icon_only: false,
         }
     } else {
-        // Last resort (below ~650pt): project label hidden too, only
-        // its dirty dot renders; identity + toggles + Workspace menu +
-        // right cluster still fit and never overlap.
+        // Last resort: the project label hides too, only its dirty dot
+        // renders; identity + toggles + right cluster still fit.
         AppBarFit {
             show_descriptor: false,
             project_width_pt: segments.dirty_extra_pt,
             show_project_label: false,
-            pills_collapsed: true,
-            play_icon_only: true,
             show_menus: false,
             toggles_icon_only: true,
         }
     }
 }
 
+/// Pure measured-fit decision for the toolbar row: the pills first, then
+/// the Workspace menu, then an icon-only Play.
+fn toolbar_fit(total_width_pt: f32, segments: &AppBarSegments) -> ToolbarFit {
+    let total = if total_width_pt.is_finite() && total_width_pt > 0.0 {
+        total_width_pt
+    } else {
+        1920.0
+    };
+    let play_icon_only = total < segments.workspace_menu_pt + segments.transport_pt;
+    let transport_pt = if play_icon_only {
+        segments.transport_pt - segments.play_extra_pt
+    } else {
+        segments.transport_pt
+    };
+    ToolbarFit {
+        pills_collapsed: total < segments.pills_pt + transport_pt,
+        play_icon_only,
+    }
+}
 /// A narrow-window panel toggle in the app bar (UI_SPEC §2.2): filled
 /// accent while its overlay is open, quiet button otherwise.
 fn overlay_toggle_button(ui: &mut Ui, label: &str, open: bool, tooltip: &str) -> bool {
@@ -10720,10 +10684,10 @@ mod tests {
         assert_eq!(custom.last(), Some(&WorkspacePill::Custom));
     }
 
-    /// Synthetic segments sized like the real bar at 100% scale:
-    /// core 120 + descriptor 90 + project 140 (min 80) + menus 300 +
-    /// toggles 60 labelled / 34 icon-only + pills 340 / collapsed menu
-    /// 110 + right cluster 310 (Play extra 46). Full-pills total: 1360.
+    /// Synthetic segments sized like the split bar at 100% scale. Menu row:
+    /// core 120, descriptor 90, project 140 (min 80), menus 300, toggles 60
+    /// labelled or 34 icon-only, right cluster 160. Toolbar row: pills 340 or
+    /// collapsed menu 110, transport 120 (Play extra 46).
     fn fit_segments() -> AppBarSegments {
         AppBarSegments {
             identity_core_pt: 120.0,
@@ -10733,92 +10697,59 @@ mod tests {
             menus_pt: 300.0,
             toggles_labelled_pt: 60.0,
             toggles_icon_pt: 34.0,
+            right_cluster_pt: 160.0,
             pills_pt: 340.0,
             workspace_menu_pt: 110.0,
-            right_cluster_pt: 310.0,
+            transport_pt: 120.0,
             play_extra_pt: 46.0,
         }
     }
 
     #[test]
-    fn workspace_pills_collapse_below_the_breakpoint() {
+    fn the_toolbar_row_shows_the_pills_whenever_they_fit() {
         let segments = fit_segments();
-        // Below the 900pt spec floor the pills collapse even when the
-        // arithmetic would fit a short-named project.
-        assert!(app_bar_fit(899.0, &segments).pills_collapsed);
-        // At/above 900pt they show exactly when measured segments fit:
-        // this set totals 1360pt, so 1359 collapses and 1360+ does not.
-        assert!(app_bar_fit(1359.0, &segments).pills_collapsed);
-        assert!(!app_bar_fit(1360.0, &segments).pills_collapsed);
-        assert!(!app_bar_fit(1920.0, &segments).pills_collapsed);
-        // The comfortably-wide rendering is unchanged (full project,
-        // descriptor shown, labelled Play, menus shown).
-        let wide = app_bar_fit(1920.0, &segments);
-        assert!(wide.show_descriptor);
-        assert_eq!(wide.project_width_pt, 140.0);
-        assert!(!wide.play_icon_only);
-        assert!(wide.show_menus && wide.show_project_label);
-        assert!(!wide.toggles_icon_only);
+        // Pills (340) + transport (120): 460 is the edge.
+        assert!(toolbar_fit(459.0, &segments).pills_collapsed);
+        assert!(!toolbar_fit(460.0, &segments).pills_collapsed);
+        // The window's 960pt logical minimum always keeps the pills.
+        assert!(!toolbar_fit(960.0, &segments).pills_collapsed);
+        assert!(!toolbar_fit(1920.0, &segments).pills_collapsed);
+        // Below the collapsed menu + transport width, Play goes icon-only.
+        assert!(!toolbar_fit(460.0, &segments).play_icon_only);
+        assert!(toolbar_fit(200.0, &segments).play_icon_only);
     }
 
     #[test]
     fn app_bar_fit_degrades_in_priority_order() {
         let segments = fit_segments();
-        // Pills don't fit (1360), collapsed menu + full project +
-        // descriptor do (1130): collapse pills first, keep the rest.
-        let collapsed = app_bar_fit(1150.0, &segments);
-        assert!(collapsed.pills_collapsed);
-        assert!(collapsed.show_descriptor);
-        assert_eq!(collapsed.project_width_pt, 140.0);
-        assert!(!collapsed.play_icon_only);
-        assert!(collapsed.show_menus);
-        // Full project no longer fits (1130 needed): the name truncates
-        // toward its 80pt floor, filling the leftover budget
-        // (1100 - 990 others = 110) while the descriptor still fits.
-        let truncated = app_bar_fit(1100.0, &segments);
-        assert!(truncated.pills_collapsed);
+        // Wide: everything at full size (870pt needed).
+        let wide = app_bar_fit(1920.0, &segments);
+        assert!(wide.show_descriptor && wide.show_menus);
+        assert_eq!(wide.project_width_pt, 140.0);
+        assert!(!wide.toggles_icon_only);
+        // One point under: the project name truncates first
+        // (869 - 730 others = 139).
+        let truncated = app_bar_fit(869.0, &segments);
         assert!(truncated.show_descriptor);
-        assert_eq!(truncated.project_width_pt, 110.0);
-        assert!(!truncated.play_icon_only);
-        // At the descriptor's limit (1070 = others 990 + 80 floor) the
-        // project sits exactly at its floor.
-        let at_floor = app_bar_fit(1070.0, &segments);
-        assert!(at_floor.show_descriptor);
-        assert_eq!(at_floor.project_width_pt, 80.0);
-        // Below that, dropping the weak descriptor (90pt) frees budget
-        // for the name again (1000 - 900 others = 100pt of name).
-        let no_descriptor = app_bar_fit(1000.0, &segments);
+        assert_eq!(truncated.project_width_pt, 139.0);
+        // At the 80pt floor (810) the name still shows...
+        assert_eq!(app_bar_fit(810.0, &segments).project_width_pt, 80.0);
+        // ...and one point under it the weak descriptor goes (the freed
+        // room returns the name to its full 140).
+        let no_descriptor = app_bar_fit(809.0, &segments);
         assert!(!no_descriptor.show_descriptor);
-        assert_eq!(no_descriptor.project_width_pt, 100.0);
-        assert!(!no_descriptor.play_icon_only);
-        assert!(no_descriptor.show_menus);
-        // 920pt still doesn't fit the labelled toggles/Play (980
-        // needed): icon-only toggles + Play keep menus and project.
-        let icon_only = app_bar_fit(920.0, &segments);
-        assert!(!icon_only.show_descriptor);
-        assert!(icon_only.play_icon_only);
+        assert_eq!(no_descriptor.project_width_pt, 140.0);
+        // Under the icon-toggle width (694), the toggles shrink.
+        let icon_only = app_bar_fit(694.0, &segments);
         assert!(icon_only.toggles_icon_only);
         assert!(icon_only.show_menus);
-        assert_eq!(icon_only.project_width_pt, 92.0);
-        // Menus go before the project name: at 800pt the bar drops the
-        // menus (palette still reaches them) and keeps the full name,
-        // labelled toggles, collapsed Workspace menu and right cluster.
-        let no_menus = app_bar_fit(800.0, &segments);
+        // Menus go before the project name (420 needed).
+        let no_menus = app_bar_fit(420.0, &segments);
         assert!(!no_menus.show_menus);
         assert!(no_menus.show_project_label);
-        assert_eq!(no_menus.project_width_pt, 140.0);
-        assert!(no_menus.play_icon_only);
-        assert!(!no_menus.toggles_icon_only);
-        // Extreme widths: last resort hides the project label too
-        // (dirty dot only); identity, icon toggles, Workspace menu and
-        // the right cluster still fit without overlapping.
-        let extreme = app_bar_fit(500.0, &segments);
-        assert!(extreme.pills_collapsed);
-        assert!(!extreme.show_descriptor);
-        assert!(!extreme.show_menus);
+        // Last resort hides the project label too.
+        let extreme = app_bar_fit(300.0, &segments);
         assert!(!extreme.show_project_label);
-        assert!(extreme.play_icon_only);
-        assert!(extreme.toggles_icon_only);
         assert_eq!(extreme.project_width_pt, segments.dirty_extra_pt);
     }
 

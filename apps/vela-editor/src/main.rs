@@ -38,7 +38,9 @@ fn run() -> Result<()> {
     let project_path = parse_project_argument(arguments.iter().cloned());
     let auto_play = arguments.iter().any(|value| value == "--play");
     let capture = parse_capture_argument(&arguments);
-    let mut application = EditorApplication::new(project_path, auto_play, capture);
+    // --software allows the software adapter on a machine without a GPU.
+    let software = arguments.iter().any(|value| value == "--software");
+    let mut application = EditorApplication::new(project_path, auto_play, capture, software);
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.take_error() {
         return Err(error);
