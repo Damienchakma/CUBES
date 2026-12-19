@@ -131,6 +131,8 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
         .exact_size(52.0)
         .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
+            // The glossy chrome band of the reference, over the frame fill.
+            design::paint_aero_gradient(ui.painter(), ui.clip_rect(), state.dark_theme);
             // Centre the 28pt-tall controls in the 52pt token height (the
             // frame contributes 4pt top/bottom margins).
             ui.add_space(8.0);

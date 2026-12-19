@@ -238,6 +238,53 @@ pub fn gloss_top_line(ui: &Ui) {
     );
 }
 
+/// Paints the glossy vertical gradient of the application chrome: a lighter
+/// aqua at the top falling into the deep ocean base, with a soft white gloss
+/// over the upper part and a hairline highlight - the Frutiger Aero glass
+/// band the reference shows, instead of a flat strip.
+pub fn paint_aero_gradient(painter: &Painter, rect: Rect, dark: bool) {
+    let (top, bottom, gloss) = if dark {
+        (
+            Color32::from_rgb(22, 112, 140),
+            Color32::from_rgb(9, 58, 76),
+            26,
+        )
+    } else {
+        (
+            Color32::from_rgb(220, 246, 252),
+            Color32::from_rgb(146, 206, 222),
+            70,
+        )
+    };
+    let mut mesh = egui::Mesh::default();
+    let vertex = |pos: Pos2, color: Color32| egui::epaint::Vertex {
+        pos,
+        uv: egui::epaint::WHITE_UV,
+        color,
+    };
+    mesh.vertices.push(vertex(rect.left_top(), top));
+    mesh.vertices.push(vertex(rect.right_top(), top));
+    mesh.vertices.push(vertex(rect.right_bottom(), bottom));
+    mesh.vertices.push(vertex(rect.left_bottom(), bottom));
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    painter.add(egui::Shape::mesh(mesh));
+    // The gloss: a translucent white band over the upper part, fading out.
+    let gloss_rect = Rect::from_min_max(
+        rect.left_top(),
+        egui::pos2(rect.right(), rect.top() + rect.height() * 0.46),
+    );
+    painter.rect_filled(
+        gloss_rect,
+        0.0,
+        Color32::from_rgba_unmultiplied(255, 255, 255, gloss),
+    );
+    painter.hline(
+        rect.x_range(),
+        rect.top() + 0.5,
+        Stroke::new(HAIRLINE_PT, Color32::from_white_alpha(90)),
+    );
+}
+
 /// The accent colour of the editor: the aqua of the Frutiger Aero era —
 /// optimistic, glossy cyan rather than a developer tool's steel blue.
 pub const ACCENT: Color32 = Color32::from_rgb(18, 158, 190);
@@ -251,24 +298,24 @@ pub const ERROR: Color32 = Color32::from_rgb(226, 96, 110);
 pub const SUCCESS: Color32 = Color32::from_rgb(72, 182, 118);
 
 /// The background of the panels and docks: deep ocean glass in the dark theme.
-const DARK_PANEL: Color32 = Color32::from_rgb(18, 44, 54);
+const DARK_PANEL: Color32 = Color32::from_rgb(19, 56, 74);
 /// The background of the buttons and the raised surfaces.
-const DARK_RAISED: Color32 = Color32::from_rgb(28, 66, 80);
+const DARK_RAISED: Color32 = Color32::from_rgb(32, 82, 100);
 /// The background of a hovered button.
-const DARK_HOVER: Color32 = Color32::from_rgb(38, 88, 104);
+const DARK_HOVER: Color32 = Color32::from_rgb(44, 104, 122);
 /// The border between the panels.
-const DARK_BORDER: Color32 = Color32::from_rgb(58, 122, 140);
+const DARK_BORDER: Color32 = Color32::from_rgb(70, 146, 168);
 /// Hovered/focused field stroke companion (tokens.json, proposed).
 const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(94, 163, 184);
 /// The background of the text fields and the tree.
-const DARK_INPUT: Color32 = Color32::from_rgb(14, 38, 48);
+const DARK_INPUT: Color32 = Color32::from_rgb(13, 42, 56);
 const DARK_TEXT: Color32 = Color32::from_rgb(232, 248, 250);
 const DARK_MUTED: Color32 = Color32::from_rgb(148, 192, 202);
 /// Disabled control fill and labels, dark (tokens.json, proposed).
 const DARK_DISABLED_FILL: Color32 = Color32::from_rgb(22, 51, 63);
 const DARK_DISABLED_TEXT: Color32 = Color32::from_rgb(127, 168, 180);
 /// Application-bar fill, dark.
-const DARK_APP_BAR: Color32 = Color32::from_rgb(13, 92, 116);
+const DARK_APP_BAR: Color32 = Color32::from_rgb(16, 96, 122);
 
 const LIGHT_PANEL: Color32 = Color32::from_rgb(230, 245, 248);
 const LIGHT_RAISED: Color32 = Color32::from_rgb(252, 254, 255);
@@ -592,11 +639,25 @@ pub fn pill_tab_button_tooltipped(ui: &mut Ui, label: &str, selected: bool, tool
     let button =
         Button::new(RichText::new(label).strong().color(text_color)).min_size(vec2(76.0, 26.0));
     let button = if selected {
-        button.fill(ACCENT)
+        // The active pill is the glossy accent chip of the reference: a
+        // bright aqua fill with a pale highlight edge.
+        button
+            .fill(ACCENT)
+            .stroke(Stroke::new(HAIRLINE_PT, Color32::from_rgb(150, 230, 244)))
     } else if ui.visuals().dark_mode {
-        button.fill(Color32::from_rgba_unmultiplied(255, 255, 255, 18))
+        button
+            .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 18))
+            .stroke(Stroke::new(
+                HAIRLINE_PT,
+                Color32::from_rgba_unmultiplied(150, 226, 240, 70),
+            ))
     } else {
-        button.fill(Color32::from_rgba_unmultiplied(18, 158, 190, 26))
+        button
+            .fill(Color32::from_rgba_unmultiplied(18, 158, 190, 26))
+            .stroke(Stroke::new(
+                HAIRLINE_PT,
+                Color32::from_rgba_unmultiplied(18, 158, 190, 90),
+            ))
     };
     ui.add(button).on_hover_text(tooltip).clicked()
 }
