@@ -226,6 +226,8 @@ struct InstanceVertex {
     joint_offset: u32,
     /// Blend-shape weights (four supported targets).
     morph_weights: [f32; 4],
+    /// 1.0 draws the mesh as a camera-facing billboard (an impostor quad).
+    billboard: f32,
 }
 
 /// The PBR map set bound to one material. Missing maps use neutral defaults.
@@ -382,6 +384,8 @@ pub struct RenderInstance {
     /// Blend-shape weights of the instance's mesh (four supported targets).
     /// All zero on a mesh without blend shapes.
     pub morph_weights: [f32; 4],
+    /// Draw the mesh as a camera-facing billboard (an impostor quad).
+    pub billboard: bool,
     /// The requested primitive LOD (0 = full detail). Ignored for asset
     /// meshes, which pick their own variant by key.
     pub lod: u32,
@@ -415,6 +419,7 @@ impl Default for RenderInstance {
             terrain_paint: false,
             terrain_bands: [0.0; 2],
             morph_weights: [0.0; 4],
+            billboard: false,
             lod: 0,
             joints: None,
         }
@@ -1619,6 +1624,7 @@ impl SceneRenderer {
                 15 => Float32x2,
                 18 => Uint32,
                 19 => Float32x4,
+                20 => Float32,
             ],
         };
 
@@ -2093,6 +2099,7 @@ impl SceneRenderer {
             terrain_bands: [0.0; 2],
             joint_offset: 0,
             morph_weights: [0.0; 4],
+            billboard: 0.0,
         };
         let grid_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid-instance"),
@@ -3161,6 +3168,7 @@ impl SceneRenderer {
                 terrain_bands: instance.terrain_bands,
                 joint_offset: *joint_offset,
                 morph_weights: instance.morph_weights,
+                billboard: f32::from(instance.billboard),
             };
             if shadows_requested
                 && instance.cast_shadow

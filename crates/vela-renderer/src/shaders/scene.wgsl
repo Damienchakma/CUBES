@@ -28,6 +28,8 @@ struct VertexInput {
     @location(18) joint_offset: u32,
     /// Blend-shape weights (four supported targets).
     @location(19) morph_weights: vec4<f32>,
+    /// 1.0 draws the mesh as a camera-facing billboard.
+    @location(20) billboard: f32,
 };
 
 struct VertexOutput {
@@ -212,15 +214,28 @@ fn vertex_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> 
         sheet_height_range = input.terrain_bands.y;
     }
     let terrain_height = (world_position.y - terrain_base) / sheet_height_range;
-    // The vegetation moves with the wind. The shadow pass applies the same
-    // displacement, so the shadow of a tree stays under the tree.
-    world_position += wind_offset(
-        world_position,
-        input.model_3.xyz,
-        input.wind_height,
-        input.wind,
-        globals.time_seconds.x,
-    );
+    // A billboard (impostor quad) faces the camera and never sways: the
+    // plane's x/z become the camera's right and up, at the instance's
+    // centre and scale.
+    if (input.billboard > 0.5) {
+        let forward = normalize(globals.camera_forward.xyz);
+        let right = normalize(cross(forward, vec3<f32>(0.0, 1.0, 0.0)));
+        let up = cross(right, forward);
+        let centre = model[3].xyz;
+        world_position = centre
+            + right * (input.position.x * length(model[0].xyz))
+            + up * (input.position.z * length(model[2].xyz));
+    } else {
+        // The vegetation moves with the wind. The shadow pass applies the
+        // same displacement, so the shadow of a tree stays under the tree.
+        world_position += wind_offset(
+            world_position,
+            input.model_3.xyz,
+            input.wind_height,
+            input.wind,
+            globals.time_seconds.x,
+        );
+    }
     var output: VertexOutput;
     output.clip_position = globals.view_projection * vec4<f32>(world_position, 1.0);
     output.world_position = world_position;

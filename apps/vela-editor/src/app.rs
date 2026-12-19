@@ -1971,7 +1971,7 @@ impl EditorApp {
             mesh.primitive,
             model.y_axis.length(),
         );
-        Some(RenderInstance {
+        let mut instance = RenderInstance {
             primitive: mesh.primitive,
             terrain: (mesh.primitive == vela_scene::PrimitiveKind::Terrain)
                 .then(|| vela_renderer::TerrainMeshParams::from_mesh_component(mesh)),
@@ -2049,6 +2049,7 @@ impl EditorApp {
                     .max(1.0),
                 candidate.radius,
             ),
+            billboard: false,
             morph_weights: match entity.components.get(&ComponentKind::MorphWeights) {
                 Some(Component::MorphWeights(component)) => [
                     component.weight(0),
@@ -2058,7 +2059,28 @@ impl EditorApp {
                 ],
                 _ => [0.0; 4],
             },
-        })
+        };
+        // Past the last LOD, the baked impostor faces the camera as a single
+        // cutout quad.
+        if let Some(asset) = &mesh.asset {
+            let level = vela_renderer::lod_level_for_distance(
+                (candidate.center - context.camera_position)
+                    .length()
+                    .max(1.0),
+                candidate.radius,
+            );
+            let impostor = format!("impostor/{asset}");
+            if level >= 2 && self.scene_renderer.has_asset_texture(&impostor) {
+                instance.asset = None;
+                instance.primitive = vela_scene::PrimitiveKind::Plane;
+                instance.billboard = true;
+                instance.maps.base_color = Some(impostor);
+                instance.alpha_cutout = true;
+                instance.alpha_threshold = 0.2;
+                instance.cast_shadow = false;
+            }
+        }
+        Some(instance)
     }
 
     /// Streams the chunk meshes of every `Terrain` component around the camera.

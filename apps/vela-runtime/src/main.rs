@@ -3296,11 +3296,11 @@ impl RuntimeSession {
                     }
                     let mut instance = cached.to_render_instance();
                     // Distant meshes swap to a coarser LOD when one is uploaded.
+                    let level = vela_renderer::lod_level_for_distance(
+                        to_instance.length().max(1.0),
+                        cached.radius,
+                    );
                     if let Some(asset) = &cached.asset {
-                        let level = vela_renderer::lod_level_for_distance(
-                            to_instance.length().max(1.0),
-                            cached.radius,
-                        );
                         for candidate in (1..=level).rev() {
                             let key = vela_renderer::lod_asset_key(asset, candidate);
                             if self.renderer.has_asset_mesh(&key) {
@@ -3308,12 +3308,21 @@ impl RuntimeSession {
                                 break;
                             }
                         }
+                        // Past the last LOD, the baked impostor faces the
+                        // camera as a single cutout quad.
+                        let impostor = format!("impostor/{asset}");
+                        if level >= 2 && self.renderer.has_asset_texture(&impostor) {
+                            instance.asset = None;
+                            instance.primitive = PrimitiveKind::Plane;
+                            instance.billboard = true;
+                            instance.maps.base_color = Some(impostor);
+                            instance.alpha_cutout = true;
+                            instance.alpha_threshold = 0.2;
+                            instance.cast_shadow = false;
+                        }
                     }
                     // Distant primitives swap to a decimated variant.
-                    instance.lod = vela_renderer::lod_level_for_distance(
-                        to_instance.length().max(1.0),
-                        cached.radius,
-                    );
+                    instance.lod = level;
                     if let Some(palette) = palettes.get(&EntityId(*slot as u64)) {
                         instance.joints = Some(palette.clone());
                     }
