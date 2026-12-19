@@ -7738,6 +7738,10 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
             }
         }
 
+        // The corner orientation widget: the world axes as the camera sees
+        // them (the reference's viewport compass).
+        orientation_widget(ui, &camera, rect);
+
         // The viewport toolbar: display-mode tabs (the reference's
         // Perspective / Lit / Shadows / GI), the play state, the selection
         // and the frame action.
@@ -7841,6 +7845,57 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 });
             });
     });
+}
+
+/// The small axis compass in the viewport's top-right corner: the three
+/// world axes projected through the camera's view, labelled and coloured.
+fn orientation_widget(ui: &Ui, camera: &Camera, rect: Rect) {
+    let center = egui::pos2(rect.right() - 52.0, rect.top() + 60.0);
+    let forward = (camera.target - camera.position).normalize_or_zero();
+    if forward == Vec3::ZERO {
+        return;
+    }
+    let right = forward.cross(Vec3::Y).normalize_or_zero();
+    let up = right.cross(forward).normalize_or_zero();
+    let painter = ui.painter_at(rect);
+    painter.circle_filled(
+        center,
+        25.0,
+        Color32::from_rgba_unmultiplied(10, 14, 20, 140),
+    );
+    painter.circle_stroke(
+        center,
+        25.0,
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 210, 228, 70)),
+    );
+    let radius = 17.0;
+    let mut axes = [
+        (Vec3::X, Color32::from_rgb(232, 86, 96), "X"),
+        (Vec3::Y, Color32::from_rgb(104, 214, 112), "Y"),
+        (Vec3::Z, Color32::from_rgb(86, 150, 240), "Z"),
+    ];
+    // The axes pointing away from the camera first, so the near ones
+    // overlap them.
+    axes.sort_by(|a, b| a.0.dot(forward).total_cmp(&b.0.dot(forward)));
+    for (axis, color, label) in axes {
+        let screen = egui::vec2(axis.dot(right), -axis.dot(up));
+        if screen.length() < 1e-3 {
+            // Pointing straight at the camera: a dot.
+            painter.circle_filled(center, 4.0, color);
+            continue;
+        }
+        // Foreshortened by how much of the axis the view holds.
+        let end = center + screen.normalized() * radius * (0.5 + 0.5 * screen.length());
+        painter.line_segment([center, end], Stroke::new(2.0, color));
+        painter.circle_filled(end, 6.5, color);
+        painter.text(
+            end,
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(9.0),
+            Color32::from_rgb(12, 16, 22),
+        );
+    }
 }
 
 fn world_to_screen(point: Vec3, camera: &Camera, rect: Rect, aspect: f32) -> Option<Pos2> {
