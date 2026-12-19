@@ -11364,6 +11364,60 @@ mod tests {
     }
 
     #[test]
+    fn the_command_palette_opens_and_closes_from_the_keyboard() {
+        // The real editor UI driven by real input events: the palette is the
+        // keyboard's entry to every command, so its open/close round trip is
+        // the smallest meaningful interaction test of the live window.
+        // egui takes the modifier state from `ModifiersChanged` events (the
+        // key events alone carry it only as metadata), so each frame sends
+        // the state first - exactly what the winit backend does.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        fn frame(context: &egui::Context, state: &mut EditorState, events: Vec<egui::Event>) {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                focused: true,
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |root| super::show(root, state));
+            output.textures_delta.clear();
+        }
+        // Settle the layout before interacting.
+        frame(&context, &mut state, Vec::new());
+        frame(&context, &mut state, Vec::new());
+        assert!(!state.command_palette_open);
+        // A real Ctrl press is both `ctrl` and `command` on Windows.
+        let control = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        let key = |key: egui::Key, pressed: bool, modifiers: egui::Modifiers| {
+            vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                },
+            ]
+        };
+        frame(&context, &mut state, key(egui::Key::K, true, control));
+        assert!(state.command_palette_open, "Ctrl+K opens the palette");
+        frame(&context, &mut state, key(egui::Key::K, false, control));
+        frame(
+            &context,
+            &mut state,
+            key(egui::Key::Escape, true, egui::Modifiers::NONE),
+        );
+        assert!(!state.command_palette_open, "Esc closes it");
+    }
+
+    #[test]
     fn viewport_drag_and_gizmo_clicks_do_not_change_selection() {
         let origin = Pos2::new(24.0, 36.0);
         assert_eq!(viewport_selection_target(Some((origin, true)), false), None);
