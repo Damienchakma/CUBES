@@ -2876,6 +2876,13 @@ impl RuntimeSession {
                         "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
                     );
                 }
+                // A front-on baked image of the asset for its far LOD.
+                self.renderer.bake_impostor(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &asset,
+                    &imported.data,
+                );
                 // Coarser LODs for the distance selection. Skinned meshes
                 // keep their base (their influences are not decimated) and
                 // tiny meshes are not worth it.

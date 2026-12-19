@@ -826,6 +826,8 @@ pub struct SceneRenderer {
     empty_morph_bind_group: wgpu::BindGroup,
     /// Keeps the stand-in buffer alive beside its bind group.
     _empty_morph_buffer: wgpu::Buffer,
+    /// The pipeline of the impostor bake pass, built on the first bake.
+    impostor_pipeline: Option<wgpu::RenderPipeline>,
     /// The layout of the bind group that holds the environment maps.
     ibl_layout: wgpu::BindGroupLayout,
     /// The environment maps of the image based lighting.
@@ -2167,6 +2169,7 @@ impl SceneRenderer {
             morph_layout,
             empty_morph_bind_group,
             _empty_morph_buffer: empty_morph_buffer,
+            impostor_pipeline: None,
             ibl_layout: ibl_layout.clone(),
             ibl: crate::ibl::IblMaps::build(
                 device,
@@ -2372,6 +2375,193 @@ impl SceneRenderer {
 
     pub fn has_asset_mesh(&self, key: &str) -> bool {
         self.meshes.contains_key(&MeshKey::Asset(key.to_owned()))
+    }
+
+    /// Bakes an impostor of an asset mesh into an RGBA texture registered as
+    /// `impostor/{key}`: the mesh is fitted into the unit square and drawn
+    /// front-on with a fixed key light. The background is transparent, so an
+    /// alpha-cutout material drawn with it shows only the silhouette. The
+    /// hosts use it on the far LOD of the asset (a billboard quad).
+    pub fn bake_impostor(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: &str,
+        data: &MeshData,
+    ) {
+        const SIZE: u32 = 256;
+        if data.vertices.is_empty() || data.indices.is_empty() {
+            return;
+        }
+        // Fit the bounding sphere into [-1, 1] with a margin.
+        let mut minimum = Vec3::splat(f32::INFINITY);
+        let mut maximum = Vec3::splat(f32::NEG_INFINITY);
+        for vertex in &data.vertices {
+            let position = Vec3::from_array(vertex.position);
+            minimum = minimum.min(position);
+            maximum = maximum.max(position);
+        }
+        if !(minimum.is_finite() && maximum.is_finite()) {
+            return;
+        }
+        let center = (minimum + maximum) * 0.5;
+        let radius = (maximum - minimum).length() * 0.5;
+        if radius <= 1e-5 {
+            return;
+        }
+        let scale = 1.0 / (radius * 1.1);
+        let vertices: Vec<Vertex> = data
+            .vertices
+            .iter()
+            .map(|vertex| {
+                let mut baked = *vertex;
+                let position = (Vec3::from_array(vertex.position) - center) * scale;
+                // Middle of the depth range, nearer toward the camera for
+                // the surfaces facing it (the view is front-on).
+                baked.position = [position.x, position.y, 0.5 - 0.25 * position.z];
+                baked
+            })
+            .collect();
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("impostor-vertices"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("impostor-indices"),
+            contents: bytemuck::cast_slice(&data.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("impostor-color"),
+            size: wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("impostor-depth"),
+            size: wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("impostor-encoder"),
+        });
+        {
+            let pipeline = self.impostor_pipeline.get_or_insert_with(|| {
+                let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("impostor-shader"),
+                    source: wgpu::ShaderSource::Wgsl(include_str!("shaders/impostor.wgsl").into()),
+                });
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("impostor-pipeline-layout"),
+                    bind_group_layouts: &[],
+                    immediate_size: 0,
+                });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("impostor-pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vertex_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<Vertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![
+                                0 => Float32x3,
+                                1 => Float32x3,
+                                2 => Float32x2,
+                            ],
+                        })],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fragment_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("impostor-bake"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+            pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..data.indices.len() as u32, 0, 0..1);
+        }
+        queue.submit([encoder.finish()]);
+        // Register the baked image under its impostor key (a material can
+        // name it like any other texture).
+        let texture_key = format!("impostor/{key}");
+        self.texture_vram_bytes = self
+            .texture_vram_bytes
+            .saturating_add(u64::from(SIZE) * u64::from(SIZE) * 4);
+        self.texture_views.insert(texture_key.clone(), color_view);
+        self.textures.insert(texture_key.clone(), color);
+        log::debug!("impostor baked: {texture_key}");
     }
 
     /// Drops every uploaded asset mesh and texture, for a project or scene

@@ -1395,6 +1395,9 @@ impl EditorApp {
             bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
         }
         self.state.set_asset_bounds(asset, bounds_min, bounds_max);
+        // A front-on baked image of the asset for its far LOD.
+        self.scene_renderer
+            .bake_impostor(&self.gpu.device, &self.gpu.queue, asset, &imported.data);
         // Coarser LODs for the distance selection (skinned meshes keep
         // their base; tiny meshes are not worth it).
         if imported.skin.is_none() && imported.data.indices.len() >= 96 {
