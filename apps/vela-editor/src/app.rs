@@ -2041,6 +2041,14 @@ impl EditorApp {
                 }
                 _ => None,
             },
+            // Distant primitives swap to a decimated variant (asset meshes
+            // pick their own by key).
+            lod: vela_renderer::lod_level_for_distance(
+                (candidate.center - context.camera_position)
+                    .length()
+                    .max(1.0),
+                candidate.radius,
+            ),
             morph_weights: match entity.components.get(&ComponentKind::MorphWeights) {
                 Some(Component::MorphWeights(component)) => [
                     component.weight(0),

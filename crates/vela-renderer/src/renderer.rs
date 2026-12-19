@@ -316,6 +316,8 @@ impl TerrainMeshParams {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum MeshKey {
     Primitive(PrimitiveKind),
+    /// A decimated variant of a primitive for distant instances.
+    PrimitiveLod(PrimitiveKind, u32),
     Asset(String),
     Terrain(TerrainMeshParams),
 }
@@ -324,6 +326,7 @@ impl MeshKey {
     fn label(&self) -> String {
         match self {
             Self::Primitive(kind) => format!("{kind:?}"),
+            Self::PrimitiveLod(kind, level) => format!("{kind:?}@lod{level}"),
             Self::Asset(path) => path.clone(),
             Self::Terrain(params) => {
                 format!(
@@ -379,6 +382,9 @@ pub struct RenderInstance {
     /// Blend-shape weights of the instance's mesh (four supported targets).
     /// All zero on a mesh without blend shapes.
     pub morph_weights: [f32; 4],
+    /// The requested primitive LOD (0 = full detail). Ignored for asset
+    /// meshes, which pick their own variant by key.
+    pub lod: u32,
     /// The skinning palette of this instance (world * inverse bind per
     /// joint). `None` draws the mesh rigid, as its vertices were authored.
     pub joints: Option<std::sync::Arc<[Mat4]>>,
@@ -409,6 +415,7 @@ impl Default for RenderInstance {
             terrain_paint: false,
             terrain_bands: [0.0; 2],
             morph_weights: [0.0; 4],
+            lod: 0,
             joints: None,
         }
     }
@@ -2481,10 +2488,40 @@ impl SceneRenderer {
         }
     }
 
+    /// Uploads one decimated primitive variant on first use. Refused
+    /// uploads fall back to the full-detail primitive.
+    fn ensure_primitive_lod(
+        &mut self,
+        device: &wgpu::Device,
+        kind: PrimitiveKind,
+        level: u32,
+    ) -> MeshKey {
+        let key = MeshKey::PrimitiveLod(kind, level);
+        if self.meshes.contains_key(&key) {
+            return key;
+        }
+        if self.meshes.len() >= MAX_UNIQUE_MESHES {
+            return MeshKey::Primitive(kind);
+        }
+        let base = crate::Mesh::primitive(kind);
+        let decimated = crate::lod::lod_mesh(&base.data, level);
+        if decimated.indices.is_empty() {
+            return MeshKey::Primitive(kind);
+        }
+        self.meshes.insert(
+            key.clone(),
+            upload_mesh(device, &decimated, "primitive-lod"),
+        );
+        key
+    }
+
     /// The mesh key of one instance, uploading its terrain variant first.
     fn instance_mesh_key(&mut self, device: &wgpu::Device, instance: &RenderInstance) -> MeshKey {
         if let Some(path) = &instance.asset {
             return MeshKey::Asset(path.clone());
+        }
+        if instance.lod > 0 {
+            return self.ensure_primitive_lod(device, instance.primitive, instance.lod.min(3));
         }
         if let Some(mut params) = instance.terrain {
             let overrides: &[f32] = instance.terrain_overrides.as_deref().unwrap_or(&[]);

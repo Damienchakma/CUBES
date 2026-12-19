@@ -3302,6 +3302,11 @@ impl RuntimeSession {
                             }
                         }
                     }
+                    // Distant primitives swap to a decimated variant.
+                    instance.lod = vela_renderer::lod_level_for_distance(
+                        to_instance.length().max(1.0),
+                        cached.radius,
+                    );
                     if let Some(palette) = palettes.get(&EntityId(*slot as u64)) {
                         instance.joints = Some(palette.clone());
                     }
