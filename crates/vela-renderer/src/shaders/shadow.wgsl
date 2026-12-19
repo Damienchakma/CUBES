@@ -26,14 +26,19 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) alpha_threshold: f32,
+    /// The world position, for the linear depth of a point shadow.
+    @location(2) world_position: vec3<f32>,
 }
 
 /// The matrix of the cascade that is being drawn.
 ///
 /// Every cascade has a map of its own, so the shadow pass reads the matrix of
-/// the cascade from its own slot of the buffer.
+/// the cascade from its own slot of the buffer. A point shadow face fills the
+/// same slot with its face matrix and the light's position (xyz) and far
+/// plane (w), which the linear depth needs.
 struct Cascade {
     light_view_projection: mat4x4<f32>,
+    light_position: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> cascade: Cascade;
@@ -101,25 +106,55 @@ fn vertex_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> 
     output.clip_position = cascade.light_view_projection * vec4<f32>(world_position, 1.0);
     output.uv = input.uv;
     output.alpha_threshold = input.material.w;
+    output.world_position = world_position;
     return output;
+}
+
+/// The alpha cutout shared by both fragment entries: false when the fragment
+/// is fully transparent. The same derivative-softened threshold as the scene
+/// pass, so the shadow edge and the visible leaf edge move together instead
+/// of the shadow boiling around a harder silhouette.
+fn cutout_visible(input: VertexOutput) -> bool {
+    if (input.alpha_threshold <= 0.0) {
+        return true;
+    }
+    let texel = textureSample(base_color_texture, base_color_sampler, input.uv);
+    let threshold = clamp(input.alpha_threshold, 0.01, 0.99);
+    let footprint = max(fwidth(texel.a), 0.02);
+    let coverage = smoothstep(
+        threshold - footprint,
+        threshold + footprint,
+        texel.a,
+    );
+    return coverage > 0.001;
 }
 
 @fragment
 fn fragment_main(input: VertexOutput) {
-    if (input.alpha_threshold > 0.0) {
-        // The same derivative-softened cutout as the scene pass, so the
-        // shadow edge and the visible leaf edge move together instead of the
-        // shadow boiling around a harder silhouette.
-        let texel = textureSample(base_color_texture, base_color_sampler, input.uv);
-        let threshold = clamp(input.alpha_threshold, 0.01, 0.99);
-        let footprint = max(fwidth(texel.a), 0.02);
-        let coverage = smoothstep(
-            threshold - footprint,
-            threshold + footprint,
-            texel.a,
-        );
-        if (coverage <= 0.001) {
-            discard;
-        }
+    if (!cutout_visible(input)) {
+        discard;
     }
+}
+
+struct PointOutput {
+    /// The distance to the light over its far plane: linear, so the scene
+    /// shader compares it with the fragment's own radial distance.
+    @builtin(frag_depth) depth: f32,
+};
+
+/// Writes the linear depth of a point shadow face. The pipeline that uses it
+/// has no colour target.
+@fragment
+fn point_fragment_main(input: VertexOutput) -> PointOutput {
+    if (!cutout_visible(input)) {
+        discard;
+    }
+    var output: PointOutput;
+    let far = max(cascade.light_position.w, 0.001);
+    output.depth = clamp(
+        length(input.world_position - cascade.light_position.xyz) / far,
+        0.0,
+        1.0,
+    );
+    return output;
 }

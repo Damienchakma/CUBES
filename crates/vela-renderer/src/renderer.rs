@@ -38,6 +38,72 @@ const SHADOW_MIN_DISTANCE: f32 = 0.5;
 /// reach they default to, and the fallback for a non-finite value.
 const SHADOW_DISTANCE: f32 = 300.0;
 
+/// The most point lights that cast a shadow at once: each one is a cube (six
+/// faces), so this is the memory and draw cost cap. The nearest casting
+/// lights win.
+const MAX_SHADOW_POINT_LIGHTS: usize = 4;
+
+/// The near plane of a point shadow cube, in metres.
+const POINT_SHADOW_NEAR: f32 = 0.05;
+
+/// The depth bias of a point shadow comparison, in normalised cube depth.
+const POINT_SHADOW_BIAS: f32 = 0.0025;
+
+/// One point light's cube shadow for this frame.
+struct PointShadow {
+    /// Index of the light among the packed point lights.
+    light: usize,
+    /// The light's world position.
+    position: Vec3,
+    /// The six face view-projections (+x, -x, +y, -y, +z, -z).
+    matrices: [Mat4; 6],
+    /// The far plane (the light's range).
+    far: f32,
+}
+
+/// The six face view-projections of a point light at `position`.
+fn point_shadow_matrices(position: Vec3, far: f32) -> [Mat4; 6] {
+    use glam::camera::rh;
+    let projection =
+        rh::proj::directx::perspective(90f32.to_radians(), 1.0, POINT_SHADOW_NEAR, far);
+    // The cube face order and orientation of the graphics APIs: each face
+    // must be rendered with the up vector the cube sampler assumes, or its
+    // content is rotated within the face.
+    let faces = [
+        (Vec3::X, Vec3::NEG_Y),
+        (Vec3::NEG_X, Vec3::NEG_Y),
+        (Vec3::Y, Vec3::Z),
+        (Vec3::NEG_Y, Vec3::NEG_Z),
+        (Vec3::Z, Vec3::NEG_Y),
+        (Vec3::NEG_Z, Vec3::NEG_Y),
+    ];
+    faces.map(|(direction, up)| {
+        projection * rh::view::look_at_mat4(position, position + direction, up)
+    })
+}
+
+/// Chooses the nearest shadow-casting point lights (the packed order is
+/// nearest first) and builds their cube matrices.
+fn plan_point_shadows(lights: &[PointLight]) -> Vec<PointShadow> {
+    let mut shadows = Vec::new();
+    for (index, light) in lights.iter().enumerate() {
+        if shadows.len() >= MAX_SHADOW_POINT_LIGHTS {
+            break;
+        }
+        if !light.cast_shadow || !(light.range.is_finite() && light.range > POINT_SHADOW_NEAR * 2.0)
+        {
+            continue;
+        }
+        shadows.push(PointShadow {
+            light: index,
+            position: light.position,
+            matrices: point_shadow_matrices(light.position, light.range),
+            far: light.range,
+        });
+    }
+    shadows
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
@@ -130,6 +196,9 @@ struct Globals {
     /// scalars, one more than three vectors hold; see `globals.wgsl`).
     /// Unused slots are zero.
     spot_lights: [[f32; 4]; MAX_SPOT_LIGHTS * 4],
+    /// One entry per packed point light: the cube layer of its shadow (or
+    /// -1), the cube's far plane and the depth bias.
+    point_shadow_layers: [[f32; 4]; MAX_POINT_LIGHTS],
 }
 
 #[repr(C)]
@@ -653,6 +722,8 @@ pub struct SceneRenderer {
     environment_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    /// The same pass for point-shadow faces, writing linear depth.
+    point_shadow_pipeline: wgpu::RenderPipeline,
     /// The pipeline that draws the depth and the normals for the ambient occlusion.
     ao_prepass_pipeline: wgpu::RenderPipeline,
     /// The same for the foliage cards, which are cut out and double sided.
@@ -716,10 +787,24 @@ pub struct SceneRenderer {
     shadow_distance: f32,
     shadow_bind_group: wgpu::BindGroup,
     shadow_cascade_bind_group: wgpu::BindGroup,
+    /// One bind group per point-shadow face, bound at a fixed offset of the
+    /// cascade buffer (the dynamic offset path is reserved for the cascades).
+    point_shadow_bind_groups: Vec<wgpu::BindGroup>,
     /// The matrices of the cascades, one per slot.
     shadow_cascade_buffer: wgpu::Buffer,
     /// The distance between two matrices in the cascade buffer.
     shadow_cascade_alignment: u32,
+    /// The cube shadow maps of the point lights (six faces each).
+    _point_shadow_texture: wgpu::Texture,
+    /// The cube-array view the scene shader samples (the bind group keeps
+    /// it alive; the field documents the ownership).
+    _point_shadow_view: wgpu::TextureView,
+    /// One 2D view per cube face, the render attachments of the shadow pass.
+    point_shadow_faces: Vec<wgpu::TextureView>,
+    /// The instances drawn into every point shadow face.
+    point_shadow_instance_buffer: wgpu::Buffer,
+    point_shadow_instance_capacity: usize,
+    point_shadow_instance_upload: UploadState,
     /// The joint palette of the frame: the skinning matrix of every joint of
     /// every skinned instance, read by the vertex shader through the joint
     /// offset of the instance.
@@ -1023,6 +1108,16 @@ impl SceneRenderer {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::CubeArray,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
         // The second bind group of the shadow pass: the matrix of the cascade
@@ -1033,18 +1128,35 @@ impl SceneRenderer {
                 label: Some("vela-shadow-cascade-layout"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    // The vertex stage projects with the matrix; the point
+                    // shadow fragment reads the light for its linear depth.
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(64),
+                        min_binding_size: wgpu::BufferSize::new(80),
+                    },
+                    count: None,
+                }],
+            });
+        // The same slot for a point-shadow face, bound at a fixed offset:
+        // the cube faces do not need a dynamic offset.
+        let point_shadow_cascade_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("vela-point-shadow-cascade-layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(80),
                     },
                     count: None,
                 }],
             });
         // The fourth bind group of the scene shader: the environment maps.
-        let ibl_layout = crate::ibl::IblMaps::layout(device);
-        // The sixth bind group of the scene shader (fourth of the shadow
+        let ibl_layout = crate::ibl::IblMaps::layout(device); // The sixth bind group of the scene shader (fourth of the shadow
         // pass): the joint palette of the skinned meshes.
         let joint_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("vela-joint-layout"),
@@ -1103,6 +1215,20 @@ impl SceneRenderer {
                 bind_group_layouts: &[
                     Some(&bind_group_layout),
                     Some(&shadow_cascade_layout),
+                    Some(&texture_bind_group_layout),
+                    Some(&joint_layout),
+                    Some(&morph_layout),
+                ],
+                immediate_size: 0,
+            });
+        let point_shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("vela-point-shadow-pipeline-layout"),
+                // The same groups as the cascade pass, with the fixed-offset
+                // uniform of a cube face.
+                bind_group_layouts: &[
+                    Some(&bind_group_layout),
+                    Some(&point_shadow_cascade_layout),
                     Some(&texture_bind_group_layout),
                     Some(&joint_layout),
                     Some(&morph_layout),
@@ -1306,6 +1432,40 @@ impl SceneRenderer {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
+        // The point-light cube shadows: one cube per shadow slot, six faces
+        // each, rendered as a layered 2D depth texture and sampled as a cube
+        // array.
+        let point_shadow_layers = (MAX_SHADOW_POINT_LIGHTS * 6) as u32;
+        let point_shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vela-point-shadow-maps"),
+            size: wgpu::Extent3d {
+                width: shadow_map_size,
+                height: shadow_map_size,
+                depth_or_array_layers: point_shadow_layers,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let point_shadow_view = point_shadow_texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::CubeArray),
+            base_array_layer: 0,
+            array_layer_count: Some(point_shadow_layers),
+            ..Default::default()
+        });
+        let point_shadow_faces: Vec<wgpu::TextureView> = (0..point_shadow_layers)
+            .map(|layer| {
+                point_shadow_texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: layer,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
         let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vela-shadow-bind-group"),
             layout: &shadow_bind_group_layout,
@@ -1326,15 +1486,24 @@ impl SceneRenderer {
                     binding: 3,
                     resource: wgpu::BindingResource::Sampler(&shadow_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&point_shadow_view),
+                },
             ],
         });
 
-        // The matrices of the cascades. The shadow pass reads the one of the
-        // cascade it draws with a dynamic offset.
-        let shadow_cascade_alignment = device.limits().min_uniform_buffer_offset_alignment.max(64);
+        // The matrices of the cascades and of the point shadow faces. The
+        // shadow pass reads the one it draws with a dynamic offset, so one
+        // slot (a matrix and the light vector, 80 bytes) is padded to the
+        // device's uniform alignment.
+        let shadow_uniform_alignment = device.limits().min_uniform_buffer_offset_alignment.max(1);
+        let shadow_cascade_alignment =
+            80u32.div_ceil(shadow_uniform_alignment) * shadow_uniform_alignment;
+        let shadow_slots = CASCADE_COUNT + MAX_SHADOW_POINT_LIGHTS * 6;
         let shadow_cascade_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vela-shadow-cascades"),
-            size: u64::from(shadow_cascade_alignment) * CASCADE_COUNT as u64,
+            size: u64::from(shadow_cascade_alignment) * shadow_slots as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1346,10 +1515,30 @@ impl SceneRenderer {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &shadow_cascade_buffer,
                     offset: 0,
-                    size: wgpu::BufferSize::new(64),
+                    size: wgpu::BufferSize::new(80),
                 }),
             }],
         });
+        // One fixed-offset group per point-shadow face: the cascades use the
+        // dynamic offset of the group above, the cube faces bind their own
+        // slice of the same buffer.
+        let point_shadow_bind_groups: Vec<wgpu::BindGroup> = (0..MAX_SHADOW_POINT_LIGHTS * 6)
+            .map(|face| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("vela-point-shadow-cascade-bind-group"),
+                    layout: &point_shadow_cascade_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &shadow_cascade_buffer,
+                            offset: ((CASCADE_COUNT + face) as u64)
+                                * u64::from(shadow_cascade_alignment),
+                            size: wgpu::BufferSize::new(80),
+                        }),
+                    }],
+                })
+            })
+            .collect();
 
         // The joint palette. Slot 0 is the identity, so an instance without
         // skinning can point at it and stays rigid.
@@ -1505,6 +1694,46 @@ impl SceneRenderer {
             multiview_mask: None,
             cache: None,
         });
+
+        // The same pass for a point-shadow face, with the linear depth
+        // written by its own fragment entry. The depth bias is left to the
+        // comparison in the scene shader: the stored value is exact.
+        let point_shadow_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("vela-point-shadow-pipeline"),
+                layout: Some(&point_shadow_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shadow_shader,
+                    entry_point: Some("vertex_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(vertex_layout.clone()), Some(instance_layout.clone())],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shadow_shader,
+                    entry_point: Some("point_fragment_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("vela-scene-pipeline"),
@@ -1880,6 +2109,7 @@ impl SceneRenderer {
             environment_pipeline,
             grid_pipeline,
             shadow_pipeline,
+            point_shadow_pipeline,
             ao_prepass_pipeline,
             ao_prepass_cutout_pipeline,
             ao_pass,
@@ -1914,8 +2144,15 @@ impl SceneRenderer {
             shadow_distance,
             shadow_bind_group,
             shadow_cascade_bind_group,
+            point_shadow_bind_groups,
             shadow_cascade_buffer,
             shadow_cascade_alignment,
+            _point_shadow_texture: point_shadow_texture,
+            _point_shadow_view: point_shadow_view,
+            point_shadow_faces,
+            point_shadow_instance_buffer: create_instance_buffer(device, 256),
+            point_shadow_instance_capacity: 256,
+            point_shadow_instance_upload: UploadState::default(),
             joint_buffer,
             joint_bind_group,
             joint_layout,
@@ -2631,10 +2868,25 @@ impl SceneRenderer {
                 );
             }
         }
+        // The dynamic lights nearest to this camera (points and spots under
+        // one combined budget), selected once: the point shadows and the
+        // packed globals both read them.
+        let (selected_points, selected_spots) =
+            select_dynamic_lights(&context.point_lights, &context.spot_lights, camera.position);
+        // Point-light shadows for the nearest casting lights. The selected
+        // point lights are nearest first, so the first casting ones win.
+        let point_shadows = if context.shadows_enabled {
+            plan_point_shadows(&selected_points)
+        } else {
+            Vec::new()
+        };
         // Every cascade has its own list of casters: a tree that cannot reach the
         // map of a cascade cannot change the depth of that map.
         let mut shadow_grouped: [HashMap<BatchKey, Vec<InstanceVertex>>; CASCADE_COUNT] =
             std::array::from_fn(|_| HashMap::new());
+        // One list for every point shadow face: a caster may be outside every
+        // cascade but still inside a lantern's cube.
+        let mut point_shadow_grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
         for (instance, joint_offset) in instances.iter().zip(&joint_offsets) {
             let mesh = self.instance_mesh_key(device, instance);
             let mut maps = instance.maps.clone();
@@ -2699,6 +2951,12 @@ impl SceneRenderer {
                     }
                 }
             }
+            if !point_shadows.is_empty() && instance.cast_shadow {
+                point_shadow_grouped
+                    .entry(key.clone())
+                    .or_default()
+                    .push(vertex);
+            }
             grouped.entry(key).or_default().push(vertex);
         }
         let shadows_enabled =
@@ -2722,13 +2980,16 @@ impl SceneRenderer {
                 ToneMappingMode::Aces => 2.0,
             }
         };
-        // The dynamic lights nearest to this camera (points and spots
-        // under one combined budget), packed into the globals. They cast
-        // no shadows in v1, so nothing here feeds the shadow pass.
-        let (selected_points, selected_spots) =
-            select_dynamic_lights(&context.point_lights, &context.spot_lights, camera.position);
+        // The dynamic lights packed into the globals.
         let (point_light_params, point_lights, spot_lights) =
             pack_dynamic_lights(&selected_points, &selected_spots);
+        let mut point_shadow_layers = [[-1.0, 0.0, 0.0, 0.0]; MAX_POINT_LIGHTS];
+        for (slot, shadow) in point_shadows.iter().enumerate() {
+            if shadow.light < MAX_POINT_LIGHTS {
+                point_shadow_layers[shadow.light] =
+                    [slot as f32, shadow.far, POINT_SHADOW_BIAS, 0.0];
+            }
+        }
         // The march source is the prepass depth in both AO modes (see
         // `ssr_depth_source` for why the scene pass's own depth attachment
         // cannot be sampled). Keeping the choice explicit here is the one
@@ -2882,6 +3143,7 @@ impl SceneRenderer {
             point_light_params,
             point_lights,
             spot_lights,
+            point_shadow_layers,
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
@@ -2920,9 +3182,24 @@ impl SceneRenderer {
                 &mut self.shadow_instance_uploads[index],
             );
         }
+        let point_shadow_batches = Self::upload_batches(
+            device,
+            queue,
+            point_shadow_grouped,
+            &mut self.point_shadow_instance_buffer,
+            &mut self.point_shadow_instance_capacity,
+            &mut self.point_shadow_instance_upload,
+        );
 
-        self.shadow_draw_calls = if shadows_enabled {
-            self.render_shadow_maps(device, queue, &shadow_batches, &cascades)
+        self.shadow_draw_calls = if shadows_enabled || !point_shadows.is_empty() {
+            self.render_shadow_maps(
+                device,
+                queue,
+                &shadow_batches,
+                &cascades,
+                &point_shadows,
+                &point_shadow_batches,
+            )
         } else {
             0
         };
@@ -3528,15 +3805,34 @@ impl SceneRenderer {
         queue: &wgpu::Queue,
         batches: &[Vec<(BatchKey, u32, u32)>; CASCADE_COUNT],
         cascades: &[Cascade; CASCADE_COUNT],
+        point_shadows: &[PointShadow],
+        point_batches: &[(BatchKey, u32, u32)],
     ) -> u32 {
-        // The matrices of the cascades go into one buffer, one slot each. The
-        // shadow pass picks its slot with a dynamic offset.
+        // The matrices of the cascades and of every point-shadow face go into
+        // one buffer, one slot each (a matrix and the light data the linear
+        // depth needs). The shadow pass picks its slot with a dynamic offset.
         let alignment = self.shadow_cascade_alignment as usize;
-        let mut data = vec![0u8; alignment * CASCADE_COUNT];
-        for (index, cascade) in cascades.iter().enumerate() {
-            let matrix = cascade.matrix.to_cols_array_2d();
+        let slots = CASCADE_COUNT + MAX_SHADOW_POINT_LIGHTS * 6;
+        let mut data = vec![0u8; alignment * slots];
+        let mut write_slot = |index: usize, matrix: Mat4, light: [f32; 4]| {
+            let matrix = matrix.to_cols_array_2d();
             let bytes = bytemuck::bytes_of(&matrix);
             data[index * alignment..index * alignment + bytes.len()].copy_from_slice(bytes);
+            let light = bytemuck::bytes_of(&light);
+            data[index * alignment + 64..index * alignment + 64 + light.len()]
+                .copy_from_slice(light);
+        };
+        for (index, cascade) in cascades.iter().enumerate() {
+            write_slot(index, cascade.matrix, [0.0; 4]);
+        }
+        for (slot, shadow) in point_shadows.iter().enumerate() {
+            for (face, matrix) in shadow.matrices.iter().enumerate() {
+                write_slot(
+                    CASCADE_COUNT + slot * 6 + face,
+                    *matrix,
+                    shadow.position.extend(shadow.far).to_array(),
+                );
+            }
         }
         queue.write_buffer(&self.shadow_cascade_buffer, 0, &data);
 
@@ -3616,6 +3912,57 @@ impl SceneRenderer {
                     *first_instance..*first_instance + *count,
                 );
                 draw_calls += 1;
+            }
+        }
+        // Every face of every point-light cube, with the same pipeline and
+        // one shared list of casters. The timestamps stay on the cascades.
+        for (slot, _shadow) in point_shadows.iter().enumerate() {
+            for face in 0..6 {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("vela-point-shadow-pass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.point_shadow_faces[slot * 6 + face],
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(1, &self.point_shadow_bind_groups[slot * 6 + face], &[]);
+                pass.set_bind_group(3, &self.joint_bind_group, &[]);
+                pass.set_pipeline(&self.point_shadow_pipeline);
+                for (key, first_instance, count) in point_batches {
+                    let Some(mesh) = self.meshes.get(&key.mesh) else {
+                        continue;
+                    };
+                    let material_bind_group = self
+                        .material_bind_groups
+                        .get(&key.maps)
+                        .unwrap_or(&self.default_texture_bind_group);
+                    pass.set_bind_group(2, material_bind_group, &[]);
+                    pass.set_bind_group(
+                        4,
+                        mesh.morph_bind_group
+                            .as_ref()
+                            .unwrap_or(&self.empty_morph_bind_group),
+                        &[],
+                    );
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(1, self.point_shadow_instance_buffer.slice(..));
+                    pass.draw_indexed(
+                        0..mesh.index_count,
+                        0,
+                        *first_instance..*first_instance + *count,
+                    );
+                    draw_calls += 1;
+                }
             }
         }
         queue.submit([encoder.finish()]);
@@ -3938,6 +4285,8 @@ mod tests {
         ("point_lights", "array<vec4<f32>, 24>"),
         // Four packed vectors per spot light; MAX_SPOT_LIGHTS (12) quadrupled.
         ("spot_lights", "array<vec4<f32>, 48>"),
+        // One shadow entry per packed point light.
+        ("point_shadow_layers", "array<vec4<f32>, 12>"),
     ];
 
     #[test]
@@ -3989,12 +4338,66 @@ mod tests {
     #[test]
     fn the_globals_of_the_renderer_have_the_size_the_shader_expects() {
         // Five matrices of four columns, twenty-two vectors of four floats,
-        // the twenty-four packed point-light vectors (two per light), and
-        // the forty-eight packed spot-light vectors (four per light):
-        // 320 + 352 + 384 + 768 = 1824 bytes.
-        let expected = 5 * 64 + 22 * 16 + MAX_POINT_LIGHTS * 2 * 16 + MAX_SPOT_LIGHTS * 4 * 16;
+        // the twenty-four packed point-light vectors (two per light), the
+        // forty-eight packed spot-light vectors (four per light) and the
+        // twelve point-shadow entries: 320 + 352 + 384 + 768 + 192 = 2016
+        // bytes.
+        let expected = 5 * 64
+            + 22 * 16
+            + MAX_POINT_LIGHTS * 2 * 16
+            + MAX_SPOT_LIGHTS * 4 * 16
+            + MAX_POINT_LIGHTS * 16;
         assert_eq!(std::mem::size_of::<Globals>(), expected);
-        assert_eq!(std::mem::size_of::<Globals>(), 1824);
+        assert_eq!(std::mem::size_of::<Globals>(), 2016);
+    }
+
+    #[test]
+    fn point_shadows_plan_the_nearest_casters_with_six_faces() {
+        let light = |entity: u64, x: f32, cast: bool| PointLight {
+            entity: vela_core::EntityId(entity),
+            position: Vec3::new(x, 2.0, 0.0),
+            color: [1.0, 1.0, 1.0],
+            intensity: 5.0,
+            range: 10.0,
+            cast_shadow: cast,
+        };
+        // Nearest first, non-casters skipped, the cap respected.
+        let shadows = plan_point_shadows(&[
+            light(1, 0.0, false),
+            light(2, 1.0, true),
+            light(3, 2.0, true),
+            light(4, 3.0, true),
+            light(5, 4.0, true),
+            light(6, 5.0, true),
+        ]);
+        assert_eq!(shadows.len(), MAX_SHADOW_POINT_LIGHTS);
+        assert_eq!(shadows[0].light, 1);
+        assert_eq!(shadows[3].light, 4);
+        assert_eq!(shadows[0].far, 10.0);
+        // A light without a usable range casts none.
+        let mut short = light(7, 0.0, true);
+        short.range = 0.0;
+        assert!(plan_point_shadows(&[short]).is_empty());
+
+        // Six faces, each putting its own axis in front of the camera.
+        let matrices = point_shadow_matrices(Vec3::ZERO, 10.0);
+        for (face, matrix) in matrices.iter().enumerate() {
+            let point = Vec3::from_array(match face {
+                0 => [5.0, 0.0, 0.0],
+                1 => [-5.0, 0.0, 0.0],
+                2 => [0.0, 5.0, 0.0],
+                3 => [0.0, -5.0, 0.0],
+                4 => [0.0, 0.0, 5.0],
+                _ => [0.0, 0.0, -5.0],
+            });
+            let clip = *matrix * point.extend(1.0);
+            assert!(clip.w > 0.0, "face {face} looks away from its point");
+            let ndc = clip.truncate() / clip.w;
+            assert!(
+                ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0 && (0.0..=1.0).contains(&ndc.z),
+                "face {face}: {ndc:?}"
+            );
+        }
     }
 
     #[test]

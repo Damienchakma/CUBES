@@ -102,6 +102,11 @@ struct Globals {
     /// 12 spot slots (the combined twelve-light budget, worst case all
     /// spots).
     spot_lights: array<vec4<f32>, 48>,
+    /// One entry per packed point light (the `point_lights` order): x = the
+    /// cube layer of its shadow in `point_shadow_maps`, or -1 when it casts
+    /// none; y = the far plane (the light's range) of that cube; z = the
+    /// depth bias; w = unused.
+    point_shadow_layers: array<vec4<f32>, 12>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

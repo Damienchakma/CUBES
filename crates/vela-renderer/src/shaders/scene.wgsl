@@ -65,6 +65,8 @@ struct VertexOutput {
 @group(2) @binding(1) var shadow_map_1: texture_depth_2d;
 @group(2) @binding(2) var shadow_map_2: texture_depth_2d;
 @group(2) @binding(3) var shadow_sampler: sampler_comparison;
+/// The cube shadows of the point lights, one cube per shadow slot.
+@group(2) @binding(4) var point_shadow_maps: texture_depth_cube_array;
 // The environment maps of the image based lighting.
 @group(3) @binding(0) var irradiance_cube: texture_cube<f32>;
 @group(3) @binding(1) var prefiltered_cube: texture_cube<f32>;
@@ -929,6 +931,55 @@ fn apply_fog(color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
     return mix(color, haze_color, amount);
 }
 
+/// The shadow of one point light at a world position: 1 fully lit, 0 fully
+/// in shadow.
+///
+/// The cube face stores the fragment's linear distance to the light over the
+/// light's far plane (see `point_fragment_main` in shadow.wgsl), so the
+/// comparison is the fragment's own radial distance, normalised the same way.
+fn point_shadow_factor(
+    light_index: u32,
+    world_position: vec3<f32>,
+    light_position: vec3<f32>,
+) -> f32 {
+    let info = globals.point_shadow_layers[light_index];
+    if (info.x < 0.0) {
+        return 1.0;
+    }
+    let far = max(info.y, 0.001);
+    let to_fragment = world_position - light_position;
+    let distance = length(to_fragment);
+    if (distance <= 1e-4 || distance >= far) {
+        return 1.0;
+    }
+    let direction = to_fragment / distance;
+    let compare = distance / far - info.z;
+    let layer = u32(info.x);
+    // A small tangent offset on every side softens the edge.
+    let reference = select(
+        vec3<f32>(0.0, 1.0, 0.0),
+        vec3<f32>(0.0, 0.0, 1.0),
+        abs(direction.y) > 0.9,
+    );
+    let right = normalize(cross(reference, direction));
+    let up = cross(direction, right);
+    let step = 0.02;
+    var lit = 0.0;
+    for (var x = -1; x <= 1; x = x + 1) {
+        for (var y = -1; y <= 1; y = y + 1) {
+            let offset = right * (f32(x) * step) + up * (f32(y) * step);
+            lit += textureSampleCompare(
+                point_shadow_maps,
+                shadow_sampler,
+                normalize(direction + offset),
+                layer,
+                compare,
+            );
+        }
+    }
+    return lit / 9.0;
+}
+
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = input.uv;
     var normal = normalize(input.normal);
@@ -1038,10 +1089,10 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
 
     // The point lights nearest to the camera, packed by the renderer (see
     // `point_lights` in globals.wgsl). They share the sun's Cook-Torrance
-    // terms but carry no shadow term in v1: point shadows would need a map
-    // per light, and the budget is spent on the pool of light instead. A
-    // light behind the surface or past its range contributes nothing. The
-    // water path above is not lit by points in v1 either.
+    // terms and carry a cube shadow when the light casts one (the nearest
+    // few do; `point_shadow_layers` says which). A light behind the surface
+    // or past its range contributes nothing. The water path above is not lit
+    // by points in v1 either.
     var point_direct = vec3<f32>(0.0);
     let point_count = u32(clamp(globals.point_light_params.x, 0.0, 12.0));
     for (var point_index = 0u; point_index < point_count; point_index = point_index + 1u) {
@@ -1068,7 +1119,10 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
             f0,
         );
         let radiance = color_intensity.rgb * color_intensity.w;
-        point_direct += terms * radiance * attenuation * point_normal_dot_light;
+        // The cube shadow of this light, when it casts one.
+        let shadow = point_shadow_factor(point_index, input.world_position, position_range.xyz);
+        base_color = vec3<f32>(point_shadow_factor(point_index, input.world_position, position_range.xyz));
+        point_direct += terms * radiance * attenuation * point_normal_dot_light * shadow;
     }
 
     // The spot lights nearest to the camera, packed by the renderer (see
