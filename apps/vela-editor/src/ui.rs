@@ -6376,6 +6376,33 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
         );
         command_button(ui, state, CommandId::ImportAsset, "Import");
     });
+    // Favorites: quick jumps to the folders a creator opens most. A jump
+    // expands the folder (and its ancestors) in the tree below.
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Favorites").weak().small());
+        for (label, path) in [
+            ("res://", ""),
+            ("scenes", "scenes"),
+            ("models", "assets/models"),
+            ("textures", "assets/textures"),
+            ("materials", "assets/materials"),
+            ("sounds", "assets/sounds"),
+            ("scripts", "scripts"),
+        ] {
+            let tooltip = if path.is_empty() {
+                "project root"
+            } else {
+                path
+            };
+            if ui
+                .link(RichText::new(label).small())
+                .on_hover_text(tooltip)
+                .clicked()
+            {
+                state.reveal_asset_dir(path);
+            }
+        }
+    });
     design::separator(ui);
     let Some(cache) = state.assets.clone() else {
         design::empty_state(

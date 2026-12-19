@@ -6624,6 +6624,20 @@ impl EditorState {
         }
     }
 
+    /// Expands a directory (and every ancestor) in the asset browser, so a
+    /// favorite jump reveals its contents. An empty path collapses all.
+    pub fn reveal_asset_dir(&mut self, path: &str) {
+        self.expanded_asset_dirs.clear();
+        let mut prefix = String::new();
+        for part in path.split('/').filter(|part| !part.is_empty()) {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            self.expanded_asset_dirs.insert(prefix.clone());
+        }
+    }
+
     fn project_asset_path(project: &Project, asset: &vela_assets::ImportedAsset) -> Result<String> {
         let relative = Path::new(&asset.imported_path)
             .strip_prefix(project.paths().root())
@@ -7626,6 +7640,27 @@ mod tests {
                 < 1e-4
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_favorite_jump_expands_the_folder_and_its_ancestors() {
+        let mut state = EditorState::default();
+        state.reveal_asset_dir("assets/models/hero");
+        assert_eq!(
+            state
+                .expanded_asset_dirs
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+            vec![
+                "assets".to_owned(),
+                "assets/models".to_owned(),
+                "assets/models/hero".to_owned()
+            ]
+        );
+        // The project root collapses everything.
+        state.reveal_asset_dir("");
+        assert!(state.expanded_asset_dirs.is_empty());
     }
 
     #[test]
