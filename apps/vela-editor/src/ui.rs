@@ -1596,6 +1596,13 @@ fn hierarchy_content(ui: &mut Ui, state: &mut EditorState) {
         if query_active && design::svg_icon_button(ui, "close", "Clear filter", false, true) {
             state.hierarchy_search.clear();
         }
+        // The reference's panel close affordance: hides the dock (the View
+        // menu brings it back).
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if design::svg_icon_button(ui, "close", "Close the Scene panel", false, true) {
+                state.set_hierarchy_visible(false);
+            }
+        });
     });
 
     // Rows are collected once, before the scroll area, so the
@@ -2219,6 +2226,12 @@ fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
                 ui.ctx(),
             );
         }
+        // The reference's panel close affordance: hides the dock.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if design::svg_icon_button(ui, "close", "Close the Inspector", false, true) {
+                state.set_inspector_visible(false);
+            }
+        });
     });
     design::separator(ui);
     egui::ScrollArea::vertical()
