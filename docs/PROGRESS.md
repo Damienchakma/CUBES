@@ -1042,3 +1042,14 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   GPU any more (Vulkan finds no device, GLES is 1.1), so captures run on the
   Microsoft Basic Render Driver. The GPU-dependent verification is blocked
   by the environment, not by the code.
+
+### 2026-12-19 (continued): floating dock cards and per-workspace captures
+
+- aab4766 panel_frame became a floating glass card (4pt outer gap, themed
+  aqua-hairline fill), panel_heading a glossy header band, and the editor's
+  command line one EditorOptions struct with --workspace. All four
+  workspaces captured with --capture --software at 1600x1000.
+- This session has no GPU: Vulkan finds no device and GLES is 1.1, so the
+  editor and runtime run on the Microsoft Basic Render Driver (--software).
+  GPU-dependent visual verification is limited to software rendering until
+  the hardware is available again.
