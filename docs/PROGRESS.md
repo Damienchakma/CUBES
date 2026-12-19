@@ -1032,3 +1032,13 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   the editor renders into its own texture (never a swapchain screen grab,
   per docs/GPU_SAFETY.md), reads it back and exits. First capture of the
   Studio workspace retained for the UI redesign reference.
+
+### 2026-12-19/20: editor redesign increments 3-4
+
+- f076200 two-row chrome: workspace pills always visible on their own row
+  with the transport, the measured fit split into app_bar_fit (menu row)
+  and toolbar_fit (pills/menu/icon Play), the 900pt pill breakpoint gone.
+- --software opens the editor on a software adapter; this session sees no
+  GPU any more (Vulkan finds no device, GLES is 1.1), so captures run on the
+  Microsoft Basic Render Driver. The GPU-dependent verification is blocked
+  by the environment, not by the code.
