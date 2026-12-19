@@ -1188,6 +1188,53 @@ fn tool_rail_width_pt(beginner_mode: bool) -> f32 {
     if beginner_mode { 72.0 } else { 52.0 }
 }
 
+/// One tool of the left rail: a full-width glossy chip that is accent-filled
+/// while the tool is active, with the glyph centred (the beginner label goes
+/// underneath).
+fn rail_tool_button(
+    ui: &mut Ui,
+    icon: &'static str,
+    tooltip: &str,
+    selected: bool,
+    enabled: bool,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+    let hovered = response.hovered() && enabled;
+    let painter = ui.painter_at(rect);
+    let radius = egui::CornerRadius::same(design::CONTROL_RADIUS);
+    let inner = rect.shrink(1.0);
+    if selected {
+        painter.rect_filled(
+            inner,
+            radius,
+            Color32::from_rgba_unmultiplied(18, 158, 190, 130),
+        );
+        painter.rect_stroke(
+            inner,
+            radius,
+            Stroke::new(design::HAIRLINE_PT, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+        painter.hline(
+            inner.x_range(),
+            inner.top() + 1.0,
+            Stroke::new(design::HAIRLINE_PT, Color32::from_white_alpha(70)),
+        );
+    } else if hovered {
+        painter.rect_filled(inner, radius, ui.visuals().widgets.hovered.bg_fill);
+    }
+    let tint = if !enabled {
+        ui.visuals().weak_text_color()
+    } else if selected {
+        Color32::WHITE
+    } else {
+        ui.visuals().text_color()
+    };
+    let icon_rect = Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
+    design::draw_svg_icon_at(ui, icon_rect, icon, tint);
+    enabled && response.on_hover_text(tooltip).clicked()
+}
+
 /// The vertical tool rail at the left edge of the workspace.
 ///
 /// It carries the transform tools at the point of the work — next to the
@@ -1229,7 +1276,7 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                         "Sculpt terrain (drag on a terrain; Shift lowers)",
                     ),
                 ] {
-                    if design::svg_icon_button(
+                    if rail_tool_button(
                         ui,
                         icon,
                         tooltip,
@@ -1246,7 +1293,7 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
                 design::separator(ui);
                 // Focusing the selection belongs with the tools that move it:
                 // frame first, then adjust.
-                if design::svg_icon_button(
+                if rail_tool_button(
                     ui,
                     "camera-focus",
                     "Frame selected in viewport",
@@ -7535,9 +7582,9 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
             }
         }
 
-        // The viewport toolbar: a framed glass chip carrying the camera mode,
-        // the play state, the selection and the frame action, instead of a
-        // bare row of labels the 3D view could swallow.
+        // The viewport toolbar: glass chips carrying the camera mode, the
+        // play state, the selection and the frame action, instead of a bare
+        // row of labels the 3D view could swallow.
         egui::Frame::new()
             .fill(design::chip_fill())
             .stroke(Stroke::new(1.0, ACCENT))
@@ -7545,21 +7592,18 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Perspective")
-                            .strong()
-                            .color(design::CHIP_TEXT),
-                    );
-                    ui.separator();
-                    ui.label(
-                        RichText::new(match state.play_mode {
+                    viewport_chip(ui, "Perspective", design::CHIP_TEXT, true, ACCENT);
+                    viewport_chip(
+                        ui,
+                        match state.play_mode {
                             PlayMode::Editing => "Editing",
                             PlayMode::Playing => "Playing",
                             PlayMode::Paused => "Paused",
-                        })
-                        .color(ACCENT),
+                        },
+                        ACCENT,
+                        false,
+                        Color32::from_rgba_unmultiplied(18, 158, 190, 60),
                     );
-                    ui.separator();
                     if let Some(id) = state.selected {
                         let name = state
                             .scene
@@ -7567,12 +7611,20 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                             .get(&id)
                             .map(|entity| entity.name.as_str())
                             .unwrap_or("Missing entity");
-                        ui.label(RichText::new(name).strong().color(design::CHIP_ACCENT));
+                        viewport_chip(
+                            ui,
+                            name,
+                            design::CHIP_ACCENT,
+                            true,
+                            Color32::from_rgba_unmultiplied(18, 158, 190, 40),
+                        );
                     } else {
-                        ui.label(
-                            RichText::new("Nothing selected")
-                                .weak()
-                                .color(design::CHIP_MUTED),
+                        viewport_chip(
+                            ui,
+                            "Nothing selected",
+                            design::CHIP_MUTED,
+                            false,
+                            Color32::TRANSPARENT,
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -7593,6 +7645,34 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                 });
             });
     });
+}
+
+/// One glass chip of the viewport toolbar: a rounded translucent pill with a
+/// hairline edge around a short text.
+fn viewport_chip(
+    ui: &mut Ui,
+    text: &str,
+    color: Color32,
+    strong: bool,
+    fill: Color32,
+) -> egui::Response {
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(
+            design::HAIRLINE_PT,
+            Color32::from_rgba_unmultiplied(150, 226, 240, 80),
+        ))
+        .corner_radius(design::CONTROL_RADIUS as f32)
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            let text = RichText::new(text).color(color);
+            if strong {
+                ui.label(text.strong())
+            } else {
+                ui.label(text)
+            }
+        })
+        .inner
 }
 
 fn world_to_screen(point: Vec3, camera: &Camera, rect: Rect, aspect: f32) -> Option<Pos2> {
