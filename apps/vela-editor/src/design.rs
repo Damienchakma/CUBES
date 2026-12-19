@@ -454,19 +454,27 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     context.set_theme(theme);
 }
 
-/// The glass card of a dock panel: rounded corners, a hairline aqua edge and
-/// a faint lift over the window, so the docks read as glossy cards instead of
-/// flat rectangles. Theme-independent (a translucent white over whatever the
-/// style's panel fill is).
-pub fn panel_frame() -> Frame {
+/// The floating glass card of a dock: inset from the panel's edges by a small
+/// gap (so the docks read as cards over the window, like the reference),
+/// rounded, with an aqua hairline.
+pub fn panel_frame(dark: bool) -> Frame {
+    let (fill, stroke) = if dark {
+        (
+            Color32::from_rgba_unmultiplied(16, 52, 68, 235),
+            Color32::from_rgba_unmultiplied(120, 210, 228, 90),
+        )
+    } else {
+        (
+            Color32::from_rgba_unmultiplied(238, 249, 252, 240),
+            Color32::from_rgba_unmultiplied(18, 158, 190, 90),
+        )
+    };
     Frame::new()
+        .outer_margin(egui::Margin::same(4))
         .inner_margin(egui::Margin::same(SPACING_MD as i8))
-        .corner_radius((SURFACE_RADIUS + 2) as f32)
-        .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 8))
-        .stroke(Stroke::new(
-            HAIRLINE_PT,
-            Color32::from_rgba_unmultiplied(120, 210, 228, 80),
-        ))
+        .corner_radius((SURFACE_RADIUS + 4) as f32)
+        .fill(fill)
+        .stroke(Stroke::new(HAIRLINE_PT, stroke))
 }
 
 /// The glossy application bar across the top: a deep aqua strip in the dark
@@ -484,16 +492,39 @@ pub fn menu_frame(dark: bool) -> Frame {
 // that needs a tier-1 card frame should reintroduce it from git history.
 
 pub fn panel_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(title)
-                .strong()
-                .font(fira_bold(FONT_PANEL_TITLE)),
+    // A glossy header band: a bright top hairline over a faint lift, the
+    // bold title and the weak subtitle, then a separator.
+    let height = FONT_PANEL_TITLE + SPACING_SM;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(RADIUS_INSET),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+    );
+    painter.hline(
+        rect.x_range(),
+        rect.top() + 0.5,
+        Stroke::new(HAIRLINE_PT, Color32::from_white_alpha(60)),
+    );
+    let title_font = fira_bold(FONT_PANEL_TITLE);
+    let title_color = ui.visuals().strong_text_color();
+    let galley = painter.layout_no_wrap(title.to_owned(), title_font, title_color);
+    let title_width = galley.size().x;
+    painter.galley(
+        rect.left_center() - vec2(0.0, galley.size().y * 0.5),
+        galley,
+        title_color,
+    );
+    if let Some(subtitle) = subtitle {
+        painter.text(
+            rect.left_center() + vec2(title_width + SPACING_SM, 0.0),
+            egui::Align2::LEFT_CENTER,
+            subtitle,
+            FontId::proportional(FONT_SMALL),
+            ui.visuals().weak_text_color(),
         );
-        if let Some(subtitle) = subtitle {
-            ui.label(RichText::new(subtitle).weak().small());
-        }
-    });
+    }
     ui.add_space(SPACING_XS);
     separator(ui);
     ui.add_space(SPACING_SM);

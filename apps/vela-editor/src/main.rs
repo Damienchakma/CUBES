@@ -14,6 +14,7 @@ mod ui;
 
 use anyhow::{Context, Result};
 use app::EditorApplication;
+use state::Workspace;
 use std::path::PathBuf;
 use winit::event_loop::EventLoop;
 
@@ -35,14 +36,16 @@ fn run() -> Result<()> {
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
 
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let project_path = parse_project_argument(arguments.iter().cloned());
-    let auto_play = arguments.iter().any(|value| value == "--play");
-    let capture = parse_capture_argument(&arguments);
-    // --software allows the software adapter on a machine without a GPU.
-    let software = arguments.iter().any(|value| value == "--software");
-    let window_size = parse_window_size(&arguments);
-    let mut application =
-        EditorApplication::new(project_path, auto_play, capture, software, window_size);
+    let options = app::EditorOptions {
+        project_path: parse_project_argument(arguments.iter().cloned()),
+        auto_play: arguments.iter().any(|value| value == "--play"),
+        capture: parse_capture_argument(&arguments),
+        // --software allows the software adapter on a machine without a GPU.
+        software: arguments.iter().any(|value| value == "--software"),
+        window_size: parse_window_size(&arguments),
+        workspace: parse_workspace_argument(&arguments),
+    };
+    let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.take_error() {
         return Err(error);
@@ -104,6 +107,24 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
             return Some(PathBuf::from(path));
         }
         index += 1;
+    }
+    None
+}
+
+/// Parses `--workspace <studio|world-lab|render-lab|game-studio>`: the
+/// workspace applied after the project opens (captures and tests).
+fn parse_workspace_argument(arguments: &[String]) -> Option<Workspace> {
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--workspace" {
+            return match iter.next()?.to_ascii_lowercase().replace('_', "-").as_str() {
+                "studio" => Some(Workspace::Studio),
+                "world-lab" | "worldlab" => Some(Workspace::WorldLab),
+                "render-lab" | "renderlab" => Some(Workspace::RenderLab),
+                "game-studio" | "gamestudio" => Some(Workspace::GameStudio),
+                _ => None,
+            };
+        }
     }
     None
 }

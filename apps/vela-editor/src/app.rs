@@ -23,34 +23,32 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
 use winit::window::{CursorGrabMode, Window, WindowId};
 
+/// What the editor was started with: the command-line options in one place.
+#[derive(Clone, Debug, Default)]
+pub struct EditorOptions {
+    pub project_path: Option<PathBuf>,
+    pub auto_play: bool,
+    /// An offscreen capture: path and frames to render before writing it.
+    pub capture: Option<(PathBuf, u32)>,
+    /// Allow the software graphics adapter (no GPU).
+    pub software: bool,
+    /// The window's logical size, when the caller overrides the default.
+    pub window_size: Option<(f32, f32)>,
+    /// The workspace to apply after opening the project.
+    pub workspace: Option<crate::state::Workspace>,
+}
+
 pub struct EditorApplication {
     app: Option<EditorApp>,
-    project_path: Option<PathBuf>,
-    auto_play: bool,
-    /// An offscreen capture: path and frames to render before writing it.
-    capture: Option<(PathBuf, u32)>,
-    /// Allow the software graphics adapter (no GPU).
-    software: bool,
-    /// The window's logical size, when the caller overrides the default.
-    window_size: Option<(f32, f32)>,
+    options: EditorOptions,
     init_error: Option<anyhow::Error>,
 }
 
 impl EditorApplication {
-    pub fn new(
-        project_path: Option<PathBuf>,
-        auto_play: bool,
-        capture: Option<(PathBuf, u32)>,
-        software: bool,
-        window_size: Option<(f32, f32)>,
-    ) -> Self {
+    pub fn new(options: EditorOptions) -> Self {
         Self {
             app: None,
-            project_path,
-            auto_play,
-            capture,
-            software,
-            window_size,
+            options,
             init_error: None,
         }
     }
@@ -65,15 +63,10 @@ impl ApplicationHandler for EditorApplication {
         if self.app.is_some() || self.init_error.is_some() {
             return;
         }
-        match pollster::block_on(EditorApp::new(
-            event_loop,
-            self.project_path.take(),
-            self.capture.take(),
-            self.software,
-            self.window_size,
-        )) {
+        let auto_play = self.options.auto_play;
+        match pollster::block_on(EditorApp::new(event_loop, self.options.clone())) {
             Ok(mut app) => {
-                if self.auto_play {
+                if auto_play {
                     app.state.set_play_mode(crate::state::PlayMode::Playing);
                 }
                 self.app = Some(app);
@@ -294,19 +287,24 @@ struct DrawContext {
 }
 
 impl EditorApp {
-    pub async fn new(
-        event_loop: &ActiveEventLoop,
-        project_path: Option<PathBuf>,
-        capture: Option<(PathBuf, u32)>,
-        software: bool,
-        window_size: Option<(f32, f32)>,
-    ) -> Result<Self> {
+    pub async fn new(event_loop: &ActiveEventLoop, options: EditorOptions) -> Result<Self> {
+        let EditorOptions {
+            project_path,
+            capture,
+            software,
+            window_size,
+            workspace,
+            ..
+        } = options;
         let mut state = EditorState::default();
         state.load_preferences();
         if let Some(path) = project_path {
             state.open_project(&path).with_context(|| {
                 format!("requested project could not be opened: {}", path.display())
             })?;
+        }
+        if let Some(workspace) = workspace {
+            state.apply_workspace(workspace);
         }
         let project_render = state
             .project

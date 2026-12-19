@@ -1199,7 +1199,7 @@ fn tool_rail_panel(root: &mut Ui, state: &mut EditorState) {
     let beginner = state.preferences.beginner_mode;
     egui::Panel::left("tool_rail")
         .exact_size(tool_rail_width_pt(beginner))
-        .frame(design::panel_frame())
+        .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(4.0);
@@ -1506,7 +1506,7 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         .default_size(effective.hierarchy_width)
         .min_size(effective.hierarchy_min_width)
         .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
-        .frame(design::panel_frame())
+        .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| hierarchy_content(ui, state));
     let width = response.response.rect.width();
     // Persisted-layout safety (§2.2): a clamped width is derived at
@@ -2137,7 +2137,7 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         .default_size(effective.inspector_width)
         .min_size(effective.inspector_min_width)
         .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
-        .frame(design::panel_frame())
+        .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| inspector_content(ui, state));
     let width = response.response.rect.width();
     // Persisted-layout safety (§2.2): see `hierarchy_panel`.
@@ -2218,7 +2218,7 @@ fn render_lab_panel(root: &mut Ui, state: &mut EditorState, effective: &Effectiv
         .default_size(width)
         .min_size(230.0)
         .max_size(420.0)
-        .frame(design::panel_frame())
+        .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| {
             fill_dock(ui);
             egui::ScrollArea::vertical()
@@ -5327,7 +5327,7 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
         egui::Panel::bottom("assets_console")
             .exact_size(BOTTOM_TAB_BAR_HEIGHT_PT)
             .resizable(false)
-            .frame(design::panel_frame())
+            .frame(design::panel_frame(root.visuals().dark_mode))
             .show(root, |ui| bottom_tabs_row(ui, state));
         return;
     }
@@ -5337,7 +5337,7 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
         .default_size(effective.bottom_height)
         .min_size(FixedDockLayout::MIN_BOTTOM_HEIGHT)
         .max_size(FixedDockLayout::MAX_BOTTOM_HEIGHT)
-        .frame(design::panel_frame())
+        .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| bottom_content(ui, state));
     let height = response.response.rect.height();
     // Persisted-layout safety (§2.2): never record a clamped height.
@@ -7539,7 +7539,7 @@ fn fps_status_color(fps: f32) -> Color32 {
 fn status_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::bottom("status_bar")
         .exact_size(26.0)
-        .frame(design::panel_frame())
+        .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 // Left segment (UI_SPEC §3.1): mode pill → tool → selection
