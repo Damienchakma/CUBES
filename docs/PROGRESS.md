@@ -1082,3 +1082,13 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   the Aero material rules as history.
 - The design tokens, chrome (flat, hairline), dock frame (flat card) and panel
   headings were rethemed and captured on the RTX 3060 Ti at 1672x941.
+
+### 2026-12-20 (continued): professional redesign iterations
+
+- Underline tabs everywhere and a functional viewport display-mode strip
+  (Perspective / Lit / Shadows / GI toggles feeding the render context).
+- The inspector's component sections are raised cards (one surface per
+  component with a hairline edge), matching the reference hierarchy.
+- All captures on the RTX 3060 Ti at 1672x941; the four workspaces differ
+  in composition (World Lab opens the World inspector, Game Studio the
+  script editor, Render Lab the renders dock).
