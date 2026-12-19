@@ -1533,7 +1533,7 @@ fn fill_dock(ui: &mut Ui) {
 
 fn hierarchy_content(ui: &mut Ui, state: &mut EditorState) {
     fill_dock(ui);
-    design::panel_heading(ui, "Scene", Some("scene tree"));
+    design::panel_heading_with_icon(ui, Some("entity-empty"), "Scene", Some("scene tree"));
     // Search with a clear button (UI_SPEC §5.3); the match count
     // rides in the counts line below and hides at zero.
     let mut search_focused = false;
@@ -2148,7 +2148,7 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
 
 fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
     fill_dock(ui);
-    design::panel_heading(ui, "Inspector", None);
+    design::panel_heading_with_icon(ui, Some("settings-layout"), "Inspector", None);
     ui.horizontal(|ui| {
         if design::tab_button(
             ui,
@@ -4993,7 +4993,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
 }
 
 fn world_inspector(ui: &mut Ui, state: &mut EditorState) {
-    design::panel_heading(ui, "World Environment", Some("scene"));
+    design::panel_heading_with_icon(ui, Some("sky-sun"), "World Environment", Some("scene"));
     // §6.2 clause 2: the scene summary leads the World tab (adapted —
     // see `world_summary_lead_in` for which card parts carry over).
     world_summary_lead_in(ui, state);
@@ -6225,7 +6225,12 @@ fn render_gallery(ui: &mut Ui, state: &mut EditorState) {
 /// terrain being edited. The stroke itself is the viewport's Sculpt tool.
 fn terrain_maker(ui: &mut Ui, state: &mut EditorState) {
     fill_dock(ui);
-    design::panel_heading(ui, "Terrain Maker", Some("region terrain"));
+    design::panel_heading_with_icon(
+        ui,
+        Some("entity-terrain"),
+        "Terrain Maker",
+        Some("region terrain"),
+    );
     let source =
         state.selected.and_then(
             |id| match state.scene.component(id, ComponentKind::Terrain) {

@@ -491,8 +491,18 @@ pub fn menu_frame(dark: bool) -> Frame {
 // that needs a tier-1 card frame should reintroduce it from git history.
 
 pub fn panel_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
+    panel_heading_with_icon(ui, None, title, subtitle);
+}
+
+/// [`panel_heading`] with an SVG glyph before the title.
+pub fn panel_heading_with_icon(
+    ui: &mut Ui,
+    icon: Option<&'static str>,
+    title: &str,
+    subtitle: Option<&str>,
+) {
     // A glossy header band: a bright top hairline over a faint lift, the
-    // bold title and the weak subtitle, then a separator.
+    // icon, the bold title and the weak subtitle, then a separator.
     let height = FONT_PANEL_TITLE + SPACING_SM;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let painter = ui.painter_at(rect);
@@ -506,18 +516,20 @@ pub fn panel_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) {
         rect.top() + 0.5,
         Stroke::new(HAIRLINE_PT, Color32::from_white_alpha(60)),
     );
+    let mut left = rect.left_center();
+    if let Some(icon) = icon {
+        let icon_rect = Rect::from_center_size(left + vec2(8.0, 0.0), vec2(16.0, 16.0));
+        draw_svg_icon_at(ui, icon_rect, icon, ACCENT_TEXT_ON_DARK);
+        left += vec2(22.0, 0.0);
+    }
     let title_font = fira_bold(FONT_PANEL_TITLE);
     let title_color = ui.visuals().strong_text_color();
     let galley = painter.layout_no_wrap(title.to_owned(), title_font, title_color);
     let title_width = galley.size().x;
-    painter.galley(
-        rect.left_center() - vec2(0.0, galley.size().y * 0.5),
-        galley,
-        title_color,
-    );
+    painter.galley(left - vec2(0.0, galley.size().y * 0.5), galley, title_color);
     if let Some(subtitle) = subtitle {
         painter.text(
-            rect.left_center() + vec2(title_width + SPACING_SM, 0.0),
+            left + vec2(title_width + SPACING_SM, 0.0),
             egui::Align2::LEFT_CENTER,
             subtitle,
             FontId::proportional(FONT_SMALL),
