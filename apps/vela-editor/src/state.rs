@@ -6725,7 +6725,7 @@ impl EditorState {
                             .and_then(|extension| extension.to_str())
                             .map(str::to_ascii_lowercase)
                             .as_deref(),
-                        Some("glb" | "gltf" | "obj")
+                        Some("glb" | "gltf" | "obj" | "fbx")
                     );
                     if asset.kind == vela_assets::AssetKind::Model && renderable_model {
                         if editing {
