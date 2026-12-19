@@ -19,7 +19,7 @@ in `docs/product/CURRENT_CAPABILITY_AUDIT.md`.
 | Skeletal animation | Tested | glTF skin + clip import, joint poses/sampling, GPU skinning in scene/shadow/AO passes, runtime playback, inspector, clip blending, state machine, IK, morph targets (GPU + offline) | Root motion, ragdoll, more verification |
 | Materials & shaders | Runtime-verified | PBR maps, water/terrain paint, splat shader (unauthorable) | Splat/layer authoring, material graph |
 | Vegetation & environment | Partial | Procedural scatter, wind sway, distance thinning | LOD/impostors, species library, biome-driven scatter |
-| Physics & collision | Tested | Fixed-step solver, scene bridge, capsule character | Joints/constraints, ragdoll, dynamic-character interaction |
+| Physics & collision | Tested | Fixed-step solver, scene bridge, capsule character, joints (ball/hinge/spring/distance), ragdolls driven by a skeleton | Dynamic-character interaction, joint limits, ragdoll self-collision |
 | Asset import & management | Partial | glTF/GLB static + skinned, PNG/JPEG/WebP textures, WAV audio, heightmap terrain | OBJ/FBX import, KTX2/HDR, hot reload, export |
 | Audio | Partial | WAV decode, mixer, spatial pan, loops; audible output unverified | Audibility check, OGG/FLAC, buses, streaming |
 | Game runtime & scripting | Runtime-verified | Play loop, Lua sandbox/bindings, HUD, physics, character, capture/benchmark modes | More script APIs (timers, signals, queries), full playthrough evidence |

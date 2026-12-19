@@ -1005,3 +1005,15 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   focus ring, tested focus walk and widget activation.
 - 0d5cefd one shared panic-to-file hook in vela-core, installed by the
   editor, runtime, CLI and MCP server (the last two had none).
+
+### 2026-12-19 (continued): ragdolls
+
+- Ragdolls: every skeleton joint becomes a sphere body (radius and mass
+  from its bone) connected to its parent by a distance joint; ragdoll bodies
+  share a collision layer that excludes itself. Ragdoll::pose aims each
+  bone at its child body and rebuilds the local pose, which the ordinary
+  skinning palette renders through a non-saved `overridePose`.
+  `vela.start_ragdoll()` starts it in the runtime (entities' meshes are now
+  imported before scripts start so on_start sees the skeleton). Verified in
+  the runtime: a 40-degree tilted skinned worm folds into a bent arc under
+  gravity.
