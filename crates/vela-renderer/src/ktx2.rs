@@ -30,7 +30,8 @@ pub fn is_ktx2(path: &std::path::Path) -> bool {
 }
 
 /// Decodes a texture file into RGBA8: KTX2 through the container reader
-/// above, every other format through the image crate.
+/// above, every other format through the image crate. Radiance HDR images are
+/// tone-mapped (they are linear and can exceed 1.0).
 pub fn decode_texture_file(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>), String> {
     if is_ktx2(path) {
         let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
@@ -38,10 +39,34 @@ pub fn decode_texture_file(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>)
         Ok((image.width, image.height, image.rgba))
     } else {
         let decoded = image::open(path).map_err(|error| error.to_string())?;
-        let rgba = decoded.to_rgba8();
+        let rgba = match decoded {
+            image::DynamicImage::ImageRgb32F(buffer) => tone_map_hdr(&buffer),
+            other => other.to_rgba8(),
+        };
         let (width, height) = rgba.dimensions();
         Ok((width, height, rgba.into_raw()))
     }
+}
+
+/// Tone-maps a linear HDR image into the 8-bit sRGB texture the renderer
+/// uploads: Reinhard compression (`c / (1 + c)`) keeps bright values distinct
+/// instead of clipping them to white, then the sRGB transfer encodes them.
+pub fn tone_map_hdr(buffer: &image::Rgb32FImage) -> image::RgbaImage {
+    let mut rgba = Vec::with_capacity(buffer.len() * 4);
+    for pixel in buffer.pixels() {
+        let channel = |value: f32| {
+            let value = if value.is_finite() {
+                value.max(0.0)
+            } else {
+                0.0
+            };
+            let mapped = value / (1.0 + value);
+            (mapped.powf(1.0 / 2.2) * 255.0).round() as u8
+        };
+        rgba.extend_from_slice(&[channel(pixel[0]), channel(pixel[1]), channel(pixel[2]), 255]);
+    }
+    image::RgbaImage::from_raw(buffer.width(), buffer.height(), rgba)
+        .expect("the tone-mapped buffer matches the source size")
 }
 
 /// Decodes an uncompressed KTX2 file into RGBA8.
@@ -178,5 +203,50 @@ mod tests {
         assert!(decode_ktx2(&truncated).is_err());
         assert!(is_ktx2(std::path::Path::new("assets/rock.KTX2")));
         assert!(!is_ktx2(std::path::Path::new("assets/rock.png")));
+    }
+
+    #[test]
+    fn hdr_values_are_tone_mapped_not_clipped() {
+        let mut buffer = image::Rgb32FImage::new(2, 1);
+        buffer.put_pixel(0, 0, image::Rgb([0.0, 1.0, 10.0]));
+        buffer.put_pixel(1, 0, image::Rgb([f32::NAN, -3.0, 0.5]));
+        let mapped = tone_map_hdr(&buffer);
+        assert_eq!(mapped.dimensions(), (2, 1));
+        assert_eq!(mapped.get_pixel(0, 0)[0], 0);
+        // Reinhard keeps 10 above 1 instead of clipping both to white.
+        assert!(mapped.get_pixel(0, 0)[2] > mapped.get_pixel(0, 0)[1]);
+        assert!(mapped.get_pixel(0, 0)[1] > 180);
+        assert!(mapped.get_pixel(0, 0)[2] > 240);
+        // Garbage is black, a real value survives, alpha opaque.
+        assert_eq!(mapped.get_pixel(1, 0)[0], 0);
+        assert_eq!(mapped.get_pixel(1, 0)[1], 0);
+        assert!(mapped.get_pixel(1, 0)[2] > 0);
+        assert_eq!(mapped.get_pixel(1, 0)[3], 255);
+    }
+
+    #[test]
+    fn a_radiance_hdr_file_decodes_through_the_texture_reader() {
+        let dir = std::env::temp_dir().join(format!(
+            "cubes-hdr-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sky.hdr");
+        let pixels = vec![image::Rgb([0.25_f32, 1.0, 8.0]); 4];
+        let file = std::fs::File::create(&path).unwrap();
+        image::codecs::hdr::HdrEncoder::new(std::io::BufWriter::new(file))
+            .encode(&pixels, 2, 2)
+            .unwrap();
+        let (width, height, rgba) = decode_texture_file(&path).unwrap();
+        assert_eq!((width, height), (2, 2));
+        assert_eq!(rgba.len(), 2 * 2 * 4);
+        // The 8.0 channel is tone-mapped below white instead of clipping
+        // (RGBE quantises, so this is a generous bound).
+        assert!(rgba[2] > 200 && rgba[2] < 255, "{}", rgba[2]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

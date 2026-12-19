@@ -47,7 +47,7 @@ env_logger = "0.11.8"
 glam = { version = "0.34.3", features = ["serde"] }
 gilrs = "0.11.2"
 gltf = { version = "1.4.1", features = ["import", "utils"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "hdr"] }
 log = "0.4.28"
 mlua = { version = "0.12.3", features = ["lua54", "vendored", "serde"] }
 pollster = "1.0.3"
