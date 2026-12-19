@@ -209,6 +209,9 @@ enum Command {
 }
 
 fn main() -> Result<()> {
+    // First, before anything can fail silently: with panic="abort" an
+    // unhooked panic is a silent 0xc0000409.
+    vela_core::panic_log::install_panic_log("cubes");
     let cli = Cli::parse();
     match cli.command {
         Command::Hardware { backend } => hardware(&backend),

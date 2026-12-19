@@ -3,6 +3,7 @@
 pub mod error;
 pub mod ids;
 pub mod math;
+pub mod panic_log;
 pub mod preferences;
 pub mod project;
 pub mod reload;

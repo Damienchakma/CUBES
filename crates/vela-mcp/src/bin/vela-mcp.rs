@@ -5,6 +5,9 @@ use vela_mcp::VelaMcpServer;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // First, before anything can fail silently: with panic="abort" an
+    // unhooked panic is a silent 0xc0000409.
+    vela_core::panic_log::install_panic_log("vela-mcp");
     let root = std::env::args()
         .nth(1)
         .map(PathBuf::from)
