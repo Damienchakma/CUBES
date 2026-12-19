@@ -237,99 +237,65 @@ pub fn gloss_top_line(ui: &Ui) {
     );
 }
 
-/// Paints the glossy vertical gradient of the application chrome: a lighter
-/// aqua at the top falling into the deep ocean base, with a soft white gloss
-/// over the upper part and a hairline highlight - the Frutiger Aero glass
-/// band the reference shows, instead of a flat strip.
-pub fn paint_aero_gradient(painter: &Painter, rect: Rect, dark: bool) {
-    let (top, bottom, gloss) = if dark {
-        (
-            Color32::from_rgb(22, 112, 140),
-            Color32::from_rgb(9, 58, 76),
-            26,
-        )
-    } else {
-        (
-            Color32::from_rgb(220, 246, 252),
-            Color32::from_rgb(146, 206, 222),
-            70,
-        )
-    };
-    let mut mesh = egui::Mesh::default();
-    let vertex = |pos: Pos2, color: Color32| egui::epaint::Vertex {
-        pos,
-        uv: egui::epaint::WHITE_UV,
-        color,
-    };
-    mesh.vertices.push(vertex(rect.left_top(), top));
-    mesh.vertices.push(vertex(rect.right_top(), top));
-    mesh.vertices.push(vertex(rect.right_bottom(), bottom));
-    mesh.vertices.push(vertex(rect.left_bottom(), bottom));
-    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-    painter.add(egui::Shape::mesh(mesh));
-    // The gloss: a translucent white band over the upper part, fading out.
-    let gloss_rect = Rect::from_min_max(
-        rect.left_top(),
-        egui::pos2(rect.right(), rect.top() + rect.height() * 0.46),
-    );
-    painter.rect_filled(
-        gloss_rect,
-        0.0,
-        Color32::from_rgba_unmultiplied(255, 255, 255, gloss),
-    );
+/// Paints the application chrome: one flat surface with a hairline under it.
+/// The professional direction keeps decoration minimal - no gradient, gloss
+/// or glow.
+pub fn paint_chrome(painter: &Painter, rect: Rect, dark: bool) {
+    painter.rect_filled(rect, 0.0, if dark { DARK_APP_BAR } else { LIGHT_APP_BAR });
     painter.hline(
         rect.x_range(),
-        rect.top() + 0.5,
-        Stroke::new(HAIRLINE_PT, Color32::from_white_alpha(90)),
+        rect.bottom() - 0.5,
+        Stroke::new(HAIRLINE_PT, if dark { DARK_BORDER } else { LIGHT_BORDER }),
     );
 }
-
-/// The accent colour of the editor: the aqua of the Frutiger Aero era —
-/// optimistic, glossy cyan rather than a developer tool's steel blue.
-pub const ACCENT: Color32 = Color32::from_rgb(18, 158, 190);
+/// The accent colour of the editor: one restrained, distinctive blue - the
+/// professional tool accent of the 2026-12-20 direction, not a glossy cyan.
+pub const ACCENT: Color32 = Color32::from_rgb(64, 128, 208);
 /// The accent colour used for selected rows and active tabs.
-pub const ACCENT_MUTED: Color32 = Color32::from_rgb(10, 110, 140);
-/// Small accent text/links on dark panels (tokens.json): `#129EBE` itself
-/// is reserved for ≥14pt semibold text, icons and strokes on dark.
-pub const ACCENT_TEXT_ON_DARK: Color32 = Color32::from_rgb(87, 200, 232);
-pub const WARNING: Color32 = Color32::from_rgb(232, 168, 64);
+pub const ACCENT_MUTED: Color32 = Color32::from_rgb(44, 92, 156);
+/// Small accent text/links on dark panels: the accent lifted for legibility.
+pub const ACCENT_TEXT_ON_DARK: Color32 = Color32::from_rgb(122, 170, 232);
+pub const WARNING: Color32 = Color32::from_rgb(226, 168, 64);
 pub const ERROR: Color32 = Color32::from_rgb(226, 96, 110);
 pub const SUCCESS: Color32 = Color32::from_rgb(72, 182, 118);
 
-/// The background of the panels and docks: deep ocean glass in the dark theme.
-const DARK_PANEL: Color32 = Color32::from_rgb(19, 56, 74);
+// The dark theme of the 2026-12-20 direction: graphite and blue-gray
+// surfaces, a single blue accent, near-white text. No gradients, glass or
+// glow - depth comes from one-step surface elevation and hairlines.
+/// The background of the panels and docks.
+const DARK_PANEL: Color32 = Color32::from_rgb(33, 36, 41);
 /// The background of the buttons and the raised surfaces.
-const DARK_RAISED: Color32 = Color32::from_rgb(32, 82, 100);
+const DARK_RAISED: Color32 = Color32::from_rgb(45, 49, 57);
 /// The background of a hovered button.
-const DARK_HOVER: Color32 = Color32::from_rgb(44, 104, 122);
+const DARK_HOVER: Color32 = Color32::from_rgb(55, 60, 70);
 /// The border between the panels.
-const DARK_BORDER: Color32 = Color32::from_rgb(70, 146, 168);
-/// Hovered/focused field stroke companion (tokens.json, proposed).
-const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(94, 163, 184);
+const DARK_BORDER: Color32 = Color32::from_rgb(58, 63, 72);
+/// Hovered/focused field stroke companion.
+const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(82, 90, 104);
 /// The background of the text fields and the tree.
-const DARK_INPUT: Color32 = Color32::from_rgb(13, 42, 56);
-const DARK_TEXT: Color32 = Color32::from_rgb(232, 248, 250);
-const DARK_MUTED: Color32 = Color32::from_rgb(148, 192, 202);
-/// Disabled control fill and labels, dark (tokens.json, proposed).
-const DARK_DISABLED_FILL: Color32 = Color32::from_rgb(22, 51, 63);
-const DARK_DISABLED_TEXT: Color32 = Color32::from_rgb(127, 168, 180);
+const DARK_INPUT: Color32 = Color32::from_rgb(25, 27, 31);
+const DARK_TEXT: Color32 = Color32::from_rgb(228, 230, 234);
+const DARK_MUTED: Color32 = Color32::from_rgb(154, 160, 170);
+/// Disabled control fill and labels, dark.
+const DARK_DISABLED_FILL: Color32 = Color32::from_rgb(40, 43, 49);
+const DARK_DISABLED_TEXT: Color32 = Color32::from_rgb(116, 121, 130);
 /// Application-bar fill, dark.
-const DARK_APP_BAR: Color32 = Color32::from_rgb(16, 96, 122);
+const DARK_APP_BAR: Color32 = Color32::from_rgb(27, 29, 34);
 
-const LIGHT_PANEL: Color32 = Color32::from_rgb(230, 245, 248);
-const LIGHT_RAISED: Color32 = Color32::from_rgb(252, 254, 255);
-const LIGHT_HOVER: Color32 = Color32::from_rgb(200, 236, 242);
-const LIGHT_BORDER: Color32 = Color32::from_rgb(156, 208, 218);
-/// Hovered/focused field stroke companion, light (tokens.json, proposed).
-const LIGHT_BORDER_STRONG: Color32 = Color32::from_rgb(127, 190, 205);
+const LIGHT_PANEL: Color32 = Color32::from_rgb(242, 243, 245);
+const LIGHT_RAISED: Color32 = Color32::from_rgb(255, 255, 255);
+const LIGHT_HOVER: Color32 = Color32::from_rgb(228, 231, 236);
+const LIGHT_BORDER: Color32 = Color32::from_rgb(201, 206, 214);
+/// Hovered/focused field stroke companion, light.
+const LIGHT_BORDER_STRONG: Color32 = Color32::from_rgb(160, 168, 180);
 const LIGHT_INPUT: Color32 = Color32::from_rgb(255, 255, 255);
-const LIGHT_TEXT: Color32 = Color32::from_rgb(16, 50, 60);
-const LIGHT_MUTED: Color32 = Color32::from_rgb(82, 122, 132);
-/// Disabled control fill and labels, light (tokens.json, proposed).
-const LIGHT_DISABLED_FILL: Color32 = Color32::from_rgb(221, 238, 242);
-const LIGHT_DISABLED_TEXT: Color32 = Color32::from_rgb(138, 163, 171);
+const LIGHT_TEXT: Color32 = Color32::from_rgb(30, 33, 38);
+const LIGHT_MUTED: Color32 = Color32::from_rgb(110, 116, 126);
+/// Disabled control fill and labels, light.
+const LIGHT_DISABLED_FILL: Color32 = Color32::from_rgb(232, 234, 238);
+const LIGHT_DISABLED_TEXT: Color32 = Color32::from_rgb(150, 155, 165);
 /// Application-bar fill, light.
-const LIGHT_APP_BAR: Color32 = Color32::from_rgb(176, 224, 234);
+const LIGHT_APP_BAR: Color32 = Color32::from_rgb(232, 234, 238);
 
 pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     let theme = if dark { Theme::Dark } else { Theme::Light };
@@ -454,24 +420,18 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     context.set_theme(theme);
 }
 
-/// The floating glass card of a dock: inset from the panel's edges by a small
-/// gap (so the docks read as cards over the window, like the reference),
-/// rounded, with an aqua hairline.
+/// The dock panel surface of the professional direction: a flat graphite card
+/// with a hairline edge and a small outer gap. No glass, gloss or glow.
 pub fn panel_frame(dark: bool) -> Frame {
     let (fill, stroke) = if dark {
-        (
-            Color32::from_rgba_unmultiplied(16, 52, 68, 235),
-            Color32::from_rgba_unmultiplied(120, 210, 228, 90),
-        )
+        (DARK_PANEL, DARK_BORDER)
     } else {
-        (
-            Color32::from_rgba_unmultiplied(238, 249, 252, 240),
-            Color32::from_rgba_unmultiplied(18, 158, 190, 90),
-        )
+        (LIGHT_PANEL, LIGHT_BORDER)
     };
     Frame::new()
+        .outer_margin(egui::Margin::same(3))
         .inner_margin(egui::Margin::same(SPACING_MD as i8))
-        .corner_radius((SURFACE_RADIUS + 4) as f32)
+        .corner_radius(RADIUS_INSET as f32)
         .fill(fill)
         .stroke(Stroke::new(HAIRLINE_PT, stroke))
 }
@@ -483,7 +443,6 @@ pub fn menu_frame(dark: bool) -> Frame {
     Frame::new()
         .inner_margin(egui::Margin::symmetric(10, 4))
         .fill(if dark { DARK_APP_BAR } else { LIGHT_APP_BAR })
-        .stroke(Stroke::new(HAIRLINE_PT, ACCENT))
 }
 
 // NOTE: the old boxed `surface_frame` helper was removed with the Settings
@@ -501,41 +460,21 @@ pub fn panel_heading_with_icon(
     title: &str,
     subtitle: Option<&str>,
 ) {
-    // A glossy header band: a bright top hairline over a faint lift, the
-    // icon, the bold title and the weak subtitle, then a separator.
-    let height = FONT_PANEL_TITLE + SPACING_SM;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(RADIUS_INSET),
-        Color32::from_rgba_unmultiplied(255, 255, 255, 14),
-    );
-    painter.hline(
-        rect.x_range(),
-        rect.top() + 0.5,
-        Stroke::new(HAIRLINE_PT, Color32::from_white_alpha(60)),
-    );
-    let mut left = rect.left_center();
-    if let Some(icon) = icon {
-        let icon_rect = Rect::from_center_size(left + vec2(8.0, 0.0), vec2(16.0, 16.0));
-        draw_svg_icon_at(ui, icon_rect, icon, ACCENT_TEXT_ON_DARK);
-        left += vec2(22.0, 0.0);
-    }
-    let title_font = fira_bold(FONT_PANEL_TITLE);
-    let title_color = ui.visuals().strong_text_color();
-    let galley = painter.layout_no_wrap(title.to_owned(), title_font, title_color);
-    let title_width = galley.size().x;
-    painter.galley(left - vec2(0.0, galley.size().y * 0.5), galley, title_color);
-    if let Some(subtitle) = subtitle {
-        painter.text(
-            left + vec2(title_width + SPACING_SM, 0.0),
-            egui::Align2::LEFT_CENTER,
-            subtitle,
-            FontId::proportional(FONT_SMALL),
-            ui.visuals().weak_text_color(),
+    // A plain header: icon, bold title, weak subtitle, separator. The
+    // professional direction keeps the chrome quiet.
+    ui.horizontal(|ui| {
+        if let Some(icon) = icon {
+            draw_svg_icon(ui, icon, 16.0, ACCENT_TEXT_ON_DARK);
+        }
+        ui.label(
+            RichText::new(title)
+                .strong()
+                .font(fira_bold(FONT_PANEL_TITLE)),
         );
-    }
+        if let Some(subtitle) = subtitle {
+            ui.label(RichText::new(subtitle).weak().small());
+        }
+    });
     ui.add_space(SPACING_XS);
     separator(ui);
     ui.add_space(SPACING_SM);
@@ -1895,7 +1834,7 @@ mod tests {
 
     #[test]
     fn glass_and_selection_tokens_match_tokens_json() {
-        assert_eq!(ACCENT_TEXT_ON_DARK, Color32::from_rgb(87, 200, 232));
+        assert_eq!(ACCENT_TEXT_ON_DARK, Color32::from_rgb(122, 170, 232));
         assert_eq!(WINDOW_FILL_ALPHA_DARK, 242);
         assert_eq!(WINDOW_FILL_ALPHA_LIGHT, 245);
         assert_eq!(SELECTION_ALPHA, 120);
