@@ -483,6 +483,10 @@ pub struct SkeletalAnimationComponent {
     /// Events crossed since the host last drained them (not saved).
     #[serde(skip)]
     pub pending_events: Vec<String>,
+    /// A pose that replaces the clips (a ragdoll writes it every frame; not
+    /// saved).
+    #[serde(skip)]
+    pub override_pose: Option<Vec<Transform>>,
     #[serde(default)]
     pub time: f32,
     #[serde(default = "default_speed")]
@@ -508,6 +512,7 @@ impl Default for SkeletalAnimationComponent {
             ik: Vec::new(),
             state_machine: None,
             pending_events: Vec::new(),
+            override_pose: None,
             time: 0.0,
             speed: 1.0,
             playing: false,
@@ -583,6 +588,10 @@ impl SkeletalAnimationComponent {
     /// active clip sampled at the current time, blended with the blend clip
     /// when one is set.
     pub fn local_pose(&self) -> Vec<Transform> {
+        // A ragdoll (or any other driver) replaces the clip pose entirely.
+        if let Some(pose) = &self.override_pose {
+            return pose.clone();
+        }
         let base = self.skeleton.rest_pose();
         let mut pose = match self.active() {
             Some(clip) => clip.sample(self.time, &base),

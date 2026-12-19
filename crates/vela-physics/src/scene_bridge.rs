@@ -220,6 +220,12 @@ impl ScenePhysics {
         &self.entities
     }
 
+    /// The world, for a system that adds or removes bodies at runtime (a
+    /// ragdoll, a spawned object).
+    pub fn world_mut(&mut self) -> &mut PhysicsWorld {
+        &mut self.world
+    }
+
     /// Advances the world and writes the moving bodies back into the scene.
     ///
     /// Both directions speak world space: external writes are read through

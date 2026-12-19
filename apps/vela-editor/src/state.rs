@@ -3228,6 +3228,15 @@ impl EditorState {
                         ),
                     }
                 }
+                ScriptEvent::StartRagdoll { entity } => {
+                    self.log(
+                        LogLevel::Warning,
+                        format!(
+                            "the script of {entity} asked for a ragdoll: run it in the \
+                             standalone runtime, not the editor preview"
+                        ),
+                    );
+                }
             }
         }
     }

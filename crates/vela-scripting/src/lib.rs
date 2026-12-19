@@ -56,6 +56,7 @@
 //! | `vela.set_cursor_visible(bool)` | shows or hides the mouse cursor |
 //! | `vela.spawn_prefab(path, x, y, z)` | instantiates a prefab scene at a position |
 //! | `vela.use_save_slot(name)` | switches the save data to a named slot |
+//! | `vela.start_ragdoll()` | turns the entity's skeleton into a physics ragdoll |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -155,6 +156,8 @@ pub enum ScriptCommand {
     SetCursorVisible { visible: bool },
     /// Instantiate a prefab scene into the running scene at a position.
     SpawnPrefab { path: String, position: [f32; 3] },
+    /// Turn this entity's skeleton into a physics ragdoll.
+    StartRagdoll { entity: EntityId },
 }
 
 /// What a script can see during one call.
@@ -961,6 +964,24 @@ impl ScriptInstance {
                 }
             })
             .expect("the save slot selector of the script"),
+        );
+
+        let _ = table.set(
+            "start_ragdoll",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (): ()| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    let entity = context.entity;
+                    context
+                        .commands
+                        .push(ScriptCommand::StartRagdoll { entity });
+                    Ok(())
+                }
+            })
+            .expect("the ragdoll starter of the script"),
         );
 
         let _ = lua.globals().set("vela", table);

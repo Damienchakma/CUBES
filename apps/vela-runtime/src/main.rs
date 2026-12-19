@@ -466,6 +466,8 @@ struct RuntimeSession {
     pending_scene: Option<String>,
     /// Whether the world step is paused (scripts and UI keep running).
     paused: bool,
+    /// Ragdolls driven by the physics world, by entity.
+    ragdolls: HashMap<EntityId, vela_physics::Ragdoll>,
 }
 
 /// One `AudioSource` entity with its clip already decoded and registered.
@@ -761,6 +763,7 @@ impl RuntimeSession {
             last_file_poll: Instant::now(),
             pending_scene: None,
             paused: false,
+            ragdolls: HashMap::new(),
         };
         // The scripts start once the scene is in the session, so a script that
         // changes its entity changes the entity the game runs with. Their
@@ -860,6 +863,12 @@ impl RuntimeSession {
             })
             .map(|entity| entity.id)
             .collect();
+        // The scene's meshes are imported before the scripts start, so an
+        // on_start script already sees the components of its assets (a
+        // skeleton, blend shapes).
+        self.load_asset_meshes();
+        self.load_authored_textures();
+        self.build_instance_cache();
         self.scripts = load_scripts(&self.project, &self.scene)?;
         let saved = vela_core::read_save(&self.save_path);
         self.scripts.set_save_data(saved);
@@ -1786,6 +1795,7 @@ impl RuntimeSession {
                     }
                 }
                 ScriptEvent::LoadScene { path } => self.pending_scene = Some(path),
+                ScriptEvent::StartRagdoll { entity } => self.start_ragdoll(entity),
                 ScriptEvent::SelectSaveSlot { slot } => {
                     let path =
                         vela_core::save::save_slot_path(&self.project.paths().cache_dir(), &slot);
@@ -2126,6 +2136,8 @@ impl RuntimeSession {
         if !self.paused {
             self.update_physics(delta);
         }
+        // The ragdoll poses follow the bodies (frozen while paused).
+        self.update_ragdolls();
         self.refresh_changed_instances();
         self.input.advance_frame();
     }
@@ -2353,12 +2365,95 @@ impl RuntimeSession {
         }
     }
 
+    /// Turns an entity's skeleton into a ragdoll: bodies at its joints,
+    /// joined by distance constraints, posed back into the animation
+    /// component every frame.
+    fn start_ragdoll(&mut self, entity: EntityId) {
+        if self.ragdolls.contains_key(&entity) {
+            return;
+        }
+        let Ok(Component::SkeletalAnimation(animation)) = self
+            .scene
+            .component(entity, ComponentKind::SkeletalAnimation)
+        else {
+            log::warn!("the entity {entity} has no skeletal animation to ragdoll");
+            return;
+        };
+        let skeleton = animation.skeleton.clone();
+        let pose = animation.local_pose();
+        let Ok(entity_world) = self.scene.world_transform(entity) else {
+            return;
+        };
+        let Some(ragdoll) =
+            vela_physics::Ragdoll::spawn(self.physics.world_mut(), &skeleton, &pose, entity_world)
+        else {
+            log::warn!("the entity {entity} has no usable joints for a ragdoll");
+            return;
+        };
+        log::info!(
+            "ragdoll started on entity {entity} ({} bodies)",
+            ragdoll.body_count()
+        );
+        self.ragdolls.insert(entity, ragdoll);
+    }
+
+    /// Writes every ragdoll's simulated pose back into its animation
+    /// component, and drops the ragdolls of entities that are gone.
+    fn update_ragdolls(&mut self) {
+        if self.ragdolls.is_empty() {
+            return;
+        }
+        let ids: Vec<EntityId> = self.ragdolls.keys().copied().collect();
+        let mut posed: Vec<(EntityId, Vec<vela_scene::Transform>)> = Vec::new();
+        let mut dead: Vec<EntityId> = Vec::new();
+        for id in ids {
+            let Ok(entity_world) = self.scene.world_transform(id) else {
+                dead.push(id);
+                continue;
+            };
+            let Ok(Component::SkeletalAnimation(animation)) =
+                self.scene.component(id, ComponentKind::SkeletalAnimation)
+            else {
+                dead.push(id);
+                continue;
+            };
+            let base = animation.skeleton.rest_pose();
+            let Some(ragdoll) = self.ragdolls.get(&id) else {
+                continue;
+            };
+            let pose = ragdoll.pose(
+                self.physics.world(),
+                &animation.skeleton,
+                &base,
+                entity_world,
+            );
+            posed.push((id, pose));
+        }
+        for (id, pose) in posed {
+            if let Ok(Component::SkeletalAnimation(animation)) = self
+                .scene
+                .component_mut(id, ComponentKind::SkeletalAnimation)
+            {
+                animation.override_pose = Some(pose);
+            }
+        }
+        for id in dead {
+            if let Some(ragdoll) = self.ragdolls.remove(&id) {
+                ragdoll.despawn(self.physics.world_mut());
+            }
+        }
+    }
+
     /// Advances the keyframe animations and moves the entities they drive.
     fn update_animations(&mut self, delta: f32) {
         // Skeletons play on their own clock; crossed clip events become
         // sounds, and the palette is rebuilt each frame when the mesh is drawn.
         let mut animation_events: Vec<(EntityId, String)> = Vec::new();
         for id in self.skeletal_entities.clone() {
+            // A ragdolled skeleton is posed by physics, not by its clip.
+            if self.ragdolls.contains_key(&id) {
+                continue;
+            }
             if let Ok(Component::SkeletalAnimation(animation)) = self
                 .scene
                 .component_mut(id, ComponentKind::SkeletalAnimation)
@@ -3895,6 +3990,8 @@ fn report_script_events(events: Vec<ScriptEvent>) {
             ScriptEvent::SetPaused { .. } | ScriptEvent::SetCursorVisible { .. } => {}
             // The session instantiated the prefab.
             ScriptEvent::SpawnPrefab { .. } => {}
+            // The session started the ragdoll.
+            ScriptEvent::StartRagdoll { .. } => {}
             ScriptEvent::Log(message) => log::info!("script: {message}"),
             ScriptEvent::Diagnostic {
                 entity,

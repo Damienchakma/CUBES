@@ -64,6 +64,8 @@ pub enum ScriptEvent {
     SetCursorVisible { visible: bool },
     /// A script asked to instantiate a prefab at a position.
     SpawnPrefab { path: String, position: [f32; 3] },
+    /// A script asked to ragdoll an entity.
+    StartRagdoll { entity: EntityId },
 }
 
 /// The result of binding the scripts to a scene.
@@ -474,6 +476,9 @@ fn apply_commands(
                     path: path.clone(),
                     position: *position,
                 });
+            }
+            ScriptCommand::StartRagdoll { entity } => {
+                events.push(ScriptEvent::StartRagdoll { entity: *entity });
             }
             ScriptCommand::SetComponent {
                 entity,
