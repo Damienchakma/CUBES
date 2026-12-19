@@ -7666,6 +7666,42 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
                         state.transform_snap = !state.transform_snap;
                     }
                     ui.separator();
+                    // The reference's viewport tool row: the gizmo tools and
+                    // the grid toggle, running the same commands as the rail.
+                    for (icon, tool, command, tooltip) in [
+                        (
+                            "tool-move",
+                            TransformTool::Translate,
+                            CommandId::TransformMove,
+                            "Move tool (W)",
+                        ),
+                        (
+                            "tool-rotate",
+                            TransformTool::Rotate,
+                            CommandId::TransformRotate,
+                            "Rotate tool (E)",
+                        ),
+                        (
+                            "tool-scale",
+                            TransformTool::Scale,
+                            CommandId::TransformScale,
+                            "Scale tool (R)",
+                        ),
+                    ] {
+                        if design::svg_icon_button(
+                            ui,
+                            icon,
+                            tooltip,
+                            state.transform_tool == tool,
+                            commands::is_enabled(command, state),
+                        ) {
+                            commands::execute(CommandRequest::new(command), state, ui.ctx());
+                        }
+                    }
+                    if design::tab_button(ui, "Grid", state.viewport_grid) {
+                        state.viewport_grid = !state.viewport_grid;
+                    }
+                    ui.separator();
                     ui.label(
                         RichText::new(match state.play_mode {
                             PlayMode::Editing => "Editing",

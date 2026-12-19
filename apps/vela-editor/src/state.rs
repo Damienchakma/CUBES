@@ -1353,6 +1353,8 @@ pub struct EditorState {
     pub snap_translation_m: f32,
     /// The angle step of snapping, in degrees.
     pub snap_rotation_degrees: f32,
+    /// Whether the viewport draws the ground grid.
+    pub viewport_grid: bool,
     /// Viewport display modes: lighting, shadows and global illumination.
     pub viewport_lit: bool,
     pub viewport_shadows: bool,
@@ -1571,6 +1573,7 @@ impl Default for EditorState {
             transform_snap: false,
             snap_translation_m: 0.5,
             snap_rotation_degrees: 15.0,
+            viewport_grid: true,
             viewport_lit: true,
             viewport_shadows: true,
             viewport_gi: true,

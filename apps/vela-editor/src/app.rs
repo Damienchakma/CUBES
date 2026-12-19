@@ -998,7 +998,7 @@ impl EditorApp {
                 directional_light,
                 point_lights: self.point_lights(),
                 spot_lights: self.spot_lights(),
-                show_grid: editing,
+                show_grid: editing && self.state.viewport_grid,
                 shadows_enabled: render_settings.shadows_enabled && self.state.viewport_shadows,
                 legacy_background: self.state.scene.environment.is_none(),
                 ambient_occlusion: vela_renderer::AoSettings {

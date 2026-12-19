@@ -617,35 +617,26 @@ pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 /// [`pill_tab_button`] with an explicit hover tooltip (the `Custom`
 /// workspace pill explains why it shows instead of repeating its label).
 pub fn pill_tab_button_tooltipped(ui: &mut Ui, label: &str, selected: bool, tooltip: &str) -> bool {
+    // The reference's workspace tabs are flat boxes with an accent underline
+    // on the active one, not filled pills.
     let text_color = if selected {
-        Color32::WHITE
+        ui.visuals().strong_text_color()
     } else {
         ui.visuals().text_color()
     };
-    let button =
-        Button::new(RichText::new(label).strong().color(text_color)).min_size(vec2(76.0, 26.0));
-    let button = if selected {
-        // The active pill is the glossy accent chip of the reference: a
-        // bright aqua fill with a pale highlight edge.
-        button
-            .fill(ACCENT)
-            .stroke(Stroke::new(HAIRLINE_PT, Color32::from_rgb(150, 230, 244)))
-    } else if ui.visuals().dark_mode {
-        button
-            .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 18))
-            .stroke(Stroke::new(
-                HAIRLINE_PT,
-                Color32::from_rgba_unmultiplied(150, 226, 240, 70),
-            ))
-    } else {
-        button
-            .fill(Color32::from_rgba_unmultiplied(18, 158, 190, 26))
-            .stroke(Stroke::new(
-                HAIRLINE_PT,
-                Color32::from_rgba_unmultiplied(18, 158, 190, 90),
-            ))
-    };
-    ui.add(button).on_hover_text(tooltip).clicked()
+    let response = ui
+        .add(
+            Button::new(RichText::new(label).strong().color(text_color)).min_size(vec2(76.0, 26.0)),
+        )
+        .on_hover_text(tooltip);
+    if selected {
+        let rect = response.rect;
+        ui.painter_at(rect).line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            Stroke::new(2.0, ACCENT),
+        );
+    }
+    response.clicked()
 }
 
 pub fn empty_state(ui: &mut Ui, title: &str, help: &str) {
