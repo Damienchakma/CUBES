@@ -344,7 +344,7 @@ each backed by committed, tested code (see PROGRESS.md and git log):
 | - (new) | Persistent game save data (`vela.save/load/erase`, `.vela/save.json`) | `b431fd6` |
 | - (new) | Prefab spawning from scripts | `6bcc6e8` |
 
-Still missing at this date: multi-scene projects, FBX/KTX2/HDR import, point-light
-shadows, impostors, morph-target LODs, root motion, ragdoll, audio streaming and
+Still missing at this date: multi-scene projects, FBX/KTX2/HDR import,
+impostors, morph-target LODs, root motion, ragdoll, audio streaming and
 non-WAV formats, game-UI focus navigation, verified Linux/macOS/Pi support, CI,
 signed installers, and a comprehensive final audit.

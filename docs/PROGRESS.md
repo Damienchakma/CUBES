@@ -978,3 +978,16 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - 0ead623 interactive game-UI widgets: checkbox, slider, text field with
   generic widget write-back to the component (headless click test).
 - CI workflow for Windows/Linux/macOS (unverified until it first runs).
+
+### 2026-12-19: point-light shadows
+
+- 517c3aa shadow-casting point lights: cube shadow maps for the nearest
+  four casting lights (layered depth texture sampled as a cube array), a
+  dedicated linear-depth fragment entry, nine-tap PCF, and per-light cube
+  metadata in Globals (2016 bytes now). Fixed two real bugs on the way:
+  cube face up-vectors not following the cube-map convention, and a
+  64-byte uniform slot holding an 80-byte payload (overlapping slots, so
+  the light data read as zero). Runtime-verified: 12,002 pixels differ
+  between shadowed and unshadowed captures of the same geometry, zero
+  validation errors; the village renders at 53 FPS with the shadow pass
+  at 0.17 ms.
