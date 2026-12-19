@@ -674,7 +674,7 @@ pub fn property_section_with_default(
     content: impl FnOnce(&mut Ui),
 ) {
     // The reference's component cards: one raised surface per component,
-    // its header a slightly brighter strip with the accent-tinted name.
+    // its header name colour-coded like a component icon.
     let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
     Frame::new()
         .fill(ui.visuals().faint_bg_color)
@@ -685,7 +685,7 @@ pub fn property_section_with_default(
             egui::CollapsingHeader::new(
                 RichText::new(title)
                     .strong()
-                    .color(ui.visuals().strong_text_color()),
+                    .color(component_accent(ui, title)),
             )
             .id_salt(id)
             .default_open(default_open)
@@ -693,6 +693,25 @@ pub fn property_section_with_default(
             .show(ui, content);
         });
     ui.add_space(SPACING_XS);
+}
+
+/// The hue of a component's header, standing in for the reference's coloured
+/// component icons. Unknown components keep the theme's strong text colour.
+pub fn component_accent(ui: &Ui, title: &str) -> Color32 {
+    match title {
+        "Transform" => Color32::from_rgb(122, 168, 235),
+        "Mesh" => Color32::from_rgb(122, 198, 142),
+        "Material" => Color32::from_rgb(228, 172, 96),
+        "Light" => Color32::from_rgb(238, 208, 112),
+        "Camera" => Color32::from_rgb(178, 150, 238),
+        "Physics" => Color32::from_rgb(228, 132, 122),
+        "Terrain" => Color32::from_rgb(152, 190, 122),
+        "Skeletal Animation" => Color32::from_rgb(198, 142, 220),
+        "UI Element" => Color32::from_rgb(120, 190, 210),
+        "Script" => Color32::from_rgb(200, 190, 130),
+        "AudioSource" => Color32::from_rgb(130, 200, 190),
+        _ => ui.visuals().strong_text_color(),
+    }
 }
 
 /// A labelled inspector row with an optional revert action when the value is non-default.
