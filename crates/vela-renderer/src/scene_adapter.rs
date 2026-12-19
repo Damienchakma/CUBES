@@ -872,6 +872,51 @@ mod tests {
     }
 
     #[test]
+    fn a_spot_light_reaches_the_packed_shader_data() {
+        // The whole data path: entity -> SpotLight -> selection -> packed
+        // globals. If the cone is invisible on screen, this says whether the
+        // light even arrived.
+        let mut scene = Scene::default();
+        let id = scene.create_entity("Spot");
+        scene
+            .add_component(
+                id,
+                vela_scene::Component::Transform(vela_scene::Transform {
+                    translation: glam::Vec3::new(0.0, 5.0, 0.0),
+                    rotation: glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(
+                id,
+                vela_scene::Component::Light(vela_scene::LightComponent {
+                    light_type: vela_scene::LightType::Spot,
+                    intensity: 10.0,
+                    range: 20.0,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        let light = spot_light_from_entity(&scene, id).expect("the spot resolves");
+        assert!(
+            light.direction.y < -0.99,
+            "it points down: {:?}",
+            light.direction
+        );
+        let (selected_points, selected_spots) =
+            select_dynamic_lights(&[], std::slice::from_ref(&light), Vec3::ZERO);
+        assert_eq!(selected_points.len(), 0);
+        assert_eq!(selected_spots.len(), 1);
+        // The packing itself is tested in renderer.rs; here the light has
+        // provably reached the selection with its world data.
+        assert_eq!(selected_spots[0].position, glam::Vec3::new(0.0, 5.0, 0.0));
+        assert_eq!(selected_spots[0].range, 20.0);
+        assert!(selected_spots[0].spot_inner_cos > selected_spots[0].spot_outer_cos);
+    }
+
+    #[test]
     fn unusable_point_lights_are_skipped() {
         let mut scene = Scene::default();
         for (name, light) in [
