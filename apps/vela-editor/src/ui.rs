@@ -6360,6 +6360,55 @@ fn terrain_maker(ui: &mut Ui, state: &mut EditorState) {
             }
         }
     });
+    // The material layers the brush paints into, assigned where they are
+    // painted instead of in a distant Material section.
+    let material =
+        state.selected.and_then(
+            |id| match state.scene.component(id, ComponentKind::Material) {
+                Ok(Component::Material(material)) => Some(material.clone()),
+                _ => None,
+            },
+        );
+    if let Some(mut material) = material {
+        design::separator(ui);
+        ui.label(RichText::new("Paint layers").strong().small());
+        let mut changed = false;
+        for (label, slot) in [
+            ("Base colour", 0_usize),
+            ("Layer 1", 1),
+            ("Layer 2", 2),
+            ("Layer 3", 3),
+        ] {
+            let field = match slot {
+                0 => &mut material.base_color_texture,
+                1 => &mut material.layer1_texture,
+                2 => &mut material.layer2_texture,
+                _ => &mut material.layer3_texture,
+            };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label).weak().small());
+                let mut value = field.clone().unwrap_or_default();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut value)
+                            .hint_text("texture path")
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed()
+                {
+                    *field = if value.trim().is_empty() {
+                        None
+                    } else {
+                        Some(value)
+                    };
+                    changed = true;
+                }
+            });
+        }
+        if changed {
+            state.set_material(material);
+        }
+    }
 }
 
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
