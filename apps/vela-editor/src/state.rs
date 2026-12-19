@@ -1399,6 +1399,9 @@ pub struct EditorState {
     asset_bounds: HashMap<String, LocalBounds>,
     /// Decoded gallery thumbnails, bounded by `gallery_thumbnail_cache`.
     gallery_textures: HashMap<PathBuf, egui::TextureHandle>,
+    /// Decoded thumbnail textures of the asset browser, by project-relative
+    /// path. `None` caches a file that is not an image or cannot be decoded.
+    pub asset_thumbnails: HashMap<String, Option<egui::TextureHandle>>,
     /// Pure LRU bookkeeping for `gallery_textures` (design.rs): the
     /// insert/touch/remove calls there decide which texture handles
     /// stay alive.
@@ -1579,6 +1582,7 @@ impl Default for EditorState {
             layout_save_at: None,
             asset_bounds: HashMap::new(),
             gallery_textures: HashMap::new(),
+            asset_thumbnails: HashMap::new(),
             gallery_thumbnail_cache: crate::design::ThumbnailCache::default(),
             render_queue: RenderQueue::new(),
             render_width: RENDER_PROOF_DEFAULT_WIDTH,
@@ -3612,6 +3616,8 @@ impl EditorState {
                 .replace('\\', "/"),
         );
         self.project = Some(project);
+        // The content folder is what a creator wants first.
+        self.expanded_asset_dirs.insert("assets".to_owned());
         self.set_scene(scene);
         self.load_terrain_heightmap();
         self.clear_selection();
@@ -3633,6 +3639,8 @@ impl EditorState {
         // The file watch belongs to the opened project.
         self.file_watch.clear();
         self.last_file_poll = Instant::now();
+        // Thumbnail textures belong to the previous project's files.
+        self.asset_thumbnails.clear();
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -3666,6 +3674,8 @@ impl EditorState {
                 .replace('\\', "/"),
         );
         self.project = Some(project);
+        // The content folder is what a creator wants first.
+        self.expanded_asset_dirs.insert("assets".to_owned());
         self.set_scene(Scene::starter_scene());
         self.clear_selection();
         self.restore_outliner_expansion();
@@ -3677,6 +3687,8 @@ impl EditorState {
         // The file watch belongs to the opened project.
         self.file_watch.clear();
         self.last_file_poll = Instant::now();
+        // Thumbnail textures belong to the previous project's files.
+        self.asset_thumbnails.clear();
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;

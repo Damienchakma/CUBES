@@ -31,6 +31,8 @@ pub struct EditorApplication {
     capture: Option<(PathBuf, u32)>,
     /// Allow the software graphics adapter (no GPU).
     software: bool,
+    /// The window's logical size, when the caller overrides the default.
+    window_size: Option<(f32, f32)>,
     init_error: Option<anyhow::Error>,
 }
 
@@ -40,6 +42,7 @@ impl EditorApplication {
         auto_play: bool,
         capture: Option<(PathBuf, u32)>,
         software: bool,
+        window_size: Option<(f32, f32)>,
     ) -> Self {
         Self {
             app: None,
@@ -47,6 +50,7 @@ impl EditorApplication {
             auto_play,
             capture,
             software,
+            window_size,
             init_error: None,
         }
     }
@@ -66,6 +70,7 @@ impl ApplicationHandler for EditorApplication {
             self.project_path.take(),
             self.capture.take(),
             self.software,
+            self.window_size,
         )) {
             Ok(mut app) => {
                 if self.auto_play {
@@ -294,6 +299,7 @@ impl EditorApp {
         project_path: Option<PathBuf>,
         capture: Option<(PathBuf, u32)>,
         software: bool,
+        window_size: Option<(f32, f32)>,
     ) -> Result<Self> {
         let mut state = EditorState::default();
         state.load_preferences();
@@ -317,7 +323,10 @@ impl EditorApp {
 
         let attributes = Window::default_attributes()
             .with_title("CUBES Editor")
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_inner_size(winit::dpi::LogicalSize::new(
+                window_size.map(|size| size.0).unwrap_or(1280.0),
+                window_size.map(|size| size.1).unwrap_or(720.0),
+            ))
             .with_min_inner_size(winit::dpi::LogicalSize::new(960.0, 600.0));
         let window = Arc::new(
             event_loop

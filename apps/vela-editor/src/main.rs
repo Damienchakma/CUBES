@@ -40,7 +40,9 @@ fn run() -> Result<()> {
     let capture = parse_capture_argument(&arguments);
     // --software allows the software adapter on a machine without a GPU.
     let software = arguments.iter().any(|value| value == "--software");
-    let mut application = EditorApplication::new(project_path, auto_play, capture, software);
+    let window_size = parse_window_size(&arguments);
+    let mut application =
+        EditorApplication::new(project_path, auto_play, capture, software, window_size);
     event_loop.run_app(&mut application)?;
     if let Some(error) = application.take_error() {
         return Err(error);
@@ -102,6 +104,24 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
             return Some(PathBuf::from(path));
         }
         index += 1;
+    }
+    None
+}
+
+/// Parses `--window-size WxH` (logical points), overriding the default
+/// 1280x720 window - how the layout is tested at other resolutions.
+fn parse_window_size(arguments: &[String]) -> Option<(f32, f32)> {
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--window-size" {
+            let (width, height) = iter.next()?.split_once('x')?;
+            let width: f32 = width.parse().ok()?;
+            let height: f32 = height.parse().ok()?;
+            if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+                return Some((width, height));
+            }
+            return None;
+        }
     }
     None
 }

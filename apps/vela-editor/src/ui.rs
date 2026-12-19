@@ -6184,56 +6184,142 @@ fn draw_asset_directory(
 
     let mut files = directory.files.values().collect::<Vec<_>>();
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    for file in files {
-        if !query.is_empty() && !file.path.to_ascii_lowercase().contains(query) {
-            continue;
+    let files: Vec<&vela_assets::FileCache> = files
+        .into_iter()
+        .filter(|file| query.is_empty() || file.path.to_ascii_lowercase().contains(query))
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    // The files of this directory as the reference's thumbnail grid.
+    ui.horizontal_wrapped(|ui| {
+        for file in files {
+            asset_card(ui, state, file);
         }
-        let selected = state.selected_asset.as_deref() == Some(file.path.as_str());
-        let name = file
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(file.path.as_str())
-            .to_owned();
-        let response = ui
-            .horizontal(|ui| {
-                ui.add_space(depth as f32 * 12.0);
-                design::draw_svg_icon(ui, asset_icon(&name), 16.0, ui.visuals().text_color());
-                ui.label(RichText::new(name.clone()));
-                if !file.dependencies.is_empty() {
-                    ui.label(
-                        RichText::new(format!("{} deps", file.dependencies.len()))
-                            .weak()
-                            .small(),
-                    );
-                }
-                if !file.import_valid {
-                    ui.label(RichText::new("not imported").weak().small());
-                }
-            })
-            .response;
-        if selected {
-            ui.painter().rect_filled(
-                response.rect,
-                2.0,
-                Color32::from_rgba_unmultiplied(84, 148, 255, 38),
+    });
+}
+
+/// One asset as a thumbnail card: the decoded image (or the asset kind's
+/// glyph) over the file name. A click selects it, a double click opens it.
+fn asset_card(ui: &mut Ui, state: &mut EditorState, file: &vela_assets::FileCache) {
+    const CARD: egui::Vec2 = egui::vec2(76.0, 86.0);
+    let selected = state.selected_asset.as_deref() == Some(file.path.as_str());
+    let (rect, response) = ui.allocate_exact_size(CARD, egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    let radius = egui::CornerRadius::same(design::SURFACE_RADIUS);
+    let fill = if selected {
+        Color32::from_rgba_unmultiplied(18, 158, 190, 110)
+    } else if response.hovered() {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 26)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+    };
+    painter.rect_filled(rect, radius, fill);
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(
+            design::HAIRLINE_PT,
+            if selected {
+                design::ACCENT
+            } else {
+                Color32::from_rgba_unmultiplied(120, 210, 228, 60)
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    // The preview: the decoded image fitted, or the kind's glyph.
+    let preview = egui::Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.top() + 32.0),
+        egui::vec2(54.0, 54.0),
+    );
+    let name = file
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap_or(file.path.as_str())
+        .to_owned();
+    match asset_thumbnail(state, ui.ctx(), &file.path) {
+        Some(texture) => {
+            let size = texture.size_vec2();
+            let scale = (preview.width() / size.x.max(1.0)).min(preview.height() / size.y.max(1.0));
+            let fitted = egui::Rect::from_center_size(preview.center(), size * scale);
+            painter.image(
+                texture.id(),
+                fitted,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
             );
         }
-        if response.clicked() {
-            state.select_asset(&file.path);
-        }
-        if response.double_clicked() {
-            state.select_asset(&file.path);
-            let outcome = commands::execute(
-                CommandRequest::new(CommandId::OpenSelectedAsset),
-                state,
-                ui.ctx(),
-            );
-            if let CommandOutcome::Failed(message) = outcome {
-                state.log(LogLevel::Warning, message);
-            }
+        None => {
+            design::draw_svg_icon_at(ui, preview, asset_icon(&name), ui.visuals().text_color());
         }
     }
+    // The name under the preview, shortened to the card.
+    let short = if name.chars().count() > 11 {
+        format!("{}…", name.chars().take(10).collect::<String>())
+    } else {
+        name
+    };
+    painter.text(
+        egui::pos2(rect.center().x, rect.bottom() - 12.0),
+        egui::Align2::CENTER_CENTER,
+        short,
+        egui::FontId::proportional(design::FONT_SMALL),
+        ui.visuals().text_color(),
+    );
+    let response = response.on_hover_text(&file.path);
+    if response.clicked() {
+        state.select_asset(&file.path);
+    }
+    if response.double_clicked() {
+        state.select_asset(&file.path);
+        let outcome = commands::execute(
+            CommandRequest::new(CommandId::OpenSelectedAsset),
+            state,
+            ui.ctx(),
+        );
+        if let CommandOutcome::Failed(message) = outcome {
+            state.log(LogLevel::Warning, message);
+        }
+    }
+}
+
+/// The thumbnail texture of an asset, decoded and cached once. `None` for
+/// non-images and files that cannot be decoded (cached as well).
+fn asset_thumbnail(
+    state: &mut EditorState,
+    ctx: &egui::Context,
+    path: &str,
+) -> Option<egui::TextureHandle> {
+    if let Some(cached) = state.asset_thumbnails.get(path) {
+        return cached.clone();
+    }
+    let root = state
+        .project
+        .as_ref()
+        .map(|project| project.paths().root().to_path_buf());
+    let loaded = root.and_then(|root| {
+        let decoded = image::ImageReader::open(root.join(path))
+            .ok()?
+            .decode()
+            .ok()?;
+        let thumbnail = decoded.thumbnail(56, 56);
+        let rgba = thumbnail.as_rgba8()?;
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [thumbnail.width() as usize, thumbnail.height() as usize],
+            rgba.as_raw(),
+        );
+        Some(ctx.load_texture(
+            format!("asset-thumb/{path}"),
+            color,
+            egui::TextureOptions::LINEAR,
+        ))
+    });
+    state
+        .asset_thumbnails
+        .insert(path.to_owned(), loaded.clone());
+    loaded
 }
 
 /// The §4.2 glyph for an asset row (ART_DIRECTION D9: images, audio,
