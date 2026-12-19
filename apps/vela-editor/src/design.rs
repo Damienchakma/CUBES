@@ -24,10 +24,9 @@ pub const CONTROL_RADIUS: u8 = 8;
 pub const SURFACE_RADIUS: u8 = 6;
 pub const RADIUS_INSET: u8 = 4;
 
-/// Stroke widths (tokens.json): hairlines everywhere, 2pt for focus rings,
-/// tab underlines and drag indicators.
+/// Stroke width of a hairline (tokens.json): borders, separators and tab
+/// underlines are one point everywhere.
 pub const HAIRLINE_PT: f32 = 1.0;
-pub const FOCUS_PT: f32 = 2.0;
 
 /// Selected-row fill alpha over the accent (tokens.json): 120 normally,
 /// 70 in reduced-effects mode so selected rows stay readable.
@@ -455,10 +454,19 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     context.set_theme(theme);
 }
 
+/// The glass card of a dock panel: rounded corners, a hairline aqua edge and
+/// a faint lift over the window, so the docks read as glossy cards instead of
+/// flat rectangles. Theme-independent (a translucent white over whatever the
+/// style's panel fill is).
 pub fn panel_frame() -> Frame {
     Frame::new()
         .inner_margin(egui::Margin::same(SPACING_MD as i8))
-        .corner_radius(SURFACE_RADIUS as f32)
+        .corner_radius((SURFACE_RADIUS + 2) as f32)
+        .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 8))
+        .stroke(Stroke::new(
+            HAIRLINE_PT,
+            Color32::from_rgba_unmultiplied(120, 210, 228, 80),
+        ))
 }
 
 /// The glossy application bar across the top: a deep aqua strip in the dark
@@ -572,25 +580,26 @@ pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     .clicked()
 }
 
-/// A tab of a dock, in the style of the Godot editor: the active tab carries the
-/// accent colour and an underline.
+/// A tab of a dock, in the style of the reference: the active tab is a glossy
+/// aqua chip, the others quiet text.
 pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     let color = if selected {
-        ACCENT
+        Color32::WHITE
     } else {
         ui.visuals().text_color()
     };
-    let response = ui
-        .selectable_label(false, RichText::new(label).strong().color(color))
-        .on_hover_text(label);
-    if selected {
-        let rect = response.rect;
-        ui.painter_at(rect).line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(FOCUS_PT, ACCENT),
-        );
-    }
-    response.clicked()
+    let button = Button::new(RichText::new(label).strong().color(color))
+        .min_size(vec2(0.0, 24.0))
+        .corner_radius(CornerRadius::same(CONTROL_RADIUS));
+    let button = if selected {
+        button.fill(ACCENT_MUTED).stroke(Stroke::new(
+            HAIRLINE_PT,
+            Color32::from_rgba_unmultiplied(150, 230, 244, 120),
+        ))
+    } else {
+        button.fill(Color32::TRANSPARENT)
+    };
+    ui.add(button).on_hover_text(label).clicked()
 }
 
 /// A full-width sideways-nav row (settings sidebar): filled when active,
