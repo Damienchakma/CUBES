@@ -342,7 +342,6 @@ struct RuntimeSession {
     /// Cached first-person camera id so the 35k-entity scene is not rescanned every frame.
     camera_entity: Option<EntityId>,
     /// All authored material textures are loaded once, not scanned every frame.
-    authored_textures_loaded: bool,
     /// Original Unity heightmap (16-bit samples) used for first-person terrain collision.
     terrain_heights: Option<(usize, usize, Vec<u16>)>,
     /// Terrain entities as ground surfaces, sampled from their effective
@@ -701,7 +700,6 @@ impl RuntimeSession {
             character: None,
             character_tuning: CharacterTuning::default(),
             camera_entity: None,
-            authored_textures_loaded: false,
             terrain_heights: None,
             terrain_surfaces,
             egui_ctx: egui::Context::default(),
@@ -803,7 +801,6 @@ impl RuntimeSession {
         self.last_file_poll = Instant::now();
         self.mesh_assets_loaded = false;
         self.loaded_assets.clear();
-        self.authored_textures_loaded = false;
         // The cache is indexed directly by entity id: a hash lookup per candidate was a
         // measurable cost when tens of thousands of candidates are tested every frame.
         self.build_instance_cache();
@@ -867,7 +864,6 @@ impl RuntimeSession {
         // on_start script already sees the components of its assets (a
         // skeleton, blend shapes).
         self.load_asset_meshes();
-        self.load_authored_textures();
         self.build_instance_cache();
         self.scripts = load_scripts(&self.project, &self.scene)?;
         let saved = vela_core::read_save(&self.save_path);
@@ -1200,7 +1196,6 @@ impl RuntimeSession {
         let height = self.surface_config.height.max(1);
         if !self.mesh_assets_loaded {
             self.load_asset_meshes();
-            self.load_authored_textures();
             // The real bounds of the meshes are only known after the import, so the
             // cache and the spatial index are built again with them.
             self.build_instance_cache();
@@ -1218,6 +1213,9 @@ impl RuntimeSession {
         }
         let cull_start = Instant::now();
         let instances = self.render_instances(&camera);
+        // Material textures stream in with the instances that use them,
+        // not for the whole project at startup.
+        self.ensure_instance_textures(&instances);
         self.cull_ms = cull_start.elapsed().as_secs_f32() * 1_000.0;
         let target = self.post_target.as_ref().expect("HDR target");
         // With multisampling the scene pass draws into the multisampled texture and
@@ -3039,33 +3037,37 @@ impl RuntimeSession {
     }
 
     /// Uploads PNG textures referenced directly by authored Material components.
-    fn load_authored_textures(&mut self) {
-        if self.authored_textures_loaded {
-            return;
-        }
+    /// Uploads the material textures of the instances drawn this frame, each
+    /// once: a texture streams in the first time something that uses it is
+    /// visible, instead of the whole project being uploaded at startup.
+    fn ensure_instance_textures(&mut self, instances: &[RenderInstance]) {
         let root = self.project.paths().root().to_path_buf();
-        // Deduplicate: every grass card references the same handful of textures, so the raw
-        // request list would contain hundreds of thousands of identical entries.
+        // Deduplicate: every grass card references the same handful of
+        // textures, so the raw request list would contain hundreds of
+        // thousands of identical entries.
         let mut seen: HashSet<String> = HashSet::new();
         let mut requested = Vec::new();
-        for entity in self.scene.entities.values() {
-            let Some(Component::Material(material)) =
-                entity.components.get(&ComponentKind::Material)
-            else {
-                continue;
-            };
+        for instance in instances {
             for (path, srgb, cutout) in [
-                (&material.base_color_texture, true, material.alpha_cutout),
-                (&material.normal_texture, false, false),
-                (&material.metallic_roughness_texture, false, false),
-                (&material.occlusion_texture, false, false),
-                (&material.emissive_texture, true, false),
-                (&material.splat_texture, false, false),
-                (&material.layer1_texture, true, false),
-                (&material.layer2_texture, true, false),
-                (&material.layer3_texture, true, false),
+                (
+                    instance
+                        .maps
+                        .base_color
+                        .as_ref()
+                        .or(instance.texture.as_ref()),
+                    true,
+                    instance.alpha_cutout,
+                ),
+                (instance.maps.normal.as_ref(), false, false),
+                (instance.maps.metallic_roughness.as_ref(), false, false),
+                (instance.maps.occlusion.as_ref(), false, false),
+                (instance.maps.emissive.as_ref(), true, false),
+                (instance.maps.splat.as_ref(), false, false),
+                (instance.maps.layer1.as_ref(), true, false),
+                (instance.maps.layer2.as_ref(), true, false),
+                (instance.maps.layer3.as_ref(), true, false),
             ] {
-                if let Some(path) = path.as_ref()
+                if let Some(path) = path
                     && !self.renderer.has_asset_texture(path)
                     && seen.insert(path.clone())
                 {
@@ -3090,9 +3092,7 @@ impl RuntimeSession {
                 log::warn!("could not load material texture '{path}': {error}");
             }
         }
-        self.authored_textures_loaded = true;
     }
-
     /// Advances every emitter system by this frame's delta.
     fn update_particles(&mut self, delta: f32) {
         if self.particle_emitters.is_empty() {

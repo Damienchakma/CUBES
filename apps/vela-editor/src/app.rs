@@ -230,7 +230,6 @@ pub struct EditorApp {
     loaded_project_root: Option<PathBuf>,
     /// Static project assets are uploaded once per project, not every frame.
     scene_assets_loaded: bool,
-    authored_textures_loaded: bool,
     last_autosave: Instant,
     mcp_sessions: HashMap<String, McpSession>,
     /// Cached world-space bounds, rebuilt only when the scene's entity set changes.
@@ -524,7 +523,6 @@ impl EditorApp {
             loaded_assets: HashSet::new(),
             loaded_project_root: None,
             scene_assets_loaded: false,
-            authored_textures_loaded: false,
             last_autosave: Instant::now(),
             mcp_sessions: HashMap::new(),
             cull_cache: CullCache::default(),
@@ -778,7 +776,6 @@ impl EditorApp {
         self.loaded_assets.clear();
         self.loaded_project_root = None;
         self.scene_assets_loaded = false;
-        self.authored_textures_loaded = false;
     }
 
     /// Makes sure the HDR target exists at the size of the surface, like
@@ -1008,7 +1005,6 @@ impl EditorApp {
                 },
             };
             self.load_asset_meshes();
-            self.load_authored_textures();
             let overlay_start = Instant::now();
             let overlay_lines = if editing {
                 self.selection_outlines()
@@ -1022,6 +1018,8 @@ impl EditorApp {
             );
             overlay_time_ms = overlay_start.elapsed().as_secs_f32() * 1_000.0;
             let instances = self.render_instances(&camera);
+            // Material textures stream in with the instances that use them.
+            self.ensure_instance_textures(&instances);
             let render_start = Instant::now();
             // The uniforms, the shadow maps and the buffer of the instances are made
             // ready before the picture is drawn.
@@ -1335,7 +1333,6 @@ impl EditorApp {
             self.scene_renderer.clear_asset_resources();
             self.loaded_project_root = Some(root.clone());
             self.scene_assets_loaded = false;
-            self.authored_textures_loaded = false;
         }
         if self.scene_assets_loaded {
             return;
@@ -1494,36 +1491,44 @@ impl EditorApp {
     }
 
     /// Uploads PNG textures referenced directly by authored Material components.
-    fn load_authored_textures(&mut self) {
-        if self.authored_textures_loaded {
-            return;
-        }
-        let Some(project) = self.state.project.as_ref() else {
+    /// Uploads the material textures of the instances drawn this frame, each
+    /// once: a texture streams in the first time something that uses it is
+    /// visible, instead of the whole project being uploaded at startup.
+    fn ensure_instance_textures(&mut self, instances: &[RenderInstance]) {
+        let root = self
+            .state
+            .project
+            .as_ref()
+            .map(|project| project.paths().root().to_path_buf());
+        let Some(root) = root else {
             return;
         };
-        let root = project.paths().root().to_path_buf();
-        // Deduplicate: every grass card references the same handful of textures, so the raw
-        // request list would contain hundreds of thousands of identical entries.
+        // Deduplicate: every grass card references the same handful of
+        // textures, so the raw request list would contain hundreds of
+        // thousands of identical entries.
         let mut seen: HashSet<String> = HashSet::new();
         let mut requested = Vec::new();
-        for entity in self.state.scene.entities.values() {
-            let Some(Component::Material(material)) =
-                entity.components.get(&ComponentKind::Material)
-            else {
-                continue;
-            };
+        for instance in instances {
             for (path, srgb, cutout) in [
-                (&material.base_color_texture, true, material.alpha_cutout),
-                (&material.normal_texture, false, false),
-                (&material.metallic_roughness_texture, false, false),
-                (&material.occlusion_texture, false, false),
-                (&material.emissive_texture, true, false),
-                (&material.splat_texture, false, false),
-                (&material.layer1_texture, true, false),
-                (&material.layer2_texture, true, false),
-                (&material.layer3_texture, true, false),
+                (
+                    instance
+                        .maps
+                        .base_color
+                        .as_ref()
+                        .or(instance.texture.as_ref()),
+                    true,
+                    instance.alpha_cutout,
+                ),
+                (instance.maps.normal.as_ref(), false, false),
+                (instance.maps.metallic_roughness.as_ref(), false, false),
+                (instance.maps.occlusion.as_ref(), false, false),
+                (instance.maps.emissive.as_ref(), true, false),
+                (instance.maps.splat.as_ref(), false, false),
+                (instance.maps.layer1.as_ref(), true, false),
+                (instance.maps.layer2.as_ref(), true, false),
+                (instance.maps.layer3.as_ref(), true, false),
             ] {
-                if let Some(path) = path.as_ref()
+                if let Some(path) = path
                     && !self.scene_renderer.has_asset_texture(path)
                     && seen.insert(path.clone())
                 {
@@ -1534,10 +1539,7 @@ impl EditorApp {
         for (path, srgb, cutout) in requested {
             let resolved = root.join(&path).canonicalize().ok();
             let Some(resolved) = resolved.filter(|candidate| candidate.starts_with(&root)) else {
-                self.state.log(
-                    crate::state::LogLevel::Warning,
-                    format!("Material texture '{path}' is missing or outside the project"),
-                );
+                log::warn!("material texture '{path}' is missing or outside the project");
                 continue;
             };
             if let Err(error) = self.scene_renderer.load_texture_file(
@@ -1548,15 +1550,10 @@ impl EditorApp {
                 srgb,
                 cutout,
             ) {
-                self.state.log(
-                    crate::state::LogLevel::Warning,
-                    format!("Could not load material texture '{path}': {error}"),
-                );
+                log::warn!("could not load material texture '{path}': {error}");
             }
         }
-        self.authored_textures_loaded = true;
     }
-
     /// World-space bounding boxes around the selected nodes, drawn in the 3D overlay pass.
     fn selection_outlines(&self) -> Vec<OverlayLine> {
         const EDGES: [(usize, usize); 12] = [
