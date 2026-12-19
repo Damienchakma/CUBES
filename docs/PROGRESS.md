@@ -1069,3 +1069,16 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   environment condition, reported then and gone now.
 - A server restart interrupted a file write and left ui.rs full of nulls;
   it was restored from HEAD and the edits re-applied.
+
+### 2026-12-20: KTX2 import, professional dark retheme
+
+- KTX2 texture import (uncompressed RGBA/BGRA, top level) through the engine's
+  own container reader; supercompressed KTX2 is rejected with a reason. The
+  one decode path is shared by the realtime loader and the offline snapshot.
+- Design direction changed by the user: the Frutiger Aero x Bryce direction
+  is retired. The active direction is a grounded professional interface
+  (graphite/blue-gray surfaces, one blue accent, minimal decoration, Godot-
+  inspired usability) per the 2026-12-20 reference. ART_DIRECTION.md marks
+  the Aero material rules as history.
+- The design tokens, chrome (flat, hairline), dock frame (flat card) and panel
+  headings were rethemed and captured on the RTX 3060 Ti at 1672x941.
