@@ -11363,30 +11363,50 @@ mod tests {
         assert_eq!(current_workspace(&state), Some(Workspace::GameStudio));
     }
 
+    /// One frame of the real editor UI with synthetic input, for the
+    /// interaction tests below. egui takes the modifier state from
+    /// `ModifiersChanged` events (a key event's modifiers are metadata), so
+    /// `key_events` sends the state first - exactly what winit does.
+    fn editor_frame(context: &egui::Context, state: &mut EditorState, events: Vec<egui::Event>) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |root| super::show(root, state));
+        output.textures_delta.clear();
+    }
+
+    fn key_events(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+        vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            },
+        ]
+    }
+
+    /// A settled editor: two frames with no input, as the layout needs one
+    /// pass to place its widgets.
+    fn settled_editor(context: &egui::Context, state: &mut EditorState) {
+        editor_frame(context, state, Vec::new());
+        editor_frame(context, state, Vec::new());
+    }
+
     #[test]
     fn the_command_palette_opens_and_closes_from_the_keyboard() {
         // The real editor UI driven by real input events: the palette is the
         // keyboard's entry to every command, so its open/close round trip is
         // the smallest meaningful interaction test of the live window.
-        // egui takes the modifier state from `ModifiersChanged` events (the
-        // key events alone carry it only as metadata), so each frame sends
-        // the state first - exactly what the winit backend does.
         let context = egui::Context::default();
         let mut state = EditorState::default();
-        fn frame(context: &egui::Context, state: &mut EditorState, events: Vec<egui::Event>) {
-            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
-            let input = egui::RawInput {
-                screen_rect: Some(screen),
-                focused: true,
-                events,
-                ..Default::default()
-            };
-            let mut output = context.run_ui(input, |root| super::show(root, state));
-            output.textures_delta.clear();
-        }
-        // Settle the layout before interacting.
-        frame(&context, &mut state, Vec::new());
-        frame(&context, &mut state, Vec::new());
+        settled_editor(&context, &mut state);
         assert!(!state.command_palette_open);
         // A real Ctrl press is both `ctrl` and `command` on Windows.
         let control = egui::Modifiers {
@@ -11394,27 +11414,49 @@ mod tests {
             command: true,
             ..Default::default()
         };
-        let key = |key: egui::Key, pressed: bool, modifiers: egui::Modifiers| {
-            vec![
-                egui::Event::ModifiersChanged(modifiers),
-                egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed,
-                    repeat: false,
-                    modifiers,
-                },
-            ]
-        };
-        frame(&context, &mut state, key(egui::Key::K, true, control));
-        assert!(state.command_palette_open, "Ctrl+K opens the palette");
-        frame(&context, &mut state, key(egui::Key::K, false, control));
-        frame(
+        editor_frame(
             &context,
             &mut state,
-            key(egui::Key::Escape, true, egui::Modifiers::NONE),
+            key_events(egui::Key::K, true, control),
+        );
+        assert!(state.command_palette_open, "Ctrl+K opens the palette");
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::K, false, control),
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::Escape, true, egui::Modifiers::NONE),
         );
         assert!(!state.command_palette_open, "Esc closes it");
+    }
+
+    #[test]
+    fn play_mode_starts_and_stops_from_the_keyboard() {
+        // F6 plays, F8 stops - through the same real UI and command dispatch.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        settled_editor(&context, &mut state);
+        assert_eq!(state.play_mode, PlayMode::Editing);
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::F6, true, egui::Modifiers::NONE),
+        );
+        assert_eq!(state.play_mode, PlayMode::Playing, "F6 starts play mode");
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::F6, false, egui::Modifiers::NONE),
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::F8, true, egui::Modifiers::NONE),
+        );
+        assert_eq!(state.play_mode, PlayMode::Editing, "F8 stops it");
     }
 
     #[test]
