@@ -1017,3 +1017,18 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   imported before scripts start so on_start sees the skeleton). Verified in
   the runtime: a 40-degree tilted skinned worm folds into a bent arc under
   gravity.
+
+### 2026-12-20: root motion and editor capture tooling
+
+- fbc65fd root motion for skeletal animation: opt-in `rootMotionEnabled`
+  extracts the root joint's translation delta into a pending value, the
+  sampled pose is compensated so the mesh does not move twice, and the
+  compensation resets on loop/rewind/clip change. Runtime and editor Play
+  move the entity by it. The whole component now deserialises with serde
+  defaults, so a scene can author playback settings while the import fills
+  the skeleton and clips (adopt_asset). Unit test (forward/loop/rewind) and
+  a runtime capture where the worm ends 2 m right of its start marker.
+- 24d729e editor offscreen capture (`--capture <png> [--capture-frames N]`):
+  the editor renders into its own texture (never a swapchain screen grab,
+  per docs/GPU_SAFETY.md), reads it back and exits. First capture of the
+  Studio workspace retained for the UI redesign reference.
