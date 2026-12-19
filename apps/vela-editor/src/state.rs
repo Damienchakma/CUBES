@@ -1822,7 +1822,7 @@ impl EditorState {
             {
                 Some(Workspace::Studio)
             }
-            (InspectorDockTab::World, BottomDockTab::Assets) => Some(Workspace::WorldLab),
+            (InspectorDockTab::World, BottomDockTab::Terrain) => Some(Workspace::WorldLab),
             (InspectorDockTab::World, BottomDockTab::Renders) => Some(Workspace::RenderLab),
             (InspectorDockTab::Object, BottomDockTab::Script) => Some(Workspace::GameStudio),
             _ => None,
@@ -1848,7 +1848,9 @@ impl EditorState {
                 self.set_inspector_visible(true);
                 self.set_bottom_panel_visible(true);
                 self.set_inspector_tab(Inspector::World);
-                self.set_bottom_tab(Bottom::Assets);
+                // World building: the terrain tools are the point of this
+                // workspace.
+                self.set_bottom_tab(Bottom::Terrain);
             }
             Workspace::RenderLab => {
                 // The viewport gets the room; environment and performance stay.
