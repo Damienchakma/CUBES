@@ -138,6 +138,35 @@ impl UiElementComponent {
             0.0
         }
     }
+
+    /// Whether the element takes keyboard/gamepad focus: an interactive
+    /// widget (a bar, panel, text or image does not).
+    pub fn is_focusable(&self) -> bool {
+        matches!(
+            self.kind,
+            UiElementKind::Button
+                | UiElementKind::Checkbox
+                | UiElementKind::Slider
+                | UiElementKind::TextInput
+        )
+    }
+
+    /// What the accept button does to this element: returns whether it
+    /// changed. A button reports a press (scripts poll it), a checkbox
+    /// toggles; a slider or text field is changed by their own input.
+    pub fn activate(&mut self) -> bool {
+        match self.kind {
+            UiElementKind::Button => {
+                self.pressed = true;
+                true
+            }
+            UiElementKind::Checkbox => {
+                self.value = if self.value > 0.5 { 0.0 } else { 1.0 };
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -182,6 +211,39 @@ mod tests {
             ..UiElementComponent::default()
         };
         assert_eq!(health.position(screen), [16.0, 686.0]);
+    }
+
+    #[test]
+    fn only_interactive_widgets_focus_and_activate() {
+        let mut button = UiElementComponent {
+            kind: UiElementKind::Button,
+            ..UiElementComponent::default()
+        };
+        assert!(button.is_focusable());
+        assert!(button.activate());
+        assert!(button.pressed);
+        let mut checkbox = UiElementComponent {
+            kind: UiElementKind::Checkbox,
+            value: 0.0,
+            ..UiElementComponent::default()
+        };
+        assert!(checkbox.activate());
+        assert_eq!(checkbox.value, 1.0);
+        assert!(checkbox.activate());
+        assert_eq!(checkbox.value, 0.0);
+        let mut bar = UiElementComponent {
+            kind: UiElementKind::Bar,
+            ..UiElementComponent::default()
+        };
+        assert!(!bar.is_focusable());
+        assert!(!bar.activate());
+        assert!(
+            UiElementComponent {
+                kind: UiElementKind::Slider,
+                ..UiElementComponent::default()
+            }
+            .is_focusable()
+        );
     }
 
     #[test]

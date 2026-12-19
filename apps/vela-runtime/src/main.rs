@@ -452,6 +452,10 @@ struct RuntimeSession {
     terrain_streamer: TerrainChunkStreamer,
     /// Decoded HUD image element textures, by project-relative path.
     hud_textures: HashMap<String, egui::TextureHandle>,
+    /// The focused HUD element for keyboard/gamepad menus.
+    hud_focus: Option<EntityId>,
+    /// The navigation axis of the last frame, so a held stick steps once.
+    hud_navigation: Vec2,
     /// The game save file scripts persist their values into.
     save_path: PathBuf,
     /// File stamps of the project for hot reload (development convenience).
@@ -750,6 +754,8 @@ impl RuntimeSession {
             loaded_assets: HashSet::new(),
             terrain_streamer: TerrainChunkStreamer::new(),
             hud_textures: HashMap::new(),
+            hud_focus: None,
+            hud_navigation: Vec2::ZERO,
             save_path: root.join(".vela").join("save.json"),
             file_watch: vela_core::reload::FileWatch::new(),
             last_file_poll: Instant::now(),
@@ -1890,6 +1896,68 @@ impl RuntimeSession {
         if objective.is_empty() && elements.is_empty() {
             return;
         }
+        // Keyboard/gamepad focus for menus: the move axis steps through the
+        // focusable elements, its edge prevents repeats while held; accept
+        // activates, left/right adjust a slider. Only while the world is
+        // paused - a running game keeps Space and E for gameplay.
+        let mut activated: Vec<(EntityId, vela_scene::UiElementComponent)> = Vec::new();
+        if self.paused {
+            let axis = self.input.action_axis(&self.input_map, "move");
+            let previous = self.hud_navigation;
+            self.hud_navigation = axis;
+            let threshold = 0.5;
+            let vertical = if axis.y < -threshold && previous.y >= -threshold {
+                Some(1_isize)
+            } else if axis.y > threshold && previous.y <= threshold {
+                Some(-1)
+            } else {
+                None
+            };
+            let horizontal = if axis.x > threshold && previous.x <= threshold {
+                Some(1_isize)
+            } else if axis.x < -threshold && previous.x >= -threshold {
+                Some(-1)
+            } else {
+                None
+            };
+            let accept = self.input.action_pressed(&self.input_map, "jump")
+                || self.input.action_pressed(&self.input_map, "interact");
+            let focus_valid = self.hud_focus.is_some_and(|id| {
+                elements
+                    .iter()
+                    .any(|(candidate, element)| *candidate == id && element.is_focusable())
+            });
+            if !focus_valid && elements.iter().any(|(_, element)| element.is_focusable()) {
+                self.hud_focus = move_ui_focus(&elements, None, 0);
+            }
+            if let Some(step) = vertical {
+                self.hud_focus = move_ui_focus(&elements, self.hud_focus, step);
+            }
+            if vertical.is_some() || horizontal.is_some() || accept {
+                for (id, element) in &mut elements {
+                    if Some(*id) != self.hud_focus {
+                        continue;
+                    }
+                    let changed = match element.kind {
+                        vela_scene::UiElementKind::Slider => match horizontal {
+                            Some(direction) => {
+                                element.value =
+                                    (element.value + direction as f32 * 0.05).clamp(0.0, 1.0);
+                                true
+                            }
+                            None => false,
+                        },
+                        _ if accept => element.activate(),
+                        _ => false,
+                    };
+                    if changed {
+                        activated.push((*id, element.clone()));
+                    }
+                }
+            }
+        } else {
+            self.hud_focus = None;
+        }
         let width = self.surface_config.width.max(1);
         let height = self.surface_config.height.max(1);
         let pixels_per_point =
@@ -1949,10 +2017,11 @@ impl RuntimeSession {
             &hint,
             &mut elements,
             &hud_textures,
+            self.hud_focus,
         );
         // A widget's new value (a button press, a toggled checkbox, a moved
         // slider, typed text) is written back to its component.
-        for (id, element) in changed {
+        for (id, element) in activated.into_iter().chain(changed) {
             if let Ok(Component::UiElement(current)) =
                 self.scene.component_mut(id, ComponentKind::UiElement)
             {
@@ -3596,8 +3665,31 @@ fn hud_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
 }
 
 /// Writes what the scripts did to the log of the engine.
+/// Moves the UI focus among the focusable elements, in draw order, wrapping
+/// around. `None` starts at the first one.
+fn move_ui_focus(
+    elements: &[(EntityId, vela_scene::UiElementComponent)],
+    current: Option<EntityId>,
+    step: isize,
+) -> Option<EntityId> {
+    let focusable: Vec<EntityId> = elements
+        .iter()
+        .filter(|(_, element)| element.is_focusable())
+        .map(|(id, _)| *id)
+        .collect();
+    if focusable.is_empty() {
+        return None;
+    }
+    let index = current
+        .and_then(|id| focusable.iter().position(|candidate| *candidate == id))
+        .unwrap_or(0) as isize;
+    let count = focusable.len() as isize;
+    Some(focusable[(index + step).rem_euclid(count) as usize])
+}
+
 /// Lays out the HUD (objective line plus UI elements) and reports the
 /// buttons that were clicked this frame.
+#[allow(clippy::too_many_arguments)]
 fn run_hud_ui(
     context: &egui::Context,
     input: egui::RawInput,
@@ -3606,6 +3698,7 @@ fn run_hud_ui(
     hint: &str,
     elements: &mut [(EntityId, vela_scene::UiElementComponent)],
     textures: &HashMap<String, egui::TextureHandle>,
+    focus: Option<EntityId>,
 ) -> (
     egui::FullOutput,
     Vec<(EntityId, vela_scene::UiElementComponent)>,
@@ -3650,7 +3743,7 @@ fn run_hud_ui(
                         | vela_scene::UiElementKind::TextInput
                 ))
                 .show(ui.ctx(), |ui| {
-                    draw_ui_element(ui, element, textures);
+                    draw_ui_element(ui, element, textures, focus == Some(*id));
                 });
             if *element != before {
                 changed.push((*id, element.clone()));
@@ -3660,11 +3753,13 @@ fn run_hud_ui(
     (output, changed)
 }
 
-/// Draws one UI element; the caller's `Area` already placed it.
+/// Draws one UI element; the caller's `Area` already placed it. The focused
+/// element (keyboard/gamepad navigation) gets a highlight ring.
 fn draw_ui_element(
     ui: &mut egui::Ui,
     element: &mut vela_scene::UiElementComponent,
     textures: &HashMap<String, egui::TextureHandle>,
+    focused: bool,
 ) {
     use vela_scene::UiElementKind;
     let color = ui_color(element.color);
@@ -3744,6 +3839,17 @@ fn draw_ui_element(
         UiElementKind::TextInput => {
             ui.text_edit_singleline(&mut element.text);
         }
+    }
+    if focused {
+        // The Area holds exactly this element, so its content rect is the
+        // element's rect: one ring around the focused widget.
+        let rect = ui.min_rect().expand(2.0);
+        ui.painter().rect_stroke(
+            rect,
+            4.0,
+            egui::Stroke::new(2.0, egui::Color32::from_rgb(120, 190, 255)),
+            egui::StrokeKind::Outside,
+        );
     }
 }
 
@@ -4893,6 +4999,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         assert!(pressed.is_empty());
@@ -4923,6 +5030,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         // egui hit-tests with the pointer position known at the start of a
@@ -4935,6 +5043,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         let press = vec![egui::Event::PointerButton {
@@ -4951,6 +5060,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         let release = vec![egui::Event::PointerButton {
@@ -4967,6 +5077,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         assert_eq!(changed.len(), 1);
@@ -4982,6 +5093,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         let press = vec![egui::Event::PointerButton {
@@ -5004,6 +5116,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         let (mut output, pressed) = run_hud_ui(
@@ -5014,6 +5127,7 @@ mod tests {
             "",
             &mut elements,
             &HashMap::new(),
+            None,
         );
         output.textures_delta.clear();
         assert!(pressed.is_empty());
@@ -5063,6 +5177,7 @@ mod tests {
                 "",
                 &mut elements,
                 &HashMap::new(),
+                None,
             );
             output.textures_delta.clear();
             changed = frame_changed;
@@ -5070,6 +5185,56 @@ mod tests {
         assert_eq!(changed.len(), 1, "the checkbox changed");
         assert_eq!(changed[0].0, EntityId(5));
         assert_eq!(changed[0].1.value, 1.0, "it is on now");
+    }
+
+    #[test]
+    fn the_ui_focus_walks_the_focusable_elements_and_wraps() {
+        let elements = vec![
+            (
+                EntityId(1),
+                vela_scene::UiElementComponent {
+                    kind: vela_scene::UiElementKind::Text,
+                    ..Default::default()
+                },
+            ),
+            (
+                EntityId(2),
+                vela_scene::UiElementComponent {
+                    kind: vela_scene::UiElementKind::Button,
+                    ..Default::default()
+                },
+            ),
+            (
+                EntityId(3),
+                vela_scene::UiElementComponent {
+                    kind: vela_scene::UiElementKind::Bar,
+                    ..Default::default()
+                },
+            ),
+            (
+                EntityId(4),
+                vela_scene::UiElementComponent {
+                    kind: vela_scene::UiElementKind::Checkbox,
+                    ..Default::default()
+                },
+            ),
+        ];
+        assert_eq!(move_ui_focus(&elements, None, 0), Some(EntityId(2)));
+        assert_eq!(
+            move_ui_focus(&elements, Some(EntityId(2)), 1),
+            Some(EntityId(4))
+        );
+        assert_eq!(
+            move_ui_focus(&elements, Some(EntityId(4)), 1),
+            Some(EntityId(2)),
+            "wraps"
+        );
+        assert_eq!(
+            move_ui_focus(&elements, Some(EntityId(2)), -1),
+            Some(EntityId(4)),
+            "wraps back"
+        );
+        assert_eq!(move_ui_focus(&[], None, 1), None);
     }
 
     #[test]
