@@ -11,7 +11,6 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::error::Result;
-
 /// Reads the saved values. A missing or malformed file is an empty save.
 pub fn read_save(path: &Path) -> BTreeMap<String, Value> {
     std::fs::read(path)
@@ -31,6 +30,29 @@ pub fn write_save(path: &Path, data: &BTreeMap<String, Value>) -> Result<()> {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     crate::project::write_json_atomic(path, &Value::Object(object))
+}
+
+/// The file of one named save slot under a project's cache directory. The
+/// slot is sanitised to a file name (letters, digits, `-` and `_`; anything
+/// else becomes `_`), and an empty one is `default`.
+pub fn save_slot_path(cache_dir: &Path, slot: &str) -> std::path::PathBuf {
+    let cleaned: String = slot
+        .trim()
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let cleaned = if cleaned.is_empty() {
+        "default".to_owned()
+    } else {
+        cleaned
+    };
+    cache_dir.join("saves").join(format!("{cleaned}.json"))
 }
 
 #[cfg(test)]
@@ -66,5 +88,27 @@ mod tests {
         std::fs::write(&path, b"[1, 2]").unwrap();
         assert!(read_save(&path).is_empty(), "non-object reads empty");
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_save_slot_is_a_sanitised_file_name() {
+        let cache = Path::new("project/.vela");
+        assert_eq!(
+            save_slot_path(cache, "slot 2"),
+            cache.join("saves").join("slot_2.json")
+        );
+        // Traversal characters cannot leave the saves directory.
+        assert_eq!(
+            save_slot_path(cache, "../escape"),
+            cache.join("saves").join("___escape.json")
+        );
+        assert_eq!(
+            save_slot_path(cache, ""),
+            cache.join("saves").join("default.json")
+        );
+        assert_eq!(
+            save_slot_path(cache, "  "),
+            cache.join("saves").join("default.json")
+        );
     }
 }

@@ -56,6 +56,8 @@ pub enum ScriptEvent {
     EraseValue { key: String },
     /// A script asked to load another scene of the project.
     LoadScene { path: String },
+    /// A script asked to switch the save data to a named slot.
+    SelectSaveSlot { slot: String },
     /// A script asked to stop or resume the world step.
     SetPaused { paused: bool },
     /// A script asked to show or hide the mouse cursor.
@@ -457,6 +459,9 @@ fn apply_commands(
             }
             ScriptCommand::LoadScene { path } => {
                 events.push(ScriptEvent::LoadScene { path: path.clone() });
+            }
+            ScriptCommand::SelectSaveSlot { slot } => {
+                events.push(ScriptEvent::SelectSaveSlot { slot: slot.clone() });
             }
             ScriptCommand::SetPaused { paused } => {
                 events.push(ScriptEvent::SetPaused { paused: *paused });

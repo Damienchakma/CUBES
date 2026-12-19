@@ -1786,6 +1786,14 @@ impl RuntimeSession {
                     }
                 }
                 ScriptEvent::LoadScene { path } => self.pending_scene = Some(path),
+                ScriptEvent::SelectSaveSlot { slot } => {
+                    let path =
+                        vela_core::save::save_slot_path(&self.project.paths().cache_dir(), &slot);
+                    let data = vela_core::read_save(&path);
+                    self.scripts.set_save_data(data);
+                    self.save_path = path;
+                    log::info!("save slot switched to '{slot}'");
+                }
                 ScriptEvent::SetPaused { paused } => self.paused = paused,
                 ScriptEvent::SetCursorVisible { visible } => {
                     if visible {
@@ -3881,6 +3889,8 @@ fn report_script_events(events: Vec<ScriptEvent>) {
             ScriptEvent::SaveValue { .. } | ScriptEvent::EraseValue { .. } => {}
             // The session switches the scene after the frame.
             ScriptEvent::LoadScene { .. } => {}
+            // The session applied the save slot change.
+            ScriptEvent::SelectSaveSlot { .. } => {}
             // The session applied the pause and cursor changes.
             ScriptEvent::SetPaused { .. } | ScriptEvent::SetCursorVisible { .. } => {}
             // The session instantiated the prefab.

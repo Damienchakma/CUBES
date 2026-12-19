@@ -55,6 +55,7 @@
 //! | `vela.set_paused(bool)` | stops or resumes the world step (scripts keep running) |
 //! | `vela.set_cursor_visible(bool)` | shows or hides the mouse cursor |
 //! | `vela.spawn_prefab(path, x, y, z)` | instantiates a prefab scene at a position |
+//! | `vela.use_save_slot(name)` | switches the save data to a named slot |
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -146,6 +147,8 @@ pub enum ScriptCommand {
     },
     /// Load another scene of the project (a level change or a menu).
     LoadScene { path: String },
+    /// Switch the game's save data to a named slot.
+    SelectSaveSlot { slot: String },
     /// Stop or resume the world step (scripts and UI keep running).
     SetPaused { paused: bool },
     /// Show or hide the mouse cursor (a menu wants it, gameplay does not).
@@ -941,6 +944,23 @@ impl ScriptInstance {
                 }
             })
             .expect("the prefab spawner of the script"),
+        );
+
+        let _ = table.set(
+            "use_save_slot",
+            lua.create_function({
+                let shared = Arc::clone(&shared);
+                move |_, (slot,): (String,)| {
+                    let mut context = shared.lock().map_err(|_| {
+                        mlua::Error::runtime("the context of the script was poisoned")
+                    })?;
+                    context
+                        .commands
+                        .push(ScriptCommand::SelectSaveSlot { slot });
+                    Ok(())
+                }
+            })
+            .expect("the save slot selector of the script"),
         );
 
         let _ = lua.globals().set("vela", table);

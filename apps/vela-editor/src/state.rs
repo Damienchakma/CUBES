@@ -1326,6 +1326,8 @@ pub struct EditorState {
     pub play_paused: bool,
     /// A script's request for the mouse cursor: `Some(true)` means show it.
     pub play_cursor_request: Option<bool>,
+    /// The save file Play mode currently writes (a chosen slot), if any.
+    play_save_path: Option<PathBuf>,
     /// The terrain being sculpted by the current pointer drag, if any.
     sculpt_active: Option<vela_core::EntityId>,
     /// Region terrain loaded for the viewport and the tools, by `vela://`
@@ -1535,6 +1537,7 @@ impl Default for EditorState {
             play_elapsed: 0.0,
             play_paused: false,
             play_cursor_request: None,
+            play_save_path: None,
             sculpt_active: None,
             terrain_storages: HashMap::new(),
             terrain_revisions: HashMap::new(),
@@ -3062,11 +3065,14 @@ impl EditorState {
         self.handle_play_script_events(events);
     }
 
-    /// The save file of the open project, when one is open.
+    /// The save file of the open project, when one is open: the chosen slot,
+    /// or the default save.
     fn game_save_path(&self) -> Option<PathBuf> {
-        self.project
-            .as_ref()
-            .map(|project| project.paths().cache_dir().join("save.json"))
+        self.play_save_path.clone().or_else(|| {
+            self.project
+                .as_ref()
+                .map(|project| project.paths().cache_dir().join("save.json"))
+        })
     }
 
     /// Advances every skeletal animation of the scene in Play mode.
@@ -3193,6 +3199,18 @@ impl EditorState {
                              standalone runtime, not in the editor preview"
                         ),
                     );
+                }
+                ScriptEvent::SelectSaveSlot { slot } => {
+                    if let Some(path) = self.project.as_ref().map(|project| {
+                        vela_core::save::save_slot_path(&project.paths().cache_dir(), &slot)
+                    }) {
+                        let data = vela_core::read_save(&path);
+                        if let Some(scripts) = self.play_scripts.as_mut() {
+                            scripts.set_save_data(data);
+                        }
+                        self.play_save_path = Some(path);
+                        self.log(LogLevel::Info, format!("save slot switched to '{slot}'"));
+                    }
                 }
                 ScriptEvent::SetPaused { paused } => self.play_paused = paused,
                 ScriptEvent::SetCursorVisible { visible } => {
