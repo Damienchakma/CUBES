@@ -1095,7 +1095,8 @@ impl<'a> SceneRenderer<'a> {
             if let Some(splat) = material.textures.splat {
                 // scene.wgsl: the weights are sampled in world space
                 // (world.xz / 1000 + 0.5), the layers at the mesh UV.
-                let splat_uv = [point[0] / 1000.0 + 0.5, point[2] / 1000.0 + 0.5];
+                // The same 200 m repeat as scene.wgsl.
+                let splat_uv = [point[0] / 200.0 + 0.5, point[2] / 200.0 + 0.5];
                 let weights = self
                     .snapshot
                     .textures

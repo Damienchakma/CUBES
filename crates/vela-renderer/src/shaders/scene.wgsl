@@ -1058,7 +1058,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
     var albedo = texel.rgb;
     if (input.splat_mode > 0.5) {
         // Unity stores layers 1..3 in RGB; layer 0 occupies the remaining weight.
-        let splat_uv = input.world_position.xz / 1000.0 + vec2<f32>(0.5);
+        // One splat repeat per 200 m: a kilometre put every camera view inside
+    // a single region, so the blended layers could never vary on screen.
+    let splat_uv = input.world_position.xz / 200.0 + vec2<f32>(0.5);
         let weights = textureSample(splat_texture, base_color_sampler, splat_uv).rgb;
         let w0 = clamp(1.0 - weights.r - weights.g - weights.b, 0.0, 1.0);
         let l1 = textureSample(layer1_texture, base_color_sampler, uv).rgb;
