@@ -92,12 +92,67 @@ pub fn import_asset(source: &Path) -> Result<ImportedAsset, AssetError> {
     };
     let bytes = std::fs::read(source)?;
     let checksum = format!("{:x}", sha2::Sha256::digest(&bytes));
+    validate_source(source, kind, &bytes)?;
     Ok(ImportedAsset {
         source_path: source.display().to_string(),
         kind,
         imported_path: source.display().to_string(),
         checksum,
     })
+}
+
+/// Rejects a file whose contents its kind cannot use, so a broken PNG or
+/// glTF is reported at import instead of failing later in a renderer.
+///
+/// Textures are really decoded (image crate formats) or magic-checked
+/// (KTX2, which the image crate cannot read); `.gltf` must be JSON with an
+/// `asset` section and `.glb` must carry the container magic.
+fn validate_source(source: &Path, kind: AssetKind, bytes: &[u8]) -> Result<(), AssetError> {
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match kind {
+        AssetKind::Texture => {
+            if extension == "ktx2" {
+                // The KTX2 identifier from the specification.
+                const KTX2: [u8; 12] = [
+                    0xAB, b'K', b'T', b'X', b' ', b'2', b'0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+                ];
+                if !bytes.starts_with(&KTX2) {
+                    return Err(AssetError::Image(format!(
+                        "{} is not a KTX2 file",
+                        source.display()
+                    )));
+                }
+            } else {
+                image::load_from_memory(bytes)
+                    .map_err(|error| AssetError::Image(format!("{}: {error}", source.display())))?;
+            }
+        }
+        AssetKind::Model => match extension.as_str() {
+            "gltf" => {
+                let document: serde_json::Value = serde_json::from_slice(bytes)
+                    .map_err(|error| AssetError::Gltf(format!("{}: {error}", source.display())))?;
+                if document.get("asset").is_none() {
+                    return Err(AssetError::Gltf(format!(
+                        "{} has no asset section",
+                        source.display()
+                    )));
+                }
+            }
+            "glb" if !bytes.starts_with(b"glTF") => {
+                return Err(AssetError::Gltf(format!(
+                    "{} is not a GLB container",
+                    source.display()
+                )));
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Copies a validated asset into a project-owned directory.
@@ -350,6 +405,54 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_file_is_rejected_at_import() {
+        let root = std::env::temp_dir().join(format!(
+            "vela-assets-validate-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+
+        // A PNG that is not an image is refused...
+        let broken = root.join("broken.png");
+        std::fs::write(&broken, b"not a png").unwrap();
+        assert!(matches!(import_asset(&broken), Err(AssetError::Image(_))));
+        // ...and a real one imports.
+        let good = root.join("good.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]))
+            .save(&good)
+            .unwrap();
+        assert!(import_asset(&good).is_ok());
+
+        // KTX2 is magic-checked (the image crate cannot read it).
+        let broken = root.join("broken.ktx2");
+        std::fs::write(&broken, b"nope").unwrap();
+        assert!(matches!(import_asset(&broken), Err(AssetError::Image(_))));
+        let good = root.join("good.ktx2");
+        std::fs::write(
+            &good,
+            [
+                0xAB, b'K', b'T', b'X', b' ', b'2', b'0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0,
+            ],
+        )
+        .unwrap();
+        assert!(import_asset(&good).is_ok());
+
+        // A glTF must be JSON with an asset section.
+        let broken = root.join("broken.gltf");
+        std::fs::write(&broken, b"{ not json").unwrap();
+        assert!(matches!(import_asset(&broken), Err(AssetError::Gltf(_))));
+        let broken = root.join("empty.gltf");
+        std::fs::write(&broken, br#"{"scenes":[]}"#).unwrap();
+        assert!(matches!(import_asset(&broken), Err(AssetError::Gltf(_))));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn import_copies_asset_and_preserves_checksum() {
         let root = std::env::temp_dir().join(format!(
             "vela-assets-test-{}-{}",
@@ -433,10 +536,11 @@ mod tests {
         ));
         std::fs::create_dir_all(root.join("source")).unwrap();
         let source = root.join("source/model.glb");
-        std::fs::write(&source, b"first").unwrap();
+        // A minimal GLB container: the magic, then anything.
+        std::fs::write(&source, b"glTF-first").unwrap();
 
         let first = import_asset_into(&source, &root.join("assets")).unwrap();
-        std::fs::write(&source, b"second").unwrap();
+        std::fs::write(&source, b"glTF-second").unwrap();
         let second = import_asset_into(&source, &root.join("assets")).unwrap();
 
         assert_eq!(
@@ -449,11 +553,11 @@ mod tests {
         );
         assert_eq!(
             std::fs::read(root.join("assets/model.glb")).unwrap(),
-            b"first"
+            b"glTF-first"
         );
         assert_eq!(
             std::fs::read(root.join("assets/model (2).glb")).unwrap(),
-            b"second"
+            b"glTF-second"
         );
 
         std::fs::remove_dir_all(root).unwrap();

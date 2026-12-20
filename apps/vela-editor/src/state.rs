@@ -9820,7 +9820,7 @@ mod tests {
         let incoming = root.join("incoming");
         std::fs::create_dir_all(&incoming).unwrap();
         let source = incoming.join("robot.glb");
-        std::fs::write(&source, b"glb import test").unwrap();
+        std::fs::write(&source, b"glTF import test").unwrap();
 
         state.drop_files(std::slice::from_ref(&source));
 
@@ -9852,7 +9852,10 @@ mod tests {
         let incoming = root.join("incoming");
         std::fs::create_dir_all(&incoming).unwrap();
         let source = incoming.join("palette.png");
-        std::fs::write(&source, b"png import test").unwrap();
+        // A real 2x2 image: imports are validated now.
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]))
+            .save(&source)
+            .unwrap();
         let before = state.scene.entities.len();
 
         state.drop_files(&[source]);
@@ -9921,11 +9924,12 @@ mod tests {
     fn duplicate_drops_do_not_overwrite_existing_assets() {
         let (root, mut state) = open_drop_test_project("duplicate");
         let source = root.join("robot.glb");
-        std::fs::write(&source, b"first").unwrap();
+        // A minimal GLB container: the magic, then anything.
+        std::fs::write(&source, b"glTF-first").unwrap();
 
         state.drop_files(std::slice::from_ref(&source));
         let first_id = state.selected.unwrap();
-        std::fs::write(&source, b"second").unwrap();
+        std::fs::write(&source, b"glTF-second").unwrap();
         state.drop_files(&[source]);
 
         let names = state
@@ -9943,11 +9947,11 @@ mod tests {
         assert!(names.iter().any(|path| path.ends_with("robot (2).glb")));
         assert_eq!(
             std::fs::read(root.join("assets/robot.glb")).unwrap(),
-            b"first"
+            b"glTF-first"
         );
         assert_eq!(
             std::fs::read(root.join("assets/robot (2).glb")).unwrap(),
-            b"second"
+            b"glTF-second"
         );
         let second_id = state.selected.unwrap();
         assert_ne!(first_id, second_id);
