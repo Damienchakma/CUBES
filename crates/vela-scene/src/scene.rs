@@ -602,9 +602,25 @@ impl Scene {
     /// Reads a scene from any reader, plain or gzip-compressed.
     ///
     /// The whole file is never held twice: the JSON parser reads straight
-    /// from the (decompressed) stream, which is the step the streaming
-    /// roadmap item builds on.
-    pub fn load_reader(mut reader: impl std::io::Read) -> Result<Self, SceneError> {
+    /// from the (decompressed) stream.
+    pub fn load_reader(reader: impl std::io::Read) -> Result<Self, SceneError> {
+        Self::load_streaming(reader, |_| {})
+    }
+
+    /// Reads a scene from any reader, handing every entity record to
+    /// `on_entity` as it is parsed - the rest of the file has not been read
+    /// yet. The container (plain JSON or gzip, by magic bytes) is the same
+    /// as [`Scene::load`]'s.
+    ///
+    /// This is the part-by-part path: a host can show progress or build its
+    /// own index per entity instead of waiting for one blocking parse of the
+    /// whole document.
+    pub fn load_streaming(
+        reader: impl std::io::Read,
+        on_entity: impl FnMut(&EntityRecord),
+    ) -> Result<Self, SceneError> {
+        use serde::de::DeserializeSeed as _;
+        let mut reader = std::io::BufReader::new(reader);
         // gzip magic: 0x1f 0x8b. The extension is not trusted, the
         // container is.
         let mut magic = [0_u8; 2];
@@ -612,11 +628,15 @@ impl Scene {
         let scene: Self = if read == 2 && magic == [0x1f, 0x8b] {
             let prefixed = std::io::Read::chain(std::io::Cursor::new(magic), reader);
             let decoder = flate2::read::GzDecoder::new(prefixed);
-            serde_json::from_reader(std::io::BufReader::new(decoder))?
+            let mut deserializer =
+                serde_json::Deserializer::from_reader(std::io::BufReader::new(decoder));
+            StreamedSceneSeed { on_entity }.deserialize(&mut deserializer)?
         } else {
             let prefixed =
                 std::io::Read::chain(std::io::Cursor::new(magic[..read].to_vec()), reader);
-            serde_json::from_reader(std::io::BufReader::new(prefixed))?
+            let mut deserializer =
+                serde_json::Deserializer::from_reader(std::io::BufReader::new(prefixed));
+            StreamedSceneSeed { on_entity }.deserialize(&mut deserializer)?
         };
         if scene.schema_version > CURRENT_SCHEMA_VERSION {
             return Err(SceneError::UnsupportedSchemaVersion {
@@ -639,6 +659,133 @@ fn read_up_to(reader: &mut impl std::io::Read, buffer: &mut [u8]) -> Result<usiz
         filled += read;
     }
     Ok(filled)
+}
+
+/// The seed that builds a [`Scene`] field by field while streaming its
+/// entities.
+///
+/// Written out rather than derived so the entities map can be handed to the
+/// callback record by record; every other field keeps its serialized name
+/// and default, exactly as the derived `Deserialize` had them.
+struct StreamedSceneSeed<F> {
+    on_entity: F,
+}
+
+impl<'de, F: FnMut(&EntityRecord)> serde::de::DeserializeSeed<'de> for StreamedSceneSeed<F> {
+    type Value = Scene;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_map(StreamedSceneVisitor {
+            on_entity: self.on_entity,
+        })
+    }
+}
+
+struct StreamedSceneVisitor<F> {
+    on_entity: F,
+}
+
+impl<'de, F: FnMut(&EntityRecord)> serde::de::Visitor<'de> for StreamedSceneVisitor<F> {
+    type Value = Scene;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a scene document")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Scene, A::Error> {
+        use serde::de::Error as _;
+        let StreamedSceneVisitor { mut on_entity } = self;
+        let mut schema_version = None;
+        let mut name = None;
+        let mut entities = None;
+        let mut next_entity_id = None;
+        let mut environment = None;
+        let mut sky_hdri = None;
+        let mut instances = Vec::new();
+        let mut extensions = BTreeMap::new();
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "schemaVersion" => schema_version = Some(map.next_value()?),
+                "name" => name = Some(map.next_value()?),
+                "entities" => {
+                    entities = Some(map.next_value_seed(StreamedEntitiesSeed {
+                        on_entity: &mut on_entity,
+                    })?)
+                }
+                "nextEntityId" => next_entity_id = Some(map.next_value()?),
+                "environment" => environment = Some(map.next_value()?),
+                "skyHdri" => sky_hdri = Some(map.next_value()?),
+                "instances" => instances = map.next_value()?,
+                other => {
+                    let value: serde_json::Value = map.next_value()?;
+                    extensions.insert(other.to_owned(), value);
+                }
+            }
+        }
+        Ok(Scene {
+            schema_version: schema_version
+                .ok_or_else(|| A::Error::missing_field("schemaVersion"))?,
+            name: name.ok_or_else(|| A::Error::missing_field("name"))?,
+            entities: entities.ok_or_else(|| A::Error::missing_field("entities"))?,
+            next_entity_id: next_entity_id
+                .ok_or_else(|| A::Error::missing_field("nextEntityId"))?,
+            // The serde defaults: an absent optional field is None.
+            environment: environment.flatten(),
+            sky_hdri: sky_hdri.flatten(),
+            instances,
+            extensions,
+            // The fields the derived form never reads back.
+            hierarchy_revision: 0,
+            scene_id: default_scene_id(),
+            content_revision: 0,
+            changed_entities: std::collections::BTreeSet::new(),
+            changed_all: false,
+        })
+    }
+}
+
+/// The seed for the entities map: parses one record, hands it to the
+/// callback, then stores it.
+struct StreamedEntitiesSeed<'a, F> {
+    on_entity: &'a mut F,
+}
+
+impl<'de, F: FnMut(&EntityRecord)> serde::de::DeserializeSeed<'de> for StreamedEntitiesSeed<'_, F> {
+    type Value = BTreeMap<EntityId, Arc<EntityRecord>>;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_map(StreamedEntitiesVisitor {
+            on_entity: self.on_entity,
+        })
+    }
+}
+
+struct StreamedEntitiesVisitor<'a, F> {
+    on_entity: &'a mut F,
+}
+
+impl<'de, F: FnMut(&EntityRecord)> serde::de::Visitor<'de> for StreamedEntitiesVisitor<'_, F> {
+    type Value = BTreeMap<EntityId, Arc<EntityRecord>>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the entities of a scene")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut entities = BTreeMap::new();
+        while let Some(id) = map.next_key::<EntityId>()? {
+            let record: EntityRecord = map.next_value()?;
+            (self.on_entity)(&record);
+            entities.insert(id, Arc::new(record));
+        }
+        Ok(entities)
+    }
 }
 
 /// Maps a project-level error onto the scene's own.
@@ -1047,6 +1194,58 @@ mod tests {
         ));
         // An empty stream is an error, not a panic.
         assert!(Scene::load_reader(&[][..]).is_err());
+    }
+
+    #[test]
+    fn streaming_hands_each_entity_out_as_it_parses() {
+        // Every field is non-default, so a field the streamed parser forgets
+        // shows up as a difference from the plain parse.
+        let mut scene = Scene {
+            environment: Some(WorldEnvironment::legacy([0.2, 0.3, 0.4, 1.0])),
+            sky_hdri: Some("assets/sky.hdr".to_owned()),
+            ..Scene::default()
+        };
+        scene.instances.push(SceneInstance {
+            scene: "scenes/child.velascene".to_owned(),
+            offset: [1.0, 2.0, 3.0],
+        });
+        let mut ids = Vec::new();
+        for index in 0..5 {
+            ids.push(scene.create_entity(format!("Entity {index}")));
+        }
+        scene
+            .extensions
+            .insert("custom".to_owned(), serde_json::json!({"kept": true}));
+        let json = serde_json::to_vec(&scene).unwrap();
+
+        let mut seen = Vec::new();
+        let streamed = Scene::load_streaming(json.as_slice(), |record| seen.push(record.id))
+            .expect("the stream parses");
+        // Every entity was handed out, in file order.
+        assert_eq!(seen, ids);
+
+        // And the streamed scene equals the plainly parsed one.
+        let plain: Scene = serde_json::from_slice(&json).unwrap();
+        assert_eq!(streamed.name, plain.name);
+        assert_eq!(streamed.schema_version, plain.schema_version);
+        assert_eq!(streamed.next_entity_id, plain.next_entity_id);
+        assert_eq!(streamed.environment, plain.environment);
+        assert_eq!(streamed.sky_hdri, plain.sky_hdri);
+        assert_eq!(streamed.instances, plain.instances);
+        assert_eq!(streamed.extensions, plain.extensions);
+        assert_eq!(streamed.entities.len(), plain.entities.len());
+        for (id, record) in &plain.entities {
+            let read = &streamed.entities[id];
+            assert_eq!(read.id, record.id);
+            assert_eq!(read.name, record.name);
+            assert_eq!(read.parent, record.parent);
+            // Component has no PartialEq; compare its serialized form so
+            // every field of every component is covered.
+            assert_eq!(
+                serde_json::to_value(&read.components).unwrap(),
+                serde_json::to_value(&record.components).unwrap()
+            );
+        }
     }
 
     #[test]

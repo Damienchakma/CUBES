@@ -92,6 +92,8 @@ possible.
       readable and still the source of truth for small scenes.
       (a gzip container is supported: `Scene::save`/`load` by extension and magic)
 - [ ] Streaming: a scene can be loaded in parts instead of in one blocking parse.
+      (Scene::load_streaming hands each entity to a callback as it parses;
+      the scene is still assembled before it returns)
 
 ### E3 — Resource system
 
