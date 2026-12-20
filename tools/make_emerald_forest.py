@@ -184,7 +184,7 @@ def build_world():
     b.add(spec.name, {
         "transform": wt.transform(spec.translation, scale=spec.scale),
         "mesh": terrain_mesh,
-        "material": wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=spec.roughness,
+        "material": wt.material_comp([0.82, 0.92, 0.76, 1.0], roughness=spec.roughness,
                                      terrain_paint=True,
                                      base_color_texture=f"{GROUND_DIR}/forest_floor/forest_floor_Diffuse.jpg",
                                      normal_texture=f"{GROUND_DIR}/forest_floor/forest_floor_nor_gl.jpg",

@@ -20,6 +20,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,22 +65,31 @@ MAX_TEMPERATURE_C = 75
 MAX_IDLE_UTILISATION = 30
 
 
-def gpu_telemetry() -> tuple[int, int] | None:
-    try:
-        result = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=temperature.gpu,utilization.gpu",
-                "--format=csv,noheader,nounits",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    values = result.stdout.strip().splitlines()[0].split(",")
-    return int(float(values[0])), int(float(values[1]))
+def gpu_telemetry(samples: int = 3) -> tuple[int, int] | None:
+    readings = []
+    for _ in range(samples):
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=temperature.gpu,utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        values = result.stdout.strip().splitlines()[0].split(",")
+        readings.append((float(values[0]), float(values[1])))
+        time.sleep(0.7)
+    # The median, not one sample: the desktop compositor spikes the
+    # instantaneous utilisation, a real 3D workload holds it.
+    temperatures = sorted(reading[0] for reading in readings)
+    utilisations = sorted(reading[1] for reading in readings)
+    middle = samples // 2
+    return int(temperatures[middle]), int(utilisations[middle])
 
 
 def guard_gpu() -> bool:
