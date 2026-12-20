@@ -258,11 +258,21 @@ pub fn terrain_mesh(params_in: &vela_scene::TerrainParams) -> MeshData {
 
 /// As [`terrain_mesh`], with sculpted height deltas added to the generated
 /// surface (ignored when the grid size does not match the resolution).
+/// How many metres one repeat of a terrain material's textures covers.
+///
+/// Terrain UVs are in units of this, so a ground texture's detail stays the
+/// same size on a 40 m island and a 400 m landscape.
+pub const GROUND_TEXTURE_TILE_M: f32 = 2.0;
 pub fn terrain_mesh_with_deltas(params_in: &vela_scene::TerrainParams, deltas: &[f32]) -> MeshData {
     let params = params_in.validated();
     let heights = vela_scene::effective_heightfield(&params, deltas);
     let resolution = params.resolution as usize;
     let side = resolution + 1;
+    // The texture coordinates tile in metres rather than stretching the
+    // material's maps across the whole sheet: one 0..1 repeat over 200 m
+    // left every ground texture as a single invisible smear. Two metres per
+    // tile keeps a texel's world size constant whatever the terrain's size.
+    let tiles = (params.size_m / GROUND_TEXTURE_TILE_M).max(1.0);
     let at =
         |column: usize, row: usize| heights[row.min(resolution) * side + column.min(resolution)];
     let mut data = MeshData::default();
@@ -295,7 +305,7 @@ pub fn terrain_mesh_with_deltas(params_in: &vela_scene::TerrainParams, deltas: &
                 let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
                 [n[0] / length, n[1] / length, n[2] / length]
             };
-            push_vertex(&mut data, [x, height, z], normal, [u, v]);
+            push_vertex(&mut data, [x, height, z], normal, [u * tiles, v * tiles]);
         }
     }
     for row in 0..resolution {
@@ -599,6 +609,29 @@ mod tests {
         let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         let normal_y = ab[2] * ac[0] - ab[0] * ac[2];
         assert!(normal_y > 0.0);
+    }
+
+    #[test]
+    fn terrain_texture_coordinates_tile_in_metres() {
+        // One 0..1 repeat over the whole sheet stretched a material's maps
+        // into a single invisible smear; the coordinates now advance one
+        // unit per GROUND_TEXTURE_TILE_M, whatever the sheet's size.
+        let params = vela_scene::TerrainParams {
+            size_m: 80.0,
+            resolution: 8,
+            ..vela_scene::TerrainParams::default()
+        };
+        let mesh = terrain_mesh_with_deltas(&params, &[]);
+        let max_u = mesh
+            .vertices
+            .iter()
+            .map(|vertex| vertex.uv[0])
+            .fold(f32::MIN, f32::max);
+        let expected = 80.0 / GROUND_TEXTURE_TILE_M;
+        assert!(
+            (max_u - expected).abs() < 0.01,
+            "uv spanned {max_u}, expected {expected}"
+        );
     }
 
     #[test]
