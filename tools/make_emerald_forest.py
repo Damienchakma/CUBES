@@ -514,6 +514,10 @@ def build_world():
                         [x, ground_y, z], rotation=wt.q_euler(yaw_deg=yaw)),
                     "mesh": wt.mesh_comp(
                         "cube",
+                        # Vegetation does not cast: a million-plus triangles
+                        # of needles rasterized into four cascades cost more
+                        # than the shadows read. Rocks and logs still cast.
+                        cast_shadow=label in {"Boulder", "Dead Trunk", "Dry Branches"},
                         asset=f"assets/imported/polyhaven/models/{relative}#{primitive}",
                     ),
                     "material": wt.material_comp(
