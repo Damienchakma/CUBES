@@ -100,9 +100,11 @@ for name, layer in (("dirt", dirt), ("moss", moss_layer), ("litter", litter_laye
 splat_dirt = fbm(SIZE, rng, octaves=4, base=3)
 splat_moss = fbm(SIZE, rng, octaves=4, base=5)
 splat_litter = fbm(SIZE, rng, octaves=4, base=7)
-weights = np.stack([splat_dirt, splat_moss, splat_litter], axis=-1) ** 2
+weights = np.stack([splat_dirt, splat_moss, splat_litter], axis=-1) ** 3
 weights /= np.maximum(weights.sum(axis=-1, keepdims=True), 1e-6)
-weights *= 0.75  # leave a quarter of the base layer everywhere
+# Up to 90% of the surface is a layer: the squared weights above blended
+# everything into one average tone and the layers never read.
+weights *= 0.9
 Image.fromarray((np.clip(weights, 0, 1) * 255).astype(np.uint8), "RGB").save(
     str(GROUND / "floor_splat.png")
 )
