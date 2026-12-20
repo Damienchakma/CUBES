@@ -93,9 +93,9 @@ possible.
       (a `.velab` container: tagged binary over the scene's JSON value with a
       string table - `Scene::save`/`load` by extension and magic; JSON stays
       the streaming path)
-- [ ] Streaming: a scene can be loaded in parts instead of in one blocking parse.
-      (Scene::load_streaming hands each entity to a callback as it parses;
-      the scene is still assembled before it returns)
+- [x] Streaming: a scene can be loaded in parts instead of in one blocking parse.
+      (`BackgroundSceneLoad`: a worker parses and the entities drain into a
+      display scene; Scene::load_streaming exposes the callback directly)
 
 ### E3 — Resource system
 

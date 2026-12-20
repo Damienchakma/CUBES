@@ -1,6 +1,7 @@
 //! Serializable scene graph and gameplay component definitions.
 
 mod animation;
+mod background_load;
 mod binary;
 mod character;
 mod components;
@@ -24,6 +25,7 @@ pub use animation::{
     Interpolation, Keyframe, LoopMode, advance_animation, euler_degrees_from_quat, fold_time,
     sample_animation, sample_clip, sample_track,
 };
+pub use background_load::BackgroundSceneLoad;
 pub use binary::{BinaryError, decode as decode_binary, encode as encode_binary};
 pub use character::{
     CharacterInput, CharacterState, CharacterStep, CharacterTuning, FIRST_PERSON_EYE_HEIGHT,
