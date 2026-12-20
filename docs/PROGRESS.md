@@ -1252,4 +1252,10 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   flattens spline entities into ribbon triangles with their world
   transform and material - offline renders and the path tracer no
   longer lose trails. Tested for geometry and for the snapshot path.
-  The Emerald footpath could now become one spline ribbon.
+  The Emerald footpath could now become one spline ribbon.- The Emerald footpath is one spline ribbon: the 84 overlapping dirt
+  patches became a single Spline entity (worldtools `spline_comp`),
+  each point above the highest ground across the ribbon width, and the
+  ribbon is sampled every 0.5 m (was 2 m) in the runtime, the editor
+  and the snapshot alike. Verified: determinism PASS, inspect-project
+  (8,730 entities), and a 320x180 CPU render showing one continuous
+  trail hugging the ground.
