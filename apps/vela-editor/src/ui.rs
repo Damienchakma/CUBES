@@ -5831,6 +5831,10 @@ fn bottom_tabs_row(ui: &mut Ui, state: &mut EditorState) {
         ) {
             state.set_bottom_tab(BottomDockTab::Terrain);
         }
+        // The dock's own close affordance, like the reference's panels.
+        if design::svg_icon_button(ui, "close", "Close the bottom dock", false, true) {
+            state.set_bottom_panel_visible(false);
+        }
     });
 }
 
