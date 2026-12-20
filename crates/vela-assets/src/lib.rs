@@ -105,6 +105,59 @@ pub fn import_asset_into(
     source: &Path,
     destination_dir: &Path,
 ) -> Result<ImportedAsset, AssetError> {
+    import_asset_into_with(source, destination_dir, &ImportSettings::default())
+}
+
+/// Per-asset import settings, stored in the sidecar's params map.
+///
+/// The map used to be empty; importers read their settings from it so a
+/// project can configure one import without touching the global defaults.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportSettings {
+    /// Copy the buffers and images a `.gltf` references next to it.
+    pub gltf_dependencies: bool,
+}
+
+impl Default for ImportSettings {
+    fn default() -> Self {
+        Self {
+            gltf_dependencies: true,
+        }
+    }
+}
+
+impl ImportSettings {
+    /// The sidecar key of the glTF dependency setting.
+    pub const GLTF_DEPENDENCIES: &'static str = "gltfDependencies";
+
+    /// Reads the settings recorded in a sidecar's params map.
+    ///
+    /// Unknown keys are ignored here but stay in the map the sidecar was
+    /// read from, so another importer's settings are not lost.
+    pub fn from_params(params: &BTreeMap<String, String>) -> Self {
+        let mut settings = Self::default();
+        if let Some(value) = params.get(Self::GLTF_DEPENDENCIES) {
+            settings.gltf_dependencies = value != "false";
+        }
+        settings
+    }
+
+    /// The settings as sidecar params.
+    pub fn to_params(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([(
+            Self::GLTF_DEPENDENCIES.to_owned(),
+            self.gltf_dependencies.to_string(),
+        )])
+    }
+}
+
+/// Copies a validated asset into a project-owned directory, honoring
+/// `settings` (recorded in the sidecar).
+pub fn import_asset_into_with(
+    source: &Path,
+    destination_dir: &Path,
+    settings: &ImportSettings,
+) -> Result<ImportedAsset, AssetError> {
     let mut asset = import_asset(source)?;
     let name = source
         .file_name()
@@ -123,11 +176,11 @@ pub fn import_asset_into(
         .extension()
         .and_then(|value| value.to_str())
         .is_some_and(|value| value.eq_ignore_ascii_case("gltf"));
-    if is_gltf {
+    if is_gltf && settings.gltf_dependencies {
         copy_gltf_dependencies(source, destination_dir)?;
     }
     asset.imported_path = destination.display().to_string();
-    write_import_record(&destination, asset.kind)?;
+    write_import_record(&destination, asset.kind, settings)?;
     Ok(asset)
 }
 
@@ -135,7 +188,11 @@ pub fn import_asset_into(
 ///
 /// The sidecar records the importer, resource type and stable UID so the FileSystem dock can show
 /// import status and later importers can decide whether a source needs reimporting.
-fn write_import_record(destination: &Path, kind: AssetKind) -> Result<(), AssetError> {
+fn write_import_record(
+    destination: &Path,
+    kind: AssetKind,
+    settings: &ImportSettings,
+) -> Result<(), AssetError> {
     let (importer, resource_type) = match kind {
         AssetKind::Texture => ("texture", "Texture2D"),
         AssetKind::Model => ("gltf", "Mesh"),
@@ -156,7 +213,7 @@ fn write_import_record(destination: &Path, kind: AssetKind) -> Result<(), AssetE
         valid: true,
         source_file: relative.clone(),
         dest_files: vec![relative],
-        params: BTreeMap::new(),
+        params: settings.to_params(),
     };
     filesystem::write_import_sidecar(destination, &record)
 }
@@ -245,6 +302,52 @@ fn path_taken(path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn import_settings_round_trip_and_change_the_import() {
+        // Params round-trip; unknown keys are ignored, not fatal.
+        let settings = ImportSettings {
+            gltf_dependencies: false,
+        };
+        let params = settings.to_params();
+        assert_eq!(ImportSettings::from_params(&params), settings);
+        assert_eq!(
+            ImportSettings::from_params(&BTreeMap::new()),
+            ImportSettings::default()
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "vela-assets-settings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join("source/textures")).unwrap();
+        let manifest = r#"{
+  "asset": { "version": "2.0" },
+  "images": [ { "uri": "textures/albedo.png" } ]
+}"#;
+        std::fs::write(root.join("source/model.gltf"), manifest).unwrap();
+        std::fs::write(root.join("source/textures/albedo.png"), b"png").unwrap();
+
+        // With the setting off, the dependency is not copied...
+        let imported = import_asset_into_with(
+            &root.join("source/model.gltf"),
+            &root.join("assets"),
+            &settings,
+        )
+        .unwrap();
+        assert!(!root.join("assets/textures/albedo.png").exists());
+        // ...and the sidecar records why.
+        let sidecar = filesystem::read_import_sidecar(Path::new(&imported.imported_path)).unwrap();
+        assert_eq!(
+            sidecar.params.get(ImportSettings::GLTF_DEPENDENCIES),
+            Some(&"false".to_owned())
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn import_copies_asset_and_preserves_checksum() {

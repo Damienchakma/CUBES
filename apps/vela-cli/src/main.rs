@@ -48,6 +48,18 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Import a file into a project's assets directory (the editor's
+    /// pipeline), printing the imported path and its import status.
+    Import {
+        /// CUBES project directory.
+        project: PathBuf,
+        /// The file to import.
+        source: PathBuf,
+        /// Import setting `key=value`; `gltfDependencies=false` skips the
+        /// buffers and images a .gltf references.
+        #[arg(long = "param", value_parser = parse_import_param)]
+        params: Vec<(String, String)>,
+    },
     /// Render a project's terrain landscape with the CPU offline renderer
     /// (Render Lab). No GPU is used.
     RenderLand {
@@ -232,6 +244,11 @@ fn main() -> Result<()> {
         Command::NewProject { path, name } => new_project(&path, &name),
         Command::InspectProject { path } => inspect_project(&path),
         Command::Export { path, output } => export(&path, &output),
+        Command::Import {
+            project,
+            source,
+            params,
+        } => import(&project, &source, &params),
         Command::RenderLand {
             path,
             output,
@@ -1251,6 +1268,51 @@ struct ExportReport {
     skipped_links: usize,
 }
 
+/// Parses `key=value` into an import setting.
+fn parse_import_param(value: &str) -> Result<(String, String), String> {
+    let (key, value) = value
+        .split_once('=')
+        .ok_or_else(|| "expected key=value".to_owned())?;
+    if key.is_empty() {
+        return Err("the setting name is empty".to_owned());
+    }
+    Ok((key.to_owned(), value.to_owned()))
+}
+
+/// Imports a file into the project's assets folder with `params` as its
+/// settings, and reports the sidecar's status afterwards.
+fn import(
+    project_path: &std::path::Path,
+    source: &std::path::Path,
+    params: &[(String, String)],
+) -> Result<()> {
+    let project = Project::open(project_path).context("project could not be opened")?;
+    let map: std::collections::BTreeMap<String, String> = params.iter().cloned().collect();
+    for key in map.keys() {
+        if key != vela_assets::ImportSettings::GLTF_DEPENDENCIES {
+            eprintln!("import: warning: unknown setting '{key}' is ignored");
+        }
+    }
+    let settings = vela_assets::ImportSettings::from_params(&map);
+    let asset =
+        vela_assets::import_asset_into_with(source, &project.paths().assets_dir(), &settings)
+            .context("the asset could not be imported")?;
+    let path = std::path::Path::new(&asset.imported_path);
+    let relative = path.strip_prefix(project.paths().root()).unwrap_or(path);
+    println!(
+        "Imported {:?} '{}' ({})",
+        asset.kind,
+        relative.display(),
+        asset.checksum
+    );
+    match vela_assets::import_status(path) {
+        vela_assets::ImportStatus::Current => println!("Import status: current"),
+        vela_assets::ImportStatus::Stale(reason) => println!("Import status: stale ({reason})"),
+        vela_assets::ImportStatus::NotImported => println!("Import status: no sidecar"),
+    }
+    Ok(())
+}
+
 fn export(path: &std::path::Path, output: &std::path::Path) -> Result<()> {
     let runtime = sibling_runtime();
     let report = export_project(path, output, &runtime)?;
@@ -1498,6 +1560,32 @@ mod tests {
             rows[0].denoised_db >= rows[0].raw_db,
             "denoising should not hurt: {rows:?}"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn import_honors_the_dependency_setting() {
+        let (root, _runtime) = temp_project("import");
+        std::fs::create_dir_all(root.join("incoming/textures")).unwrap();
+        let source = root.join("incoming/model.gltf");
+        std::fs::write(
+            &source,
+            r#"{ "asset": { "version": "2.0" }, "images": [ { "uri": "textures/albedo.png" } ] }"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("incoming/textures/albedo.png"), b"png").unwrap();
+
+        import(
+            &root,
+            &source,
+            &[("gltfDependencies".to_owned(), "false".to_owned())],
+        )
+        .unwrap();
+        assert!(!root.join("assets/textures/albedo.png").exists());
+
+        // The default copies the referenced image.
+        import(&root, &source, &[]).unwrap();
+        assert!(root.join("assets/textures/albedo.png").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 
