@@ -2728,6 +2728,42 @@ mod tests {
     }
 
     #[test]
+    fn a_higher_exposure_brightens_the_picture() {
+        // The manifest exposure is forwarded into the snapshot environment;
+        // this pins that it actually reaches the tone map.
+        let material = scene_test_material([0.5, 0.5, 0.5], [0.4, 0.4, 0.4]);
+        let mut snapshot = scene_snapshot(
+            scene_quad(
+                [
+                    [-3.0, -3.0, -6.0],
+                    [3.0, -3.0, -6.0],
+                    [3.0, 3.0, -6.0],
+                    [-3.0, 3.0, -6.0],
+                ],
+                [0.0, 0.0, 1.0],
+                material,
+            ),
+            scene_env(),
+        );
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = scene_settings();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mean = |snapshot: &SceneSnapshot| {
+            let pixels =
+                render_scene(snapshot, &camera, &settings, None, &cancel, &|_| {}).unwrap();
+            pixels.iter().map(|value| f64::from(*value)).sum::<f64>() / pixels.len() as f64
+        };
+        snapshot.environment.exposure = 1.0;
+        let dim = mean(&snapshot);
+        snapshot.environment.exposure = 1.35;
+        let bright = mean(&snapshot);
+        assert!(
+            bright > dim + 0.5,
+            "exposure 1.35 ({bright:.1}) should beat 1.0 ({dim:.1})"
+        );
+    }
+
+    #[test]
     fn the_hdr_output_is_the_linear_radiance() {
         // The path-traced mode accumulates linear radiance: it must not be
         // clamped, and the byte renderer must be exactly its tone map.
