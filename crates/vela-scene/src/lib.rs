@@ -4,6 +4,7 @@ mod animation;
 mod character;
 mod components;
 mod environment;
+mod instances;
 mod intent;
 mod offline;
 mod particles;
@@ -36,6 +37,7 @@ pub use components::{
 pub use environment::{
     SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,
 };
+pub use instances::{InstanceExpansion, SceneInstance, expand_instances};
 pub use intent::{
     CreateWorldParams, IntentError, IntentSummary, PlaceVillageParams, SetMoodParams, VILLAGE_NAME,
     WORLD_TERRAIN_NAME, canonical_preset_name, create_world, place_village, resolve_mood, set_mood,

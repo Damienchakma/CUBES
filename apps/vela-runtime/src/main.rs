@@ -914,7 +914,28 @@ impl RuntimeSession {
             .paths()
             .resolve_existing(path)
             .context("the scene path is outside the project")?;
-        let scene = Scene::load(resolved).context("the scene could not be loaded")?;
+        let mut scene = Scene::load(resolved).context("the scene could not be loaded")?;
+        // Nested scenes are baked at play time; the editor keeps the links
+        // while editing, so the file stays the source of truth.
+        let project = &self.project;
+        let mut loader = |path: &str| {
+            project
+                .paths()
+                .resolve_existing(path)
+                .ok()
+                .and_then(|resolved| Scene::load(resolved).ok())
+        };
+        let expansion = vela_scene::expand_instances(&mut scene, &mut loader, 8);
+        for warning in &expansion.warnings {
+            log::warn!("scene instance: {warning}");
+        }
+        if expansion.merged > 0 {
+            log::info!(
+                "merged {} nested scene(s), {} entities",
+                expansion.merged,
+                expansion.entities
+            );
+        }
         self.scene = scene;
         self.character = None;
         self.camera_controller = None;

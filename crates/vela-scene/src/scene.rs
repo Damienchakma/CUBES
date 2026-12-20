@@ -1,5 +1,6 @@
 use crate::components::{CameraComponent, Component, ComponentKind, Transform};
 use crate::environment::WorldEnvironment;
+use crate::instances::SceneInstance;
 use glam::Mat4;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -82,6 +83,13 @@ pub struct Scene {
     /// it: the environment is `Copy` and passed around by value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky_hdri: Option<String>,
+    /// The other scenes merged into this one when it is played.
+    ///
+    /// Editing keeps the links; [`crate::expand_instances`] bakes them into
+    /// entities at play time, so the editor never sees the merged copy and
+    /// the file keeps its references.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instances: Vec<SceneInstance>,
     /// A number that changes whenever the hierarchy of the scene changes.
     ///
     /// The editor keeps an index of the tree so it does not have to walk 113,703
@@ -150,6 +158,7 @@ impl Default for Scene {
             next_entity_id: 1,
             environment: Some(WorldEnvironment::default()),
             sky_hdri: None,
+            instances: Vec::new(),
             hierarchy_revision: 0,
             scene_id: next_scene_id(),
             content_revision: 0,
