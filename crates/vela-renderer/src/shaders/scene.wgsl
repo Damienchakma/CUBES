@@ -580,6 +580,19 @@ fn wave_state(position: vec2<f32>, time: f32, amplitude: f32) -> vec4<f32> {
     return vec4<f32>(gradient, height, 0.0);
 }
 
+/// The sky of the scene for reflections and fog.
+///
+/// In HDRI mode the environment maps are built from the image, so its
+/// irradiance cube is the sky itself - blurred, which is honest for fog and a
+/// soft reflection - instead of the authored gradient. The analytic sky is
+/// the fallback for every other mode.
+fn scene_sky(direction: vec3<f32>) -> vec3<f32> {
+    if (globals.environment_params.y > 3.5) {
+        return textureSampleLevel(irradiance_cube, ibl_sampler, direction, 0.0).rgb;
+    }
+    return sky_dome(direction);
+}
+
 /// The sky the water reflects: the same sky the background pass draws.
 ///
 /// A reflection of a featureless gradient leaves the water without any detail — the
@@ -587,6 +600,10 @@ fn wave_state(position: vec2<f32>, time: f32, amplitude: f32) -> vec4<f32> {
 /// the scene uses the procedural sky, the water reflects its clouds as well, and when
 /// the scene uses the atmosphere, it reflects the sun.
 fn sky_reflection(direction: vec3<f32>) -> vec3<f32> {
+    if (globals.environment_params.y > 3.5) {
+        // The image already holds the sun; the analytic disc would double it.
+        return scene_sky(direction);
+    }
     return sky_color(direction);
 }
 
@@ -940,7 +957,7 @@ fn apply_fog(color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
     fog_direction = normalize(fog_direction);
     let haze_color = mix(
         globals.fog_color.rgb,
-        sky_dome(fog_direction),
+        scene_sky(fog_direction),
         clamp(globals.fog_params.z, 0.0, 1.0),
     );
     return mix(color, haze_color, amount);
