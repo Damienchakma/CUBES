@@ -830,6 +830,9 @@ struct SceneRenderer<'a> {
     settings: ValidatedSceneSettings,
     points: Vec<crate::snapshot::SnapshotPointLight>,
     spots: Vec<SnapshotSpotLight>,
+    /// The scene's HDRI sky, decoded by the host: the CPU renderer cannot
+    /// read the project's files itself. `None` keeps the gradient.
+    sky_hdri: Option<&'a HdriImage>,
 }
 
 impl<'a> SceneRenderer<'a> {
@@ -838,6 +841,11 @@ impl<'a> SceneRenderer<'a> {
     }
 
     fn sky_gradient(&self, direction: [f32; 3]) -> [f32; 3] {
+        // A real HDRI sky replaces the authored gradient, exactly as it
+        // does in the landscape renderer and on the GPU.
+        if let Some(hdri) = self.sky_hdri {
+            return hdri.sample(direction);
+        }
         let env = self.environment();
         let y = direction[1];
         if y >= 0.0 {
@@ -1557,6 +1565,7 @@ pub fn render_scene(
     snapshot: &SceneSnapshot,
     camera: &SceneCamera,
     settings: &SceneRenderSettings,
+    sky_hdri: Option<&HdriImage>,
     cancel: &AtomicBool,
     on_row: &dyn Fn(u32),
 ) -> Result<Vec<u8>, OfflineRenderError> {
@@ -1585,6 +1594,7 @@ pub fn render_scene(
         settings: validated,
         points,
         spots,
+        sky_hdri,
     };
     let width = renderer.settings.width;
     let height = renderer.settings.height;
@@ -2048,7 +2058,28 @@ mod tests {
         settings: &SceneRenderSettings,
     ) -> Vec<u8> {
         let cancel = AtomicBool::new(false);
-        render_scene(snapshot, camera, settings, &cancel, &|_| {}).unwrap()
+        render_scene(snapshot, camera, settings, None, &cancel, &|_| {}).unwrap()
+    }
+
+    #[test]
+    fn an_hdri_sky_replaces_the_gradient_in_the_scene_renderer() {
+        let snapshot = scene_snapshot(Vec::new(), scene_env());
+        let camera = scene_camera([0.0, 2.0, 0.0], [0.0, 0.15, -1.0]);
+        let settings = scene_settings();
+        let gradient = render_test_scene(&snapshot, &camera, &settings);
+        // One opaque warm texel: every sky ray samples it instead of the
+        // gradient.
+        let hdri = HdriImage {
+            width: 1,
+            height: 1,
+            rgba: vec![200, 90, 20, 255],
+        };
+        let cancel = AtomicBool::new(false);
+        let with_hdri =
+            render_scene(&snapshot, &camera, &settings, Some(&hdri), &cancel, &|_| {}).unwrap();
+        assert_ne!(gradient, with_hdri);
+        let top = pixel(&with_hdri, 64, 32, 0);
+        assert!(top[0] > top[2], "the HDRI's warm texel wins: {top:?}");
     }
 
     #[test]
@@ -2320,12 +2351,19 @@ mod tests {
         let cancel = std::sync::Arc::new(AtomicBool::new(false));
         let rows = std::cell::RefCell::new(Vec::new());
         let hook_cancel = std::sync::Arc::clone(&cancel);
-        let result = render_scene(&snapshot, &camera, &scene_settings(), &cancel, &|row| {
-            rows.borrow_mut().push(row);
-            if row >= 3 {
-                hook_cancel.store(true, Ordering::Relaxed);
-            }
-        });
+        let result = render_scene(
+            &snapshot,
+            &camera,
+            &scene_settings(),
+            None,
+            &cancel,
+            &|row| {
+                rows.borrow_mut().push(row);
+                if row >= 3 {
+                    hook_cancel.store(true, Ordering::Relaxed);
+                }
+            },
+        );
         assert_eq!(result, Err(OfflineRenderError::Cancelled));
         assert_eq!(*rows.borrow(), vec![1, 2, 3]);
     }
@@ -2340,7 +2378,7 @@ mod tests {
             ..scene_settings()
         };
         let cancel = AtomicBool::new(false);
-        let result = render_scene(&snapshot, &camera, &settings, &cancel, &|_| {});
+        let result = render_scene(&snapshot, &camera, &settings, None, &cancel, &|_| {});
         assert_eq!(result, Err(OfflineRenderError::TooLarge));
     }
 
@@ -2472,6 +2510,7 @@ mod tests {
             settings: ValidatedSceneSettings::new(&SceneRenderSettings::default()),
             points: Vec::new(),
             spots: Vec::new(),
+            sky_hdri: None,
         };
         let resolved =
             renderer.resolve_surface(&triangles[0], 0.25, 0.25, [0.0, 0.0, -6.0], [0.0, 0.0, 1.0]);

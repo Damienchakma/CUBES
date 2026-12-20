@@ -1140,8 +1140,13 @@ fn run_render_job(
 ) {
     let height = job.settings.height.max(1);
     let last_percent = std::cell::Cell::new(-1_i32);
-    let result =
-        vela_scene::render_scene(&job.snapshot, &job.camera, &job.settings, &cancel, &|row| {
+    let result = vela_scene::render_scene(
+        &job.snapshot,
+        &job.camera,
+        &job.settings,
+        None,
+        &cancel,
+        &|row| {
             let percent = ((row as i64 * 100) / height as i64).min(100) as i32;
             if percent != last_percent.get() {
                 last_percent.set(percent);
@@ -1150,7 +1155,8 @@ fn run_render_job(
                     fraction: row as f32 / height as f32,
                 });
             }
-        });
+        },
+    );
     let outcome = match result {
         Ok(pixels) => {
             let write_result: Result<(), String> = (|| {

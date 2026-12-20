@@ -876,11 +876,39 @@ fn render_scene_project(
     };
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let height_total = settings.height;
-    let pixels = vela_scene::render_scene(&snapshot, &scene_camera, &settings, &cancel, &|row| {
-        if row == height_total || row % (height_total / 10).max(1) == 0 {
-            eprintln!("render-scene: {row}/{height_total} rows");
+    // The scene's HDRI sky, decoded exactly like `render-land` does: the CPU
+    // renderer takes the image from the host, it cannot read the project.
+    let sky_hdri = scene.sky_hdri.as_ref().and_then(|relative| {
+        match project.paths().resolve_existing(relative) {
+            Ok(path) => match vela_renderer::decode_texture_file(&path) {
+                Ok((width, height, rgba)) => Some(vela_scene::HdriImage {
+                    width,
+                    height,
+                    rgba,
+                }),
+                Err(error) => {
+                    eprintln!("sky HDRI '{relative}' could not be decoded: {error}");
+                    None
+                }
+            },
+            Err(error) => {
+                eprintln!("sky HDRI '{relative}' could not be resolved: {error}");
+                None
+            }
         }
-    })
+    });
+    let pixels = vela_scene::render_scene(
+        &snapshot,
+        &scene_camera,
+        &settings,
+        sky_hdri.as_ref(),
+        &cancel,
+        &|row| {
+            if row == height_total || row % (height_total / 10).max(1) == 0 {
+                eprintln!("render-scene: {row}/{height_total} rows");
+            }
+        },
+    )
     .map_err(|error| match error {
         vela_scene::OfflineRenderError::Cancelled => anyhow::anyhow!("render cancelled"),
         vela_scene::OfflineRenderError::TooLarge => {
