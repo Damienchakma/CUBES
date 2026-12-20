@@ -1328,4 +1328,12 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   device-lost flags, async readback slots, script budget/context), a
   cancellation flag (offline renderer), a lock-free counter (scene ids,
   async pending) or an interior-mutability UI cache. No static mut,
-  lazy_static or thread_local exists. Ticked in the roadmap.
+  lazy_static or thread_local exists. Ticked in the roadmap.- The ambient-fill forest capture was measured against the reference
+  and reverted: ambientIntensity 0.34 -> 0.52 moved the median luma only
+  47.3 -> 47.8, because the offline renderer mixes the flat ambient with
+  the sampled sky by IBL intensity - with IBL on, ambientIntensity is
+  largely overridden. Recorded so a future session does not retry it.
+- `vela export-texture <source> <out.png>` re-encodes any supported
+  texture (PNG/JPEG/WebP/KTX2/HDR) through the shared decoder - the
+  texture half of the exporter item. Tested (PNG round-trip, broken
+  input errors).
