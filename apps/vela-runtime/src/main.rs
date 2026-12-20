@@ -2149,6 +2149,10 @@ impl RuntimeSession {
         let height = self.surface_config.height.max(1);
         let pixels_per_point =
             hud_pixels_per_point(self.window.scale_factor() as f32, self.render.ui_scale);
+        // No animation: a HUD must be deterministic, and a fade keyed on
+        // input time never completes in a benchmark's hidden frames.
+        self.egui_ctx
+            .all_styles_mut(|style| style.animation_time = 0.0);
         if (self.egui_ctx.pixels_per_point() - pixels_per_point).abs() > f32::EPSILON {
             self.egui_ctx.set_pixels_per_point(pixels_per_point);
         }
