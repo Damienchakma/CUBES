@@ -555,9 +555,11 @@ def build_world():
             # generic plant; the trees keep a modest range.
             size = (import_rng.uniform(1.1, 1.6) if label == "Fern"
                     else import_rng.uniform(0.8, 1.25))
-            # The glTF models are centred on their origin: a boulder placed at
-            # ground height is half buried and reads as a grey shell.
-            lift = size * 0.45 if label == "Boulder" else 0.0
+            # Every imported model's origin sits at its base (measured from
+            # the glTF POSITION bounds: minY is ~0 for all of them), so the
+            # ground height is the right placement; a small sink hides the
+            # flat base edge on slopes.
+            lift = -0.05 * size if label == "Boulder" else 0.0
             for primitive, map_file, cutout in parts:
                 b.add(f"{label} {n + 1:02d} P{primitive}", {
                     "transform": wt.transform(
