@@ -13,6 +13,17 @@ The engine was audited before anything was written, because the plan depends on 
 is actually there. The audit is in `ENGINE_STATUS.md` §0 with file and line evidence.
 The short version:
 
+> **Verified update (2026-12-21).** This assessment aged: the repository was checked
+> against it. Prefabs and nested scene instances now exist (`vela-scene::prefab`,
+> `vela-scene::instances`, expanded by the runtime on every scene switch), scene
+> switching exists in the runtime, `vela-assets` now does dependency tracking whose
+> content changes propagate to importers, compares importer versions (`import_status`,
+> reported by `vela inspect-project`) and has an `AsyncLoader` completion queue, audio
+> and scripting crates exist, `vela export` packages a project with the runtime, and
+> worker threads exist outside the MCP client. Still open from the list below: the
+> binary/streaming scene format, the shared editor/runtime asset cache with unloading,
+> per-asset import settings, and the `vela-ecs` handle table adoption.
+
 - The scene is a **128 MB JSON document** with 113,703 entity records, loaded with a
   single `serde_json::from_slice`. There are no prefabs, no scene instances, no
   nested scenes and no scene transitions.
