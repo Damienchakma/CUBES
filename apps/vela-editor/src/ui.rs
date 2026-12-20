@@ -11714,6 +11714,28 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_copies_the_selected_entity_from_the_keyboard() {
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        settled_editor(&context, &mut state);
+        let original = state.scene.create_entity("Original".to_owned());
+        state.select_only(original);
+        let before = state.scene.entities.len();
+        let control = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::D, true, control),
+        );
+        assert_eq!(state.scene.entities.len(), before + 1, "Ctrl+D duplicated");
+        assert!(state.scene.entity(original).is_ok(), "the original stays");
+    }
+
+    #[test]
     fn play_mode_starts_and_stops_from_the_keyboard() {
         // F6 plays, F8 stops - through the same real UI and command dispatch.
         let context = egui::Context::default();

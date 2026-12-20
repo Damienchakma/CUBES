@@ -254,6 +254,10 @@ const SAVE_SCENE_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::COMMAND, Key::S),
     allow_in_text_input: true,
 };
+const DUPLICATE_SHORTCUT: CommandShortcut = CommandShortcut {
+    shortcut: KeyboardShortcut::new(Modifiers::COMMAND, Key::D),
+    allow_in_text_input: false,
+};
 const UNDO_SHORTCUT: CommandShortcut = CommandShortcut {
     shortcut: KeyboardShortcut::new(Modifiers::COMMAND, Key::Z),
     allow_in_text_input: false,
@@ -440,7 +444,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         id: CommandId::DuplicateSelected,
         title: "Duplicate Selected",
         category: CommandCategory::Edit,
-        shortcuts: &[],
+        shortcuts: &[DUPLICATE_SHORTCUT],
         show_in_palette: true,
         is_enabled: selection_enabled,
     },
