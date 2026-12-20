@@ -1065,6 +1065,29 @@ fn render_scene_project(
     Ok(prepared.snapshot.stats)
 }
 
+/// Renders a prepared scene with the CPU renderer, returning linear
+/// radiance (what the path-traced mode accumulates).
+fn render_prepared_hdr(
+    prepared: &PreparedSceneRender,
+    settings: &vela_scene::SceneRenderSettings,
+) -> Result<Vec<[f32; 3]>> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    vela_scene::render_scene_hdr(
+        &prepared.snapshot,
+        &prepared.camera,
+        settings,
+        prepared.sky_hdri.as_ref(),
+        &cancel,
+        &|_| {},
+    )
+    .map_err(|error| match error {
+        vela_scene::OfflineRenderError::Cancelled => anyhow::anyhow!("render cancelled"),
+        vela_scene::OfflineRenderError::TooLarge => {
+            anyhow::anyhow!("image exceeds the renderer's size budget")
+        }
+    })
+}
+
 /// One row of the path-tracer convergence report.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ConvergenceRow {
@@ -1093,7 +1116,7 @@ fn convergence_rows(
         seed: 10_000,
         ..prepared.settings
     };
-    let reference = vela_scene::rgba8_pass(&render_prepared(prepared, &reference_settings)?);
+    let reference = render_prepared_hdr(prepared, &reference_settings)?;
     let passes = passes.max(1);
     let mut plan = vela_scene::PathTracePlan::new(passes);
     let mut rows = Vec::with_capacity(passes as usize);
@@ -1104,7 +1127,7 @@ fn convergence_rows(
             seed: u64::from(pass),
             ..prepared.settings
         };
-        let pixels = vela_scene::rgba8_pass(&render_prepared(prepared, &settings)?);
+        let pixels = render_prepared_hdr(prepared, &settings)?;
         plan.begin_frame(u64::from(pass), (settings.width, settings.height), 1.0);
         if !plan.add_pass(&pixels) {
             anyhow::bail!("a pass did not match the accumulation size");

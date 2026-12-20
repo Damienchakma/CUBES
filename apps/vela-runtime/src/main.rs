@@ -4071,9 +4071,9 @@ impl PathTraceMode {
         };
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let pixels =
-            vela_scene::render_scene(snapshot, camera, &settings, sky_hdri, &cancel, &|_| {})
+            vela_scene::render_scene_hdr(snapshot, camera, &settings, sky_hdri, &cancel, &|_| {})
                 .ok()?;
-        if !self.plan.add_pass(&vela_scene::rgba8_pass(&pixels)) {
+        if !self.plan.add_pass(&pixels) {
             return None;
         }
         if denoise {

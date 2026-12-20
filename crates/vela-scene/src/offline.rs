@@ -1663,6 +1663,75 @@ pub fn render_scene(
     cancel: &AtomicBool,
     on_row: &dyn Fn(u32),
 ) -> Result<Vec<u8>, OfflineRenderError> {
+    let width = settings.width.max(1) as usize;
+    let mut pixels = vec![0_u8; width * settings.height.max(1) as usize * 4];
+    trace_scene_rows(
+        snapshot,
+        camera,
+        settings,
+        sky_hdri,
+        cancel,
+        on_row,
+        |index, color| {
+            let column = (index % width) as u32;
+            let row = (index / width) as u32;
+            let mut dither_rng = PixelRng::new(settings.seed, column, row, 0, 9);
+            let dither = dither_rng.next_f32();
+            let base = index * 4;
+            for channel in 0..3 {
+                pixels[base + channel] = scene_to_byte(
+                    color[channel],
+                    snapshot.environment.exposure,
+                    snapshot.environment.tone_mapping,
+                    dither,
+                );
+            }
+            pixels[base + 3] = 255;
+        },
+    )?;
+    Ok(pixels)
+}
+
+/// The scene's linear radiance, one triple per pixel, before exposure and
+/// tone mapping.
+///
+/// The path-traced mode accumulates these: the average of tone-mapped
+/// passes is not the tone map of the average, so noise converges in
+/// display space with [`render_scene`] and in light with this.
+pub fn render_scene_hdr(
+    snapshot: &SceneSnapshot,
+    camera: &SceneCamera,
+    settings: &SceneRenderSettings,
+    sky_hdri: Option<&HdriImage>,
+    cancel: &AtomicBool,
+    on_row: &dyn Fn(u32),
+) -> Result<Vec<[f32; 3]>, OfflineRenderError> {
+    let mut pixels =
+        vec![[0.0_f32; 3]; settings.width.max(1) as usize * settings.height.max(1) as usize];
+    trace_scene_rows(
+        snapshot,
+        camera,
+        settings,
+        sky_hdri,
+        cancel,
+        on_row,
+        |index, color| pixels[index] = color,
+    )?;
+    Ok(pixels)
+}
+
+/// The shared row loop of the scene renderers: traces every pixel and hands
+/// its averaged linear colour to `emit` with the pixel index.
+#[allow(clippy::too_many_arguments)]
+fn trace_scene_rows(
+    snapshot: &SceneSnapshot,
+    camera: &SceneCamera,
+    settings: &SceneRenderSettings,
+    sky_hdri: Option<&HdriImage>,
+    cancel: &AtomicBool,
+    on_row: &dyn Fn(u32),
+    mut emit: impl FnMut(usize, [f32; 3]),
+) -> Result<(), OfflineRenderError> {
     if settings.width > 16_384
         || settings.height > 16_384
         || (settings.width as u64) * (settings.height as u64) > 64_000_000
@@ -1702,7 +1771,6 @@ pub fn render_scene(
         ),
         SceneProjection::Orthographic { vertical_size } => (0.0, (vertical_size.max(0.001)) * 0.5),
     };
-    let mut pixels = vec![0_u8; width * height * 4];
     for row in 0..height {
         if cancel.load(Ordering::Relaxed) {
             return Err(OfflineRenderError::Cancelled);
@@ -1748,23 +1816,14 @@ pub fn render_scene(
                 }
             }
             let inv = 1.0 / renderer.settings.samples_per_pixel as f32;
-            let mut dither_rng =
-                PixelRng::new(renderer.settings.seed, column as u32, row as u32, 0, 9);
-            let dither = dither_rng.next_f32();
-            let base = (row * width + column) * 4;
-            for channel in 0..3 {
-                pixels[base + channel] = scene_to_byte(
-                    sum[channel] * inv,
-                    snapshot.environment.exposure,
-                    snapshot.environment.tone_mapping,
-                    dither,
-                );
-            }
-            pixels[base + 3] = 255;
+            emit(
+                row * width + column,
+                [sum[0] * inv, sum[1] * inv, sum[2] * inv],
+            );
         }
         on_row((row + 1) as u32);
     }
-    Ok(pixels)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2665,6 +2724,54 @@ mod tests {
                 "channel {channel}: {:?}",
                 resolved.base_color
             );
+        }
+    }
+
+    #[test]
+    fn the_hdr_output_is_the_linear_radiance() {
+        // The path-traced mode accumulates linear radiance: it must not be
+        // clamped, and the byte renderer must be exactly its tone map.
+        let material = scene_test_material([0.5, 0.5, 0.5], [3.0, 3.0, 3.0]);
+        let snapshot = scene_snapshot(
+            scene_quad(
+                [
+                    [-3.0, -3.0, -6.0],
+                    [3.0, -3.0, -6.0],
+                    [3.0, 3.0, -6.0],
+                    [-3.0, 3.0, -6.0],
+                ],
+                [0.0, 0.0, 1.0],
+                material,
+            ),
+            scene_env(),
+        );
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = scene_settings();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let bytes = render_scene(&snapshot, &camera, &settings, None, &cancel, &|_| {}).unwrap();
+        let hdr = render_scene_hdr(&snapshot, &camera, &settings, None, &cancel, &|_| {}).unwrap();
+        assert_eq!(hdr.len(), (settings.width * settings.height) as usize);
+        // Brighter than white is preserved linearly...
+        let brightest = hdr.iter().map(|color| color[0]).fold(0.0_f32, f32::max);
+        assert!(brightest > 1.0, "{brightest}");
+        // ...while every byte is exactly the tone map of its value.
+        for (index, color) in hdr.iter().enumerate() {
+            let column = index as u32 % settings.width;
+            let row = index as u32 / settings.width;
+            let mut dither_rng = PixelRng::new(settings.seed, column, row, 0, 9);
+            let dither = dither_rng.next_f32();
+            for channel in 0..3 {
+                assert_eq!(
+                    bytes[index * 4 + channel],
+                    scene_to_byte(
+                        color[channel],
+                        snapshot.environment.exposure,
+                        snapshot.environment.tone_mapping,
+                        dither
+                    ),
+                    "pixel {index} channel {channel}"
+                );
+            }
         }
     }
 
