@@ -1232,4 +1232,12 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   shade; measured against the real fern asset (86, 98, 42) they now use
   that yellow-green palette - (78, 100, 44), (68, 98, 39), (83, 125, 43)
   after regeneration. A 320x180 CPU close-up reads green instead of
-  near-black.
+  near-black.- Runtime path-traced mode now traces real CPU passes:
+  `PathTraceMode::trace` runs a bounded pass through the plan (offline
+  tracer, 1 spp, 1 bounce, per-pass seed), converts and averages the
+  RGBA8 result and returns the resolved image (denoised on request).
+  The frame loop caches the snapshot by content revision (edits and
+  scene switches rebuild it and restart the accumulation) and converts
+  the runtime camera to the tracer's. Headless test: two passes resolve
+  a 16x9 image, the target stops it, a scene change restarts it. The
+  resolved image's display upload is the GPU half - NOT VERIFIED.
