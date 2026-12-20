@@ -1615,55 +1615,16 @@ fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size
     ctx.data_mut(|data| data.insert_persisted(id, panel_state));
 }
 
-/// Appends the left panel's width state to
-/// `<temp>/cubes-panel-resize.log` when it changes, so one drag in the
-/// running editor can be diagnosed from the file afterwards (the splitter's
-/// issue could not be reproduced in the headless harness). Temporary
-/// instrumentation; remove it when the resize is confirmed.
-fn trace_panel_width(stored: f32, actual: f32, clamped: bool, down: bool, released: bool) {
-    use std::sync::{Mutex, OnceLock};
-    static LAST: OnceLock<Mutex<String>> = OnceLock::new();
-    let line = format!(
-        "down={down} released={released} stored={stored:.2} actual={actual:.2} clamped={clamped}"
-    );
-    let last = LAST.get_or_init(|| Mutex::new(String::new()));
-    let Ok(mut last) = last.lock() else {
-        return;
-    };
-    if *last == line {
-        return;
-    }
-    *last = line.clone();
-    let path = std::env::temp_dir().join("cubes-panel-resize.log");
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    {
-        use std::io::Write as _;
-        let _ = writeln!(file, "{line}");
-    }
-}
-
 fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
     drive_panel_size(root, "hierarchy", 0, false, effective.hierarchy_width);
-    let response = egui::Panel::left("hierarchy")
+    let _response = egui::Panel::left("hierarchy")
         .resizable(true)
         .default_size(effective.hierarchy_width)
         .min_size(effective.hierarchy_min_width)
         .max_size(effective.hierarchy_max_width)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| hierarchy_content(ui, state));
-    let width = response.response.rect.width();
-    let (pointer_down, pointer_released) =
-        root.input(|input| (input.pointer.any_down(), input.pointer.any_released()));
-    trace_panel_width(
-        effective.hierarchy_width,
-        width,
-        effective.hierarchy_clamped,
-        pointer_down,
-        pointer_released,
-    );
+    let pointer_released = root.input(|input| input.pointer.any_released());
     // Persisted-layout safety (§2.2): a clamped width is derived at
     // layout time only - recording it would overwrite the user's stored
     // width on every small-window frame. A deliberate drag is the one
