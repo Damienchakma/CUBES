@@ -179,7 +179,11 @@ def build_world():
         "material": wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=spec.roughness,
                                      terrain_paint=True,
                                      base_color_texture="assets/textures/ground/floor_albedo.png",
-                                     normal_texture="assets/textures/ground/floor_normal.png"),
+                                     normal_texture="assets/textures/ground/floor_normal.png",
+                                     splat_texture="assets/textures/ground/floor_splat.png",
+                                     layer1_texture="assets/textures/ground/layer_dirt.png",
+                                     layer2_texture="assets/textures/ground/layer_moss.png",
+                                     layer3_texture="assets/textures/ground/layer_litter.png"),
     })
 
     # -- Shared materials -----------------------------------------------------
@@ -248,6 +252,17 @@ def build_world():
                          diam * rng.uniform(0.85, 1.15)),
                         spruce_mats[(i + tier) % 3], primitive="sphere")
             stats["sway"] += 1
+            # A side bough on the lower tiers breaks the sphere silhouette.
+            if tier < 5 and rng.random() < 0.55:
+                angle = rng.uniform(0.0, math.tau)
+                lobe = diam * rng.uniform(0.45, 0.65)
+                b.add_solid(f"{label} Bough {tier + 1}", tree,
+                            (math.cos(angle) * diam * 0.4,
+                             cy + rng.uniform(-0.4, 0.4),
+                             math.sin(angle) * diam * 0.4),
+                            (lobe, lobe * rng.uniform(0.4, 0.6), lobe),
+                            spruce_mats[(i + tier + 1) % 3], primitive="sphere")
+                stats["sway"] += 1
         stats["spruce"] += 1
 
     # -- Broadleaves: thick trunk, three offset crown spheres. ------------------

@@ -66,11 +66,37 @@ color *= (0.85 + 0.3 * detail)[..., None]
 color *= (0.92 + 0.12 * grain)[..., None]
 # The floor sits in canopy shade most of the time, so the albedo is lifted:
 # a physically dark texture under a dark forest reads as black.
-color *= 1.55
+color *= 2.0
 
 albedo = np.clip(color, 0, 1)
 Image.fromarray((albedo * 255).astype(np.uint8), "RGB").save(
     "projects/Forest Showcase/assets/textures/ground/floor_albedo.png"
+)
+
+# Blended ground layers, sharing the mottle so the splat hides the seams:
+# dirt (browner), moss (greener) and dry litter (tan).
+dirt = np.clip((earth * 1.7 + leaf * 0.4) * (0.8 + 0.35 * detail)[..., None]
+               * (0.9 + 0.15 * grain)[..., None] * 1.3, 0, 1)
+moss_layer = np.clip((moss * 1.9) * (0.8 + 0.35 * detail)[..., None]
+                     * (0.9 + 0.15 * grain)[..., None] * 1.3, 0, 1)
+litter_layer = np.clip((leaf * 1.6 + earth * 0.3) * (0.75 + 0.4 * grain)[..., None]
+                       * (0.9 + 0.15 * detail)[..., None] * 1.3, 0, 1)
+for name, layer in (("dirt", dirt), ("moss", moss_layer), ("litter", litter_layer)):
+    Image.fromarray((layer * 255).astype(np.uint8), "RGB").save(
+        f"projects/Forest Showcase/assets/textures/ground/layer_{name}.png"
+    )
+
+# The splat map: R=dirt, G=moss, B=litter over the implicit base layer.
+# Sampled in world space (world.xz / 1000 + 0.5), so the features are broad
+# patches, not per-metre detail - the layers themselves carry that.
+splat_dirt = fbm(SIZE, rng, octaves=4, base=3)
+splat_moss = fbm(SIZE, rng, octaves=4, base=5)
+splat_litter = fbm(SIZE, rng, octaves=4, base=7)
+weights = np.stack([splat_dirt, splat_moss, splat_litter], axis=-1) ** 2
+weights /= np.maximum(weights.sum(axis=-1, keepdims=True), 1e-6)
+weights *= 0.75  # leave a quarter of the base layer everywhere
+Image.fromarray((np.clip(weights, 0, 1) * 255).astype(np.uint8), "RGB").save(
+    "projects/Forest Showcase/assets/textures/ground/floor_splat.png"
 )
 
 # Normal from the height field (central differences, wrapping at the edges).
