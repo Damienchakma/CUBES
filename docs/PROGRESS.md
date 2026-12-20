@@ -1184,6 +1184,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   completion queue the main loop drains without blocking (the first
   half of the roadmap's async loading; the editor hookup still needs a
   GPU session). Tested with bounded waits.
+- Import status: `vela_assets::import_status` compares a sidecar's
+  importer version with this build's, and flags failed or
+  artifact-missing imports; `vela inspect-project` prints the stale
+  list with reasons. Verified against Emerald Horizons ("every imported
+  asset is current"). Tested: six status cases plus the CLI report.
 - GPU access was suspended by the user this session: no NVIDIA command
   ran and nothing was reconfigured. Realtime captures, the path-trace
   display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
