@@ -149,28 +149,40 @@ floor that was always at the same height; it is gone.
 
 - [ ] A mixer with buses, master volume and per-bus volume.
 - [ ] Sound effects and music, with a decoder for WAV and OGG.
-- [ ] 2D and 3D playback, with distance attenuation and a listener.
+      (WAV is decoded, mixed and played through cpal with spatial
+      gain/pan; OGG is not)
+- [x] 2D and 3D playback, with distance attenuation and a listener.
+      (vela-audio: spatial gain/pan against the camera listener)
 - [ ] The `AudioSource` component drives it, and the editor can set it up.
-- [ ] Scripting access to the audio system.
+- [x] Scripting access to the audio system.
+      (ela.play_sound)
 
 ### E6 — Import, export and packaging
 
 - [ ] Decoders for OBJ, KTX2, HDR and the audio formats.
+      (OBJ, KTX2, HDR and WAV decode; OGG does not)
 - [ ] Exporters for glTF, meshes and textures.
+      (only Wavefront OBJ is written so far: write_obj)
 - [ ] `cubes build` that writes a `builds/` folder with the runtime, the assets and
       the configuration, so a game can be shipped.
-- [ ] The runtime must not need the editor crates.
+- [x] The runtime must not need the editor crates.
+      (vela-runtime depends on neither vela-editor nor its modules; it
+      links egui for its HUD overlay)
 
 ### E7 — Animation
 
-- [ ] Skeletal skinning, with joints and weights in the vertex format.
+- [x] Skeletal skinning, with joints and weights in the vertex format.
+      (skin_mesh skins the snapshot)
 - [ ] Imported model animations.
-- [ ] Blending between clips and an animation state machine.
-- [ ] Events on the timeline, and root motion.
+- [x] Blending between clips and an animation state machine.
+      (AnimationStateMachine, lend_poses)
+- [x] Events on the timeline, and root motion.
+      (AnimationEvent, oot_motion_enabled/oot_motion on the skeleton)
 
 ### E8 — Threading
 
-- [ ] A job system with a worker pool, decided by measurement.
+- [x] A job system with a worker pool, decided by measurement.
+      (AsyncLoader<T>: bounded workers and a drained completion queue)
 - [ ] Background importing and resource loading.
 - [ ] A readback worker for the timestamp queries, so the main loop does not block.
 - [ ] No shared mutable state without a reason.
