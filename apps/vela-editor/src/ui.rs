@@ -11638,6 +11638,33 @@ mod tests {
     }
 
     #[test]
+    fn undo_runs_from_the_keyboard() {
+        // An edit made through the state, then Ctrl+Z dispatched by the real
+        // UI's shortcut handler.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        settled_editor(&context, &mut state);
+        let before = state.scene.entities.len();
+        state.add_entity(crate::state::NewEntityKind::Cube);
+        assert_eq!(state.scene.entities.len(), before + 1);
+        let control = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::Z, true, control),
+        );
+        assert_eq!(
+            state.scene.entities.len(),
+            before,
+            "Ctrl+Z undid the added cube"
+        );
+    }
+
+    #[test]
     fn play_mode_starts_and_stops_from_the_keyboard() {
         // F6 plays, F8 stops - through the same real UI and command dispatch.
         let context = egui::Context::default();
