@@ -1277,4 +1277,10 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   JSON with an asset section and .glb must carry its magic - a broken
   file is reported at import instead of failing later. The editor test
   fixtures that imported fake files now write real content. vela-assets
-  has 29 tests, the editor 224.
+  has 29 tests, the editor 224.- The 4-sample wide capture of the widened tree scales (0.65-1.45)
+  finished: the stand shows more varied heights than the +-20% band,
+  but the honest read is still "improved, not convincing" against the
+  reference - 320x180 offline renders remain weak authority.
+- Roadmap sweep: import validation, joints/constraints (ragdolls) and
+  the audio mixer buses are ticked after checking them in the code;
+  open items are down to 24.
