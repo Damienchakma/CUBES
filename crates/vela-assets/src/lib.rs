@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod filesystem;
+pub mod loader;
 pub mod procedural;
 
 pub use filesystem::{
     AssetUid, DirectoryCache, FileCache, FileSystemCache, ImportRecord, ScanChanges,
 };
+pub use loader::AsyncLoader;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
