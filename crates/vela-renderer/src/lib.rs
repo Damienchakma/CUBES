@@ -47,7 +47,7 @@ pub use ktx2::{Ktx2Image, decode_ktx2, decode_texture_file, is_ktx2, tone_map_hd
 pub use lod::{decimate, lod_asset_key, lod_level_for_distance, lod_mesh, triangle_count};
 pub use mesh::{
     MORPH_GPU_TARGETS, Mesh, MeshData, MorphTarget, Vertex, morph_delta_data, spline_ribbon,
-    spline_ribbon_key, terrain_mesh, terrain_mesh_with_deltas, write_obj,
+    spline_ribbon_key, terrain_mesh, terrain_mesh_with_deltas, write_gltf, write_obj,
 };
 pub use model::{is_obj, load_model_primitive, model_primitive_count};
 pub use obj::{load_obj_scene, parse_obj};

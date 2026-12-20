@@ -4335,6 +4335,7 @@ dependencies = [
  "naga",
  "pollster",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "vela-core",
  "vela-scene",

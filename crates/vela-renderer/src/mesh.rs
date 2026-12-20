@@ -393,6 +393,105 @@ pub fn write_obj(path: &Path, mesh: &MeshData) -> Result<(), RendererError> {
     })
 }
 
+/// Writes a mesh as a glTF 2.0 file, with its buffer as a `.bin` sidecar.
+///
+/// One primitive with POSITION, NORMAL, TEXCOORD_0 and indices, and one
+/// neutral material; [`crate::gltf::load_gltf_mesh`] reads it back.
+pub fn write_gltf(path: &Path, mesh: &MeshData) -> Result<(), RendererError> {
+    if mesh.vertices.is_empty() {
+        return Err(RendererError::Model(format!(
+            "{}: an empty mesh cannot be written as glTF",
+            path.display()
+        )));
+    }
+    let mut positions = Vec::with_capacity(mesh.vertices.len() * 12);
+    let mut normals = Vec::with_capacity(mesh.vertices.len() * 12);
+    let mut uvs = Vec::with_capacity(mesh.vertices.len() * 8);
+    let mut minimum = [f32::INFINITY; 3];
+    let mut maximum = [f32::NEG_INFINITY; 3];
+    for vertex in &mesh.vertices {
+        for (axis, value) in vertex.position.iter().enumerate() {
+            minimum[axis] = minimum[axis].min(*value);
+            maximum[axis] = maximum[axis].max(*value);
+        }
+        for value in vertex.position {
+            positions.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in vertex.normal {
+            normals.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in vertex.uv {
+            uvs.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    let mut indices = Vec::with_capacity(mesh.indices.len() * 4);
+    for index in &mesh.indices {
+        indices.extend_from_slice(&index.to_le_bytes());
+    }
+    // Every view starts on a 4-byte boundary (the strides are 12, 12, 8, 4).
+    let normal_offset = positions.len();
+    let uv_offset = normal_offset + normals.len();
+    let index_offset = uv_offset + uvs.len();
+    let mut buffer = Vec::with_capacity(index_offset + indices.len());
+    buffer.extend_from_slice(&positions);
+    buffer.extend_from_slice(&normals);
+    buffer.extend_from_slice(&uvs);
+    buffer.extend_from_slice(&indices);
+
+    let buffer_name = path
+        .file_name()
+        .map(|name| {
+            Path::new(name)
+                .with_extension("bin")
+                .to_string_lossy()
+                .to_string()
+        })
+        .unwrap_or_else(|| "mesh.bin".to_owned());
+    std::fs::write(path.with_file_name(&buffer_name), &buffer).map_err(|error| {
+        RendererError::Model(format!(
+            "{} could not be written: {error}",
+            path.with_file_name(&buffer_name).display()
+        ))
+    })?;
+
+    let vertex_count = mesh.vertices.len();
+    let document = serde_json::json!({
+        "asset": { "version": "2.0", "generator": "CUBES" },
+        "scene": 0,
+        "scenes": [{ "nodes": [0] }],
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{
+            "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 },
+            "indices": 3,
+            "material": 0
+        }] }],
+        "materials": [{ "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 0.9
+        } }],
+        "buffers": [{ "uri": buffer_name, "byteLength": buffer.len() }],
+        "bufferViews": [
+            { "buffer": 0, "byteOffset": 0, "byteLength": positions.len(), "target": 34962 },
+            { "buffer": 0, "byteOffset": normal_offset, "byteLength": normals.len(), "target": 34962 },
+            { "buffer": 0, "byteOffset": uv_offset, "byteLength": uvs.len(), "target": 34962 },
+            { "buffer": 0, "byteOffset": index_offset, "byteLength": indices.len(), "target": 34963 }
+        ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": vertex_count, "type": "VEC3",
+              "min": minimum, "max": maximum },
+            { "bufferView": 1, "componentType": 5126, "count": vertex_count, "type": "VEC3" },
+            { "bufferView": 2, "componentType": 5126, "count": vertex_count, "type": "VEC2" },
+            { "bufferView": 3, "componentType": 5125, "count": mesh.indices.len(), "type": "SCALAR" }
+        ]
+    });
+    let text = serde_json::to_string_pretty(&document)
+        .map_err(|error| RendererError::Model(format!("glTF export: {error}")))?;
+    std::fs::write(path, text).map_err(|error| {
+        RendererError::Model(format!("{} could not be written: {error}", path.display()))
+    })
+}
+
 fn sphere(segments: usize, rings: usize) -> MeshData {
     let mut data = MeshData::default();
     for ring in 0..=rings {
@@ -677,5 +776,39 @@ mod tests {
                     .all(|index| { (*index as usize) < mesh.data.vertices.len() })
             );
         }
+    }
+
+    #[test]
+    fn a_written_gltf_loads_back_with_the_same_mesh() {
+        let mut mesh = MeshData::default();
+        push_vertex(&mut mesh, [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0]);
+        push_vertex(&mut mesh, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0]);
+        push_vertex(&mut mesh, [1.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 1.0]);
+        push_vertex(&mut mesh, [-1.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.0, 1.0]);
+        mesh.indices = vec![0, 1, 2, 0, 2, 3];
+        let root = std::env::temp_dir().join(format!(
+            "vela-gltf-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("mesh.gltf");
+        write_gltf(&path, &mesh).unwrap();
+        assert!(root.join("mesh.bin").exists(), "the buffer sidecar");
+        // The engine's own importer reads what the exporter wrote.
+        let imported = crate::gltf::load_gltf_mesh(&path).unwrap();
+        assert_eq!(imported.data.vertices.len(), mesh.vertices.len());
+        assert_eq!(imported.data.indices, mesh.indices);
+        for (written, read) in mesh.vertices.iter().zip(&imported.data.vertices) {
+            assert_eq!(written.position, read.position);
+            assert_eq!(written.normal, read.normal);
+            assert_eq!(written.uv, read.uv);
+        }
+        // An empty mesh is refused instead of writing an invalid file.
+        assert!(write_gltf(&root.join("empty.gltf"), &MeshData::default()).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
