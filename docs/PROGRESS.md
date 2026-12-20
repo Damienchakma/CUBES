@@ -1145,3 +1145,29 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   glTF extensions the importer lacks are stripped (tools/sanitize_gltf.py).
 - Panel resize: confirmed fixed from a live width trace (the stored width
   persists with no creep); the trace was removed afterwards.
+### 2026-12-21: path-trace mode state, denoiser, forest grounding
+
+- The runtime's path-traced mode now owns its decision state
+  (`PathTraceMode`: the plan plus a scene epoch). The view revision is
+  FNV-hashed from the camera pose and the epoch, a scene switch restarts
+  the accumulation, and finished RGBA8 passes convert to accumulator
+  triples. The trace pass and the display upload are still pending.
+- Edge-aware denoiser (`vela_scene::denoise`): an iterative a-trous
+  B3-spline filter with colour edge stopping, exposed as
+  `PathTracePlan::resolved_denoised`, a `path_trace_denoise` render
+  setting (default on) and a Denoise checkbox in the editor's
+  path-tracing block. Tested: noise variance more than halves on a flat
+  field with the mean preserved, and a sharp edge stays sharp.
+- Editor path-tracing controls: progressive toggle, sample target,
+  resolution scale, denoise.
+- Emerald Horizons: the fern layer went from 120 plants at 24 m to 200 at
+  26 m (CPU offline render: 5.37 M triangles, 0 ignored materials); and
+  boulders no longer float - measured glTF POSITION bounds show every
+  imported model's origin at its base, so the old 0.45-size lift became a
+  small sink that hides the base edge on slopes.
+- Workspace audit: 30 green test binaries, clippy `-D warnings` clean,
+  fmt clean.
+- GPU access was suspended by the user this session: no NVIDIA command
+  ran and nothing was reconfigured. Realtime captures, the path-trace
+  display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
+  TEMPORARILY UNAVAILABLE.
