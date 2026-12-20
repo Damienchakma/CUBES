@@ -26,12 +26,15 @@ center = SIZE / 2
 
 
 def leaf_color(depth):
-    # Lighter at the rim, darker towards the middle of the cluster.
-    green = 0.32 + 0.38 * depth + rng.uniform(-0.06, 0.06)
+    # Lighter at the rim, darker towards the middle of the cluster. The
+    # palette follows the measured mean of the real fern asset (86, 98,
+    # 42): a yellow-green with red close to green, not a saturated
+    # poster green that reads black in shade.
+    green = 0.36 + 0.34 * depth + rng.uniform(-0.06, 0.06)
     return (
-        int(255 * rng.uniform(0.10, 0.22)),
-        int(255 * max(0.08, min(1.0, green))),
-        int(255 * rng.uniform(0.06, 0.16)),
+        int(255 * rng.uniform(0.26, 0.40)),
+        int(255 * max(0.10, min(1.0, green))),
+        int(255 * rng.uniform(0.12, 0.22)),
         int(255 * rng.uniform(0.85, 1.0)),
     )
 
@@ -67,7 +70,7 @@ print("wrote leaf_cluster.png")
 frond = Image.new("RGBA", (128, 256), (0, 0, 0, 0))
 draw = ImageDraw.Draw(frond)
 midrib = 64
-draw.line([(midrib, 250), (midrib, 20)], fill=(52, 92, 40, 255), width=3)
+draw.line([(midrib, 250), (midrib, 20)], fill=(74, 96, 46, 255), width=3)
 pairs = 26
 for index in range(pairs):
     t = index / (pairs - 1)
@@ -75,9 +78,9 @@ for index in range(pairs):
     span = (1.0 - t) ** 0.8 * 54 + 6
     droop = 6 + t * 10
     leaf = (
-        int(255 * (0.10 + 0.12 * rng.random())),
-        int(255 * (0.30 + 0.10 * rng.random())),
-        int(255 * (0.08 + 0.06 * rng.random())),
+        int(255 * (0.24 + 0.12 * rng.random())),
+        int(255 * (0.34 + 0.10 * rng.random())),
+        int(255 * (0.14 + 0.06 * rng.random())),
         255,
     )
     for side in (-1, 1):
@@ -108,9 +111,9 @@ for _ in range(42):
     height = rng.uniform(60, 126)
     width = rng.uniform(2.0, 4.0)
     green = (
-        int(255 * rng.uniform(0.10, 0.2)),
-        int(255 * rng.uniform(0.30, 0.45)),
-        int(255 * rng.uniform(0.08, 0.16)),
+        int(255 * rng.uniform(0.22, 0.32)),
+        int(255 * rng.uniform(0.34, 0.48)),
+        int(255 * rng.uniform(0.12, 0.20)),
         255,
     )
     draw.polygon(
