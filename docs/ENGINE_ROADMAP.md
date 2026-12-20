@@ -107,7 +107,8 @@ possible.
   (`import_status`, reported by `inspect-project` and the editor scan)
 - [x] Per-asset import settings instead of an empty map.
   (`ImportSettings` in the sidecar params, `vela import --param`)
-- [ ] Validation that actually decodes the file, so a broken PNG is reported.
+- [x] Validation that actually decodes the file, so a broken PNG is reported.
+      (imports decode textures, check the KTX2 identifier, parse glTF JSON)
 
 ### E4 — Physics
 
@@ -134,7 +135,8 @@ floor that was always at the same height; it is gone.
       behaviour keeps working.
 - [ ] Interpolation between the two states of the fixed timestep.
 - [ ] Shape casts, not only raycasts.
-- [ ] Joints and constraints.
+- [x] Joints and constraints.
+      (vela-physics::joint, used by the ragdolls)
 - [ ] Debug drawing of the shapes, the contacts and the velocities in the editor.
 - [x] The editor's Play mode drives the same world as the runtime. `ScenePhysics`
   in `crates/vela-physics/src/scene_bridge.rs` builds the world from the scene,
@@ -147,7 +149,8 @@ floor that was always at the same height; it is gone.
 
 ### E5 — Audio
 
-- [ ] A mixer with buses, master volume and per-bus volume.
+- [x] A mixer with buses, master volume and per-bus volume.
+      (vela-audio: per-bus gain, a voice's bus)
 - [ ] Sound effects and music, with a decoder for WAV and OGG.
       (WAV is decoded, mixed and played through cpal with spatial
       gain/pan; OGG is not)
@@ -197,6 +200,7 @@ floor that was always at the same height; it is gone.
 - [ ] A 2D workspace and a script workspace, next to the 3D one.
 - [ ] The debugger shows the runtime logs, the stack traces and the live variables.
 - [ ] The viewport gets an orthographic mode, snapping, and a local/world toggle.
+      (translation/rotation snapping exists)
 
 ### E10 — The cost of a frame
 
