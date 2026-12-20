@@ -558,11 +558,12 @@ def build_world():
             # Natural variety: no two plants of a kind are the same size.
             # Ferns carry the near ground, so they grow larger than the
             # generic plant; boulders are hero rocks, not pebbles (the model
-            # is 66k triangles, so few and big beats many and small); the
-            # trees keep a modest range.
+            # is 66k triangles, so few and big beats many and small); trees
+            # span a wide height range - a +-20% band repeated the same
+            # silhouette over and over.
             size = (import_rng.uniform(1.1, 1.6) if label == "Fern"
                     else import_rng.uniform(1.2, 2.4) if label == "Boulder"
-                    else import_rng.uniform(0.8, 1.25))
+                    else import_rng.uniform(0.65, 1.45))
             # Every imported model's origin sits at its base (measured from
             # the glTF POSITION bounds: minY is ~0 for all of them), so the
             # ground height is the right placement; a small sink hides the
