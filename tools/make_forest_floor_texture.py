@@ -1,6 +1,14 @@
 """Generate a tileable forest-floor albedo and normal map for the showcase."""
 
+import sys
+from pathlib import Path
+
 import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+PROJECT = ROOT / "projects" / (sys.argv[1] if len(sys.argv) > 1 else "Emerald Horizons")
+GROUND = PROJECT / "assets" / "textures" / "ground"
+GROUND.mkdir(parents=True, exist_ok=True)
 from PIL import Image
 
 SIZE = 512
@@ -70,7 +78,7 @@ color *= 2.0
 
 albedo = np.clip(color, 0, 1)
 Image.fromarray((albedo * 255).astype(np.uint8), "RGB").save(
-    "projects/Forest Showcase/assets/textures/ground/floor_albedo.png"
+    str(GROUND / "floor_albedo.png")
 )
 
 # Blended ground layers, sharing the mottle so the splat hides the seams:
@@ -83,7 +91,7 @@ litter_layer = np.clip((leaf * 1.6 + earth * 0.3) * (0.75 + 0.4 * grain)[..., No
                        * (0.9 + 0.15 * detail)[..., None] * 1.3, 0, 1)
 for name, layer in (("dirt", dirt), ("moss", moss_layer), ("litter", litter_layer)):
     Image.fromarray((layer * 255).astype(np.uint8), "RGB").save(
-        f"projects/Forest Showcase/assets/textures/ground/layer_{name}.png"
+        str(GROUND / f"layer_{name}.png")
     )
 
 # The splat map: R=dirt, G=moss, B=litter over the implicit base layer.
@@ -96,7 +104,7 @@ weights = np.stack([splat_dirt, splat_moss, splat_litter], axis=-1) ** 2
 weights /= np.maximum(weights.sum(axis=-1, keepdims=True), 1e-6)
 weights *= 0.75  # leave a quarter of the base layer everywhere
 Image.fromarray((np.clip(weights, 0, 1) * 255).astype(np.uint8), "RGB").save(
-    "projects/Forest Showcase/assets/textures/ground/floor_splat.png"
+    str(GROUND / "floor_splat.png")
 )
 
 # Normal from the height field (central differences, wrapping at the edges).
@@ -106,6 +114,6 @@ dy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * strength
 length = np.sqrt(dx * dx + dy * dy + 1.0)
 normal = np.stack([-dx / length, -dy / length, 1.0 / length], axis=-1)
 Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8), "RGB").save(
-    "projects/Forest Showcase/assets/textures/ground/floor_normal.png"
+    str(GROUND / "floor_normal.png")
 )
 print("wrote floor_albedo.png and floor_normal.png")

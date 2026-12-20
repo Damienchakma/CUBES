@@ -7,7 +7,15 @@ ragged leaves instead of a smooth sphere.
 
 import math
 
+import sys
+from pathlib import Path
+
 import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+PROJECT = ROOT / "projects" / (sys.argv[1] if len(sys.argv) > 1 else "Emerald Horizons")
+FOLIAGE = PROJECT / "assets" / "textures" / "foliage"
+FOLIAGE.mkdir(parents=True, exist_ok=True)
 from PIL import Image, ImageDraw
 
 SIZE = 256
@@ -51,7 +59,7 @@ for _ in range(count):
         fill=leaf_color(depth),
     )
 
-image.save("projects/Forest Showcase/assets/textures/foliage/leaf_cluster.png")
+image.save(str(FOLIAGE / "leaf_cluster.png"))
 print("wrote leaf_cluster.png")
 
 # A fern frond: a midrib with paired pinnae, tapering to the tip, drawn
@@ -82,7 +90,7 @@ for index in range(pairs):
             ],
             fill=leaf,
         )
-frond.save("projects/Forest Showcase/assets/textures/foliage/fern_frond.png")
+frond.save(str(FOLIAGE / "fern_frond.png"))
 print("wrote fern_frond.png")
 
 # A grass tuft: blades fanning up from a common root, for the upright cards.
@@ -107,5 +115,5 @@ for _ in range(9):
         ],
         fill=green,
     )
-tuft.save("projects/Forest Showcase/assets/textures/foliage/grass_tuft.png")
+tuft.save(str(FOLIAGE / "grass_tuft.png"))
 print("wrote grass_tuft.png")

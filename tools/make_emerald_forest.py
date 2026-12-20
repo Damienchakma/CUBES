@@ -1,25 +1,25 @@
-"""Build the new "Emerald Horizons" forest showcase (master reset 6.6).
+"""Build the "Emerald Horizons" forest showcase.
 
     python tools/make_emerald_forest.py --check
     python tools/make_emerald_forest.py
 
-Writes projects/Emerald Horizons (project.vela.json + scenes/main.velascene,
-empty assets/ and scripts/). Pure Python generation via
-world_template_common.py -- no external assets, no Lua, no cargo/GPU. The
-visual iterations are captured separately with the runtime screenshot mode.
+Writes projects/Emerald Horizons (project.vela.json + scenes/main.velascene
++ generated assets). Pure Python generation via world_template_common.py --
+no external assets, no Lua, no cargo/GPU. Visual iterations are captured
+separately with the runtime screenshot mode.
 
-This replaces the old terrain-showcase content of the same project folder;
-the previous scene is preserved for the template checker in
-tools/reference/emerald-terrain.velascene.
+The V7 composition this replaced is preserved in
+tools/reference/emerald-horizons-v7.velascene; the old terrain showcase is
+in tools/reference/emerald-terrain.velascene.
 
-Composition (v1)
-----------------
-A temperate forest valley seen from a low south ridge: a dense mixed stand
-(spruce / broadleaf / birch) framing a sunlit clearing ahead, a fallen log
-and mossy boulders in the midground, ferns, grass, bushes and glowing
-mushrooms underfoot, warm backlight through the canopy and the engine's
+Composition
+-----------
+A temperate forest valley seen from a low south ridge: a mixed stand
+(spruce / broadleaf / birch) with alpha-cutout foliage cards, framing a
+sunlit clearing, a winding dirt footpath lined with ferns, grass, bushes,
+mushrooms and fireflies, warm backlight through the canopy and the engine's
 "Emerald Horizons" atmosphere preset. Every asset is procedural (engine
-primitives + authored materials), so the licence record is "original work".
+primitives, generated textures and authored materials).
 """
 
 from __future__ import annotations
@@ -35,49 +35,58 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TARGET = ROOT / "projects" / "Emerald Horizons"
 PROJECT_NAME = "Emerald Horizons"
 
-TERRAIN_SEED = 20270117
+TERRAIN_SEED = 20261220
 TERRAIN_RESOLUTION = 192
 TERRAIN_WIDTH_M = 640.0
 TERRAIN_Y_SCALE = 140.0
 TERRAIN_Y = -10.0
-RNG_SEED = 20270117
+RNG_SEED = 20261220
+# Imported Poly Haven assets (CC0, see assets/CREDITS.md).
+GROUND_DIR = "assets/imported/polyhaven/textures"
+HDRI_PATH = "assets/imported/polyhaven/hdris/forest_slope_2k.hdr"
 
-SPRUCE_COUNT = 110
-BROADLEAF_COUNT = 70
-BIRCH_COUNT = 40
-FERN_COUNT = 120
-GRASS_COUNT = 260
-BUSH_COUNT = 50
-ROCK_COUNT = 30
-LOG_COUNT = 8
-MUSHROOM_COUNT = 20
+SPRUCE_COUNT = 800
+BROADLEAF_COUNT = 280
+BIRCH_COUNT = 180
+FERN_COUNT = 560
+GRASS_COUNT = 1100
+BUSH_COUNT = 250
+ROCK_COUNT = 100
+LOG_COUNT = 30
+MUSHROOM_COUNT = 60
 FIREFLY_COUNT = 15
 
 # The sunlit clearing: no trees inside, understory allowed.
-CLEARING_X, CLEARING_Z, CLEARING_R = 0.0, -10.0, 26.0
+CLEARING_X, CLEARING_Z, CLEARING_R = 0.0, -10.0, 6.0
 
 # Camera stands on the south ridge, looking north into the stand.
-CAM_X, CAM_Z, CAM_EYE = 0.0, 60.0, 3.0
+CAM_X, CAM_Z, CAM_EYE = 0.0, 46.0, 3.4
 
 
 def forest_environment():
     """The engine's own "Emerald Horizons" artistic preset, number for number."""
-    return wt._env(
+    environment = wt._env(
         "atmosphere", [0.22, 0.42, 0.68], [0.72, 0.80, 0.86], [0.22, 0.28, 0.24],
         8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
         [0.62, 0.70, 0.74], 0.50, 1.0, [0.70, 0.78, 0.82], 0.00045, 0.5, 0.04,
     )
+    # Haze tuned against the reference: soft depth without washing the stand out.
+    environment["fogDensity"] = 0.0018
+    # The real woodland sky: a Poly Haven HDRI, with the atmosphere colours
+    # above as the fallback while it loads.
+    environment["sky"]["mode"] = "hdri"
+    return environment
 
 
-def scatter(rng, spec, count, placed, min_sep, accept, tries=20000):
+def scatter(rng, spec, count, placed, min_sep, accept, tries=150000, radius=160.0):
     """Seeded rejection scatter: accept(x, z, ground_y) -> bool."""
     out = []
     blockers = list(placed)
     attempts = 0
     while len(out) < count and attempts < tries:
         attempts += 1
-        x = rng.uniform(-280.0, 280.0)
-        z = rng.uniform(-280.0, 280.0)
+        x = rng.uniform(-radius, radius)
+        z = rng.uniform(-radius, radius)
         ground_y = spec.world_height_at(x, z)
         if not accept(x, z, ground_y):
             continue
@@ -96,7 +105,7 @@ def build_world():
         "Forest Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.22, 0.24, 0.15, 1.0],
+        [0.15, 0.18, 0.10, 1.0],
         0.96,
     )
 
@@ -129,17 +138,35 @@ def build_world():
             spec.heights[index] += deltas[index] / spec.scale[1]
 
     b = wt.Builder()
-    stats = {"spruce": 0, "broadleaf": 0, "birch": 0, "sway": 0,
+    stats = {"imported": 0, "spruce": 0, "broadleaf": 0, "birch": 0, "sway": 0,
              "fern": 0, "grass": 0, "bush": 0, "rock": 0, "log": 0,
              "mushroom": 0, "firefly": 0, "path": 0, "cabin": 0, "water": 0}
 
     cam_y = spec.world_height_at(CAM_X, CAM_Z) + CAM_EYE
     camera_position = [CAM_X, cam_y, CAM_Z]
-    camera_target = [CLEARING_X, spec.world_height_at(CLEARING_X, CLEARING_Z) + 6.0, CLEARING_Z]
+    camera_target = [CLEARING_X, spec.world_height_at(CLEARING_X, CLEARING_Z) + 14.0, CLEARING_Z]
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
+    # -- Footpath: flat dirt patches along a winding curve from the camera in.
+    path_root = b.add_group("Footpath", translation=(0.0, 0.0, 0.0))
+    path_mat = wt.material_comp([0.26, 0.19, 0.12, 1.0], roughness=0.98)
+    path_points = []
+    for step in range(48):
+        t = step / 47.0
+        x = 7.0 * math.sin(t * 3.2) * (1.0 - 0.6 * t)
+        z = CAM_Z - 5.0 - t * (CAM_Z - CLEARING_Z - 6.0)
+        path_points.append((x, z))
+    for i, (x, z) in enumerate(path_points):
+        y = spec.world_height_at(x, z)
+        ahead = path_points[min(i + 1, len(path_points) - 1)]
+        behind = path_points[max(i - 1, 0)]
+        heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
+        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.04, z),
+                    (1.4, 1.0, 2.1), path_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=math.degrees(heading)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
-    sun_direction = wt._norm3((-0.35, -0.55, -0.75))
+    sun_direction = wt._norm3((0.35, -0.35, 0.75))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
 
     b.add("Main Camera", {
@@ -155,8 +182,16 @@ def build_world():
     b.add(spec.name, {
         "transform": wt.transform(spec.translation, scale=spec.scale),
         "mesh": terrain_mesh,
-        "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
-                                     terrain_paint=True),
+        "material": wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=spec.roughness,
+                                     terrain_paint=True,
+                                     base_color_texture=f"{GROUND_DIR}/forest_floor/forest_floor_Diffuse.jpg",
+                                     normal_texture=f"{GROUND_DIR}/forest_floor/forest_floor_nor_gl.jpg",
+                                     metallic_roughness_texture=f"{GROUND_DIR}/forest_floor/forest_floor_arm.jpg",
+                                     occlusion_texture=f"{GROUND_DIR}/forest_floor/forest_floor_AO.jpg",
+                                     splat_texture="assets/textures/ground/floor_splat.png",
+                                     layer1_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_Diffuse.jpg",
+                                     layer2_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_Diffuse.jpg",
+                                     layer3_texture=f"{GROUND_DIR}/brown_mud_leaves_01/brown_mud_leaves_01_Diffuse.jpg"),
     })
 
     # -- Shared materials -----------------------------------------------------
@@ -177,8 +212,17 @@ def build_world():
         wt.material_comp([0.22, 0.40, 0.14, 1.0], roughness=0.9, sway=True),
         wt.material_comp([0.28, 0.46, 0.16, 1.0], roughness=0.9, sway=True),
     ]
-    fern_mat = wt.material_comp([0.07, 0.22, 0.08, 1.0], roughness=0.9, sway=True)
-    grass_mat = wt.material_comp([0.14, 0.30, 0.10, 1.0], roughness=0.9, sway=True)
+    fern_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.9, sway=True,
+                                alpha_cutout=True, alpha_threshold=0.25,
+                                base_color_texture="assets/textures/foliage/fern_frond.png")
+    # Cutout leaf cards: the canopy silhouette is the texture's ragged
+    # leaves, not the sphere it covers.
+    canopy_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.9, sway=True,
+                                  alpha_cutout=True, alpha_threshold=0.4,
+                                  base_color_texture="assets/textures/foliage/leaf_cluster.png")
+    grass_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.9, sway=True,
+                                 alpha_cutout=True, alpha_threshold=0.25,
+                                 base_color_texture="assets/textures/foliage/grass_tuft.png")
     bush_mat = wt.material_comp([0.09, 0.24, 0.09, 1.0], roughness=0.93, sway=True)
     rock_mat = wt.material_comp([0.30, 0.32, 0.30, 1.0], roughness=0.96)
     moss_mat = wt.material_comp([0.16, 0.24, 0.12, 1.0], roughness=0.95)
@@ -209,20 +253,41 @@ def build_world():
         tree = b.add_group(label, translation=(x, ground_y - 0.3, z),
                            rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
                            parent=spruce_root)
-        height = rng.uniform(12.0, 22.0)
+        height = rng.uniform(18.0, 34.0)
         b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
-                    (rng.uniform(0.35, 0.55), height, rng.uniform(0.35, 0.55)),
+                    (rng.uniform(0.22, 0.38), height, rng.uniform(0.22, 0.38)),
                     bark_dark, primitive="cylinder")
-        tiers = 5
+        tiers = 8
         for tier in range(tiers):
             fraction = tier / (tiers - 1)
-            cy = height * (0.34 + 0.50 * fraction)
-            diam = (3.4 - 2.0 * fraction) * rng.uniform(0.9, 1.15)
+            cy = height * (0.22 + 0.66 * fraction)
+            diam = (6.4 - 5.4 * fraction) * rng.uniform(0.85, 1.15)
+            ox, oz = rng.uniform(-0.45, 0.45), rng.uniform(-0.45, 0.45)
+            tier_height = (2.4 - 1.1 * fraction) * rng.uniform(0.75, 1.1)
+            # The tier is a cutout leaf card (no sphere): the plane lies in
+            # XZ, so pitching it 90 degrees stands it up with Z as height.
+            # The yaw steps by the golden angle, so neighbouring tiers face
+            # different directions and the crown reads full from any side.
             b.add_solid(f"{label} Canopy {tier + 1}", tree,
-                        (rng.uniform(-0.2, 0.2), cy, rng.uniform(-0.2, 0.2)),
-                        (diam, 2.2 - 0.9 * fraction, diam),
-                        spruce_mats[(i + tier) % 3], primitive="sphere")
+                        (ox, cy, oz),
+                        (diam * rng.uniform(1.0, 1.3), 1.0,
+                         tier_height * rng.uniform(1.5, 1.9)),
+                        canopy_mat, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(
+                            yaw_deg=tier * 137.5 + rng.uniform(-15.0, 15.0),
+                            pitch_deg=90.0))
             stats["sway"] += 1
+            # A side bough on the lower tiers breaks the sphere silhouette.
+            if tier < 5 and rng.random() < 0.55:
+                angle = rng.uniform(0.0, math.tau)
+                lobe = diam * rng.uniform(0.45, 0.65)
+                b.add_solid(f"{label} Bough {tier + 1}", tree,
+                            (math.cos(angle) * diam * 0.4,
+                             cy + rng.uniform(-0.4, 0.4),
+                             math.sin(angle) * diam * 0.4),
+                            (lobe, lobe * rng.uniform(0.4, 0.6), lobe),
+                            spruce_mats[(i + tier + 1) % 3], primitive="sphere")
+                stats["sway"] += 1
         stats["spruce"] += 1
 
     # -- Broadleaves: thick trunk, three offset crown spheres. ------------------
@@ -239,16 +304,27 @@ def build_world():
                     (rng.uniform(0.45, 0.7), height, rng.uniform(0.45, 0.7)),
                     bark_grey, primitive="cylinder")
         crown_y = height * 0.82
-        for crown in range(3):
-            angle = crown * math.tau / 3.0 + rng.uniform(-0.4, 0.4)
-            offset = rng.uniform(0.5, 1.3)
-            diam = rng.uniform(3.2, 4.6)
+        for crown in range(5):
+            angle = crown * math.tau / 5.0 + rng.uniform(-0.4, 0.4)
+            offset = rng.uniform(0.5, 1.8)
+            diam = rng.uniform(2.2, 3.8)
+            lobe_pos = (math.cos(angle) * offset,
+                        crown_y + rng.uniform(-0.5, 0.7),
+                        math.sin(angle) * offset)
             b.add_solid(f"{label} Crown {crown + 1}", tree,
-                        (math.cos(angle) * offset,
-                         crown_y + rng.uniform(-0.5, 0.7),
-                         math.sin(angle) * offset),
-                        (diam, diam * rng.uniform(0.6, 0.8), diam),
+                        lobe_pos,
+                        (diam * 0.7, diam * rng.uniform(0.4, 0.55), diam * 0.7),
                         broad_mats[(i + crown) % 3], primitive="sphere")
+            # A cutout card over each lobe: the broadleaf silhouette is
+            # leaves too, not only the conifers.
+            b.add_solid(f"{label} Leaves {crown + 1}", tree,
+                        lobe_pos,
+                        (diam * rng.uniform(1.1, 1.5), 1.0, diam * rng.uniform(0.9, 1.2)),
+                        canopy_mat, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(
+                            yaw_deg=crown * 137.5 + rng.uniform(-15.0, 15.0),
+                            pitch_deg=90.0))
+            stats["sway"] += 1
             stats["sway"] += 1
         stats["broadleaf"] += 1
 
@@ -281,34 +357,61 @@ def build_world():
 
     # -- Understory: ferns (three leaning fronds), grass tufts, bushes. --------
     under_root = b.add_group("Understory", translation=(0.0, 0.0, 0.0))
-    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept)
+    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept, radius=32.0)
     for i, (x, z, ground_y) in enumerate(fern_spots):
         label = f"Fern {i + 1:03d}"
         fern = b.add_group(label, translation=(x, ground_y, z),
                            rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
                            parent=under_root)
-        for frond in range(3):
-            angle = frond * math.tau / 3.0
+        for frond in range(7):
+            angle = frond * math.tau / 7.0 + rng.uniform(-0.2, 0.2)
             b.add_solid(f"{label} Frond {frond + 1}", fern,
                         (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
                          math.sin(angle) * 0.35),
-                        (rng.uniform(0.5, 0.8), rng.uniform(0.9, 1.4), 0.04),
+                        (rng.uniform(0.55, 0.8), 1.0, rng.uniform(1.4, 2.1)),
                         fern_mat, primitive="plane",
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle),
-                                            pitch_deg=-55.0))
+                                            pitch_deg=-78.0))
             stats["sway"] += 1
         stats["fern"] += 1
 
-    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept)
+    # Fern banks along the footpath: the walk is framed by understory.
+    path_ferns = 0
+    for (px, pz) in path_points:
+        if path_ferns >= 140:
+            break
+        for _ in range(3):
+            if path_ferns >= 140:
+                break
+            ox = px + rng.uniform(-2.8, 2.8)
+            oz = pz + rng.uniform(-1.8, 1.8)
+            gy = spec.world_height_at(ox, oz)
+            label = f"Path Fern {path_ferns + 1:03d}"
+            fern = b.add_group(label, translation=(ox, gy, oz),
+                               rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                               parent=under_root)
+            for frond in range(5):
+                angle = frond * math.tau / 5.0 + rng.uniform(-0.2, 0.2)
+                b.add_solid(f"{label} Frond {frond + 1}", fern,
+                            (math.cos(angle) * 0.3, rng.uniform(0.3, 0.55),
+                             math.sin(angle) * 0.3),
+                            (rng.uniform(0.45, 0.65), 1.0, rng.uniform(1.2, 1.8)),
+                            fern_mat, primitive="plane",
+                            rotation=wt.q_euler(yaw_deg=math.degrees(angle),
+                                                pitch_deg=-76.0))
+                stats["sway"] += 1
+            stats["fern"] += 1
+            path_ferns += 1
+    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept, radius=32.0)
     for i, (x, z, ground_y) in enumerate(grass_spots):
-        b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.25, z),
-                    (rng.uniform(0.4, 0.8), rng.uniform(0.4, 0.7), 0.03),
+        b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.35, z),
+                    (rng.uniform(0.4, 0.8), rng.uniform(0.5, 0.9), 0.03),
                     grass_mat, primitive="plane", cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0), pitch_deg=90.0))
         stats["sway"] += 1
         stats["grass"] += 1
 
-    bush_spots = scatter(rng, spec, BUSH_COUNT, [], 3.5, ground_accept)
+    bush_spots = scatter(rng, spec, BUSH_COUNT, [], 3.5, ground_accept, radius=90.0)
     for i, (x, z, ground_y) in enumerate(bush_spots):
         label = f"Bush {i + 1:02d}"
         bush = b.add_group(label, translation=(x, ground_y, z),
@@ -363,6 +466,59 @@ def build_world():
                     cast_shadow=False)
         stats["mushroom"] += 1
 
+    # -- Imported Poly Haven assets (CC0; credits in assets/CREDITS.md). The
+    # trees are Blender-decimated copies of the photoscanned originals
+    # (tools/decimate_gltf.py). An asset key's #N fragment addresses one of
+    # the glTF's primitives, so a trunk and its twig canopy can carry their
+    # own textures while sharing the tree's place in the world.
+    imported_root = b.add_group("Imported Assets", translation=(0.0, 0.0, 0.0))
+    imported = [
+        # label, gltf, spots, separation, reach, [(primitive, map, cutout)]
+        ("Fir Hero", "fir_tree_01/fir_tree_01_lod.gltf", 5, 9.0, 30.0, [
+            (0, "fir_tree_01/textures/fir_tree_01_bark_diff_2k.jpg", False),
+            (2, "fir_tree_01/textures/fir_tree_01_twig_diff_2k.jpg", True),
+        ]),
+        ("Fir Sapling", "fir_sapling/fir_sapling_lod.gltf", 8, 5.0, 24.0, [
+            (0, "fir_sapling/textures/fir_sapling_branches_diff_1k.jpg", True),
+        ]),
+        ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 4, 7.0, 26.0, [
+            (0, "fir_sapling_medium/textures/fir_sapling_medium_branches_diff_1k.jpg", True),
+        ]),
+        ("Fern", "fern_02/fern_02_2k.gltf", 22, 2.0, 22.0, [
+            (0, "fern_02/textures/fern_02_diff_2k.jpg", True),
+        ]),
+        ("Grass Tuft", "grass_medium_01/grass_medium_01_1k.gltf", 16, 1.5, 18.0, [
+            (0, "grass_medium_01/textures/grass_medium_01_diff_1k.jpg", True),
+        ]),
+        ("Boulder", "boulder_01/boulder_01_1k.gltf", 7, 6.0, 28.0, [
+            (0, "boulder_01/textures/boulder_01_diff_1k.jpg", False),
+        ]),
+        ("Dead Trunk", "dead_tree_trunk/dead_tree_trunk_1k.gltf", 3, 12.0, 26.0, [
+            (0, "dead_tree_trunk/textures/dead_tree_trunk_diff_1k.jpg", False),
+        ]),
+        ("Dry Branches", "dry_branches_medium_01/dry_branches_medium_01_1k.gltf", 8, 3.0, 18.0, [
+            (0, "dry_branches_medium_01/textures/dry_branches_medium_01_diff_1k.jpg", False),
+        ]),
+    ]
+    for label, relative, count, min_sep, reach, parts in imported:
+        spots = scatter(rng, spec, count, [], min_sep, ground_accept, radius=reach)
+        for n, (x, z, ground_y) in enumerate(spots):
+            yaw = rng.uniform(0.0, 360.0)
+            for primitive, map_file, cutout in parts:
+                b.add(f"{label} {n + 1:02d} P{primitive}", {
+                    "transform": wt.transform(
+                        [x, ground_y, z], rotation=wt.q_euler(yaw_deg=yaw)),
+                    "mesh": wt.mesh_comp(
+                        "cube",
+                        asset=f"assets/imported/polyhaven/models/{relative}#{primitive}",
+                    ),
+                    "material": wt.material_comp(
+                        [1.0, 1.0, 1.0, 1.0], roughness=0.9,
+                        alpha_cutout=cutout, alpha_threshold=0.35,
+                        base_color_texture=f"assets/imported/polyhaven/models/{map_file}",
+                    ),
+                }, parent=imported_root)
+                stats["imported"] += 1
     firefly_spots = scatter(rng, spec, FIREFLY_COUNT, [], 3.0,
                            lambda x, z, gy: math.hypot(x - CLEARING_X, z - CLEARING_Z) < 45.0)
     for i, (x, z, ground_y) in enumerate(firefly_spots):
@@ -446,13 +602,14 @@ def build_world():
         "entities": b.entities,
         "nextEntityId": b._next_id,
         "environment": forest_environment(),
+        "skyHdri": HDRI_PATH,
     }
     counts = wt.validate_scene(scene, PROJECT_NAME)
     assert counts["terrain"] == 1 and counts["terrain_paint"] == 1
     assert counts["sway_material"] == stats["sway"]
     assert stats["spruce"] == SPRUCE_COUNT and stats["broadleaf"] == BROADLEAF_COUNT
     assert stats["birch"] == BIRCH_COUNT
-    assert stats["fern"] == FERN_COUNT and stats["grass"] == GRASS_COUNT
+    assert stats["fern"] == FERN_COUNT + path_ferns and stats["grass"] == GRASS_COUNT
     assert stats["bush"] == BUSH_COUNT and stats["rock"] == ROCK_COUNT
     assert stats["log"] == LOG_COUNT and stats["mushroom"] == MUSHROOM_COUNT
     assert stats["firefly"] == FIREFLY_COUNT

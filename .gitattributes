@@ -1,3 +1,6 @@
+/projects/Emerald[[:space:]]Horizons/assets/imported/polyhaven/models/fir_tree_01/fir_tree_01_lod.bin filter=lfs diff=lfs merge=lfs -text
+/projects/Emerald[[:space:]]Horizons/assets/imported/polyhaven/models/jacaranda_tree/jacaranda_tree_lod.bin filter=lfs diff=lfs merge=lfs -text
+/projects/Emerald[[:space:]]Horizons/scenes/main.velascene filter=lfs diff=lfs merge=lfs -text
 projects/Emerald[[:space:]]Horizons/assets/imported/polyhaven/models/fir_tree_01/fir_tree_01_lod.bin filter=lfs diff=lfs merge=lfs -text
 projects/Emerald[[:space:]]Horizons/assets/imported/polyhaven/models/jacaranda_tree/jacaranda_tree_lod.bin filter=lfs diff=lfs merge=lfs -text
 projects/Emerald[[:space:]]Horizons/scenes/main.velascene filter=lfs diff=lfs merge=lfs -text

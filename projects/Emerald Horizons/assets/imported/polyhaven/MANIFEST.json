@@ -1,0 +1,289 @@
+{
+  "fir_tree_01": {
+    "kind": "model",
+    "resolution": "2k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/fir_tree_01/fir_tree_01_2k.gltf",
+    "files": [
+      "fir_tree_01_2k.gltf",
+      "textures/fir_tree_01_bark_nor_gl_2k.jpg",
+      "textures/fir_tree_01_bark_diff_2k.jpg",
+      "textures/fir_tree_01_bark_arm_2k.jpg",
+      "textures/fir_tree_01_trunk_a_nor_gl_2k.jpg",
+      "textures/fir_tree_01_trunk_a_diff_2k.jpg",
+      "textures/fir_tree_01_trunk_a_arm_2k.jpg",
+      "textures/fir_tree_01_twig_nor_gl_2k.jpg",
+      "textures/fir_tree_01_twig_diff_2k.jpg",
+      "textures/fir_tree_01_twig_arm_2k.jpg",
+      "textures/fir_tree_01_trunk_b_nor_gl_2k.jpg",
+      "textures/fir_tree_01_trunk_b_diff_2k.jpg",
+      "textures/fir_tree_01_trunk_b_arm_2k.jpg"
+    ]
+  },
+  "fir_sapling": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fir_sapling/fir_sapling_1k.gltf",
+    "files": [
+      "fir_sapling_1k.gltf",
+      "textures/fir_sapling_branches_nor_gl_1k.jpg",
+      "textures/fir_sapling_branches_diff_1k.jpg",
+      "textures/fir_sapling_branches_arm_1k.jpg",
+      "textures/fir_sapling_twigs_nor_gl_1k.jpg",
+      "textures/fir_sapling_twigs_diff_1k.jpg",
+      "textures/fir_sapling_twigs_arm_1k.jpg"
+    ]
+  },
+  "fir_sapling_medium": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fir_sapling_medium/fir_sapling_medium_1k.gltf",
+    "files": [
+      "fir_sapling_medium_1k.gltf",
+      "textures/fir_sapling_medium_branches_nor_gl_1k.jpg",
+      "textures/fir_sapling_medium_branches_diff_1k.jpg",
+      "textures/fir_sapling_medium_branches_arm_1k.jpg",
+      "textures/fir_sapling_medium_twigs_nor_gl_1k.jpg",
+      "textures/fir_sapling_medium_twigs_diff_1k.jpg",
+      "textures/fir_sapling_medium_twigs_arm_1k.jpg"
+    ]
+  },
+  "fern_02": {
+    "kind": "model",
+    "resolution": "2k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/fern_02/fern_02_2k.gltf",
+    "files": [
+      "fern_02_2k.gltf",
+      "textures/fern_02_nor_gl_2k.jpg",
+      "textures/fern_02_diff_2k.jpg",
+      "textures/fern_02_arm_2k.jpg"
+    ]
+  },
+  "grass_medium_01": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/grass_medium_01/grass_medium_01_1k.gltf",
+    "files": [
+      "grass_medium_01_1k.gltf",
+      "textures/grass_medium_01_nor_gl_1k.jpg",
+      "textures/grass_medium_01_diff_1k.jpg",
+      "textures/grass_medium_01_arm_1k.jpg"
+    ]
+  },
+  "boulder_01": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/boulder_01/boulder_01_1k.gltf",
+    "files": [
+      "boulder_01_1k.gltf",
+      "textures/boulder_01_nor_gl_1k.jpg",
+      "textures/boulder_01_diff_1k.jpg",
+      "textures/boulder_01_arm_1k.jpg"
+    ]
+  },
+  "dead_tree_trunk": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/dead_tree_trunk/dead_tree_trunk_1k.gltf",
+    "files": [
+      "dead_tree_trunk_1k.gltf",
+      "textures/dead_tree_trunk_nor_gl_1k.jpg",
+      "textures/dead_tree_trunk_diff_1k.jpg",
+      "textures/dead_tree_trunk_arm_1k.jpg"
+    ]
+  },
+  "dry_branches_medium_01": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/dry_branches_medium_01/dry_branches_medium_01_1k.gltf",
+    "files": [
+      "dry_branches_medium_01_1k.gltf",
+      "textures/dry_branches_medium_01_nor_gl_1k.jpg",
+      "textures/dry_branches_medium_01_diff_1k.jpg",
+      "textures/dry_branches_medium_01_arm_1k.jpg"
+    ]
+  },
+  "jacaranda_tree": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/jacaranda_tree/jacaranda_tree_1k.gltf",
+    "files": [
+      "jacaranda_tree_1k.gltf",
+      "textures/jacaranda_tree_branches_nor_gl_1k.jpg",
+      "textures/jacaranda_tree_branches_diff_1k.jpg",
+      "textures/jacaranda_tree_branches_arm_1k.jpg",
+      "textures/jacaranda_tree_trunk_nor_gl_1k.jpg",
+      "textures/jacaranda_tree_trunk_diff_1k.jpg",
+      "textures/jacaranda_tree_trunk_arm_1k.jpg",
+      "textures/jacaranda_tree_leaves_nor_gl_1k.jpg",
+      "textures/jacaranda_tree_leaves_diff_1k.jpg",
+      "textures/jacaranda_tree_leaves_arm_1k.jpg"
+    ]
+  },
+  "forest_floor": {
+    "kind": "texture",
+    "resolution": "2k",
+    "maps": [
+      {
+        "map": "Diffuse",
+        "file": "forest_floor_Diffuse.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_floor/forest_floor_diff_2k.jpg"
+      },
+      {
+        "map": "nor_gl",
+        "file": "forest_floor_nor_gl.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_floor/forest_floor_nor_gl_2k.jpg"
+      },
+      {
+        "map": "Rough",
+        "file": "forest_floor_Rough.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_floor/forest_floor_rough_2k.jpg"
+      },
+      {
+        "map": "arm",
+        "file": "forest_floor_arm.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_floor/forest_floor_arm_2k.jpg"
+      },
+      {
+        "map": "AO",
+        "file": "forest_floor_AO.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_floor/forest_floor_ao_2k.jpg"
+      }
+    ]
+  },
+  "forest_leaves_02": {
+    "kind": "texture",
+    "resolution": "2k",
+    "maps": [
+      {
+        "map": "Diffuse",
+        "file": "forest_leaves_02_Diffuse.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_diffuse_2k.jpg"
+      },
+      {
+        "map": "nor_gl",
+        "file": "forest_leaves_02_nor_gl.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_nor_gl_2k.jpg"
+      },
+      {
+        "map": "Rough",
+        "file": "forest_leaves_02_Rough.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_rough_2k.jpg"
+      },
+      {
+        "map": "arm",
+        "file": "forest_leaves_02_arm.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_arm_2k.jpg"
+      },
+      {
+        "map": "AO",
+        "file": "forest_leaves_02_AO.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_ao_2k.jpg"
+      }
+    ]
+  },
+  "brown_mud_leaves_01": {
+    "kind": "texture",
+    "resolution": "2k",
+    "maps": [
+      {
+        "map": "Diffuse",
+        "file": "brown_mud_leaves_01_Diffuse.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_diff_2k.jpg"
+      },
+      {
+        "map": "nor_gl",
+        "file": "brown_mud_leaves_01_nor_gl.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_nor_gl_2k.jpg"
+      },
+      {
+        "map": "Rough",
+        "file": "brown_mud_leaves_01_Rough.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_rough_2k.jpg"
+      },
+      {
+        "map": "arm",
+        "file": "brown_mud_leaves_01_arm.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_arm_2k.jpg"
+      },
+      {
+        "map": "AO",
+        "file": "brown_mud_leaves_01_AO.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_ao_2k.jpg"
+      }
+    ]
+  },
+  "dirt_floor": {
+    "kind": "texture",
+    "resolution": "2k",
+    "maps": [
+      {
+        "map": "Diffuse",
+        "file": "dirt_floor_Diffuse.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_floor/dirt_floor_diff_2k.jpg"
+      },
+      {
+        "map": "nor_gl",
+        "file": "dirt_floor_nor_gl.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_floor/dirt_floor_nor_gl_2k.jpg"
+      },
+      {
+        "map": "Rough",
+        "file": "dirt_floor_Rough.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_floor/dirt_floor_rough_2k.jpg"
+      },
+      {
+        "map": "arm",
+        "file": "dirt_floor_arm.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_floor/dirt_floor_arm_2k.jpg"
+      },
+      {
+        "map": "AO",
+        "file": "dirt_floor_AO.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_floor/dirt_floor_ao_2k.jpg"
+      }
+    ]
+  },
+  "forest_ground_04": {
+    "kind": "texture",
+    "resolution": "2k",
+    "maps": [
+      {
+        "map": "Diffuse",
+        "file": "forest_ground_04_Diffuse.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_diff_2k.jpg"
+      },
+      {
+        "map": "nor_gl",
+        "file": "forest_ground_04_nor_gl.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_nor_gl_2k.jpg"
+      },
+      {
+        "map": "Rough",
+        "file": "forest_ground_04_Rough.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_rough_2k.jpg"
+      },
+      {
+        "map": "arm",
+        "file": "forest_ground_04_arm.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_arm_2k.jpg"
+      },
+      {
+        "map": "AO",
+        "file": "forest_ground_04_AO.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_ao_2k.jpg"
+      }
+    ]
+  },
+  "forest_slope": {
+    "kind": "hdri",
+    "resolution": "2k",
+    "hdr": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/forest_slope_2k.hdr",
+    "file": "forest_slope_2k.hdr"
+  },
+  "epping_forest_01": {
+    "kind": "hdri",
+    "resolution": "2k",
+    "hdr": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/epping_forest_01_2k.hdr",
+    "file": "epping_forest_01_2k.hdr"
+  }
+}

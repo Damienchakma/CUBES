@@ -391,9 +391,9 @@ def sized(width_m, height_m, depth_m):
     return (width_m / 2.0, height_m / 2.0, depth_m / 2.0)
 
 
-def mesh_comp(primitive, cast_shadow=True, terrain=None, visible=True):
+def mesh_comp(primitive, cast_shadow=True, terrain=None, visible=True, asset=None):
     props = {
-        "asset": None,
+        "asset": asset,
         "primitive": primitive,
         "visible": visible,
         "castShadow": cast_shadow,
