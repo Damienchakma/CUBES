@@ -409,6 +409,10 @@ struct RuntimeSession {
     particle_world: vela_scene::ParticleWorld,
     post: PostProcessor,
     post_target: Option<PostTarget>,
+    /// The path-traced mode's decision state (the plan and the scene
+    /// revision it belongs to). The trace pass and the display are wired
+    /// with the GPU session; everything CPU-side lives here.
+    path_trace: PathTraceMode,
     cursor_grabbed: bool,
     /// Whether the graphics device was lost. The runtime stops drawing when it is.
     device_lost: bool,
@@ -685,6 +689,8 @@ impl RuntimeSession {
             .copied()
             .filter_map(|id| TerrainSurface::from_entity(&scene, id, project.paths()))
             .collect();
+        // Built before the settings move into the session.
+        let path_trace = PathTraceMode::new(render.path_trace_samples);
         let mut session = Self {
             window,
             surface,
@@ -734,6 +740,7 @@ impl RuntimeSession {
             seen_epoch: std::cell::Cell::new(0),
             post,
             post_target: None,
+            path_trace,
             cursor_grabbed: false,
             device_lost: false,
             device_lost_reason: None,
@@ -912,6 +919,8 @@ impl RuntimeSession {
         self.character = None;
         self.camera_controller = None;
         self.elapsed = 0.0;
+        // A different world: the path-traced average must not carry over.
+        self.path_trace.on_scene_changed();
         self.enter_scene()?;
         log::info!("scene switched to '{path}'");
         Ok(())
@@ -1267,6 +1276,18 @@ impl RuntimeSession {
             );
             self.depth_texture = texture;
             self.depth_view = view;
+        }
+        if self.render.path_tracing {
+            // The decision half of the path-traced mode: which pass is due
+            // at which resolution. The trace pass and its display are
+            // wired with the GPU session.
+            if let Some((trace_width, trace_height)) = self.path_trace.begin_frame(
+                &camera,
+                (self.surface_config.width, self.surface_config.height),
+                self.render.path_trace_scale,
+            ) {
+                log::debug!("path tracing: next pass at {trace_width}x{trace_height}");
+            }
         }
         let cull_start = Instant::now();
         let instances = self.render_instances(&camera);
@@ -3941,6 +3962,77 @@ fn sun_screen_position(
     let intensity = (light.intensity * 0.08).clamp(0.0, 0.5);
     ([uv[0], uv[1]], if on_screen { 1.0 } else { 0.0 }, intensity)
 }
+/// The runtime's path-traced mode: the per-frame plan plus the scene
+/// revision it belongs to.
+///
+/// Tracing and display are the frame loop's job; this owns the decision
+/// state so it can be tested without a GPU: what resolution the next pass
+/// traces at, whether it is due, and when the accumulation starts over.
+struct PathTraceMode {
+    plan: vela_scene::PathTracePlan,
+    /// Bumped whenever the scene changes (a scene switch), so the
+    /// accumulation never averages two different worlds.
+    epoch: u64,
+}
+
+impl PathTraceMode {
+    fn new(samples: u32) -> Self {
+        Self {
+            plan: vela_scene::PathTracePlan::new(samples),
+            epoch: 0,
+        }
+    }
+
+    /// Prepares this frame: the trace resolution when a pass is due, `None`
+    /// once the sample target is reached. Any camera move or scene change
+    /// clears the accumulation first.
+    fn begin_frame(
+        &mut self,
+        camera: &Camera,
+        window: (u32, u32),
+        scale: f32,
+    ) -> Option<(u32, u32)> {
+        let revision = path_trace_revision(camera, self.epoch);
+        self.plan.begin_frame(revision, window, scale)
+    }
+
+    /// Averages a finished CPU pass (tone-mapped RGBA8) in.
+    // Consumed by the trace/display wiring, which needs the GPU session.
+    #[allow(dead_code)]
+    fn add_pass(&mut self, pixels: &[u8]) -> bool {
+        self.plan.add_pass(&vela_scene::rgba8_pass(pixels))
+    }
+
+    fn on_scene_changed(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+    }
+
+    // Consumed by the display wiring, which needs the GPU session.
+    #[allow(dead_code)]
+    fn resolved(&self) -> Option<&[[f32; 3]]> {
+        self.plan.resolved()
+    }
+}
+
+/// The identity of a path-traced view: the camera pose and the scene
+/// revision, hashed (FNV-1a) so any change restarts the accumulation.
+fn path_trace_revision(camera: &Camera, scene_epoch: u64) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for value in [
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
+        camera.target.x,
+        camera.target.y,
+        camera.target.z,
+    ] {
+        for byte in value.to_bits().to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash ^ scene_epoch.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
 fn frame_interval(target_fps: u32) -> Duration {
     if target_fps == 0 {
         Duration::ZERO
@@ -4869,6 +4961,33 @@ mod tests {
         assert_eq!(
             sun_screen_position(&camera, 1.0, None),
             ([0.5, 0.5], 0.0, 0.0)
+        );
+    }
+    #[test]
+    fn the_path_trace_revision_changes_with_the_camera_and_scene() {
+        let camera = Camera::default();
+        let base = path_trace_revision(&camera, 0);
+        assert_eq!(base, path_trace_revision(&camera, 0));
+        let moved = Camera {
+            position: glam::Vec3::X,
+            ..camera
+        };
+        assert_ne!(base, path_trace_revision(&moved, 0));
+        assert_ne!(base, path_trace_revision(&camera, 1));
+    }
+
+    #[test]
+    fn the_path_trace_mode_accumulates_and_resets_on_a_scene_change() {
+        let mut mode = PathTraceMode::new(2);
+        let camera = Camera::default();
+        assert!(mode.begin_frame(&camera, (16, 9), 1.0).is_some());
+        assert!(mode.add_pass(&vec![128; 16 * 9 * 4]));
+        assert!(mode.resolved().is_some());
+        mode.on_scene_changed();
+        assert!(mode.begin_frame(&camera, (16, 9), 1.0).is_some());
+        assert!(
+            mode.resolved().is_none(),
+            "a new scene restarts the average"
         );
     }
     #[test]
