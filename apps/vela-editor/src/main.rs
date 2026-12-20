@@ -46,6 +46,7 @@ fn run() -> Result<()> {
         workspace: parse_workspace_argument(&arguments),
         bottom_tab: parse_bottom_tab_argument(&arguments),
         fullscreen: arguments.iter().any(|value| value == "--fullscreen"),
+        ui_scale: parse_ui_scale_argument(&arguments),
     };
     let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;
@@ -109,6 +110,17 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
             return Some(PathBuf::from(path));
         }
         index += 1;
+    }
+    None
+}
+
+/// Parses `--ui-scale <factor>`: overrides the editor's UI scale (DPI testing).
+fn parse_ui_scale_argument(arguments: &[String]) -> Option<f32> {
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--ui-scale" {
+            return iter.next().and_then(|value| value.parse::<f32>().ok());
+        }
     }
     None
 }

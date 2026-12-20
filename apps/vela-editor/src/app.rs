@@ -40,6 +40,8 @@ pub struct EditorOptions {
     pub bottom_tab: Option<vela_core::BottomDockTab>,
     /// Start in borderless fullscreen (F11 toggles it at runtime).
     pub fullscreen: bool,
+    /// Overrides the editor's UI scale (DPI testing).
+    pub ui_scale: Option<f32>,
 }
 
 pub struct EditorApplication {
@@ -303,10 +305,14 @@ impl EditorApp {
             workspace,
             bottom_tab,
             fullscreen,
+            ui_scale,
             ..
         } = options;
         let mut state = EditorState::default();
         state.load_preferences();
+        if let Some(scale) = ui_scale.filter(|scale| scale.is_finite() && *scale > 0.0) {
+            state.preferences.ui_scale = scale;
+        }
         if let Some(path) = project_path {
             state.open_project(&path).with_context(|| {
                 format!("requested project could not be opened: {}", path.display())
