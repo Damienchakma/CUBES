@@ -3297,6 +3297,9 @@ impl RuntimeSession {
                     // entity translation culled the 1 km terrain as soon as the player walked away
                     // from the world origin.
                     let to_instance = cached.center - camera.position;
+                    // One square root for the distance, not three: every test
+                    // below (visibility, thinning, LOD) reads the same value.
+                    let distance = to_instance.length();
                     // Grass uses the same shared distance and stable density
                     // thinning as the editor. The 32 m grid above has already
                     // limited this loop to cells around the camera; the density
@@ -3316,17 +3319,15 @@ impl RuntimeSession {
                     if cached.is_grass
                         && !vela_renderer::keep_vegetation(
                             *slot as u64,
-                            (to_instance.length() - cached.radius).max(0.0),
+                            (distance - cached.radius).max(0.0),
                         )
                     {
                         continue;
                     }
                     let mut instance = cached.to_render_instance();
                     // Distant meshes swap to a coarser LOD when one is uploaded.
-                    let level = vela_renderer::lod_level_for_distance(
-                        to_instance.length().max(1.0),
-                        cached.radius,
-                    );
+                    let level =
+                        vela_renderer::lod_level_for_distance(distance.max(1.0), cached.radius);
                     if let Some(asset) = &cached.asset {
                         for candidate in (1..=level).rev() {
                             let key = vela_renderer::lod_asset_key(asset, candidate);
@@ -3336,16 +3337,20 @@ impl RuntimeSession {
                             }
                         }
                         // Past the last LOD, the baked impostor faces the
-                        // camera as a single cutout quad.
-                        let impostor = format!("impostor/{asset}");
-                        if level >= 2 && self.renderer.has_asset_texture(&impostor) {
-                            instance.asset = None;
-                            instance.primitive = PrimitiveKind::Plane;
-                            instance.billboard = true;
-                            instance.maps.base_color = Some(impostor);
-                            instance.alpha_cutout = true;
-                            instance.alpha_threshold = 0.2;
-                            instance.cast_shadow = false;
+                        // camera as a single cutout quad. The key is only
+                        // built when it can be used: formatting it for every
+                        // instance was an allocation per frame.
+                        if level >= 2 {
+                            let impostor = format!("impostor/{asset}");
+                            if self.renderer.has_asset_texture(&impostor) {
+                                instance.asset = None;
+                                instance.primitive = PrimitiveKind::Plane;
+                                instance.billboard = true;
+                                instance.maps.base_color = Some(impostor);
+                                instance.alpha_cutout = true;
+                                instance.alpha_threshold = 0.2;
+                                instance.cast_shadow = false;
+                            }
                         }
                     }
                     // Distant primitives swap to a decimated variant.
