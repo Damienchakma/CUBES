@@ -1562,6 +1562,28 @@ fn effective_dock_layout(
 /// still works: a drag recomputes the size from the pointer inside
 /// `Panel::show`, and the record calls track the dragged size into the
 /// stored preferences, which is what we write back here next frame.
+/// Records a resized panel's outer size, read from egui's own panel state,
+/// into the preferences on the frame the pointer is released.
+///
+/// This is the size `drive_panel_size` writes back, so a drag persists
+/// exactly. The panel's response rect is not used: it carries the frame's
+/// chrome (margins + separator), whose width differs between contexts.
+fn record_dragged_panel_size(
+    root: &Ui,
+    id_salt: &str,
+    record: impl FnOnce(&mut EditorState, f32),
+    state: &mut EditorState,
+) {
+    let id = root.scope_id().with_salt(egui::IdSalt::new(id_salt));
+    let Some(panel_state) = egui::PanelState::load(root.ctx(), id) else {
+        return;
+    };
+    let width = panel_state.outer_rect.width();
+    if width >= FixedDockLayout::MIN_PANEL_WIDTH {
+        record(state, width);
+    }
+}
+
 fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size: f32) {
     // Never fight the pointer: while a drag is in progress - and on the
     // frame it is released, where egui has not yet stored the final size -
@@ -1643,16 +1665,21 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         pointer_released,
     );
     // Persisted-layout safety (§2.2): a clamped width is derived at
-    // layout time only — recording it would overwrite the user's stored
-    // width on every small-window frame.
-    // A width the window clamped is not recorded - unless the user is
-    // dragging, whose intent must win over the derived layout.
-    // Only a deliberate drag writes the preference: recording the rect every
-    // frame fed the panel's own chrome back into the stored width (+7 per
-    // frame), which crept the panel back to the layout cap after any drag.
-    let dragged = response.response.dragged() || response.response.drag_stopped();
-    if dragged && width >= FixedDockLayout::MIN_PANEL_WIDTH {
-        state.record_hierarchy_width(width);
+    // layout time only - recording it would overwrite the user's stored
+    // width on every small-window frame. A deliberate drag is the one
+    // exception, and it is recorded from egui's own panel state on the
+    // release frame: the rect egui reports carries the frame's chrome
+    // (margins + separator), which differs between contexts (7 pt in the
+    // app, 14 in the test harness), so recording it crept the panel by
+    // that chrome after every drag. `PanelState.outer_rect` is exactly
+    // the size `drive_panel_size` writes back.
+    if pointer_released {
+        record_dragged_panel_size(
+            root,
+            "hierarchy",
+            |state, width| state.record_hierarchy_width(width),
+            state,
+        );
     }
 }
 
@@ -2278,18 +2305,22 @@ fn reparent_payload(state: &mut EditorState, parent: Option<vela_core::EntityId>
 
 fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
     drive_panel_size(root, "inspector", 0, true, effective.inspector_width);
-    let response = egui::Panel::right("inspector")
+    let _response = egui::Panel::right("inspector")
         .resizable(true)
         .default_size(effective.inspector_width)
         .min_size(effective.inspector_min_width)
         .max_size(effective.inspector_max_width)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| inspector_content(ui, state));
-    let width = response.response.rect.width();
     // Persisted-layout safety (§2.2): see `hierarchy_panel`.
-    let dragged = response.response.dragged() || response.response.drag_stopped();
-    if dragged && width >= FixedDockLayout::MIN_PANEL_WIDTH {
-        state.record_inspector_width(width);
+    let pointer_released = root.input(|input| input.pointer.any_released());
+    if pointer_released {
+        record_dragged_panel_size(
+            root,
+            "inspector",
+            |state, width| state.record_inspector_width(width),
+            state,
+        );
     }
 }
 
