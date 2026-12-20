@@ -6900,13 +6900,42 @@ impl EditorState {
             .map_err(|error| error.to_string())?;
         let file_count = cache.files().len();
         self.assets = Some(cache);
+        let stale = self.stale_imports();
+        let stale_note = match stale.first() {
+            None => String::new(),
+            Some((path, reason)) => format!(
+                "; {} stale import(s), first: {path} ({reason})",
+                stale.len()
+            ),
+        };
         Ok(format!(
-            "Scanned {file_count} project files ({} added, {} changed, {} removed, {} to re-import)",
+            "Scanned {file_count} project files ({} added, {} changed, {} removed, {} to re-import){stale_note}",
             changes.added.len(),
             changes.modified.len(),
             changes.removed.len(),
             changes.dependency_changed.len()
         ))
+    }
+
+    /// The assets whose imports are out of date - an importer version changed,
+    /// the import failed, or its artifact is missing - with the reason.
+    ///
+    /// Content changes are the scan diff's business; this is the sidecar's.
+    pub fn stale_imports(&self) -> Vec<(String, vela_assets::ReimportReason)> {
+        let (Some(project), Some(cache)) = (self.project.as_ref(), self.assets.as_ref()) else {
+            return Vec::new();
+        };
+        let root = project.paths().root();
+        cache
+            .files()
+            .into_iter()
+            .filter_map(
+                |file| match vela_assets::import_status(&root.join(&file.path)) {
+                    vela_assets::ImportStatus::Stale(reason) => Some((file.path.clone(), reason)),
+                    _ => None,
+                },
+            )
+            .collect()
     }
 
     /// Selects an asset in the FileSystem dock.
@@ -9590,6 +9619,41 @@ mod tests {
         std::fs::write(root.join("assets/second.png"), b"png2").unwrap();
         let summary = state.refresh_asset_database().unwrap();
         assert!(summary.contains("1 added"));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_project_scan_reports_stale_imports() {
+        let (root, mut state) = open_drop_test_project("stale-scan");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        let source = root.join("assets/tex.png");
+        std::fs::write(&source, b"png").unwrap();
+        let record = vela_assets::ImportRecord {
+            importer: "texture".to_owned(),
+            importer_version: 0,
+            valid: true,
+            ..Default::default()
+        };
+        vela_assets::filesystem::write_import_sidecar(&source, &record).unwrap();
+
+        let summary = state.refresh_asset_database().unwrap();
+        assert!(summary.contains("1 stale import"), "{summary}");
+        assert!(summary.contains("importer version 0 -> 1"), "{summary}");
+        assert_eq!(state.stale_imports().len(), 1);
+
+        // Imported by this build: the scan no longer flags it.
+        vela_assets::filesystem::write_import_sidecar(
+            &source,
+            &vela_assets::ImportRecord {
+                importer_version: vela_assets::current_importer_version("texture"),
+                ..record
+            },
+        )
+        .unwrap();
+        let summary = state.refresh_asset_database().unwrap();
+        assert!(!summary.contains("stale import"), "{summary}");
+        assert!(state.stale_imports().is_empty());
 
         std::fs::remove_dir_all(&root).unwrap();
     }
