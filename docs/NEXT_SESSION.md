@@ -188,3 +188,26 @@ surfaces, one restrained blue accent, professional typography, minimal
 decoration, following the 2026-12-20 CUBES reference image and the layout
 discipline of Godot. All remaining UI work follows that; the Aero sections of
 docs/design/ART_DIRECTION.md are history.
+
+## Current state (2026-12-21, appended by the agent)
+
+- GPU access was SUSPENDED by the user this session: no NVIDIA commands,
+  no GPU initialisation, no driver or system changes. All work since is
+  CPU-side and the GPU is untouched.
+- Verified CPU-side this session (see PROGRESS.md): nested scenes and
+  instances, the a-trous denoiser with a PSNR convergence report
+  (`vela path-trace-report`), offline alpha cutout, a gzip scene
+  container, per-asset import settings (`vela import --param`) and
+  import validation, a runtime CPU trace pass, spline flattening and a
+  spline footpath, fixed-step render interpolation, sphere casts, scene
+  streaming through a reader, and glTF mesh export. The workspace audit
+  is green (30 test binaries, clippy, fmt).
+- Pending: the ambient-fill forest capture (ambientIntensity 0.34 to
+  0.52 is uncommitted until measured against the reference image and
+  kept or reverted).
+- When GPU access returns, the GPU checklist is: display upload of the
+  resolved path-traced image, visual validation of the sun-shaft
+  shader, the Emerald Horizons capture/compare loop against the
+  reference, and the High/Medium/Low preset benchmarks.
+- Decisions needed from the user: an OGG decoder dependency, the Basis
+  transcoder for KTX2, and the official identity of INNOV 2027.
