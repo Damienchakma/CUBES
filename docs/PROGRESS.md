@@ -1264,4 +1264,12 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   `vela path-trace-report` accumulate linear passes, so noise converges
   in light rather than display space - the documented compromise is
   gone. Tested: an emissive quad's HDR output exceeds 1.0 while every
-  byte equals its tone-mapped value.
+  byte equals its tone-mapped value.- Tree height variety: measured across species, scales spanned only
+  +-20% (0.80-1.25) - the same silhouette repeated. The generic plant
+  range is now 0.65-1.45 (firs 0.65-1.45, jacarandas 0.68-1.36);
+  determinism PASS.
+- The convergence report now measures linear radiance: at 48x27 with a
+  12 spp reference, raw/denoised PSNR is 27.65/28.16 at pass 1 and
+  29.05/29.70 at pass 3 - the denoiser gains 0.5-0.65 dB per pass. The
+  absolute values are lower than the display-space ones because
+  radiance has a wider dynamic range; that is the honest measure.
