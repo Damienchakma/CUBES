@@ -1296,4 +1296,9 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   with a 0.1 mm contact tolerance (a strict test never converges at
   exact contact - the failing test found it). Tested: face hit,
   grazing hit where a ray misses, sphere body, layers/distance,
-  overlapping start. vela-physics: 50 tests.
+  overlapping start. vela-physics: 50 tests.- Scene loading goes through a reader: `Scene::load_reader` parses
+  from any Read (plain or gzip by magic), so the file is never held
+  twice in memory; `Scene::load` is a buffered-file wrapper. Tested:
+  both containers, a future schema version refused through the reader,
+  and an empty stream erroring. vela-scene: 201 tests. This is the
+  step the "streaming a scene in parts" roadmap item builds on.
