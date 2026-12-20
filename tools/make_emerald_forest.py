@@ -397,7 +397,7 @@ def build_world():
             b.add_solid(f"{label} Frond {frond + 1}", fern,
                         (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
                          math.sin(angle) * 0.35),
-                        (rng.uniform(0.55, 0.8), 1.0, rng.uniform(1.4, 2.1)),
+                        (rng.uniform(0.42, 0.6), 1.0, rng.uniform(1.3, 1.9)),
                         fern_mat, primitive="plane",
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle),
                                             pitch_deg=-78.0))
@@ -424,7 +424,7 @@ def build_world():
                 b.add_solid(f"{label} Frond {frond + 1}", fern,
                             (math.cos(angle) * 0.3, rng.uniform(0.3, 0.55),
                              math.sin(angle) * 0.3),
-                            (rng.uniform(0.45, 0.65), 1.0, rng.uniform(1.2, 1.8)),
+                            (rng.uniform(0.36, 0.5), 1.0, rng.uniform(1.1, 1.6)),
                             fern_mat, primitive="plane",
                             rotation=wt.q_euler(yaw_deg=math.degrees(angle),
                                                 pitch_deg=-76.0))

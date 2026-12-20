@@ -82,11 +82,15 @@ for index in range(pairs):
     )
     for side in (-1, 1):
         tip_x = midrib + side * span
+        # A quad, not a hairline triangle: thicker pinnae keep their alpha
+        # coverage in the mip chain, so the card does not dissolve into
+        # white specks at distance.
         draw.polygon(
             [
-                (midrib, y),
+                (midrib, y - 3),
                 (tip_x, y + droop),
-                (midrib + side * span * 0.45, y + droop * 0.35 + 3),
+                (tip_x, y + droop + 4),
+                (midrib, y + 4),
             ],
             fill=leaf,
         )
