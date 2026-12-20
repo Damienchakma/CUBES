@@ -164,9 +164,9 @@ def build_world():
         behind = path_points[max(i - 1, 0)]
         heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
         b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.015, z),
-                    (1.5, 1.0, 1.6), path_mat, primitive="plane",
+                    (rng.uniform(1.1, 1.9), 1.0, 1.6), path_mat, primitive="plane",
                     cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=math.degrees(heading)))
+                    rotation=wt.q_euler(yaw_deg=math.degrees(heading) + rng.uniform(-9.0, 9.0)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
     sun_direction = wt._norm3((0.35, -0.35, 0.75))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
@@ -512,7 +512,10 @@ def build_world():
         for n, (x, z, ground_y) in enumerate(spots):
             yaw = import_rng.uniform(0.0, 360.0)
             # Natural variety: no two plants of a kind are the same size.
-            size = import_rng.uniform(0.8, 1.25)
+            # Ferns carry the near ground, so they grow larger than the
+            # generic plant; the trees keep a modest range.
+            size = (import_rng.uniform(1.1, 1.6) if label == "Fern"
+                    else import_rng.uniform(0.8, 1.25))
             for primitive, map_file, cutout in parts:
                 b.add(f"{label} {n + 1:02d} P{primitive}", {
                     "transform": wt.transform(

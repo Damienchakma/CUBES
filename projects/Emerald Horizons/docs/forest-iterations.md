@@ -31,6 +31,8 @@ commits record.
 | V11 | Textured dirt path, 64 real fern clusters, bush lobes reduced to hidden cores | Capture: fern understory, readable path |
 | V12 | Vegetation stops casting (shadow pass 15.06 -> 2.55 ms); hero fir 140k -> 70k triangles | Benchmark: GPU shadow pass, 52 shadow draws |
 | V13 | Path clearances for trees, per-instance scale variety | Determinism check PASS |
+| V14 | Mossy ground base (Forest Leaves 02), 84-patch trail sunk into the terrain | Capture: continuous path band |
+| V15 | Near understory packed in (640 ferns, 1600 grass), bush domes removed, organic path edges, larger ferns | Capture: vegetated near ground |
 
 ## Known gaps at the last capture
 
