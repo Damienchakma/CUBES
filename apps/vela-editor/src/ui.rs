@@ -6802,15 +6802,13 @@ fn asset_thumbnail(
         .as_ref()
         .map(|project| project.paths().root().to_path_buf());
     let loaded = root.and_then(|root| {
-        let decoded = image::ImageReader::open(root.join(path))
-            .ok()?
-            .decode()
-            .ok()?;
-        let thumbnail = decoded.thumbnail(56, 56);
-        let rgba = thumbnail.as_rgba8()?;
+        // The shared texture decoder, so KTX2 and HDR assets preview too.
+        let (width, height, rgba) = vela_renderer::decode_texture_file(&root.join(path)).ok()?;
+        let full = image::RgbaImage::from_raw(width, height, rgba)?;
+        let thumbnail = image::imageops::thumbnail(&full, 56, 56);
         let color = egui::ColorImage::from_rgba_unmultiplied(
             [thumbnail.width() as usize, thumbnail.height() as usize],
-            rgba.as_raw(),
+            thumbnail.as_raw(),
         );
         Some(ctx.load_texture(
             format!("asset-thumb/{path}"),
