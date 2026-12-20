@@ -1258,4 +1258,10 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   ribbon is sampled every 0.5 m (was 2 m) in the runtime, the editor
   and the snapshot alike. Verified: determinism PASS, inspect-project
   (8,730 entities), and a 320x180 CPU render showing one continuous
-  trail hugging the ground.
+  trail hugging the ground.- Linear HDR path-trace passes: `render_scene_hdr` returns the linear
+  radiance before exposure and tone mapping (the byte renderer is
+  unchanged and now shares its row loop). The runtime's trace and
+  `vela path-trace-report` accumulate linear passes, so noise converges
+  in light rather than display space - the documented compromise is
+  gone. Tested: an emissive quad's HDR output exceeds 1.0 while every
+  byte equals its tone-mapped value.
