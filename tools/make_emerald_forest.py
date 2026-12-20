@@ -518,7 +518,7 @@ def build_world():
             (0, "dry_branches_medium_01/textures/dry_branches_medium_01_diff_1k.jpg", False),
         ]),
         # The broadleaf species: a deciduous crown between the conifers.
-        ("Jacaranda", "jacaranda_tree/jacaranda_tree_lod.gltf", 6, 11.0, 30.0, [
+        ("Jacaranda", "jacaranda_tree/jacaranda_tree_lod.gltf", 12, 10.0, 32.0, [
             (1, "jacaranda_tree/textures/jacaranda_tree_trunk_diff_1k.jpg", False),
             (2, "jacaranda_tree/textures/jacaranda_tree_leaves_diff_1k.jpg", True),
         ]),
