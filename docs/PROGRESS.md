@@ -1283,4 +1283,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   reference - 320x180 offline renders remain weak authority.
 - Roadmap sweep: import validation, joints/constraints (ragdolls) and
   the audio mixer buses are ticked after checking them in the code;
-  open items are down to 24.
+  open items are down to 24.- Fixed-step render interpolation (physics): each body keeps its
+  previous state, snapshotted before every step, and
+  `interpolated_transform` returns the standard one-step-lag lerp by
+  the accumulator fraction; a teleport resets it. Tested (half steps,
+  1/3 and 2/3 positions, teleport). The render-side consumer belongs to
+  the view path and waits for a GPU session - writing lagged transforms
+  through the scene bridge would trip its external-write pull.
+- Roadmap after the verified sweep: 24 -> 23 open items.
