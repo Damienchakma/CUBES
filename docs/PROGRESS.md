@@ -1348,4 +1348,14 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   6,728 binary (72% smaller). Tested: value round-trips, repeated
   strings shrink, corrupt/truncated/trailing input errors without
   panicking or over-allocating, scene round-trip and disguised name.
-  vela-scene: 207 tests. Roadmap: 17 -> 16 open.
+  vela-scene: 207 tests. Roadmap: 17 -> 16 open.- Intent workflow defect found and fixed: after create-world, the
+  starter camera sat at eye height under the new hill, so render-land
+  produced a blank frame. create_world now frames the camera above the
+  peak looking at the centre (reported as a modified entity). Verified
+  end to end - the workflow (new-project, create-world, render-land)
+  now renders the island under the sky - plus a test pinning the
+  vantage, its downward facing and dry-run purity. vela-scene: 208
+  tests.
+- The Intent Layer workflow itself ran end to end on CPU: create-world
+  (4 -> 5 entities), place-village (5 -> 46), set-mood (preset applied),
+  render-land (CPU, 0.3 s at 320x180).
