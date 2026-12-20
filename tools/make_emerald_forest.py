@@ -548,7 +548,7 @@ def build_world():
                         # Vegetation does not cast: a million-plus triangles
                         # of needles rasterized into four cascades cost more
                         # than the shadows read. Rocks and logs still cast.
-                        cast_shadow=label in {"Boulder", "Dead Trunk", "Dry Branches"},
+                        cast_shadow=label in {"Fir Hero", "Boulder", "Dead Trunk", "Dry Branches"},
                         asset=f"assets/imported/polyhaven/models/{relative}#{primitive}",
                     ),
                     "material": wt.material_comp(
