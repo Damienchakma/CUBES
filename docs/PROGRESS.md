@@ -1340,4 +1340,12 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   import (status current), export-texture, inspect-project and export
   (6 files plus vela-runtime.exe). It exposed that the export shipped the
   project's .vela cache; '.vela' is now skipped and the export test
-  seeds a cache and asserts it is left behind. vela-cli: 17 tests.
+  seeds a cache and asserts it is left behind. vela-cli: 17 tests.- Compact binary scene container (.velab): the scene's JSON value as
+  tagged binary (varints, zigzag signs, little-endian f64, a string
+  table for repeated keys/paths). `Scene::save` picks it by extension,
+  `load` by the VELAB1 magic; entities still stream through the load
+  callback. Measured on a 40-entity scene: 23,747 bytes of JSON vs
+  6,728 binary (72% smaller). Tested: value round-trips, repeated
+  strings shrink, corrupt/truncated/trailing input errors without
+  panicking or over-allocating, scene round-trip and disguised name.
+  vela-scene: 207 tests. Roadmap: 17 -> 16 open.
