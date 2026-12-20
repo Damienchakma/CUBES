@@ -1089,9 +1089,37 @@ impl<'a> SceneRenderer<'a> {
                 slot.and_then(|index| self.snapshot.textures.get(index as usize))
                     .map(|image| image.sample(uv))
             };
-            if let Some(texel) = sample(material.textures.base_color) {
-                base_color = mul3(base_color, [texel[0], texel[1], texel[2]]);
+            let mut albedo = sample(material.textures.base_color)
+                .map(|texel| [texel[0], texel[1], texel[2]])
+                .unwrap_or([1.0; 3]);
+            if let Some(splat) = material.textures.splat {
+                // scene.wgsl: the weights are sampled in world space
+                // (world.xz / 1000 + 0.5), the layers at the mesh UV.
+                let splat_uv = [point[0] / 1000.0 + 0.5, point[2] / 1000.0 + 0.5];
+                let weights = self
+                    .snapshot
+                    .textures
+                    .get(splat as usize)
+                    .map(|image| image.sample(splat_uv))
+                    .unwrap_or([0.0; 4]);
+                let layer = |slot: Option<u32>| -> [f32; 3] {
+                    sample(slot)
+                        .map(|texel| [texel[0], texel[1], texel[2]])
+                        .unwrap_or([0.0; 3])
+                };
+                let base_weight = (1.0 - weights[0] - weights[1] - weights[2]).clamp(0.0, 1.0);
+                albedo = add3(
+                    add3(
+                        scale3(albedo, base_weight),
+                        scale3(layer(material.textures.layer1), weights[0]),
+                    ),
+                    add3(
+                        scale3(layer(material.textures.layer2), weights[1]),
+                        scale3(layer(material.textures.layer3), weights[2]),
+                    ),
+                );
             }
+            base_color = mul3(base_color, albedo);
             if let Some(orm) = sample(material.textures.metallic_roughness) {
                 metallic = (metallic * orm[2]).clamp(0.0, 1.0);
                 roughness = (roughness * orm[1]).clamp(0.04, 1.0);
@@ -2529,6 +2557,47 @@ mod tests {
                 (resolved.emissive[channel] - expected[channel]).abs() < 1e-6,
                 "channel {channel}: {:?} vs {expected:?}",
                 resolved.emissive
+            );
+        }
+    }
+
+    #[test]
+    fn splat_layers_blend_like_the_shader() {
+        // Base white, splat weights R=1 (all layer1), layer1 mid grey: the
+        // blended albedo is exactly the layer's, and layers 2/3 contribute
+        // nothing.
+        let mut material = scene_test_material([1.0, 1.0, 1.0], [0.0; 3]);
+        material.textures.base_color = Some(0);
+        material.textures.splat = Some(1);
+        material.textures.layer1 = Some(2);
+        material.textures.layer2 = Some(3);
+        material.textures.layer3 = Some(4);
+        let triangles = textured_quad(material);
+        let mut snapshot = scene_snapshot(triangles.clone(), scene_env());
+        snapshot.textures = vec![
+            solid_image([255, 255, 255, 255], false),
+            solid_image([255, 0, 0, 255], false),
+            solid_image([128, 128, 128, 255], false),
+            solid_image([0, 0, 0, 255], false),
+            solid_image([0, 0, 0, 255], false),
+        ];
+        let camera = SceneCamera::default();
+        let renderer = SceneRenderer {
+            snapshot: &snapshot,
+            bvh: &crate::snapshot::Bvh::build(&snapshot.triangles),
+            camera: &camera,
+            settings: ValidatedSceneSettings::new(&SceneRenderSettings::default()),
+            points: Vec::new(),
+            spots: Vec::new(),
+            sky_hdri: None,
+        };
+        let resolved =
+            renderer.resolve_surface(&triangles[0], 0.25, 0.25, [0.0, 0.0, -6.0], [0.0, 0.0, 1.0]);
+        for channel in 0..3 {
+            assert!(
+                (resolved.base_color[channel] - 128.0 / 255.0).abs() < 1e-6,
+                "channel {channel}: {:?}",
+                resolved.base_color
             );
         }
     }

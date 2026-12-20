@@ -165,6 +165,12 @@ pub struct SnapshotTextureRefs {
     pub metallic_roughness: Option<u32>,
     pub occlusion: Option<u32>,
     pub emissive: Option<u32>,
+    /// Splat weights (R=layer1, G=layer2, B=layer3, rest=layer0), sampled in
+    /// world space like `scene.wgsl`.
+    pub splat: Option<u32>,
+    pub layer1: Option<u32>,
+    pub layer2: Option<u32>,
+    pub layer3: Option<u32>,
 }
 
 impl SnapshotTextureRefs {
@@ -174,6 +180,10 @@ impl SnapshotTextureRefs {
             || self.metallic_roughness.is_some()
             || self.occlusion.is_some()
             || self.emissive.is_some()
+            || self.splat.is_some()
+            || self.layer1.is_some()
+            || self.layer2.is_some()
+            || self.layer3.is_some()
     }
 }
 
@@ -1074,11 +1084,17 @@ fn append_mesh_triangles<P: SnapshotMeshProvider>(
             &authored.emissive_texture,
             true,
         );
+        // The splat weights and their layers, sampled like scene.wgsl: the
+        // weights in world space, the layers at the mesh UV.
+        refs.splat = resolve_texture_slot(pool, provider, None, &authored.splat_texture, false);
+        refs.layer1 = resolve_texture_slot(pool, provider, None, &authored.layer1_texture, true);
+        refs.layer2 = resolve_texture_slot(pool, provider, None, &authored.layer2_texture, true);
+        refs.layer3 = resolve_texture_slot(pool, provider, None, &authored.layer3_texture, true);
     }
     if refs.any() {
         stats.textured_materials_sampled += 1;
     }
-    if (has_any_texture && !refs.any()) || splat_present {
+    if (has_any_texture && !refs.any()) || (splat_present && !has_uvs) {
         stats.textured_materials_ignored += 1;
     }
     let [terrain_base, terrain_range] = terrain_bands.unwrap_or_else(|| {
