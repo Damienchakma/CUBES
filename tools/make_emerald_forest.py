@@ -149,7 +149,7 @@ def build_world():
 
     # -- Footpath: flat dirt patches along a winding curve from the camera in.
     path_root = b.add_group("Footpath", translation=(0.0, 0.0, 0.0))
-    path_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.98,
+    path_mat = wt.material_comp([0.72, 0.66, 0.58, 1.0], roughness=0.98,
                                 base_color_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_Diffuse.jpg",
                                 normal_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_nor_gl.jpg")
     path_points = []
