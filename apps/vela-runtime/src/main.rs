@@ -1221,6 +1221,12 @@ impl RuntimeSession {
         };
         let width = self.surface_config.width.max(1);
         let height = self.surface_config.height.max(1);
+        let scale = render_scale(
+            self.render.internal_render_scale,
+            self.render.dynamic_resolution_scale,
+        );
+        let render_width = ((width as f32 * scale).round() as u32).max(1);
+        let render_height = ((height as f32 * scale).round() as u32).max(1);
         if !self.mesh_assets_loaded {
             self.load_asset_meshes();
             // The real bounds of the meshes are only known after the import, so the
@@ -1229,14 +1235,33 @@ impl RuntimeSession {
         }
         if self.post_target.as_ref().is_none_or(|target| {
             let extents = target.hdr_view.texture().size();
-            extents.width != width || extents.height != height
+            extents.width != render_width || extents.height != render_height
         }) {
             self.post_target = Some(self.post.create_target(
                 &self.gpu.device,
-                width,
-                height,
+                render_width,
+                render_height,
                 self.render.msaa_samples,
             ));
+        }
+        // Everything that draws the scene works in the render target's
+        // pixels; only the post pass writes the full window, stretching the
+        // target to it (the render scale).
+        let (width, height) = (render_width, render_height);
+        // The depth attachment has to match the colour target's extent, or
+        // the scene pass is rejected. The resize handler creates it at the
+        // window size; a render scale (or a change of it) is corrected here.
+        let depth_extents = self.depth_texture.size();
+        if depth_extents.width != width || depth_extents.height != height {
+            let (texture, view) = create_depth_texture(
+                &self.gpu.device,
+                width,
+                height,
+                self.depth_format,
+                self.sample_count,
+            );
+            self.depth_texture = texture;
+            self.depth_view = view;
         }
         let cull_start = Instant::now();
         let instances = self.render_instances(&camera);
@@ -1650,8 +1675,11 @@ impl RuntimeSession {
         let Some(target) = self.post_target.as_ref() else {
             anyhow::bail!("there is no rendered frame to capture");
         };
-        let width = self.surface_config.width.max(1);
-        let height = self.surface_config.height.max(1);
+        // The render target's own size, not the window's: with a render
+        // scale below 1 they differ, and reading the wrong extent fails.
+        let extents = target.hdr_view.texture().size();
+        let width = extents.width.max(1);
+        let height = extents.height.max(1);
         let frame = vela_renderer::capture_hdr_texture(
             &self.gpu.device,
             &self.gpu.queue,
@@ -3763,6 +3791,25 @@ fn frame_interval(target_fps: u32) -> Duration {
     }
 }
 
+/// The fraction of the window the scene is rendered at.
+///
+/// Both settings are multipliers (the static `internalRenderScale` and the
+/// runtime-adjustable `dynamicResolutionScale`), each left at 1.0 by
+/// default. The product is clamped to `[0.25, 1.0]`: below a quarter the
+/// image dissolves, and above one the HDR target would outgrow the window
+/// for no gain. Non-finite or non-positive values count as 1.0 so a bad
+/// manifest cannot produce a zero-sized target.
+fn render_scale(internal: f32, dynamic: f32) -> f32 {
+    let sanitize = |value: f32| {
+        if value.is_finite() && value > 0.0 {
+            value
+        } else {
+            1.0
+        }
+    };
+    (sanitize(internal) * sanitize(dynamic)).clamp(0.25, 1.0)
+}
+
 fn physical_key(code: KeyCode) -> KeyboardKey {
     KeyboardKey::new(format!("{code:?}"))
 }
@@ -4633,6 +4680,21 @@ mod tests {
         assert!(frame_interval(0).is_zero());
         assert!((frame_interval(60).as_secs_f64() - 1.0 / 60.0).abs() < 1e-9);
         assert!((frame_interval(120).as_secs_f64() - 1.0 / 120.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_render_scale_multiplies_and_clamps() {
+        assert_eq!(render_scale(1.0, 1.0), 1.0);
+        assert_eq!(render_scale(0.5, 1.0), 0.5);
+        assert_eq!(render_scale(1.0, 0.75), 0.75);
+        assert_eq!(render_scale(0.8, 0.5), 0.4);
+        // Never zero-sized, never above the window.
+        assert_eq!(render_scale(0.1, 0.1), 0.25);
+        assert_eq!(render_scale(2.0, 2.0), 1.0);
+        // A bad manifest value falls back to the full size.
+        assert_eq!(render_scale(f32::NAN, 1.0), 1.0);
+        assert_eq!(render_scale(0.0, 1.0), 1.0);
+        assert_eq!(render_scale(-0.5, 1.0), 1.0);
     }
 
     #[test]
