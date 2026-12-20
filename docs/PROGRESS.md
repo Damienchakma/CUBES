@@ -1301,4 +1301,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   twice in memory; `Scene::load` is a buffered-file wrapper. Tested:
   both containers, a future schema version refused through the reader,
   and an empty stream erroring. vela-scene: 201 tests. This is the
-  step the "streaming a scene in parts" roadmap item builds on.
+  step the "streaming a scene in parts" roadmap item builds on.- Scene streaming: `Scene::load_streaming(reader, on_entity)` hands each
+  entity record to a callback as it parses (a manual DeserializeSeed over
+  the top-level map, with every other field keeping its serde name and
+  default). `Scene::load_reader` delegates to it, so the ordinary load
+  path is the streaming path and the whole existing suite exercises it;
+  the gzip container still works by magic. Tested: callback order/count,
+  and a fully non-default scene streaming equal to a plain parse.
+  vela-scene: 202 tests.
