@@ -88,9 +88,11 @@ possible.
 - [ ] Nested scenes and a runtime scene manager with transitions.
   (nested scenes merge at play time and the runtime switches scenes;
   no transitions yet)
-- [ ] A compact binary scene format for large scenes, with the JSON format still
+- [x] A compact binary scene format for large scenes, with the JSON format still
       readable and still the source of truth for small scenes.
-      (a gzip container is supported: `Scene::save`/`load` by extension and magic)
+      (a `.velab` container: tagged binary over the scene's JSON value with a
+      string table - `Scene::save`/`load` by extension and magic; JSON stays
+      the streaming path)
 - [ ] Streaming: a scene can be loaded in parts instead of in one blocking parse.
       (Scene::load_streaming hands each entity to a callback as it parses;
       the scene is still assembled before it returns)

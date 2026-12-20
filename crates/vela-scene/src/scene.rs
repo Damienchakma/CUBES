@@ -147,6 +147,8 @@ pub enum SceneError {
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("binary scene error: {0}")]
+    Binary(String),
 }
 
 impl Default for Scene {
@@ -571,16 +573,17 @@ impl Scene {
 
     /// Writes the scene as JSON.
     ///
-    /// A path whose extension is `gz` (for example `main.velascene.gz`)
-    /// writes it gzip-compressed instead; [`Scene::load`] detects the
-    /// container from its magic bytes, so either form loads the same way.
+    /// The container follows the path: `gz` writes gzip, `velab` writes the
+    /// compact binary format ([`crate::binary`]). [`Scene::load`] detects
+    /// each from its magic bytes, so either form loads the same way.
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), SceneError> {
         let path = path.as_ref();
-        if path
+        let extension = path
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"))
-        {
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if extension == "gz" {
             use std::io::Write as _;
             let json = serde_json::to_vec_pretty(self)?;
             let mut encoder =
@@ -588,6 +591,10 @@ impl Scene {
             encoder.write_all(&json)?;
             let compressed = encoder.finish()?;
             vela_core::project::write_bytes_atomic(path, &compressed).map_err(project_error)
+        } else if extension == "velab" {
+            let value = serde_json::to_value(self)?;
+            vela_core::project::write_bytes_atomic(path, &crate::binary::encode(&value))
+                .map_err(project_error)
         } else {
             write_json_atomic(path, self).map_err(project_error)
         }
@@ -621,16 +628,26 @@ impl Scene {
     ) -> Result<Self, SceneError> {
         use serde::de::DeserializeSeed as _;
         let mut reader = std::io::BufReader::new(reader);
-        // gzip magic: 0x1f 0x8b. The extension is not trusted, the
-        // container is.
-        let mut magic = [0_u8; 2];
+        // The container's magic: gzip (0x1f 0x8b) or the binary format
+        // (`VELAB1`). The extension is not trusted, the container is.
+        let mut magic = [0_u8; 6];
         let read = read_up_to(&mut reader, &mut magic)?;
-        let scene: Self = if read == 2 && magic == [0x1f, 0x8b] {
-            let prefixed = std::io::Read::chain(std::io::Cursor::new(magic), reader);
+        let scene: Self = if read >= 2 && magic[..2] == [0x1f, 0x8b] {
+            let prefixed =
+                std::io::Read::chain(std::io::Cursor::new(magic[..read].to_vec()), reader);
             let decoder = flate2::read::GzDecoder::new(prefixed);
             let mut deserializer =
                 serde_json::Deserializer::from_reader(std::io::BufReader::new(decoder));
             StreamedSceneSeed { on_entity }.deserialize(&mut deserializer)?
+        } else if read == magic.len() && magic == *crate::binary::MAGIC {
+            // The binary container decodes whole; its entities still stream
+            // through the callback as the value deserializes.
+            use std::io::Read as _;
+            let mut container = magic.to_vec();
+            reader.read_to_end(&mut container)?;
+            let value = crate::binary::decode(&container)
+                .map_err(|error| SceneError::Binary(error.to_string()))?;
+            StreamedSceneSeed { on_entity }.deserialize(value)?
         } else {
             let prefixed =
                 std::io::Read::chain(std::io::Cursor::new(magic[..read].to_vec()), reader);
@@ -1159,6 +1176,53 @@ mod tests {
         // A truncated container is an error, not a panic.
         std::fs::write(&compressed, [0x1f, 0x8b, 0x00]).unwrap();
         assert!(Scene::load(&compressed).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_binary_scene_round_trips_and_is_smaller() {
+        let mut scene = Scene::default();
+        for index in 0..40 {
+            scene.create_entity(format!("Entity {index}"));
+        }
+        let root = std::env::temp_dir().join(format!(
+            "vela-scene-binary-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let json_path = root.join("main.velascene");
+        let binary_path = root.join("main.velab");
+        scene.save(&json_path).unwrap();
+        scene.save(&binary_path).unwrap();
+
+        let json_size = std::fs::metadata(&json_path).unwrap().len();
+        let binary_size = std::fs::metadata(&binary_path).unwrap().len();
+        eprintln!("scene containers: JSON {json_size} bytes, binary {binary_size} bytes");
+        assert!(
+            binary_size < json_size,
+            "binary {binary_size} vs json {json_size}"
+        );
+        // Loading streams the entities through the callback.
+        let mut seen = 0;
+        let loaded =
+            Scene::load_streaming(std::fs::File::open(&binary_path).unwrap(), |_| seen += 1)
+                .unwrap();
+        assert_eq!(seen, 40);
+        assert_eq!(loaded.entities.len(), scene.entities.len());
+        for (id, record) in &scene.entities {
+            assert_eq!(loaded.entities[id].name, record.name);
+        }
+        // The container is detected by its magic, not its extension.
+        let renamed = root.join("disguised.velascene");
+        std::fs::copy(&binary_path, &renamed).unwrap();
+        assert_eq!(Scene::load(&renamed).unwrap().entities.len(), 40);
+        // A corrupt container is an error, not a panic.
+        std::fs::write(&binary_path, b"VELAB1\xff").unwrap();
+        assert!(Scene::load(&binary_path).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
