@@ -11745,6 +11745,19 @@ mod tests {
             before,
             "Ctrl+Z undid the added cube"
         );
+        // Ctrl+Shift+Z redoes it.
+        let redo = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            shift: true,
+            ..Default::default()
+        };
+        editor_frame(&context, &mut state, key_events(egui::Key::Z, true, redo));
+        assert_eq!(
+            state.scene.entities.len(),
+            before + 1,
+            "Ctrl+Shift+Z redid it"
+        );
     }
 
     #[test]
