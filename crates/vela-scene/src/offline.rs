@@ -945,6 +945,85 @@ impl<'a> SceneRenderer<'a> {
         mix3(body_color, sky, fresnel.clamp(0.0, 1.0))
     }
 
+    /// Whether the material's alpha cutout discards the texel at `u`/`v`.
+    ///
+    /// Foliage cards are mostly transparent texels around leaves; a
+    /// renderer that ignores the alpha shades the whole rectangle.
+    fn texel_is_discarded(
+        &self,
+        triangle: &crate::snapshot::SnapshotTriangle,
+        u: f32,
+        v: f32,
+    ) -> bool {
+        let material = &triangle.material;
+        if !material.alpha_cutout || !triangle.has_uvs {
+            return false;
+        }
+        let Some(slot) = material.textures.base_color else {
+            return false;
+        };
+        let Some(image) = self.snapshot.textures.get(slot as usize) else {
+            return false;
+        };
+        let w0 = 1.0 - u - v;
+        let uv = [
+            triangle.uvs[0][0] * w0 + triangle.uvs[1][0] * u + triangle.uvs[2][0] * v,
+            triangle.uvs[0][1] * w0 + triangle.uvs[1][1] * u + triangle.uvs[2][1] * v,
+        ];
+        image.sample(uv)[3] < material.alpha_threshold
+    }
+
+    /// The closest hit that survives the alpha cutout of its material.
+    ///
+    /// A discarded texel lets the ray continue past the triangle; the walk
+    /// is bounded so a stack of cards cannot loop forever.
+    fn cutout_aware_hit(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        near: f32,
+        far: f32,
+    ) -> Option<crate::snapshot::RayHit> {
+        let mut t_min = near;
+        for _ in 0..64 {
+            let hit =
+                self.bvh
+                    .intersect(&self.snapshot.triangles, origin, direction, t_min, far)?;
+            if !self.texel_is_discarded(&self.snapshot.triangles[hit.triangle], hit.u, hit.v) {
+                return Some(hit);
+            }
+            t_min = hit.t + (hit.t * 1e-5).max(0.0001);
+        }
+        None
+    }
+
+    /// The BVH's any-hit occlusion, except that cut-out texels do not block.
+    ///
+    /// The cheap any-hit query runs first; only a real blocker is walked
+    /// texel by texel.
+    fn cutout_occluded(&self, origin: [f32; 3], direction: [f32; 3], far: f32) -> bool {
+        if !self
+            .bvh
+            .occluded(&self.snapshot.triangles, origin, direction, 0.0001, far)
+        {
+            return false;
+        }
+        let mut t_min = 0.0001;
+        for _ in 0..64 {
+            let Some(hit) =
+                self.bvh
+                    .intersect(&self.snapshot.triangles, origin, direction, t_min, far)
+            else {
+                return false;
+            };
+            if !self.texel_is_discarded(&self.snapshot.triangles[hit.triangle], hit.u, hit.v) {
+                return true;
+            }
+            t_min = hit.t + (hit.t * 1e-5).max(0.0001);
+        }
+        true
+    }
+
     fn sun_visibility(
         &self,
         point: [f32; 3],
@@ -957,13 +1036,7 @@ impl<'a> SceneRenderer<'a> {
         let samples = self.settings.shadow_samples;
         let diameter = self.settings.sun_angular_diameter_degrees;
         if samples <= 1 || diameter <= 0.0 {
-            return if self.bvh.occluded(
-                &self.snapshot.triangles,
-                origin,
-                sun_direction,
-                0.0001,
-                f32::MAX,
-            ) {
+            return if self.cutout_occluded(origin, sun_direction, f32::MAX) {
                 0.0
             } else {
                 1.0
@@ -985,10 +1058,7 @@ impl<'a> SceneRenderer<'a> {
                 ),
                 sun_direction,
             );
-            if !self
-                .bvh
-                .occluded(&self.snapshot.triangles, origin, jittered, 0.0001, f32::MAX)
-            {
+            if !self.cutout_occluded(origin, jittered, f32::MAX) {
                 visible += 1;
             }
         }
@@ -1027,10 +1097,7 @@ impl<'a> SceneRenderer<'a> {
                 ),
                 normal,
             );
-            if self
-                .bvh
-                .occluded(&self.snapshot.triangles, origin, direction, 0.0001, far)
-            {
+            if self.cutout_occluded(origin, direction, far) {
                 continue;
             }
             let sky = self.sky_gradient(direction);
@@ -1497,9 +1564,7 @@ impl<'a> SceneRenderer<'a> {
         } else {
             f32::MAX
         };
-        let mesh_hit = self
-            .bvh
-            .intersect(&self.snapshot.triangles, origin, direction, near, far);
+        let mesh_hit = self.cutout_aware_hit(origin, direction, near, far);
         // Analytic water volume disc (first authored volume), intersected
         // like the offline landscape path's plane.
         let mut water_hit: Option<(f32, [f32; 3])> = None;
@@ -2666,5 +2731,65 @@ mod tests {
             "bounce should lift the scene: direct {direct_mean:.2} bounced {bounced_mean:.2}"
         );
         assert_ne!(direct, bounced);
+    }
+
+    #[test]
+    fn a_cutout_texel_lets_the_ray_through() {
+        // A textured card with one transparent texel column and one opaque,
+        // and a wall behind it. Through the transparent texel the ray must
+        // reach the wall; through the opaque one it must stop at the card -
+        // for the eye ray and for the shadow ray alike.
+        let mut card_material = scene_test_material([1.0, 1.0, 1.0], [0.0; 3]);
+        card_material.alpha_cutout = true;
+        card_material.alpha_threshold = 0.5;
+        card_material.textures.base_color = Some(0);
+        let mut triangles = textured_quad(card_material);
+        triangles.extend(scene_quad(
+            [
+                [-3.0, -3.0, -8.0],
+                [3.0, -3.0, -8.0],
+                [3.0, 3.0, -8.0],
+                [-3.0, 3.0, -8.0],
+            ],
+            [0.0, 0.0, 1.0],
+            scene_test_material([0.0, 0.0, 1.0], [0.0; 3]),
+        ));
+        let mut snapshot = scene_snapshot(triangles, scene_env());
+        // Left texel transparent, right texel opaque red.
+        snapshot.textures = vec![crate::snapshot::SnapshotImage {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 0, 255, 0, 0, 255],
+            srgb: true,
+        }];
+        let camera = SceneCamera::default();
+        let renderer = SceneRenderer {
+            snapshot: &snapshot,
+            bvh: &crate::snapshot::Bvh::build(&snapshot.triangles),
+            camera: &camera,
+            settings: ValidatedSceneSettings::new(&SceneRenderSettings::default()),
+            points: Vec::new(),
+            spots: Vec::new(),
+            sky_hdri: None,
+        };
+        // The card spans x in [-3, 3] with u = (x + 3) / 6: u = 0.25 and
+        // 0.75 are the texel centres.
+        let ray = [0.0, 0.0, -1.0];
+        let through = renderer.trace([-1.5, 0.0, 0.0], ray, 0, 0, 0);
+        let blocked = renderer.trace([1.5, 0.0, 0.0], ray, 0, 0, 0);
+        assert!(
+            through[2] > through[0],
+            "the ray should reach the blue wall: {through:?}"
+        );
+        assert!(
+            blocked[0] > blocked[2],
+            "the ray should stop at the red card: {blocked:?}"
+        );
+        // The shadow ray is bounded before the wall (t = 8), so only the
+        // card can occlude it: transparent texels do not, opaque ones do.
+        assert!(!renderer.cutout_occluded([-1.5, 0.0, 0.0], ray, 7.0));
+        assert!(renderer.cutout_occluded([1.5, 0.0, 0.0], ray, 7.0));
+        // Unbounded, the wall behind blocks both rays.
+        assert!(renderer.cutout_occluded([-1.5, 0.0, 0.0], ray, f32::MAX));
     }
 }

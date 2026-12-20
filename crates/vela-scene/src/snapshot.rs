@@ -216,8 +216,8 @@ impl SnapshotTextureSet {
 /// absent and shade by the factors below, as in stage 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SnapshotMaterial {
-    /// Linear RGB base colour (alpha is dropped: no transparency or
-    /// cutout is evaluated).
+    /// Linear RGB base colour (alpha is dropped: no transparency is
+    /// evaluated; the alpha cutout is, see `alpha_cutout`).
     pub base_color: [f32; 3],
     pub roughness: f32,
     pub metallic: f32,
@@ -246,6 +246,10 @@ pub struct SnapshotMaterial {
     /// the mesh component says so: a transparent surface must not shadow
     /// the bed beneath it in v1.
     pub cast_shadow: bool,
+    /// Whether the base-colour alpha cuts texels out (foliage cards).
+    pub alpha_cutout: bool,
+    /// Alpha below this is discarded when `alpha_cutout` is set.
+    pub alpha_threshold: f32,
     /// World Y of the entity transform origin and the Y range the terrain
     /// bands normalise by (`max(y_scale * 0.42, 0.001)`), exactly as the
     /// realtime vertex shader derives them. Meaningful only when
@@ -268,6 +272,8 @@ impl Default for SnapshotMaterial {
             sway: false,
             terrain_paint: false,
             cast_shadow: true,
+            alpha_cutout: false,
+            alpha_threshold: 0.5,
             terrain_origin_y: 0.0,
             terrain_height_range: 1.0,
         }
@@ -642,6 +648,8 @@ fn snapshot_material(
         sway: authored.sway,
         terrain_paint: authored.terrain_paint,
         cast_shadow: cast_shadow && !authored.water,
+        alpha_cutout: authored.alpha_cutout,
+        alpha_threshold: authored.alpha_threshold,
         terrain_origin_y,
         terrain_height_range,
     }
