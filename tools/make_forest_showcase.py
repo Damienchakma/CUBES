@@ -264,7 +264,7 @@ def build_world():
                         (ox, cy, oz),
                         (diam * rng.uniform(1.0, 1.3), 1.0,
                          tier_height * rng.uniform(1.5, 1.9)),
-                        canopy_mat, primitive="plane",
+                        canopy_mat, primitive="plane", cast_shadow=False,
                         rotation=wt.q_euler(
                             yaw_deg=tier * 137.5 + rng.uniform(-15.0, 15.0),
                             pitch_deg=90.0))
@@ -312,7 +312,7 @@ def build_world():
             b.add_solid(f"{label} Leaves {crown + 1}", tree,
                         lobe_pos,
                         (diam * rng.uniform(1.1, 1.5), 1.0, diam * rng.uniform(0.9, 1.2)),
-                        canopy_mat, primitive="plane",
+                        canopy_mat, primitive="plane", cast_shadow=False,
                         rotation=wt.q_euler(
                             yaw_deg=crown * 137.5 + rng.uniform(-15.0, 15.0),
                             pitch_deg=90.0))
