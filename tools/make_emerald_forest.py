@@ -49,7 +49,7 @@ SPRUCE_COUNT = 0
 BROADLEAF_COUNT = 0
 BIRCH_COUNT = 0
 FERN_COUNT = 640
-GRASS_COUNT = 1600
+GRASS_COUNT = 1000
 BUSH_COUNT = 0
 ROCK_COUNT = 100
 LOG_COUNT = 30
@@ -159,16 +159,25 @@ def build_world():
         z = CAM_Z - 5.0 - t * (CAM_Z - CLEARING_Z - 6.0)
         path_points.append((x, z))
     for i, (x, z) in enumerate(path_points):
-        y = spec.world_height_at(x, z)
         ahead = path_points[min(i + 1, len(path_points) - 1)]
         behind = path_points[max(i - 1, 0)]
         heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
-        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.015, z),
-                    (rng.uniform(1.1, 1.9), 1.0, 1.6), path_mat, primitive="plane",
+        size_x, size_z = rng.uniform(1.1, 1.9), 1.4
+        # A flat quad over a 3.3 m terrain cell is buried wherever the mesh
+        # rises between vertices, leaving crescent slivers. The patch sits
+        # above the highest ground under its footprint.
+        cos_h, sin_h = math.cos(heading), math.sin(heading)
+        y = max(
+            spec.world_height_at(x + dx * cos_h - dz * sin_h, z + dx * sin_h + dz * cos_h)
+            for dx, dz in ((0.0, 0.0), (-size_x, -size_z), (size_x, -size_z),
+                           (-size_x, size_z), (size_x, size_z))
+        )
+        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.03, z),
+                    (size_x, 1.0, size_z), path_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=math.degrees(heading) + rng.uniform(-9.0, 9.0)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
-    sun_direction = wt._norm3((0.35, -0.35, 0.75))
+    sun_direction = wt._norm3((0.38, -0.46, 0.72))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
 
     b.add("Main Camera", {
@@ -177,7 +186,7 @@ def build_world():
     })
     b.add("Sun", {
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
-        "light": wt.light_comp([1.0, 0.95, 0.88], intensity=3.2),
+        "light": wt.light_comp([1.0, 0.95, 0.88], intensity=3.8),
     })
     terrain_mesh = wt.mesh_comp("terrain", terrain=spec)
     terrain_mesh["properties"]["terrainDeltas"] = [round(delta, 4) for delta in deltas]
@@ -409,11 +418,16 @@ def build_world():
             path_ferns += 1
     grass_spots = scatter(rng, spec, GRASS_COUNT, [], 0.7, ground_accept, radius=26.0)
     for i, (x, z, ground_y) in enumerate(grass_spots):
-        b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.35, z),
-                    (rng.uniform(0.4, 0.8), rng.uniform(0.5, 0.9), 0.03),
-                    grass_mat, primitive="plane", cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0), pitch_deg=90.0))
-        stats["sway"] += 1
+        yaw = rng.uniform(0.0, 360.0)
+        # Two crossed planes: a single upright card read as a flat scribble
+        # from every angle but straight-on.
+        for cross in range(2):
+            b.add_solid(f"Grass {i + 1:03d} {cross + 1}", under_root,
+                        (x, ground_y + 0.35, z),
+                        (rng.uniform(0.4, 0.8), rng.uniform(0.5, 0.9), 0.03),
+                        grass_mat, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=yaw + cross * 90.0, pitch_deg=90.0))
+            stats["sway"] += 1
         stats["grass"] += 1
 
     bush_spots = scatter(rng, spec, BUSH_COUNT, [], 3.5, ground_accept, radius=90.0)
@@ -516,10 +530,13 @@ def build_world():
             # generic plant; the trees keep a modest range.
             size = (import_rng.uniform(1.1, 1.6) if label == "Fern"
                     else import_rng.uniform(0.8, 1.25))
+            # The glTF models are centred on their origin: a boulder placed at
+            # ground height is half buried and reads as a grey shell.
+            lift = size * 0.45 if label == "Boulder" else 0.0
             for primitive, map_file, cutout in parts:
                 b.add(f"{label} {n + 1:02d} P{primitive}", {
                     "transform": wt.transform(
-                        [x, ground_y, z], rotation=wt.q_euler(yaw_deg=yaw),
+                        [x, ground_y + lift, z], rotation=wt.q_euler(yaw_deg=yaw),
                         scale=(size, size, size)),
                     "mesh": wt.mesh_comp(
                         "cube",
@@ -577,32 +594,11 @@ def build_world():
     }, parent=landmark_root)
     stats["water"] += 1
 
-    # Stream water along the carved channel, one flattened disc every two
-    # points, just above the carved bed so the banks hide the rims.
-    for step in range(0, len(stream_points), 2):
-        sx, sz = stream_points[step]
-        surface = spec.world_height_at(sx, sz) + 0.10
-        b.add(f"Stream {step // 2 + 1:02d}", {
-            "transform": wt.transform([sx, surface, sz], scale=(2.4, 0.04, 2.4)),
-            "mesh": wt.mesh_comp("cylinder"),
-            "material": wt.material_comp([0.16, 0.30, 0.33, 1.0], roughness=0.05,
-                                         water=True),
-        }, parent=landmark_root)
-        stats["water"] += 1
+    # The stream discs were removed: 4.8 m water cylinders half-buried in
+    # the terrain read as white reflective slivers (user feedback).
 
-    path_start = (CAM_X, CAM_Z - 8.0)
-    path_end = (cabin_x, cabin_z + 4.0)
-    path_steps = 30
-    for step in range(path_steps):
-        t = step / (path_steps - 1)
-        px = path_start[0] + (path_end[0] - path_start[0]) * t + rng.uniform(-0.7, 0.7)
-        pz = path_start[1] + (path_end[1] - path_start[1]) * t + rng.uniform(-0.7, 0.7)
-        gy = spec.world_height_at(px, pz)
-        b.add_solid(f"Path Stone {step + 1:02d}", landmark_root,
-                    (px, gy + 0.04, pz),
-                    (rng.uniform(0.9, 1.6), 0.07, rng.uniform(0.7, 1.2)),
-                    stone_mat, primitive="cylinder")
-        stats["path"] += 1
+    # The flat stepping-stone discs were removed: half-buried in the terrain
+    # they read as white slivers along the path (user feedback).
 
     yaw = wt.yaw_degrees_toward(CAM_X - cabin_x, CAM_Z - cabin_z)
     wt.add_house(
@@ -630,7 +626,7 @@ def build_world():
     assert stats["bush"] == BUSH_COUNT and stats["rock"] == ROCK_COUNT
     assert stats["log"] == LOG_COUNT and stats["mushroom"] == MUSHROOM_COUNT
     assert stats["firefly"] == FIREFLY_COUNT
-    assert stats["cabin"] == 1 and stats["path"] == 30 and stats["water"] == 13
+    assert stats["cabin"] == 1 and stats["water"] == 1
     forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
     wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
     assert wt._dot(forward, wanted) > 0.999
@@ -646,7 +642,7 @@ def build_world():
         f"understory: ferns {stats['fern']}, grass {stats['grass']}, "
         f"bushes {stats['bush']}; props: rocks {stats['rock']}, logs {stats['log']}, "
         f"mushrooms {stats['mushroom']}, fireflies {stats['firefly']}",
-        f"landmark: cabin {stats['cabin']}, path stones {stats['path']}, "
+        f"landmark: cabin {stats['cabin']}, "
         f"pond {stats['water']}",
         f"clearing ({CLEARING_X:.0f}, {CLEARING_Z:.0f}) r {CLEARING_R:.0f}; camera at "
         f"{[round(v, 2) for v in camera_position]}",

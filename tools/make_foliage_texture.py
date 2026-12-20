@@ -96,10 +96,12 @@ print("wrote fern_frond.png")
 # A grass tuft: blades fanning up from a common root, for the upright cards.
 tuft = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
 draw = ImageDraw.Draw(tuft)
-for _ in range(9):
+# Dense blades: a sparse tuft averages to a pale blob at mip level, which
+# the MSAA edge resolves against the sky into a white shell at distance.
+for _ in range(42):
     root_x = 64 + rng.uniform(-10, 10)
     lean = rng.uniform(-34, 34)
-    height = rng.uniform(60, 118)
+    height = rng.uniform(60, 126)
     width = rng.uniform(2.0, 4.0)
     green = (
         int(255 * rng.uniform(0.10, 0.2)),
