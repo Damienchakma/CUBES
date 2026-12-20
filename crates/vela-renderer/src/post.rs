@@ -365,6 +365,31 @@ fn read_u16(rows: &[u8], index: usize) -> u16 {
     u16::from_le_bytes([rows[index], rows[index + 1]])
 }
 
+/// Reads a four-byte-per-texel texture back as tightly packed rows.
+///
+/// The bytes keep the texture's own channel order (the caller created it
+/// and knows its format); only the row padding of the copy is removed.
+pub fn capture_rgba8_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    source: &wgpu::TextureView,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, CaptureError> {
+    let format = source.texture().format();
+    if format.block_dimensions() != (1, 1) || format.block_copy_size(None) != Some(4) {
+        return Err(CaptureError::Format(format));
+    }
+    let (width, height, pitch, rows) = read_back(device, queue, source, width, height, 4)?;
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
+        let start = (row * pitch) as usize;
+        let end = start + (width * 4) as usize;
+        pixels.extend_from_slice(&rows[start..end]);
+    }
+    Ok(pixels)
+}
+
 /// Converts an IEEE 754 half float to a single precision float.
 fn half_to_float(bits: u16) -> f32 {
     let sign = u32::from(bits & 0x8000) << 16;

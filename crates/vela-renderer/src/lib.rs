@@ -53,7 +53,7 @@ pub use model::{is_obj, load_model_primitive, model_primitive_count};
 pub use obj::{load_obj_scene, parse_obj};
 pub use post::{
     CaptureError, CapturedFrame, CapturedHdrFrame, HDR_FORMAT, PostProcessor, PostTarget,
-    capture_hdr_texture, capture_texture,
+    capture_hdr_texture, capture_rgba8_texture, capture_texture,
 };
 pub use renderer::{
     MAX_TEXTURE_VRAM_BYTES, MAX_UNIQUE_MESHES, MAX_UNIQUE_TEXTURES, MaterialTextures, OverlayLine,

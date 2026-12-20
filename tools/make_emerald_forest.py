@@ -188,6 +188,21 @@ def build_world():
         "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
         "light": wt.light_comp([1.0, 0.95, 0.88], intensity=3.8),
     })
+    # The showcase's HUD: a title card, anchored so it survives any window.
+    b.add("HUD Title", {
+        "transform": wt.transform([0.0, 0.0, 0.0]),
+        "uiElement": {
+            "type": "uiElement",
+            "properties": {
+                "kind": "text",
+                "text": "Emerald Horizons",
+                "anchor": "topLeft",
+                "offset": [24.0, 18.0],
+                "color": [0.92, 0.96, 0.90, 1.0],
+                "layer": 2,
+            },
+        },
+    })
     terrain_mesh = wt.mesh_comp("terrain", terrain=spec)
     terrain_mesh["properties"]["terrainDeltas"] = [round(delta, 4) for delta in deltas]
     b.add(spec.name, {

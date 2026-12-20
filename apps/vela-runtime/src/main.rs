@@ -453,6 +453,10 @@ struct RuntimeSession {
     hud_textures: HashMap<String, egui::TextureHandle>,
     /// The focused HUD element for keyboard/gamepad menus.
     hud_focus: Option<EntityId>,
+    /// The HUD's offscreen colour target, used when there is no swapchain
+    /// frame to draw it into (a hidden capture or benchmark): the screenshot
+    /// path composites it over the tone-mapped scene.
+    hud_target: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// The navigation axis of the last frame, so a held stick steps once.
     hud_navigation: Vec2,
     /// The game save file scripts persist their values into.
@@ -757,6 +761,7 @@ impl RuntimeSession {
             terrain_streamer: TerrainChunkStreamer::new(),
             hud_textures: HashMap::new(),
             hud_focus: None,
+            hud_target: None,
             hud_navigation: Vec2::ZERO,
             save_path: root.join(".vela").join("save.json"),
             loaded_hdri: None,
@@ -1414,9 +1419,24 @@ impl RuntimeSession {
                 );
                 self.post.render(&mut pass, target);
             }
-            // The HUD overlay (objective/hint text from scripts) draws last, over
-            // the finished frame, straight into the swapchain view.
-            self.render_hud(&mut encoder, view);
+        }
+        // The HUD overlay (objective/hint text from scripts) draws last. A
+        // pending screenshot redirects it into the offscreen target that
+        // `write_screenshot` composites: the capture reads the HDR target,
+        // not the swapchain view, and a hidden window may not have one.
+        let capture_hud = self
+            .benchmark
+            .as_ref()
+            .is_some_and(|options| options.screenshot.is_some());
+        if capture_hud {
+            let (width, height) = (
+                self.surface_config.width.max(1),
+                self.surface_config.height.max(1),
+            );
+            let view = self.ensure_hud_target(width, height);
+            self.render_hud(&mut encoder, &view, true);
+        } else if let Some(view) = &view {
+            self.render_hud(&mut encoder, view, false);
         }
         self.post_ms = post_start.elapsed().as_secs_f32() * 1_000.0;
         // The GPU timestamps of the scene pass are resolved after the pass has ended. The
@@ -1671,6 +1691,37 @@ impl RuntimeSession {
     /// The frame is read back from the render target with the GPU itself, so no operating
     /// system screen capture is involved. Capturing the screen from outside the process has
     /// been observed to interfere with the display driver while a swapchain is presenting.
+    /// The HUD's offscreen colour target at the window size, created or
+    /// resized on demand and returned as its own handle.
+    ///
+    /// It uses the swapchain format because the egui pipeline was built
+    /// for it, and is readable so a capture can composite it over the
+    /// scene.
+    fn ensure_hud_target(&mut self, width: u32, height: u32) -> wgpu::TextureView {
+        let recreate = self.hud_target.as_ref().is_none_or(|(texture, _)| {
+            let extents = texture.size();
+            extents.width != width || extents.height != height
+        });
+        if recreate {
+            let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vela-runtime-hud-target"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.surface_config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.hud_target = Some((texture, view));
+        }
+        self.hud_target.as_ref().expect("created above").1.clone()
+    }
     fn write_screenshot(&self, path: &std::path::Path) -> Result<()> {
         let Some(target) = self.post_target.as_ref() else {
             anyhow::bail!("there is no rendered frame to capture");
@@ -1706,10 +1757,49 @@ impl RuntimeSession {
                 tone(frame.pixels[source + 2]),
             ]);
         }
+        // The HUD was drawn offscreen at the window size (a hidden frame has
+        // no swapchain): stretch the scene to the window and lay the
+        // premultiplied HUD over it.
+        let composed = if let Some((_, hud_view)) = &self.hud_target {
+            let window_width = self.surface_config.width.max(1);
+            let window_height = self.surface_config.height.max(1);
+            let hud = vela_renderer::capture_rgba8_texture(
+                &self.gpu.device,
+                &self.gpu.queue,
+                hud_view,
+                window_width,
+                window_height,
+            )?;
+
+            let bgra = matches!(
+                self.surface_config.format,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+            );
+            let mut composed = image::RgbImage::new(window_width, window_height);
+            for (x, y, pixel) in composed.enumerate_pixels_mut() {
+                let sx = (x * width / window_width).min(width - 1);
+                let sy = (y * height / window_height).min(height - 1);
+                let scene = toned.get_pixel(sx, sy).0;
+                let base = ((y * window_width + x) * 4) as usize;
+                let (r, g, b) = if bgra {
+                    (hud[base + 2], hud[base + 1], hud[base])
+                } else {
+                    (hud[base], hud[base + 1], hud[base + 2])
+                };
+                let alpha = f32::from(hud[base + 3]) / 255.0;
+                let blend = |overlay: u8, under: u8| {
+                    (f32::from(overlay) + f32::from(under) * (1.0 - alpha)).clamp(0.0, 255.0) as u8
+                };
+                *pixel = image::Rgb([blend(r, scene[0]), blend(g, scene[1]), blend(b, scene[2])]);
+            }
+            composed
+        } else {
+            toned
+        };
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        toned.save(path)?;
+        composed.save(path)?;
         Ok(())
     }
 
@@ -1946,7 +2036,12 @@ impl RuntimeSession {
     /// display-only egui pass: the context is fed a synthetic input (the
     /// surface rect, pixels per point, elapsed time) and no events, because
     /// the cursor is grabbed for mouse-look and there is nothing to click.
-    fn render_hud(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
+    fn render_hud(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        clear: bool,
+    ) {
         let objective = self.scripts.objective_text().to_owned();
         let hint = self.scripts.hint_text().to_owned();
         // Every visible UI element, in draw order (layer, then entity id).
@@ -1965,6 +2060,27 @@ impl RuntimeSession {
             .collect();
         elements.sort_by_key(|(id, element)| (element.layer, id.raw()));
         if objective.is_empty() && elements.is_empty() {
+            if clear {
+                // Nothing to draw, but the offscreen target must still hold
+                // transparent pixels, not uninitialised memory, for the
+                // capture to composite.
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("vela-runtime-hud-clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            }
             return;
         }
         // Keyboard/gamepad focus for menus: the move axis steps through the
@@ -2131,7 +2247,11 @@ impl RuntimeSession {
                     view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: if clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
