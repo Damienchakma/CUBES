@@ -1647,8 +1647,11 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
     // width on every small-window frame.
     // A width the window clamped is not recorded - unless the user is
     // dragging, whose intent must win over the derived layout.
+    // Only a deliberate drag writes the preference: recording the rect every
+    // frame fed the panel's own chrome back into the stored width (+7 per
+    // frame), which crept the panel back to the layout cap after any drag.
     let dragged = response.response.dragged() || response.response.drag_stopped();
-    if (dragged || !effective.hierarchy_clamped) && width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    if dragged && width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_hierarchy_width(width);
     }
 }
@@ -2285,7 +2288,7 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
     let width = response.response.rect.width();
     // Persisted-layout safety (§2.2): see `hierarchy_panel`.
     let dragged = response.response.dragged() || response.response.drag_stopped();
-    if (dragged || !effective.inspector_clamped) && width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    if dragged && width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_inspector_width(width);
     }
 }
