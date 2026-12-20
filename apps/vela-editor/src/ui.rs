@@ -9563,6 +9563,39 @@ fn project_settings(
                             .small(),
                     );
                     design::separator(ui);
+                    ui.label(RichText::new("Path tracing (runtime)").strong());
+                    if ui
+                        .checkbox(&mut render.path_tracing, "Progressive path tracing")
+                        .changed()
+                    {
+                        render.preset = GraphicsPreset::Custom;
+                    }
+                    if render.path_tracing {
+                        design::labelled_field(ui, "Samples", |ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut render.path_trace_samples)
+                                    .range(1..=4096),
+                            )
+                        });
+                        design::labelled_field(ui, "Resolution scale", |ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut render.path_trace_scale)
+                                    .range(0.1..=1.0)
+                                    .speed(0.05)
+                                    .fixed_decimals(2),
+                            )
+                        });
+                    }
+                    ui.label(
+                        RichText::new(
+                            "The runtime accumulates noisy passes until the sample \
+                             target; it is not the offline Render Lab renderer. \
+                             The rasterizer stays the fallback.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                    design::separator(ui);
                     ui.label(RichText::new("HDR post-processing (runtime)").strong());
                     if ui.checkbox(&mut render.bloom, "Bloom").changed() {
                         render.preset = GraphicsPreset::Custom;
