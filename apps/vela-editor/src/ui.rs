@@ -1345,10 +1345,14 @@ struct EffectiveDockLayout {
     show_hierarchy: bool,
     hierarchy_width: f32,
     hierarchy_min_width: f32,
+    /// The widest the Scene panel may be dragged here (the viewport floor).
+    hierarchy_max_width: f32,
     hierarchy_clamped: bool,
     show_inspector: bool,
     inspector_width: f32,
     inspector_min_width: f32,
+    /// The widest the Inspector may be dragged here (the viewport floor).
+    inspector_max_width: f32,
     inspector_clamped: bool,
     show_bottom: bool,
     bottom_tab_bar_only: bool,
@@ -1471,6 +1475,18 @@ fn effective_dock_layout(
         let shrink_inspector = excess.min((inspector_width - INSPECTOR_MIN_PT).max(0.0));
         inspector_width -= shrink_inspector;
     }
+    // The widest each side panel may be dragged at this window size: the
+    // viewport keeps its floor, so the splitter is capped there instead of
+    // accepting a drag that the next frame would undo.
+    let viewport_floor = width * VIEWPORT_MIN_FRACTION;
+    let hierarchy_max_width = (width - rail - inspector_width - viewport_floor).clamp(
+        FixedDockLayout::MIN_PANEL_WIDTH,
+        FixedDockLayout::MAX_PANEL_WIDTH,
+    );
+    let inspector_max_width = (width - rail - hierarchy_width - viewport_floor).clamp(
+        FixedDockLayout::MIN_PANEL_WIDTH,
+        FixedDockLayout::MAX_PANEL_WIDTH,
+    );
 
     // Bottom dock: §2.2 band cap, then the height rules.
     let mut bottom_height = stored_bottom_height.clamp(
@@ -1510,6 +1526,7 @@ fn effective_dock_layout(
         } else {
             FixedDockLayout::MIN_PANEL_WIDTH
         },
+        hierarchy_max_width,
         hierarchy_clamped: (hierarchy_width - stored_hierarchy_width).abs() > 0.5,
         // §2.2 minimal mode (<640pt): viewport + app bar + status bar
         // only; inspector/bottom become app-bar toggle overlays.
@@ -1520,6 +1537,7 @@ fn effective_dock_layout(
         } else {
             FixedDockLayout::MIN_PANEL_WIDTH
         },
+        inspector_max_width,
         inspector_clamped: (inspector_width - stored_inspector_width).abs() > 0.5,
         show_bottom: stored_show_bottom && !minimal_mode,
         bottom_tab_bar_only,
@@ -1581,14 +1599,17 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         .resizable(true)
         .default_size(effective.hierarchy_width)
         .min_size(effective.hierarchy_min_width)
-        .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
+        .max_size(effective.hierarchy_max_width)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| hierarchy_content(ui, state));
     let width = response.response.rect.width();
     // Persisted-layout safety (§2.2): a clamped width is derived at
     // layout time only — recording it would overwrite the user's stored
     // width on every small-window frame.
-    if !effective.hierarchy_clamped && width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    // A width the window clamped is not recorded - unless the user is
+    // dragging, whose intent must win over the derived layout.
+    let dragged = response.response.dragged() || response.response.drag_stopped();
+    if (dragged || !effective.hierarchy_clamped) && width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_hierarchy_width(width);
     }
 }
@@ -2219,12 +2240,13 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         .resizable(true)
         .default_size(effective.inspector_width)
         .min_size(effective.inspector_min_width)
-        .max_size(FixedDockLayout::MAX_PANEL_WIDTH)
+        .max_size(effective.inspector_max_width)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| inspector_content(ui, state));
     let width = response.response.rect.width();
     // Persisted-layout safety (§2.2): see `hierarchy_panel`.
-    if !effective.inspector_clamped && width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    let dragged = response.response.dragged() || response.response.drag_stopped();
+    if (dragged || !effective.inspector_clamped) && width >= FixedDockLayout::MIN_PANEL_WIDTH {
         state.record_inspector_width(width);
     }
 }
@@ -11563,7 +11585,6 @@ mod tests {
             .map(|entity| entity.id)
             .expect("the starter scene has a cube")
     }
-
     #[test]
     fn dragging_the_bottom_splitter_resizes_the_dock() {
         // A pointer-driven panel action on real chrome: the splitter between
