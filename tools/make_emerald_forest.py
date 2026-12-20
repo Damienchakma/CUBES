@@ -153,8 +153,8 @@ def build_world():
                                 base_color_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_Diffuse.jpg",
                                 normal_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_nor_gl.jpg")
     path_points = []
-    for step in range(48):
-        t = step / 47.0
+    for step in range(84):
+        t = step / 83.0
         x = 7.0 * math.sin(t * 3.2) * (1.0 - 0.6 * t)
         z = CAM_Z - 5.0 - t * (CAM_Z - CLEARING_Z - 6.0)
         path_points.append((x, z))
@@ -163,8 +163,8 @@ def build_world():
         ahead = path_points[min(i + 1, len(path_points) - 1)]
         behind = path_points[max(i - 1, 0)]
         heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
-        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.04, z),
-                    (1.6, 1.0, 2.3), path_mat, primitive="plane",
+        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.015, z),
+                    (1.5, 1.0, 1.6), path_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=math.degrees(heading)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
@@ -186,10 +186,10 @@ def build_world():
         "mesh": terrain_mesh,
         "material": wt.material_comp([0.82, 0.92, 0.76, 1.0], roughness=spec.roughness,
                                      terrain_paint=True,
-                                     base_color_texture=f"{GROUND_DIR}/forest_floor/forest_floor_Diffuse.jpg",
-                                     normal_texture=f"{GROUND_DIR}/forest_floor/forest_floor_nor_gl.jpg",
-                                     metallic_roughness_texture=f"{GROUND_DIR}/forest_floor/forest_floor_arm.jpg",
-                                     occlusion_texture=f"{GROUND_DIR}/forest_floor/forest_floor_AO.jpg",
+                                     base_color_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_Diffuse.jpg",
+                                     normal_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_nor_gl.jpg",
+                                     metallic_roughness_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_arm.jpg",
+                                     occlusion_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_AO.jpg",
                                      splat_texture="assets/textures/ground/floor_splat.png",
                                      layer1_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_Diffuse.jpg",
                                      layer2_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_Diffuse.jpg",
