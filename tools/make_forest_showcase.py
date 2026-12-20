@@ -45,8 +45,8 @@ RNG_SEED = 20261220
 SPRUCE_COUNT = 800
 BROADLEAF_COUNT = 280
 BIRCH_COUNT = 180
-FERN_COUNT = 900
-GRASS_COUNT = 1800
+FERN_COUNT = 560
+GRASS_COUNT = 1100
 BUSH_COUNT = 250
 ROCK_COUNT = 100
 LOG_COUNT = 30
@@ -96,7 +96,7 @@ def build_world():
         "Forest Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
         [0.0, TERRAIN_Y, 0.0],
         [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
-        [0.22, 0.24, 0.15, 1.0],
+        [0.15, 0.18, 0.10, 1.0],
         0.96,
     )
 
@@ -281,7 +281,7 @@ def build_world():
 
     # -- Understory: ferns (three leaning fronds), grass tufts, bushes. --------
     under_root = b.add_group("Understory", translation=(0.0, 0.0, 0.0))
-    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept, radius=60.0)
+    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept, radius=32.0)
     for i, (x, z, ground_y) in enumerate(fern_spots):
         label = f"Fern {i + 1:03d}"
         fern = b.add_group(label, translation=(x, ground_y, z),
@@ -299,7 +299,7 @@ def build_world():
             stats["sway"] += 1
         stats["fern"] += 1
 
-    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept, radius=60.0)
+    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept, radius=32.0)
     for i, (x, z, ground_y) in enumerate(grass_spots):
         b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.25, z),
                     (rng.uniform(0.4, 0.8), rng.uniform(0.4, 0.7), 0.03),
