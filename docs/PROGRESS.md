@@ -1167,6 +1167,14 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   small sink that hides the base edge on slopes.
 - Workspace audit: 30 green test binaries, clippy `-D warnings` clean,
   fmt clean.
+- Nested scenes: a scene lists other project scenes in `instances`
+  (`SceneInstance`: project-relative path + root offset). Editing keeps
+  the links; `vela_scene::expand_instances` bakes them at play time -
+  loading each scene, expanding its own instances first, appending every
+  entity with fresh ids and preserved parents. Cycles, missing files and
+  the depth limit are refused with warnings and the reference is kept.
+  The runtime expands on every scene switch. Tested in vela-scene
+  (offset, nesting, cycles, missing, depth, parenting, serde round-trip).
 - GPU access was suspended by the user this session: no NVIDIA command
   ran and nothing was reconfigured. Realtime captures, the path-trace
   display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
