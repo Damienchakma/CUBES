@@ -229,16 +229,18 @@ def build_world():
                            parent=spruce_root)
         height = rng.uniform(18.0, 34.0)
         b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
-                    (rng.uniform(0.16, 0.28), height, rng.uniform(0.16, 0.28)),
+                    (rng.uniform(0.22, 0.38), height, rng.uniform(0.22, 0.38)),
                     bark_dark, primitive="cylinder")
         tiers = 8
         for tier in range(tiers):
             fraction = tier / (tiers - 1)
-            cy = height * (0.28 + 0.62 * fraction)
-            diam = (3.2 - 2.8 * fraction) * rng.uniform(0.85, 1.2)
+            cy = height * (0.22 + 0.66 * fraction)
+            diam = (6.4 - 5.4 * fraction) * rng.uniform(0.85, 1.15)
             b.add_solid(f"{label} Canopy {tier + 1}", tree,
-                        (rng.uniform(-0.2, 0.2), cy, rng.uniform(-0.2, 0.2)),
-                        (diam, 2.6 - 1.2 * fraction, diam),
+                        (rng.uniform(-0.45, 0.45), cy, rng.uniform(-0.45, 0.45)),
+                        (diam * rng.uniform(0.85, 1.15),
+                         (2.4 - 1.1 * fraction) * rng.uniform(0.75, 1.1),
+                         diam * rng.uniform(0.85, 1.15)),
                         spruce_mats[(i + tier) % 3], primitive="sphere")
             stats["sway"] += 1
         stats["spruce"] += 1
@@ -257,10 +259,10 @@ def build_world():
                     (rng.uniform(0.45, 0.7), height, rng.uniform(0.45, 0.7)),
                     bark_grey, primitive="cylinder")
         crown_y = height * 0.82
-        for crown in range(3):
-            angle = crown * math.tau / 3.0 + rng.uniform(-0.4, 0.4)
-            offset = rng.uniform(0.5, 1.3)
-            diam = rng.uniform(3.2, 4.6)
+        for crown in range(5):
+            angle = crown * math.tau / 5.0 + rng.uniform(-0.4, 0.4)
+            offset = rng.uniform(0.5, 1.8)
+            diam = rng.uniform(2.2, 3.8)
             b.add_solid(f"{label} Crown {crown + 1}", tree,
                         (math.cos(angle) * offset,
                          crown_y + rng.uniform(-0.5, 0.7),
@@ -313,16 +315,43 @@ def build_world():
                         (rng.uniform(0.7, 1.1), rng.uniform(1.1, 1.7), 0.04),
                         fern_mat, primitive="plane",
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle),
-                                            pitch_deg=-55.0))
+                                            pitch_deg=-70.0))
             stats["sway"] += 1
         stats["fern"] += 1
 
+    # Fern banks along the footpath: the walk is framed by understory.
+    path_ferns = 0
+    for (px, pz) in path_points:
+        if path_ferns >= 140:
+            break
+        for _ in range(3):
+            if path_ferns >= 140:
+                break
+            ox = px + rng.uniform(-2.8, 2.8)
+            oz = pz + rng.uniform(-1.8, 1.8)
+            gy = spec.world_height_at(ox, oz)
+            label = f"Path Fern {path_ferns + 1:03d}"
+            fern = b.add_group(label, translation=(ox, gy, oz),
+                               rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                               parent=under_root)
+            for frond in range(5):
+                angle = frond * math.tau / 5.0 + rng.uniform(-0.2, 0.2)
+                b.add_solid(f"{label} Frond {frond + 1}", fern,
+                            (math.cos(angle) * 0.3, rng.uniform(0.3, 0.55),
+                             math.sin(angle) * 0.3),
+                            (rng.uniform(0.6, 1.0), rng.uniform(0.9, 1.5), 0.04),
+                            fern_mat, primitive="plane",
+                            rotation=wt.q_euler(yaw_deg=math.degrees(angle),
+                                                pitch_deg=-68.0))
+                stats["sway"] += 1
+            stats["fern"] += 1
+            path_ferns += 1
     grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept, radius=32.0)
     for i, (x, z, ground_y) in enumerate(grass_spots):
-        b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.25, z),
-                    (rng.uniform(0.4, 0.8), rng.uniform(0.4, 0.7), 0.03),
+        b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.35, z),
+                    (rng.uniform(0.4, 0.8), rng.uniform(0.5, 0.9), 0.03),
                     grass_mat, primitive="plane", cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0), pitch_deg=90.0))
         stats["sway"] += 1
         stats["grass"] += 1
 
@@ -470,7 +499,7 @@ def build_world():
     assert counts["sway_material"] == stats["sway"]
     assert stats["spruce"] == SPRUCE_COUNT and stats["broadleaf"] == BROADLEAF_COUNT
     assert stats["birch"] == BIRCH_COUNT
-    assert stats["fern"] == FERN_COUNT and stats["grass"] == GRASS_COUNT
+    assert stats["fern"] == FERN_COUNT + path_ferns and stats["grass"] == GRASS_COUNT
     assert stats["bush"] == BUSH_COUNT and stats["rock"] == ROCK_COUNT
     assert stats["log"] == LOG_COUNT and stats["mushroom"] == MUSHROOM_COUNT
     assert stats["firefly"] == FIREFLY_COUNT
