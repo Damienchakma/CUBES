@@ -51,7 +51,7 @@ BIRCH_COUNT = 0
 FERN_COUNT = 640
 GRASS_COUNT = 1000
 BUSH_COUNT = 0
-ROCK_COUNT = 100
+ROCK_COUNT = 30
 LOG_COUNT = 30
 MUSHROOM_COUNT = 60
 FIREFLY_COUNT = 15
@@ -523,7 +523,7 @@ def build_world():
         ("Grass Tuft", "grass_medium_01/grass_medium_01_1k.gltf", 16, 1.5, 18.0, [
             (0, "grass_medium_01/textures/grass_medium_01_diff_1k.jpg", True),
         ]),
-        ("Boulder", "boulder_01/boulder_01_1k.gltf", 7, 6.0, 28.0, [
+        ("Boulder", "boulder_01/boulder_01_1k.gltf", 15, 5.0, 34.0, [
             (0, "boulder_01/textures/boulder_01_diff_1k.jpg", False),
         ]),
         ("Dead Trunk", "dead_tree_trunk/dead_tree_trunk_1k.gltf", 3, 12.0, 26.0, [
@@ -552,8 +552,11 @@ def build_world():
             yaw = import_rng.uniform(0.0, 360.0)
             # Natural variety: no two plants of a kind are the same size.
             # Ferns carry the near ground, so they grow larger than the
-            # generic plant; the trees keep a modest range.
+            # generic plant; boulders are hero rocks, not pebbles (the model
+            # is 66k triangles, so few and big beats many and small); the
+            # trees keep a modest range.
             size = (import_rng.uniform(1.1, 1.6) if label == "Fern"
+                    else import_rng.uniform(1.2, 2.4) if label == "Boulder"
                     else import_rng.uniform(0.8, 1.25))
             # Every imported model's origin sits at its base (measured from
             # the glTF POSITION bounds: minY is ~0 for all of them), so the
