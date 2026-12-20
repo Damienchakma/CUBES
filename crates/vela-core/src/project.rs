@@ -174,6 +174,20 @@ pub struct RenderSettings {
     /// whole geometry and a pass over every pixel.
     #[serde(default = "default_ambient_occlusion")]
     pub ambient_occlusion: bool,
+    /// Render the runtime with the path tracer instead of the rasterizer.
+    ///
+    /// The image accumulates progressively: each frame adds bounded samples
+    /// and the accumulation resets when the camera or scene changes. Off by
+    /// default; the rasterizer stays the standard renderer and the fallback.
+    #[serde(default)]
+    pub path_tracing: bool,
+    /// Samples per pixel the progressive path tracer aims for (each frame
+    /// adds one pass until the target is reached).
+    #[serde(default = "default_path_trace_samples")]
+    pub path_trace_samples: u32,
+    /// The path-traced image's resolution as a fraction of the window.
+    #[serde(default = "default_path_trace_scale")]
+    pub path_trace_scale: f32,
     /// How far the search for the occlusion reaches, in metres.
     ///
     /// Only the geometry within this distance of a surface can darken it.
@@ -184,6 +198,13 @@ pub struct RenderSettings {
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
+fn default_path_trace_samples() -> u32 {
+    64
+}
+
+fn default_path_trace_scale() -> f32 {
+    0.5
+}
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
@@ -210,6 +231,9 @@ impl Default for RenderSettings {
             bloom_intensity: default_bloom_intensity(),
             wind_strength: default_wind_strength(),
             ambient_occlusion: default_ambient_occlusion(),
+            path_tracing: false,
+            path_trace_samples: default_path_trace_samples(),
+            path_trace_scale: default_path_trace_scale(),
             ambient_occlusion_radius: default_ambient_occlusion_radius(),
             extensions: BTreeMap::new(),
         }
@@ -342,6 +366,9 @@ impl RenderSettings {
         self.dynamic_resolution_scale =
             finite_scale(self.dynamic_resolution_scale, 1.0).clamp(0.25, 2.0);
         self.wind_strength = finite_scale(self.wind_strength, 1.0).clamp(0.0, 8.0);
+        self.path_trace_samples = self.path_trace_samples.clamp(1, 4096);
+        self.path_trace_scale =
+            finite_scale(self.path_trace_scale, default_path_trace_scale()).clamp(0.1, 1.0);
     }
 }
 
