@@ -85,6 +85,11 @@ pub struct Body {
     pub position: Vec3,
     /// The turn of the body in the world.
     pub rotation: Quat,
+    /// The place of the body before the last fixed step, for interpolating
+    /// the picture between the fixed states.
+    pub previous_position: Vec3,
+    /// The turn of the body before the last fixed step.
+    pub previous_rotation: Quat,
     /// The speed of the body, in metres per second.
     pub linear_velocity: Vec3,
     /// The turn of the body, in radians per second.
@@ -110,6 +115,8 @@ impl Body {
             mask: u8::MAX,
             position: Vec3::ZERO,
             rotation: Quat::IDENTITY,
+            previous_position: Vec3::ZERO,
+            previous_rotation: Quat::IDENTITY,
             linear_velocity: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
             sleeping: false,

@@ -283,8 +283,31 @@ impl PhysicsWorld {
         if let Some(body) = self.body_mut(id) {
             body.position = position;
             body.rotation = rotation;
+            // A teleport is not motion: the picture must not interpolate
+            // from the old place to the new one.
+            body.previous_position = position;
+            body.previous_rotation = rotation;
             body.wake();
         }
+    }
+
+    /// A body's transform for the picture, interpolated between the last
+    /// two fixed states by the fraction of a step left in the accumulator.
+    ///
+    /// Drawing the fixed state directly stutters whenever the frame rate is
+    /// not a multiple of the step rate; interpolating lags the simulation
+    /// by at most one step, the usual trade.
+    pub fn interpolated_transform(&self, id: BodyId) -> Option<(Vec3, Quat)> {
+        let body = self.body(id)?;
+        let alpha = if self.fixed_delta > 0.0 {
+            (self.accumulator / self.fixed_delta).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Some((
+            body.previous_position.lerp(body.position, alpha),
+            body.previous_rotation.slerp(body.rotation, alpha),
+        ))
     }
 
     /// Runs the simulation for the length of a frame.
@@ -297,6 +320,7 @@ impl PhysicsWorld {
         let mut steps = 0;
         while self.accumulator >= self.fixed_delta && steps < self.max_steps {
             self.accumulator -= self.fixed_delta;
+            self.remember_previous();
             self.simulate(self.fixed_delta);
             steps += 1;
         }
@@ -306,6 +330,14 @@ impl PhysicsWorld {
             self.accumulator = 0.0;
         }
         steps
+    }
+
+    /// Keeps each body's last state, for the interpolated picture.
+    fn remember_previous(&mut self) {
+        for body in self.bodies.iter_mut().flatten() {
+            body.previous_position = body.position;
+            body.previous_rotation = body.rotation;
+        }
     }
 
     /// One step of the simulation.
@@ -1112,6 +1144,56 @@ mod tests {
         body.body_type = BodyType::Static;
         body.position = Vec3::new(0.0, -0.5, 0.0);
         world.add(body)
+    }
+
+    #[test]
+    fn the_picture_interpolates_between_the_fixed_states() {
+        // Gravity off, one body moving: each fixed step moves it by v * dt,
+        // and the leftover accumulator picks a place between the last two
+        // states (the picture lags the simulation by at most one step).
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        world.set_fixed_delta(1.0 / 60.0);
+        let mut body = Body::new(0, Shape::Sphere { radius: 0.5 });
+        body.linear_velocity = Vec3::new(60.0, 0.0, 0.0);
+        let id = world.add(body);
+
+        // Half a step: nothing simulated yet.
+        assert_eq!(world.advance(0.5 / 60.0), 0);
+        let (position, _) = world.interpolated_transform(id).unwrap();
+        assert!(position.length() < 1e-6, "{position:?}");
+
+        // The other half runs one step: the picture is at the previous
+        // state because the accumulator is empty, and the body has moved.
+        assert_eq!(world.advance(0.5 / 60.0), 1);
+        let body = world.body(id).unwrap();
+        let moved = body.position.x;
+        assert!(moved > 0.99, "one step at 60 m/s: {moved}");
+        let (position, _) = world.interpolated_transform(id).unwrap();
+        assert!(position.length() < 1e-4, "{position:?}");
+
+        // A third of a step on: the picture is a third of the way from the
+        // previous state to the current one.
+        assert_eq!(world.advance(1.0 / 180.0), 0);
+        let (position, _) = world.interpolated_transform(id).unwrap();
+        assert!(
+            (position.x - moved / 3.0).abs() < 1e-4,
+            "{position:?} vs {}",
+            moved / 3.0
+        );
+
+        // Two thirds: two thirds of the way.
+        world.advance(1.0 / 180.0);
+        let (position, _) = world.interpolated_transform(id).unwrap();
+        assert!(
+            (position.x - moved * 2.0 / 3.0).abs() < 1e-4,
+            "{position:?} vs {}",
+            moved * 2.0 / 3.0
+        );
+
+        // A teleport does not interpolate: the picture jumps with it.
+        world.set_transform(id, Vec3::new(10.0, 0.0, 0.0), Quat::IDENTITY);
+        let (position, _) = world.interpolated_transform(id).unwrap();
+        assert!((position.x - 10.0).abs() < 1e-4, "{position:?}");
     }
 
     #[test]

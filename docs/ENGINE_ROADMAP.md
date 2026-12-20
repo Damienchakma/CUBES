@@ -133,7 +133,9 @@ floor that was always at the same height; it is gone.
 - [x] The runtime builds the world from the scene and writes the bodies back into
       it. A scene that declares no floor gets one at the old height, so the old
       behaviour keeps working.
-- [ ] Interpolation between the two states of the fixed timestep.
+- [x] Interpolation between the two states of the fixed timestep.
+      (vela-physics records the previous state per step and exposes
+      interpolated_transform; the render-side use is pending a GPU session)
 - [ ] Shape casts, not only raycasts.
 - [x] Joints and constraints.
       (vela-physics::joint, used by the ragdolls)
