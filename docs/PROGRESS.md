@@ -1204,4 +1204,7 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - GPU access was suspended by the user this session: no NVIDIA command
   ran and nothing was reconfigured. Realtime captures, the path-trace
   display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
-  TEMPORARILY UNAVAILABLE.
+  TEMPORARILY UNAVAILABLE.- The editor's project scan now reports stale imports: `stale_imports`
+  lists sidecars whose importer version changed, failed imports or
+  missing artifacts with the reason, and the rescan summary appends the
+  count and first entry. Tested headlessly against a temp project.
