@@ -68,7 +68,7 @@ def forest_environment():
     environment = wt._env(
         "atmosphere", [0.22, 0.42, 0.68], [0.72, 0.80, 0.86], [0.22, 0.28, 0.24],
         8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
-        [0.62, 0.70, 0.74], 0.50, 1.0, [0.70, 0.78, 0.82], 0.00045, 0.5, 0.04,
+        [0.62, 0.70, 0.74], 0.34, 1.0, [0.70, 0.78, 0.82], 0.00045, 0.5, 0.04,
     )
     # Haze tuned against the reference: soft depth without washing the stand out.
     environment["fogDensity"] = 0.0018
