@@ -871,6 +871,7 @@ fn render_scene_project(
         shadow_samples: samples_per_pixel.clamp(1, 4),
         hemisphere_samples: 4,
         bounce_samples,
+        max_bounces: 4,
         sun_angular_diameter_degrees: 2.0,
     };
     let cancel = std::sync::atomic::AtomicBool::new(false);

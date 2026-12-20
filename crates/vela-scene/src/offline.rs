@@ -535,14 +535,14 @@ impl Default for SceneCamera {
     }
 }
 
-/// Sampling controls for [`render_scene`]. This is a direct-lighting
-/// renderer with one optional diffuse bounce, not a path tracer: primary
-/// rays, direct sun (shadow rays against the BVH), direct point lights,
-/// hemisphere sky ambient with occlusion rays, and — when
-/// `bounce_samples > 0` — a single cosine-weighted diffuse bounce whose
-/// receivers are shaded by direct lights only (no further bounces, and
-/// sky seen on a missed bounce ray counts as zero; the ambient term
-/// already carries the sky). Textures sample per the snapshot's pool.
+/// Sampling controls for [`render_scene`]. Primary rays, direct sun (shadow
+/// rays against the BVH), direct point lights, hemisphere sky ambient with
+/// occlusion rays, and - when `bounce_samples > 0` - a diffuse path tracer:
+/// cosine-weighted segments continued up to `max_bounces` with Russian
+/// roulette, each hit shaded by the direct lights and its own emission (sky
+/// seen on a missed ray counts as zero; the ambient term already carries the
+/// sky). Specular transport is not sampled yet. Textures sample per the
+/// snapshot's pool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneRenderSettings {
     pub width: u32,
@@ -564,6 +564,9 @@ pub struct SceneRenderSettings {
     /// Diffuse bounce rays per primary shading point (stage 2). 0 is the
     /// stage-1 direct-only image. Clamped to `0..=64`.
     pub bounce_samples: u32,
+    /// The longest path after the primary ray, in bounces, with Russian
+    /// roulette after the first segment. Clamped to `1..=32`.
+    pub max_bounces: u32,
     /// Angular diameter of the sun in degrees, for the soft-shadow disc.
     pub sun_angular_diameter_degrees: f32,
 }
@@ -578,6 +581,7 @@ impl Default for SceneRenderSettings {
             shadow_samples: 1,
             hemisphere_samples: 4,
             bounce_samples: 0,
+            max_bounces: 4,
             sun_angular_diameter_degrees: 2.0,
         }
     }
@@ -591,6 +595,7 @@ struct ValidatedSceneSettings {
     shadow_samples: u32,
     hemisphere_samples: u32,
     bounce_samples: u32,
+    max_bounces: u32,
     sun_angular_diameter_degrees: f32,
 }
 
@@ -604,6 +609,7 @@ impl ValidatedSceneSettings {
             shadow_samples: settings.shadow_samples.clamp(1, 16),
             hemisphere_samples: settings.hemisphere_samples.min(64),
             bounce_samples: settings.bounce_samples.min(64),
+            max_bounces: settings.max_bounces.clamp(1, 32),
             sun_angular_diameter_degrees: if settings.sun_angular_diameter_degrees.is_finite() {
                 settings.sun_angular_diameter_degrees.clamp(0.0, 10.0)
             } else {
@@ -1325,9 +1331,10 @@ impl<'a> SceneRenderer<'a> {
     /// `emission * throughput / samples`, the simple emissive-as-light
     /// behaviour. Missed rays (sky) and water receivers contribute zero:
     /// the sky is already carried by the ambient term, and adding it here
-    /// would double-count. This is 1-bounce direct-indirect illumination,
-    /// not path tracing — no second bounce, no specular transport, no
-    /// Russian roulette.
+    /// would double-count. It is a diffuse path tracer: after the first
+    /// segment the path continues with the receiver's diffuse albedo up to
+    /// max_bounces, with Russian roulette keeping it unbiased. Specular
+    /// transport is not sampled yet.
     #[allow(clippy::too_many_arguments)]
     fn bounce_irradiance(
         &self,
@@ -1343,8 +1350,7 @@ impl<'a> SceneRenderer<'a> {
         if samples == 0 {
             return [0.0; 3];
         }
-        let (tangent, bitangent) = tangent_basis(normal);
-        let origin = add3(point, scale3(normal, bias));
+        let max_bounces = self.settings.max_bounces;
         let far = if self.camera.far.is_finite() && self.camera.far > 0.0 {
             self.camera.far
         } else {
@@ -1353,49 +1359,87 @@ impl<'a> SceneRenderer<'a> {
         let mut rng = PixelRng::new(self.settings.seed, x, y, sample, 3);
         let mut sum = [0.0_f32; 3];
         for _ in 0..samples {
-            let u = rng.next_f32();
-            let phi = rng.next_f32() * std::f32::consts::TAU;
-            let r = u.sqrt();
-            let local = [r * phi.cos(), r * phi.sin(), (1.0 - u).max(0.0).sqrt()];
-            let direction = normalize(
-                add3(
-                    add3(scale3(tangent, local[0]), scale3(bitangent, local[1])),
-                    scale3(normal, local[2]),
-                ),
-                normal,
-            );
-            let Some(hit) =
-                self.bvh
-                    .intersect(&self.snapshot.triangles, origin, direction, 0.0001, far)
-            else {
-                continue;
-            };
-            let receiver = &self.snapshot.triangles[hit.triangle];
-            if receiver.material.water {
-                continue;
-            }
-            let receiver_point = [
-                origin[0] + direction[0] * hit.t,
-                origin[1] + direction[1] * hit.t,
-                origin[2] + direction[2] * hit.t,
-            ];
-            let shaded = self.shade_surface(
-                receiver_point,
-                receiver,
-                hit.u,
-                hit.v,
-                direction,
-                hit.t,
-                x,
-                y,
-                sample,
-                true,
-            );
-            for channel in 0..3 {
-                sum[channel] += shaded.color[channel];
+            // The first direction is cosine-weighted around the primary
+            // normal; the estimator then walks the path.
+            let mut origin = add3(point, scale3(normal, bias));
+            let mut path_normal = normal;
+            let mut path_throughput = throughput;
+            for bounce in 0..max_bounces {
+                let (tangent, bitangent) = tangent_basis(path_normal);
+                let u = rng.next_f32();
+                let phi = rng.next_f32() * std::f32::consts::TAU;
+                let r = u.sqrt();
+                let local = [r * phi.cos(), r * phi.sin(), (1.0 - u).max(0.0).sqrt()];
+                let direction = normalize(
+                    add3(
+                        add3(scale3(tangent, local[0]), scale3(bitangent, local[1])),
+                        scale3(path_normal, local[2]),
+                    ),
+                    path_normal,
+                );
+                let Some(hit) =
+                    self.bvh
+                        .intersect(&self.snapshot.triangles, origin, direction, 0.0001, far)
+                else {
+                    break;
+                };
+                let receiver = &self.snapshot.triangles[hit.triangle];
+                if receiver.material.water {
+                    break;
+                }
+                let receiver_point = [
+                    origin[0] + direction[0] * hit.t,
+                    origin[1] + direction[1] * hit.t,
+                    origin[2] + direction[2] * hit.t,
+                ];
+                let shaded = self.shade_surface(
+                    receiver_point,
+                    receiver,
+                    hit.u,
+                    hit.v,
+                    direction,
+                    hit.t,
+                    x,
+                    y,
+                    sample,
+                    // Every later hit is a receiver of bounce light, never a
+                    // primary point.
+                    true,
+                );
+                // Emission and direct light of this hit, carried by the
+                // path's throughput.
+                for channel in 0..3 {
+                    sum[channel] += path_throughput[channel] * shaded.color[channel];
+                }
+                // Continue with the receiver's diffuse albedo (metals do not
+                // bounce diffusely).
+                let albedo = receiver.material.base_color;
+                let diffuse = 1.0 - receiver.material.metallic.clamp(0.0, 1.0);
+                path_throughput = mul3(
+                    path_throughput,
+                    [
+                        albedo[0] * diffuse,
+                        albedo[1] * diffuse,
+                        albedo[2] * diffuse,
+                    ],
+                );
+                // Russian roulette after the first segment: unbiased, and a
+                // dark path stops instead of costing more rays.
+                if bounce > 0 {
+                    let brightness = 0.2126 * path_throughput[0]
+                        + 0.7152 * path_throughput[1]
+                        + 0.0722 * path_throughput[2];
+                    let keep = brightness.clamp(0.05, 0.95);
+                    if rng.next_f32() > keep {
+                        break;
+                    }
+                    path_throughput = scale3(path_throughput, 1.0 / keep);
+                }
+                origin = add3(receiver_point, scale3(shaded.normal, bias));
+                path_normal = shaded.normal;
             }
         }
-        mul3(throughput, scale3(sum, 1.0 / samples as f32))
+        scale3(sum, 1.0 / samples as f32)
     }
 
     fn trace(
@@ -1977,6 +2021,7 @@ mod tests {
             shadow_samples: 1,
             hemisphere_samples: 0,
             bounce_samples: 0,
+            max_bounces: 4,
             sun_angular_diameter_degrees: 2.0,
         }
     }

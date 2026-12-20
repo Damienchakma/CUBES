@@ -4893,6 +4893,7 @@ impl EditorState {
             shadow_samples: 1,
             hemisphere_samples: 4,
             bounce_samples: 1,
+            max_bounces: 4,
             sun_angular_diameter_degrees: 2.0,
         };
         Some(SceneRenderJob {
@@ -10346,6 +10347,7 @@ mod tests {
                 shadow_samples: 1,
                 hemisphere_samples: 1,
                 bounce_samples: 0,
+                max_bounces: 4,
                 sun_angular_diameter_degrees: 2.0,
             },
         }
