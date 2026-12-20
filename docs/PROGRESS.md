@@ -1312,4 +1312,15 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   NORMAL, TEXCOORD_0 and 32-bit indices as one primitive with a neutral
   material and a .bin buffer sidecar; an empty mesh is refused. Verified
   by round-trip through the engine's own `load_gltf_mesh` (same
-  vertices, normals, UVs, indices). vela-renderer: 153 tests.
+  vertices, normals, UVs, indices). vela-renderer: 153 tests.- Forest calibration against the downloaded reference image (the
+  engagebellingham hero photo): the reference measures mean RGB
+  (86.5, 96.2, 57.2) with median luma 76, the forest (76.6, 71.2, 49.8)
+  and 47 - green-dominant and much brighter than ours. A change to 500
+  ferns and exposure 1.35 was rendered (2 spp) and measured: mean R fell
+  to 68.4 and p90 to 126.2 with the median unchanged, a WORSE match, so
+  it was reverted. Why the exposure lift did not raise the median is
+  unexplained; resolving it needs GPU-quality captures.
+- The asset browser already shows real thumbnails (decoded through the
+  shared texture decoder and cached as egui textures in ui.rs) - a
+  duplicate state-level preview was written, found redundant and
+  reverted, and the roadmap item is ticked as verified in code.

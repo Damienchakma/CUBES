@@ -206,7 +206,9 @@ floor that was always at the same height; it is gone.
 - [x] Undo and redo stop cloning the whole scene per step. The records are shared
       until they are written to, so a copy of the forest scene went from 193 ms to
       15.6 ms and a history of 64 copies from 988 ms and 4218 MiB to 624 MiB.
-- [ ] The asset browser shows real thumbnails.
+- [x] The asset browser shows real thumbnails.
+      (ui.rs decodes and caches egui thumbnails through the shared
+      texture decoder, so KTX2 and HDR preview too)
 - [ ] A 2D workspace and a script workspace, next to the 3D one.
 - [ ] The debugger shows the runtime logs, the stack traces and the live variables.
 - [ ] The viewport gets an orthographic mode, snapping, and a local/world toggle.
