@@ -149,7 +149,9 @@ def build_world():
 
     # -- Footpath: flat dirt patches along a winding curve from the camera in.
     path_root = b.add_group("Footpath", translation=(0.0, 0.0, 0.0))
-    path_mat = wt.material_comp([0.26, 0.19, 0.12, 1.0], roughness=0.98)
+    path_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.98,
+                                base_color_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_Diffuse.jpg",
+                                normal_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_nor_gl.jpg")
     path_points = []
     for step in range(48):
         t = step / 47.0
@@ -162,7 +164,7 @@ def build_world():
         behind = path_points[max(i - 1, 0)]
         heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
         b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.04, z),
-                    (1.4, 1.0, 2.1), path_mat, primitive="plane",
+                    (1.6, 1.0, 2.3), path_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=math.degrees(heading)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
@@ -417,12 +419,11 @@ def build_world():
         bush = b.add_group(label, translation=(x, ground_y, z),
                            rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
                            parent=under_root)
-        for lobe in range(2):
-            diam = rng.uniform(1.0, 2.0)
-            b.add_solid(f"{label} Lobe {lobe + 1}", bush,
-                        (rng.uniform(-0.5, 0.5), diam * 0.35, rng.uniform(-0.5, 0.5)),
-                        (diam, diam * 0.6, diam), bush_mat, primitive="sphere")
-            stats["sway"] += 1
+        # The sphere lobes read as plastic blobs next to the real models;
+        # the bush is kept as a small dark core that the ferns around it hide.
+        b.add_solid(f"{label} Core", bush, (0.0, 0.25, 0.0),
+                    (0.9, 0.5, 0.9), bush_mat, primitive="sphere")
+        stats["sway"] += 1
         stats["bush"] += 1
 
     # -- Rocks, fallen logs, mushrooms, fireflies. -----------------------------
@@ -484,7 +485,7 @@ def build_world():
         ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 20, 5.0, 30.0, [
             (0, "fir_sapling_medium/textures/fir_sapling_medium_branches_diff_1k.jpg", True),
         ]),
-        ("Fern", "fern_02/fern_02_2k.gltf", 30, 2.0, 22.0, [
+        ("Fern", "fern_02/fern_02_2k.gltf", 64, 1.6, 24.0, [
             (0, "fern_02/textures/fern_02_diff_2k.jpg", True),
         ]),
         ("Grass Tuft", "grass_medium_01/grass_medium_01_1k.gltf", 16, 1.5, 18.0, [
