@@ -17,17 +17,14 @@
     "vsync": false,
     "msaaSamples": 4,
     "shadowsEnabled": true,
-    "shadowResolution": 2048,
+    "shadowResolution": 1024,
     "dynamicResolutionScale": 1.0,
     "exposure": 1.1,
     "bloom": false,
     "bloomThreshold": 0.8,
     "bloomIntensity": 0.6,
     "ambientOcclusion": true,
-    "ambientOcclusionRadius": 2.0,
-    "shadowDistance": 300.0,
-    "viewDistance": 2000.0,
-    "foliageDistance": 420.0
+    "ambientOcclusionRadius": 2.0
   },
   "inputMap": {
     "version": 1,

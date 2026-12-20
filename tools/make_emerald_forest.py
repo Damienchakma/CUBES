@@ -460,8 +460,8 @@ def build_world():
 
     # -- Rocks, fallen logs, mushrooms, fireflies. -----------------------------
     props_root = b.add_group("Forest Props", translation=(0.0, 0.0, 0.0))
-    rock_spots = scatter(rng, spec, ROCK_COUNT, [], 6.0,
-                         lambda x, z, gy: spec.slope_at(x, z) < 0.8)
+    rock_spots = scatter(rng, spec, ROCK_COUNT, [], 4.5,
+                         lambda x, z, gy: spec.slope_at(x, z) < 0.8, radius=38.0)
     for i, (x, z, ground_y) in enumerate(rock_spots):
         diameter = rng.uniform(0.8, 3.0)
         size_y = diameter * rng.uniform(0.5, 0.8)
@@ -472,7 +472,7 @@ def build_world():
                     rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
         stats["rock"] += 1
 
-    log_spots = scatter(rng, spec, LOG_COUNT, [], 12.0, ground_accept)
+    log_spots = scatter(rng, spec, LOG_COUNT, [], 7.0, ground_accept, radius=38.0)
     for i, (x, z, ground_y) in enumerate(log_spots):
         label = f"Fallen Log {i + 1:02d}"
         log = b.add_group(label, translation=(x, ground_y + 0.35, z),
@@ -486,7 +486,7 @@ def build_world():
                     (length * 0.7, 0.18, 0.4), moss_mat, primitive="sphere")
         stats["log"] += 1
 
-    mushroom_spots = scatter(rng, spec, MUSHROOM_COUNT, [], 4.0, ground_accept)
+    mushroom_spots = scatter(rng, spec, MUSHROOM_COUNT, [], 3.0, ground_accept, radius=32.0)
     for i, (x, z, ground_y) in enumerate(mushroom_spots):
         label = f"Mushroom {i + 1:02d}"
         shroom = b.add_group(label, translation=(x, ground_y, z), parent=props_root)
