@@ -149,7 +149,10 @@ floor that was always at the same height; it is gone.
   steps it and writes the moving transforms back; the runtime and the editor's
   Play mode both use it, and the editor throws it away when Play ends or the
   scene is replaced.
-- [ ] The terrain collision and the first-person controller keep working. The
+- [x] The terrain collision and the first-person controller keep working.
+      (runtime tests: terrain grounding samples the slope under the
+      player, a character stays grounded on a sloped terrain surface;
+      vela-scene character tests cover slopes, flat ground and water) The
       first-person controller has its own heightmap collision and has not been
       touched; whether it should become a body of the world is still open.
 
@@ -159,10 +162,12 @@ floor that was always at the same height; it is gone.
       (vela-audio: per-bus gain, a voice's bus)
 - [ ] Sound effects and music, with a decoder for WAV and OGG.
       (WAV is decoded, mixed and played through cpal with spatial
-      gain/pan; OGG is not)
+      gain/pan; OGG needs a decoder dependency - a user decision)
 - [x] 2D and 3D playback, with distance attenuation and a listener.
       (vela-audio: spatial gain/pan against the camera listener)
 - [ ] The `AudioSource` component drives it, and the editor can set it up.
+      (the runtime resolves AudioSource entities and registers their
+      decoded clips; the editor's setup is unverified this session)
 - [x] Scripting access to the audio system.
       (ela.play_sound)
 
