@@ -90,6 +90,7 @@ pub enum InspectorDockTab {
     #[default]
     Object,
     World,
+    History,
 }
 
 impl<'de> Deserialize<'de> for InspectorDockTab {
@@ -100,6 +101,7 @@ impl<'de> Deserialize<'de> for InspectorDockTab {
         let value = Option::<String>::deserialize(deserializer)?;
         Ok(match value.as_deref() {
             Some("world") => Self::World,
+            Some("history") => Self::History,
             _ => Self::Object,
         })
     }

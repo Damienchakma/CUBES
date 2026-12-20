@@ -3788,6 +3788,13 @@ impl EditorState {
         true
     }
 
+    /// Moves the history to a step: back by undoing, forward by redoing.
+    /// Step 0 is the oldest state, undo_stack.len() the current one.
+    pub fn go_to_history_step(&mut self, step: usize) {
+        while self.undo_stack.len() > step && self.undo() {}
+        while self.undo_stack.len() < step && self.redo() {}
+    }
+
     pub fn save_scene(&mut self) -> Result<()> {
         if self.play_backup.is_some() {
             self.log(
@@ -7673,6 +7680,25 @@ mod tests {
                 < 1e-4
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_history_browses_back_and_forth() {
+        let mut state = EditorState::default();
+        state.scene.create_entity("First".to_owned());
+        state.checkpoint();
+        state.scene.create_entity("Second".to_owned());
+        state.checkpoint();
+        state.scene.create_entity("Third".to_owned());
+        assert_eq!(state.undo_stack.len(), 2);
+        let now = state.scene.entities.len();
+        // Step 0 is the oldest state.
+        state.go_to_history_step(0);
+        assert_eq!(state.scene.entities.len(), now - 2);
+        assert_eq!(state.redo_stack.len(), 2);
+        // And forward again to the present.
+        state.go_to_history_step(2);
+        assert_eq!(state.scene.entities.len(), now);
     }
 
     #[test]

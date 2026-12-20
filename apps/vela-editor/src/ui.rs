@@ -2247,6 +2247,13 @@ fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
                 ui.ctx(),
             );
         }
+        if design::tab_button(
+            ui,
+            "History",
+            state.preferences.layout.inspector_tab == InspectorDockTab::History,
+        ) {
+            state.set_inspector_tab(InspectorDockTab::History);
+        }
         // The reference's panel close affordance: hides the dock.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if design::svg_icon_button(ui, "close", "Close the Inspector", false, true) {
@@ -2260,6 +2267,50 @@ fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
         .show(ui, |ui| match state.preferences.layout.inspector_tab {
             InspectorDockTab::Object => object_inspector(ui, state),
             InspectorDockTab::World => world_inspector(ui, state),
+            InspectorDockTab::History => history_panel(ui, state),
+        });
+}
+
+/// The undo history: one row per step, the current state highlighted;
+/// clicking a row goes there and the buttons step one at a time. The steps
+/// are unlabelled - the undo stack stores scene copies, not action names.
+fn history_panel(ui: &mut Ui, state: &mut EditorState) {
+    let undo = state.undo_stack.len();
+    let redo = state.redo_stack.len();
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(undo > 0, egui::Button::new("Undo"))
+            .clicked()
+        {
+            state.undo();
+        }
+        if ui
+            .add_enabled(redo > 0, egui::Button::new("Redo"))
+            .clicked()
+        {
+            state.redo();
+        }
+        ui.label(
+            RichText::new(format!("{undo} back · {redo} forward"))
+                .weak()
+                .small(),
+        );
+    });
+    design::separator(ui);
+    egui::ScrollArea::vertical()
+        .id_salt("history-scroll")
+        .show(ui, |ui| {
+            for step in (0..=undo + redo).rev() {
+                let current = step == undo;
+                let label = if step == 0 {
+                    "Start".to_owned()
+                } else {
+                    format!("Step {step}")
+                };
+                if ui.selectable_label(current, label).clicked() && !current {
+                    state.go_to_history_step(step);
+                }
+            }
         });
 }
 

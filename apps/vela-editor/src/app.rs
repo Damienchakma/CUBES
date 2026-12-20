@@ -38,6 +38,8 @@ pub struct EditorOptions {
     pub workspace: Option<crate::state::Workspace>,
     /// The bottom dock tab to select after opening the project.
     pub bottom_tab: Option<vela_core::BottomDockTab>,
+    /// The inspector tab to select after opening the project.
+    pub inspector_tab: Option<vela_core::InspectorDockTab>,
     /// Start in borderless fullscreen (F11 toggles it at runtime).
     pub fullscreen: bool,
     /// Overrides the editor's UI scale (DPI testing).
@@ -304,6 +306,7 @@ impl EditorApp {
             window_size,
             workspace,
             bottom_tab,
+            inspector_tab,
             fullscreen,
             ui_scale,
             ..
@@ -323,6 +326,9 @@ impl EditorApp {
         }
         if let Some(tab) = bottom_tab {
             state.set_bottom_tab(tab);
+        }
+        if let Some(tab) = inspector_tab {
+            state.set_inspector_tab(tab);
         }
         let project_render = state
             .project

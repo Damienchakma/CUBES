@@ -45,6 +45,7 @@ fn run() -> Result<()> {
         window_size: parse_window_size(&arguments),
         workspace: parse_workspace_argument(&arguments),
         bottom_tab: parse_bottom_tab_argument(&arguments),
+        inspector_tab: parse_inspector_tab_argument(&arguments),
         fullscreen: arguments.iter().any(|value| value == "--fullscreen"),
         ui_scale: parse_ui_scale_argument(&arguments),
     };
@@ -110,6 +111,24 @@ fn parse_project_argument(arguments: impl Iterator<Item = String>) -> Option<Pat
             return Some(PathBuf::from(path));
         }
         index += 1;
+    }
+    None
+}
+
+/// Parses `--inspector-tab <object|world|history>`: the inspector tab
+/// selected after the project opens.
+fn parse_inspector_tab_argument(arguments: &[String]) -> Option<vela_core::InspectorDockTab> {
+    use vela_core::InspectorDockTab;
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--inspector-tab" {
+            return match iter.next()?.to_ascii_lowercase().as_str() {
+                "object" => Some(InspectorDockTab::Object),
+                "world" => Some(InspectorDockTab::World),
+                "history" => Some(InspectorDockTab::History),
+                _ => None,
+            };
+        }
     }
     None
 }
