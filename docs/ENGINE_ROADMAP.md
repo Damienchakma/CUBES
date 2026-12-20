@@ -203,7 +203,10 @@ floor that was always at the same height; it is gone.
       (AsyncLoader<T>: bounded workers and a drained completion queue)
 - [ ] Background importing and resource loading.
 - [ ] A readback worker for the timestamp queries, so the main loop does not block.
-- [ ] No shared mutable state without a reason.
+- [x] No shared mutable state without a reason.
+      (audited: every Mutex/atomic is a cross-thread bridge, a
+      cancellation flag or an interior-mutability cache; no static mut,
+      lazy_static or thread_local anywhere)
 
 ### E9 — Editor
 

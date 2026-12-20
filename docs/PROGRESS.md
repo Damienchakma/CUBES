@@ -1323,4 +1323,9 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - The asset browser already shows real thumbnails (decoded through the
   shared texture decoder and cached as egui textures in ui.rs) - a
   duplicate state-level preview was written, found redundant and
-  reverted, and the roadmap item is ticked as verified in code.
+  reverted, and the roadmap item is ticked as verified in code.- Shared-mutable-state audit (roadmap): every Mutex/atomic in the
+  workspace is a cross-thread bridge (audio mixer to the cpal callback,
+  device-lost flags, async readback slots, script budget/context), a
+  cancellation flag (offline renderer), a lock-free counter (scene ids,
+  async pending) or an interior-mutability UI cache. No static mut,
+  lazy_static or thread_local exists. Ticked in the roadmap.
