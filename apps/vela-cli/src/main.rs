@@ -1449,7 +1449,7 @@ fn export_project(
         );
     }
     std::fs::create_dir_all(output).context("export directory could not be created")?;
-    let skipped = ["builds", "target", ".git"];
+    let skipped = ["builds", "target", ".git", ".vela"];
     let mut stats = CopyStats::default();
     copy_tree(&root, output, &skipped, 0, &mut stats)
         .context("project files could not be copied")?;
@@ -1731,6 +1731,9 @@ mod tests {
     #[test]
     fn export_copies_project_runtime_and_report() {
         let (root, runtime) = temp_project("happy");
+        // The editor's local cache must not ship.
+        std::fs::create_dir_all(root.join(".vela")).unwrap();
+        std::fs::write(root.join(".vela/filesystem_cache.json"), b"{}").unwrap();
         let output = root.parent().unwrap().join(format!(
             "cubes-export-out-{}",
             std::time::SystemTime::now()
@@ -1742,6 +1745,10 @@ mod tests {
         assert!(report.files >= 2, "manifest and scene at least");
         assert!(output.join("project.vela.json").is_file());
         assert!(output.join(runtime.file_name().unwrap()).is_file());
+        assert!(
+            !output.join(".vela").exists(),
+            "the local editor cache is not shipped"
+        );
         let report_json: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(output.join("export-report.json")).unwrap(),
         )
