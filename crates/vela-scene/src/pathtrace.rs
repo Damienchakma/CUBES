@@ -146,6 +146,14 @@ impl PathTracePlan {
     pub fn resolved(&self) -> Option<&[[f32; 3]]> {
         self.accumulator.resolved()
     }
+
+    /// The averaged image with `iterations` of edge-aware denoising applied,
+    /// or `None` before the first pass.
+    pub fn resolved_denoised(&self, iterations: u32) -> Option<Vec<[f32; 3]>> {
+        let resolved = self.resolved()?;
+        let (width, height) = self.accumulator.size();
+        Some(denoise(resolved, width, height, iterations))
+    }
 }
 
 /// Converts one finished RGBA8 pass - what [`crate::render_scene`] emits,
@@ -170,6 +178,68 @@ pub fn rgba8_pass(pixels: &[u8]) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// Edge-aware denoising of an accumulated path-traced image.
+///
+/// An iterative à-trous (hole) wavelet filter: each pass convolves with the
+/// five-tap B3-spline kernel, spacing the taps `2^pass` pixels apart, and
+/// weights every tap by how close its colour is to the centre pixel. Flat
+/// noisy regions average together, while a tap across a colour edge is
+/// rejected, so edges survive the blur. `iterations` is clamped to 8 - each
+/// pass doubles the reach and the cost is linear in it.
+///
+/// Returns the input unchanged when it does not match `width` x `height`.
+pub fn denoise(image: &[[f32; 3]], width: u32, height: u32, iterations: u32) -> Vec<[f32; 3]> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || image.len() != w * h {
+        return image.to_vec();
+    }
+    // The edge-stopping scale: colour distances are in display range, and
+    // this is roughly the distance of one quantum of visible noise.
+    const SIGMA: f32 = 0.05;
+    const KERNEL: [f32; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
+    let mut current = image.to_vec();
+    for pass in 0..iterations.min(8) {
+        let step = 1usize << pass;
+        let mut next = current.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let center = current[y * w + x];
+                let mut sum = [0.0f32; 3];
+                let mut weight_sum = 0.0f32;
+                for (dy, kernel_y) in KERNEL.iter().enumerate() {
+                    let sy = y as i64 + (dy as i64 - 2) * step as i64;
+                    if sy < 0 || sy >= h as i64 {
+                        continue;
+                    }
+                    for (dx, kernel_x) in KERNEL.iter().enumerate() {
+                        let sx = x as i64 + (dx as i64 - 2) * step as i64;
+                        if sx < 0 || sx >= w as i64 {
+                            continue;
+                        }
+                        let sample = current[sy as usize * w + sx as usize];
+                        let distance = (sample[0] - center[0]).abs()
+                            + (sample[1] - center[1]).abs()
+                            + (sample[2] - center[2]).abs();
+                        let edge = 1.0 / (1.0 + (distance / SIGMA).powi(2));
+                        let weight = kernel_x * kernel_y * edge;
+                        for channel in 0..3 {
+                            sum[channel] += sample[channel] * weight;
+                        }
+                        weight_sum += weight;
+                    }
+                }
+                if weight_sum > 0.0 {
+                    for channel in 0..3 {
+                        next[y * w + x][channel] = sum[channel] / weight_sum;
+                    }
+                }
+            }
+        }
+        current = next;
+    }
+    current
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,6 +252,69 @@ mod tests {
         assert_eq!(converted[1], [0.0, 0.0, 64.0 / 255.0]);
         // A short tail is not a texel.
         assert_eq!(rgba8_pass(&[1, 2, 3]).len(), 0);
+    }
+
+    #[test]
+    fn denoise_leaves_a_mismatched_image_alone() {
+        assert!(denoise(&[], 0, 0, 3).is_empty());
+        let image = [[0.2, 0.4, 0.6]; 3];
+        assert_eq!(denoise(&image, 4, 4, 3), image, "no resize on a bad size");
+    }
+
+    #[test]
+    fn denoise_smooths_noise_on_a_flat_field() {
+        let (width, height) = (16u32, 16u32);
+        // A flat mid-grey with small pseudo-random noise, the amplitude left
+        // after a few accumulated passes.
+        let mut seed = 0x2545_f491u32;
+        let noisy: Vec<[f32; 3]> = (0..(width * height) as usize)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let jitter = (seed >> 16) as f32 / 65535.0 - 0.5;
+                [0.5 + 0.04 * jitter; 3]
+            })
+            .collect();
+        let variance = |image: &[[f32; 3]]| {
+            let mean: f32 = image.iter().map(|p| p[0]).sum::<f32>() / image.len() as f32;
+            image.iter().map(|p| (p[0] - mean).powi(2)).sum::<f32>() / image.len() as f32
+        };
+        let cleaned = denoise(&noisy, width, height, 3);
+        assert_eq!(cleaned.len(), noisy.len());
+        assert!(
+            variance(&cleaned) < variance(&noisy) * 0.5,
+            "noise should average out: {:?} vs {:?}",
+            variance(&cleaned),
+            variance(&noisy)
+        );
+        // The average level is preserved.
+        let mean: f32 = cleaned.iter().map(|p| p[0]).sum::<f32>() / cleaned.len() as f32;
+        assert!((mean - 0.5).abs() < 0.02, "mean drifted to {mean}");
+    }
+
+    #[test]
+    fn denoise_keeps_a_sharp_edge() {
+        let (width, height) = (16u32, 16u32);
+        let image: Vec<[f32; 3]> = (0..(width * height) as usize)
+            .map(|index| {
+                let x = index % width as usize;
+                if x < 8 { [0.1; 3] } else { [0.9; 3] }
+            })
+            .collect();
+        let cleaned = denoise(&image, width, height, 3);
+        let at = |x: usize, y: usize| cleaned[y * width as usize + x][0];
+        assert!(at(7, 8) < 0.2, "dark side stayed dark: {}", at(7, 8));
+        assert!(at(8, 8) > 0.8, "bright side stayed bright: {}", at(8, 8));
+    }
+
+    #[test]
+    fn the_plan_denoises_the_resolved_image() {
+        let mut plan = PathTracePlan::new(1);
+        assert_eq!(plan.resolved_denoised(2), None);
+        assert!(plan.begin_frame(1, (8, 8), 1.0).is_some());
+        assert!(plan.add_pass(&vec![[0.5; 3]; 64]));
+        let denoised = plan.resolved_denoised(2).unwrap();
+        assert_eq!(denoised.len(), 64);
+        assert!(denoised[0][0] > 0.45 && denoised[0][0] < 0.55);
     }
 
     #[test]

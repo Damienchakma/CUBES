@@ -9585,6 +9585,12 @@ fn project_settings(
                                     .fixed_decimals(2),
                             )
                         });
+                        if ui
+                            .checkbox(&mut render.path_trace_denoise, "Denoise")
+                            .changed()
+                        {
+                            render.preset = GraphicsPreset::Custom;
+                        }
                     }
                     ui.label(
                         RichText::new(

@@ -188,6 +188,12 @@ pub struct RenderSettings {
     /// The path-traced image's resolution as a fraction of the window.
     #[serde(default = "default_path_trace_scale")]
     pub path_trace_scale: f32,
+    /// Denoise the accumulated path-traced image before display.
+    ///
+    /// The edge-aware filter cleans the residual noise of the average
+    /// without blurring across colour edges.
+    #[serde(default = "default_path_trace_denoise")]
+    pub path_trace_denoise: bool,
     /// How far the search for the occlusion reaches, in metres.
     ///
     /// Only the geometry within this distance of a surface can darken it.
@@ -204,6 +210,10 @@ fn default_path_trace_samples() -> u32 {
 
 fn default_path_trace_scale() -> f32 {
     0.5
+}
+
+fn default_path_trace_denoise() -> bool {
+    true
 }
 impl Default for RenderSettings {
     fn default() -> Self {
@@ -234,6 +244,7 @@ impl Default for RenderSettings {
             path_tracing: false,
             path_trace_samples: default_path_trace_samples(),
             path_trace_scale: default_path_trace_scale(),
+            path_trace_denoise: default_path_trace_denoise(),
             ambient_occlusion_radius: default_ambient_occlusion_radius(),
             extensions: BTreeMap::new(),
         }
