@@ -1207,4 +1207,13 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   TEMPORARILY UNAVAILABLE.- The editor's project scan now reports stale imports: `stale_imports`
   lists sidecars whose importer version changed, failed imports or
   missing artifacts with the reason, and the rescan summary appends the
-  count and first entry. Tested headlessly against a temp project.
+  count and first entry. Tested headlessly against a temp project.- Emerald rocks: the 100 procedural sphere rocks (grey eggs in the
+  wide capture) are mostly the real Poly Haven boulder now - 15 hero
+  instances at 1.2-2.4 scale, 30 mossy sphere accents kept. Triangle
+  budget drove the count (the boulder is 66k triangles): 40 cost
+  2.6 M, 15 cost about one million. Determinism PASS; the scene loads
+  through inspect-project (8,813 entities).
+- The 4-sample wide CPU render with cutout is clean foliage, but the
+  honest read against the reference is still "improved, not
+  convincing": repetitive tree silhouettes, a warm ground palette and
+  very dark ferns.
