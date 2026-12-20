@@ -324,60 +324,22 @@ pub fn terrain_mesh_with_deltas(params_in: &vela_scene::TerrainParams, deltas: &
 /// A flat ribbon following a spline: `samples` cross-sections `width` metres
 /// across, normals up. UVs run across (u 0..1) and along the curve in
 /// metres over the width, so a square texture tiles square.
+///
+/// The tessellation lives in `vela_scene::Spline::ribbon` (the snapshot
+/// flattens the same ribbon for the offline renderer); this adapts it to the
+/// renderer's vertex layout.
 pub fn spline_ribbon(spline: &vela_scene::Spline, width: f32, samples: usize) -> MeshData {
+    let ribbon = spline.ribbon(width, samples);
     let mut data = MeshData::default();
-    if spline.points.len() < 2 {
-        return data;
-    }
-    let samples = samples.clamp(2, 4096);
-    let half = (if width.is_finite() {
-        width.max(0.0)
-    } else {
-        0.0
-    }) * 0.5;
-    let mut along = 0.0;
-    let mut previous = spline.sample(0.0);
-    for index in 0..=samples {
-        let t = index as f32 / samples as f32;
-        let point = spline.sample(t);
-        let ahead = spline.sample((t + 0.001).min(1.0));
-        let behind = spline.sample((t - 0.001).max(0.0));
-        let tangent = (ahead - behind).normalize_or_zero();
-        let mut side = glam::Vec3::Y.cross(tangent);
-        if side.length_squared() < 1e-8 {
-            side = glam::Vec3::X;
-        }
-        let side = side.normalize_or_zero() * half;
-        if index > 0 {
-            along += (point - previous).length();
-        }
-        previous = point;
-        let v = if half > 0.0 {
-            along / (half * 2.0)
-        } else {
-            along
-        };
+    for index in 0..ribbon.positions.len() {
         push_vertex(
             &mut data,
-            (point + side).to_array(),
-            [0.0, 1.0, 0.0],
-            [0.0, v],
-        );
-        push_vertex(
-            &mut data,
-            (point - side).to_array(),
-            [0.0, 1.0, 0.0],
-            [1.0, v],
+            ribbon.positions[index],
+            ribbon.normals[index],
+            ribbon.uvs[index],
         );
     }
-    for index in 0..samples as u32 {
-        let a = index * 2;
-        let b = a + 1;
-        let c = a + 2;
-        let d = a + 3;
-        // Counter-clockwise from above, like the plane.
-        data.indices.extend_from_slice(&[a, b, c, b, d, c]);
-    }
+    data.indices = ribbon.indices;
     data
 }
 

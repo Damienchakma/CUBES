@@ -24,6 +24,16 @@ pub enum SplineInterpolation {
     CatmullRom,
 }
 
+/// A tessellated ribbon: one vertex array (parallel positions, normals and
+/// UVs) and triangle indices.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RibbonMesh {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+}
+
 /// A curve through control points.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -115,6 +125,64 @@ impl Spline {
             previous = point;
         }
         length
+    }
+
+    /// A flat ribbon following the curve: `samples + 1` cross-sections
+    /// `width` metres across, normals up. UVs run across (u 0..1) and along
+    /// the curve in metres over the width, so a square texture tiles square.
+    ///
+    /// The realtime hosts draw spline entities as this ribbon, and the
+    /// snapshot flattens it into triangles for the offline renderer and the
+    /// path tracer, so the tessellation lives here where both can reach it.
+    pub fn ribbon(&self, width: f32, samples: usize) -> RibbonMesh {
+        let mut mesh = RibbonMesh::default();
+        if self.points.len() < 2 {
+            return mesh;
+        }
+        let samples = samples.clamp(2, 4096);
+        let half = (if width.is_finite() {
+            width.max(0.0)
+        } else {
+            0.0
+        }) * 0.5;
+        let mut along = 0.0;
+        let mut previous = self.sample(0.0);
+        for index in 0..=samples {
+            let t = index as f32 / samples as f32;
+            let point = self.sample(t);
+            let ahead = self.sample((t + 0.001).min(1.0));
+            let behind = self.sample((t - 0.001).max(0.0));
+            let tangent = (ahead - behind).normalize_or_zero();
+            let mut side = Vec3::Y.cross(tangent);
+            if side.length_squared() < 1e-8 {
+                side = Vec3::X;
+            }
+            let side = side.normalize_or_zero() * half;
+            if index > 0 {
+                along += (point - previous).length();
+            }
+            previous = point;
+            let v = if half > 0.0 {
+                along / (half * 2.0)
+            } else {
+                along
+            };
+            mesh.positions.push((point + side).to_array());
+            mesh.normals.push([0.0, 1.0, 0.0]);
+            mesh.uvs.push([0.0, v]);
+            mesh.positions.push((point - side).to_array());
+            mesh.normals.push([0.0, 1.0, 0.0]);
+            mesh.uvs.push([1.0, v]);
+        }
+        for index in 0..samples as u32 {
+            let a = index * 2;
+            let b = a + 1;
+            let c = a + 2;
+            let d = a + 3;
+            // Counter-clockwise from above, like the plane.
+            mesh.indices.extend_from_slice(&[a, b, c, b, d, c]);
+        }
+        mesh
     }
 
     /// Points spaced about `spacing` metres apart along the curve, from the
@@ -232,6 +300,43 @@ mod tests {
         assert_eq!(spline.sample(9.0), Vec3::new(10.0, 0.0, 10.0));
         assert_eq!(spline.sample(f32::NAN), Vec3::ZERO);
         assert!((spline.length(64) - 20.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_ribbon_follows_the_curve_with_upward_normals() {
+        let spline = Spline {
+            points: vec![Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0)],
+            interpolation: SplineInterpolation::Linear,
+            ..Spline::default()
+        };
+        let ribbon = spline.ribbon(2.0, 8);
+        // Nine cross-sections, two vertices each, six indices per quad.
+        assert_eq!(ribbon.positions.len(), 18);
+        assert_eq!(ribbon.uvs.len(), 18);
+        assert_eq!(ribbon.indices.len(), 8 * 6);
+        assert!(
+            ribbon
+                .normals
+                .iter()
+                .all(|normal| *normal == [0.0, 1.0, 0.0])
+        );
+        // Across the ribbon: half the width to each side of the curve; the
+        // UVs run 0..1 across and grow along it.
+        for pair in ribbon.positions.as_chunks::<2>().0 {
+            assert!((pair[0][0] - 1.0).abs() < 1e-4, "{pair:?}");
+            assert!((pair[1][0] - -1.0).abs() < 1e-4, "{pair:?}");
+        }
+        for pair in ribbon.uvs.as_chunks::<2>().0 {
+            assert_eq!(pair[0][0], 0.0);
+            assert_eq!(pair[1][0], 1.0);
+        }
+        assert!(ribbon.uvs.last().unwrap()[1] > ribbon.uvs[1][1]);
+        // Fewer than two points: nothing to draw.
+        let single = Spline {
+            points: vec![Vec3::ZERO],
+            ..Spline::default()
+        };
+        assert!(single.ribbon(1.0, 8).positions.is_empty());
     }
 
     #[test]

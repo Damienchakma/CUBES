@@ -919,6 +919,42 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
             continue;
         }
 
+        // A spline entity draws as a ribbon in the realtime hosts. It is
+        // flattened here too, or offline renders and the path tracer would
+        // silently lose every trail.
+        if let Some(Component::Spline(spline)) = entity.components.get(&ComponentKind::Spline) {
+            if !spline.visible || spline.spline.points.len() < 2 {
+                stats.skipped_invisible_meshes += usize::from(!spline.visible);
+                continue;
+            }
+            let Ok(world) = scene.world_transform(entity.id) else {
+                stats.skipped_no_mesh += 1;
+                continue;
+            };
+            // The same tessellation density the realtime hosts use.
+            let samples = ((spline.spline.length(256) / 2.0).ceil() as usize).clamp(8, 512);
+            let ribbon = spline.spline.ribbon(spline.width, samples);
+            let mut mesh_data = SnapshotMeshData {
+                positions: ribbon.positions,
+                normals: ribbon.normals,
+                uvs: ribbon.uvs,
+                indices: ribbon.indices,
+                ..SnapshotMeshData::default()
+            };
+            append_mesh_triangles(
+                &mut mesh_data,
+                &authored,
+                false,
+                world,
+                None,
+                &mut triangles,
+                &mut stats,
+                &mut pool,
+                provider,
+            );
+            continue;
+        }
+
         let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
             continue;
         };
@@ -1961,6 +1997,51 @@ mod tests {
             self.requested.push((path.to_owned(), srgb));
             Some(solid_image(200, srgb))
         }
+    }
+
+    #[test]
+    fn snapshot_flattens_spline_ribbons() {
+        // A spline entity is drawn as a ribbon by the realtime hosts; the
+        // snapshot has to carry it too, or offline renders and the path
+        // tracer silently lose every trail.
+        let mut scene = Scene::default();
+        let trail = scene.create_entity("Trail");
+        scene
+            .add_component(
+                trail,
+                Component::Spline(crate::SplineComponent {
+                    spline: crate::Spline {
+                        points: vec![Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)],
+                        ..crate::Spline::default()
+                    },
+                    width: 2.0,
+                    ..crate::SplineComponent::default()
+                }),
+            )
+            .unwrap();
+        scene
+            .add_component(
+                trail,
+                Component::Material(MaterialComponent {
+                    base_color_texture: Some("assets/trail.png".to_owned()),
+                    ..MaterialComponent::default()
+                }),
+            )
+            .unwrap();
+        let mut provider = RecordingProvider {
+            data: SnapshotMeshData::default(),
+            requested: Vec::new(),
+        };
+        let snapshot = snapshot_from_scene(&scene, &mut provider, None);
+        assert!(snapshot.stats.triangles > 0, "the ribbon did not flatten");
+        assert!(
+            provider
+                .requested
+                .iter()
+                .any(|(path, _)| path == "assets/trail.png"),
+            "{:?}",
+            provider.requested
+        );
     }
 
     #[test]

@@ -62,7 +62,7 @@ pub use snapshot::{
     SnapshotStats, SnapshotTerrainChunk, SnapshotTextureRefs, SnapshotTextureSet, SnapshotTriangle,
     SnapshotWaterVolume, snapshot_from_scene,
 };
-pub use spline::{Spline, SplineComponent, SplineInterpolation, SplineKind};
+pub use spline::{RibbonMesh, Spline, SplineComponent, SplineInterpolation, SplineKind};
 pub use terrain::{
     ScatterPlacement, TerrainParams, apply_brush, apply_smooth, effective_heightfield,
     erode_deltas, generate_heightfield, sample_heightfield, scatter_placements,
