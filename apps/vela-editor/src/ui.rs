@@ -270,6 +270,17 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                         // Project-level actions only; file operations live in File.
                         menu_command(ui, state, CommandId::Basic3DStarter);
                     });
+                    // The reference's Scene menu: what lives in the scene.
+                    ui.menu_button("Scene", |ui| {
+                        menu_command(ui, state, CommandId::AddEmpty);
+                        menu_command(ui, state, CommandId::AddCube);
+                        menu_command(ui, state, CommandId::AddPlane);
+                        menu_command(ui, state, CommandId::AddCamera);
+                        menu_command(ui, state, CommandId::AddLight);
+                        menu_command(ui, state, CommandId::AddTerrain);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::MakePrefab);
+                    });
                     ui.menu_button("View", |ui| {
                         menu_command(ui, state, CommandId::ToggleHierarchy);
                         menu_command(ui, state, CommandId::ToggleInspector);
@@ -281,6 +292,14 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                         menu_command(ui, state, CommandId::SelectProfilerTab);
                         design::separator(ui);
                         menu_command(ui, state, CommandId::ResetLayout);
+                    });
+                    // The reference's Tools menu: editor-wide utilities.
+                    ui.menu_button("Tools", |ui| {
+                        menu_command(ui, state, CommandId::CommandPalette);
+                        menu_command(ui, state, CommandId::OpenSettings);
+                        menu_command(ui, state, CommandId::OpenMcpSettings);
+                        design::separator(ui);
+                        menu_command(ui, state, CommandId::ToggleDarkTheme);
                     });
                     ui.menu_button("Debug", |ui| {
                         menu_command(ui, state, CommandId::PlayStart);
@@ -742,9 +761,11 @@ fn app_bar_segments(
         + spacing;
 
     let mut menus_pt = 0.0;
-    for (index, label) in ["File", "Edit", "Project", "View", "Debug", "Help"]
-        .iter()
-        .enumerate()
+    for (index, label) in [
+        "File", "Edit", "Project", "Scene", "View", "Tools", "Debug", "Help",
+    ]
+    .iter()
+    .enumerate()
     {
         menus_pt += button_width_for_text(ui, label, false);
         if index > 0 {
