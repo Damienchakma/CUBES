@@ -693,7 +693,23 @@ fn render_land(
         .resolve_existing(&project.manifest().main_scene)
         .context("main scene is missing")?;
     let scene = Scene::load(scene_path).context("main scene could not be loaded")?;
-    let job = landscape_job(&scene, width, height)?;
+    let mut job = landscape_job(&scene, width, height)?;
+    // An HDRI sky replaces the gradient in the CPU renderer too.
+    if let Some(relative) = scene.sky_hdri.as_ref() {
+        match project.paths().resolve_existing(relative) {
+            Ok(path) => match vela_renderer::decode_texture_file(&path) {
+                Ok((width, height, rgba)) => {
+                    job.sky_hdri = Some(std::sync::Arc::new(vela_scene::HdriImage {
+                        width,
+                        height,
+                        rgba,
+                    }));
+                }
+                Err(error) => eprintln!("sky HDRI '{relative}' could not be decoded: {error}"),
+            },
+            Err(error) => eprintln!("sky HDRI '{relative}' could not be resolved: {error}"),
+        }
+    }
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let height_total = height.max(1);
     let pixels = vela_scene::render_landscape(&job, &cancel, &|row| {
@@ -991,6 +1007,7 @@ fn landscape_job(scene: &Scene, width: u32, height: u32) -> Result<vela_scene::O
         sky_horizon: environment.sky.horizon_color,
         fog_color: environment.fog_color,
         fog_density: environment.fog_density,
+        sky_hdri: None,
         ambient: [
             environment.ambient_color[0] * environment.ambient_intensity,
             environment.ambient_color[1] * environment.ambient_intensity,

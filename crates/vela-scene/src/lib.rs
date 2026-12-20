@@ -40,7 +40,7 @@ pub use intent::{
     WORLD_TERRAIN_NAME, canonical_preset_name, create_world, place_village, resolve_mood, set_mood,
 };
 pub use offline::{
-    OfflineRenderError, OfflineRenderJob, OfflineTerrain, SceneCamera, SceneProjection,
+    HdriImage, OfflineRenderError, OfflineRenderJob, OfflineTerrain, SceneCamera, SceneProjection,
     SceneRenderSettings, render_landscape, render_scene,
 };
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};

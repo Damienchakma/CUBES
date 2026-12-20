@@ -53,6 +53,9 @@ pub struct OfflineRenderJob {
     pub sun_color: [f32; 3],
     pub sky_top: [f32; 3],
     pub sky_horizon: [f32; 3],
+    /// The equirectangular HDRI of the sky when the scene uses one: it
+    /// replaces the top/horizon gradient (the sun glow is still added).
+    pub sky_hdri: Option<std::sync::Arc<HdriImage>>,
     pub fog_color: [f32; 3],
     pub fog_density: f32,
     pub ambient: [f32; 3],
@@ -85,6 +88,7 @@ impl Default for OfflineRenderJob {
             sun_color: [1.0, 0.84, 0.62],
             sky_top: [0.16, 0.34, 0.64],
             sky_horizon: [0.62, 0.78, 0.95],
+            sky_hdri: None,
             fog_color: [0.62, 0.74, 0.78],
             fog_density: 0.0012,
             ambient: [0.35, 0.42, 0.38],
@@ -179,8 +183,13 @@ impl Surface {
 }
 
 fn sky_color(job: &OfflineRenderJob, direction: [f32; 3]) -> [f32; 3] {
-    let horizon_mix = smoothstep(-0.02, 0.45, direction[1]);
-    let mut color = mix3(job.sky_horizon, job.sky_top, horizon_mix);
+    let mut color = match job.sky_hdri.as_deref() {
+        Some(hdri) => hdri.sample(direction),
+        None => {
+            let horizon_mix = smoothstep(-0.02, 0.45, direction[1]);
+            mix3(job.sky_horizon, job.sky_top, horizon_mix)
+        }
+    };
     let sun_dir = normalize(job.sun_direction, [0.0, 1.0, 0.0]);
     let alignment =
         (direction[0] * sun_dir[0] + direction[1] * sun_dir[1] + direction[2] * sun_dir[2])
@@ -190,6 +199,57 @@ fn sky_color(job: &OfflineRenderJob, direction: [f32; 3]) -> [f32; 3] {
     color[1] += glow * job.sun_color[1];
     color[2] += glow * job.sun_color[2];
     color
+}
+
+/// A decoded equirectangular HDRI: sRGB-encoded RGBA8 pixels, row-major,
+/// the first row at the zenith (the same layout the GPU samples).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HdriImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl HdriImage {
+    /// The colour in a direction, bilinear, wrapping in longitude and
+    /// clamping in latitude. The 8-bit sRGB values are decoded to linear.
+    pub fn sample(&self, direction: [f32; 3]) -> [f32; 3] {
+        if self.width == 0 || self.height == 0 {
+            return [0.0; 3];
+        }
+        let direction = normalize(direction, [0.0, 0.0, -1.0]);
+        // The same mapping as the sky shader: longitude around +Y, latitude
+        // from the zenith down.
+        let u = direction[2].atan2(direction[0]) / std::f32::consts::TAU + 0.5;
+        let v = direction[1].clamp(-1.0, 1.0).acos() / std::f32::consts::PI;
+        let x = u * self.width as f32 - 0.5;
+        let y = v * self.height as f32 - 0.5;
+        let x0 = x.floor() as i64;
+        let y0 = y.floor() as i64;
+        let fx = x - x0 as f32;
+        let fy = y - y0 as f32;
+        let texel = |x: i64, y: i64| -> [f32; 3] {
+            let column = x.rem_euclid(self.width as i64) as usize;
+            let row = y.clamp(0, self.height as i64 - 1) as usize;
+            let index = (row * self.width as usize + column) * 4;
+            let decode = |value: u8| {
+                let value = value as f32 / 255.0;
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            [
+                decode(self.rgba[index]),
+                decode(self.rgba[index + 1]),
+                decode(self.rgba[index + 2]),
+            ]
+        };
+        let top = mix3(texel(x0, y0), texel(x0 + 1, y0), fx);
+        let bottom = mix3(texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), fx);
+        mix3(top, bottom, fy)
+    }
 }
 
 /// Cheap horizon shadow: marches toward the sun and asks whether the
@@ -1581,6 +1641,60 @@ mod tests {
             pixels[base + 2],
             pixels[base + 3],
         ]
+    }
+
+    #[test]
+    fn an_hdri_sky_replaces_the_gradient() {
+        // A 4x2 equirect image: the top row bright, the bottom row dark.
+        let mut rgba = vec![0u8; 4 * 2 * 4];
+        for column in 0..4 {
+            for row in 0..2 {
+                let index = (row * 4 + column) * 4;
+                let value = if row == 0 { 255 } else { 32 };
+                rgba[index] = value;
+                rgba[index + 1] = value;
+                rgba[index + 2] = value;
+                rgba[index + 3] = 255;
+            }
+        }
+        let hdri = HdriImage {
+            width: 4,
+            height: 2,
+            rgba,
+        };
+        // Up samples the bright top row, down the dark bottom one.
+        let up = hdri.sample([0.0, 1.0, 0.0]);
+        let down = hdri.sample([0.0, -1.0, 0.0]);
+        assert!(up[0] > down[0] * 3.0, "{up:?} vs {down:?}");
+        // Longitude wraps without a seam.
+        let east = hdri.sample([1.0, 0.0, 0.0]);
+        let west = hdri.sample([-1.0, 0.0, 0.0]);
+        assert!((east[0] - west[0]).abs() < 0.2, "{east:?} vs {west:?}");
+        // An empty image is black.
+        assert_eq!(
+            HdriImage {
+                width: 0,
+                height: 0,
+                rgba: Vec::new()
+            }
+            .sample([0.0, 1.0, 0.0]),
+            [0.0; 3]
+        );
+
+        // The job shades from it instead of the gradient.
+        let job = OfflineRenderJob {
+            sky_hdri: Some(std::sync::Arc::new(hdri)),
+            sun_color: [0.0; 3],
+            ..OfflineRenderJob::default()
+        };
+        let with_hdri = sky_color(&job, [0.0, 1.0, 0.0]);
+        assert!(with_hdri[0] > 0.5, "{with_hdri:?}");
+        let gradient_job = OfflineRenderJob {
+            sky_hdri: None,
+            ..job
+        };
+        let gradient = sky_color(&gradient_job, [0.0, 1.0, 0.0]);
+        assert_ne!(with_hdri, gradient);
     }
 
     #[test]
