@@ -437,6 +437,32 @@ fn apply_create_world_inner(
         None => (None, false),
     };
 
+    // Frame the new world: the camera of a starter scene sits at eye height
+    // near the origin and ends up buried once a hill exists under it, so the
+    // first render of a created world showed nothing but sky.
+    if let Some(camera_id) = scene
+        .entities
+        .values()
+        .find(|entity| entity.components.contains_key(&ComponentKind::Camera))
+        .map(|entity| entity.id)
+    {
+        let vantage = Vec3::new(0.0, peak_m + 8.0, params.terrain_size_m * 0.45);
+        let target = Vec3::new(0.0, peak_m * 0.3, 0.0);
+        let rotation =
+            glam::Quat::from_rotation_arc(Vec3::NEG_Z, (target - vantage).normalize_or_zero());
+        if let Ok(Component::Transform(transform)) =
+            scene.component_mut(camera_id, ComponentKind::Transform)
+        {
+            transform.translation = vantage;
+            transform.rotation = rotation;
+            stats.modified.push(camera_id);
+            changes.push(format!(
+                "Framed the camera above the terrain at ({:.0}, {:.0}, {:.0})",
+                vantage.x, vantage.y, vantage.z
+            ));
+        }
+    }
+
     let details = json!({
         "seed": params.seed,
         "preset": preset_name,
@@ -1143,6 +1169,45 @@ mod tests {
             other => panic!("expected transform, got {other:?}"),
         }
         assert_eq!(scene.environment, artistic_preset("Retro Dark Fantasy"));
+    }
+
+    #[test]
+    fn create_world_frames_the_camera_above_the_terrain() {
+        let mut scene = Scene::default();
+        let camera = scene.create_entity("Main Camera");
+        scene
+            .add_component(
+                camera,
+                Component::Camera(crate::components::CameraComponent::default()),
+            )
+            .unwrap();
+        let params = CreateWorldParams::default();
+        let summary = create_world(&mut scene, &params, false).unwrap();
+        let Component::Transform(transform) =
+            scene.component(camera, ComponentKind::Transform).unwrap()
+        else {
+            panic!("the camera lost its transform");
+        };
+        // Above the peak, so it can never be inside the hill.
+        assert!(
+            transform.translation.y > params.mountain_height_m,
+            "{:?}",
+            transform.translation
+        );
+        // Looking down at the world, not straight up.
+        let forward = transform.rotation * Vec3::NEG_Z;
+        assert!(forward.y < 0.0, "{forward:?}");
+        assert_eq!(summary.entities_modified, 1);
+        // A dry run reports the same without moving anything: the terrain
+        // is upserted again and the camera is framed again.
+        let before = serde_json::to_value(&scene.entities[&camera].components).unwrap();
+        let dry = create_world(&mut scene, &params, true).unwrap();
+        assert_eq!(dry.entities_modified, 2);
+        assert_eq!(
+            serde_json::to_value(&scene.entities[&camera].components).unwrap(),
+            before,
+            "a dry run does not move the camera"
+        );
     }
 
     #[test]
