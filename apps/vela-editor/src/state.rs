@@ -1246,6 +1246,10 @@ pub struct EditorState {
     pub settings_tab: SettingsTab,
     pub settings_draft: Option<EditorPreferences>,
     pub render_draft: Option<RenderSettings>,
+    /// The refresh rate of the display the window is on, in Hz, captured at
+    /// startup. `None` when the platform does not report one. Offered as a
+    /// frame-rate cap next to the numeric target.
+    pub display_refresh_hz: Option<u32>,
     pub mcp_editor: McpServerConfig,
     pub mcp_editor_new: bool,
     pub mcp_arguments_text: String,
@@ -1506,6 +1510,7 @@ impl Default for EditorState {
             settings_tab: SettingsTab::default(),
             settings_draft: None,
             render_draft: None,
+            display_refresh_hz: None,
             mcp_editor: McpServerConfig::default(),
             mcp_editor_new: true,
             mcp_arguments_text: String::new(),

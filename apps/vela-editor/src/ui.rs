@@ -9491,15 +9491,54 @@ fn project_settings(
                         )
                     });
                     design::labelled_field(ui, "Target FPS", |ui| {
-                        let response = ui.add(
-                            egui::DragValue::new(&mut render.target_fps)
-                                .range(0..=240)
-                                .suffix(" fps"),
-                        );
-                        if response.changed() {
-                            render.preset = GraphicsPreset::Custom;
-                        }
-                        response
+                        let label = if render.target_fps == 0 {
+                            "Unlimited".to_owned()
+                        } else if state.display_refresh_hz == Some(render.target_fps) {
+                            format!("Display ({} Hz)", render.target_fps)
+                        } else {
+                            format!("{} fps", render.target_fps)
+                        };
+                        egui::ComboBox::from_id_salt("project-target-fps")
+                            .selected_text(label)
+                            .show_ui(ui, |ui| {
+                                {
+                                    let mut choose =
+                                        |ui: &mut egui::Ui, fps: u32, text: String| {
+                                            if ui
+                                                .selectable_label(
+                                                    render.target_fps == fps,
+                                                    text,
+                                                )
+                                                .clicked()
+                                            {
+                                                render.target_fps = fps;
+                                                render.preset = GraphicsPreset::Custom;
+                                            }
+                                        };
+                                    choose(ui, 0, "Unlimited".to_owned());
+                                    if let Some(hz) = state.display_refresh_hz {
+                                        choose(ui, hz, format!("Display ({hz} Hz)"));
+                                    }
+                                    for fps in [30, 60, 90, 120, 144, 165, 240] {
+                                        choose(ui, fps, format!("{fps} fps"));
+                                    }
+                                }
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    ui.label("Custom");
+                                    if ui
+                                        .add(
+                                            egui::DragValue::new(&mut render.target_fps)
+                                                .range(0..=240)
+                                                .suffix(" fps"),
+                                        )
+                                        .changed()
+                                    {
+                                        render.preset = GraphicsPreset::Custom;
+                                    }
+                                });
+                            })
+                            .response
                     });
                     if ui.checkbox(&mut render.vsync, "VSync (runtime)").changed() {
                         render.preset = GraphicsPreset::Custom;

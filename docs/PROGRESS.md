@@ -1092,3 +1092,28 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - All captures on the RTX 3060 Ti at 1672x941; the four workspaces differ
   in composition (World Lab opens the World inspector, Game Studio the
   script editor, Render Lab the renders dock).
+
+### 2026-12-20 (continued): forest showcase, panel resize, submission performance
+
+- Forest Showcase iterations 5-9 (committed one by one, each captured on the
+  RTX 3060 Ti and compared with the reference): backlit sun and slender
+  trunks, conical eight-tier spruce canopies, seven-frond ferns, denser
+  near-camera understory within 32 m, the engine's generated stone texture
+  set on the ground under a mossy tint, and a winding dirt footpath. Still
+  short of the reference: sphere-based canopies, a thin fern read and a flat
+  ground material remain the honest gaps.
+- Panel resize root cause (width trace from the running editor): the stored
+  width crept +7 pt per frame because the panel's response rect (frame
+  margins + hairline) was re-recorded every frame, feeding the chrome back
+  into the preference until it hit the layout cap. Now only a deliberate
+  drag records the width. The trace is still in place for one confirmation
+  round from the user.
+- Submission performance on the Forest Showcase (11k instances, 1.6 M
+  triangles): 14.77 ms average / worst frame 18.9 ms -> 11.56 ms average
+  (86.5 FPS), 1% low 78.8 FPS, worst frame 77.0 FPS, with the GPU scene pass
+  at 1.6 ms. The instance buffer compares bytes instead of hashing them,
+  batch keys carry interned material ids, and batches are drained instead
+  of cloned and re-hashed. The capture is bit-identical before and after.
+- The render settings' Target FPS is now a preset list (Unlimited, Display
+  refresh rate, 30/60/90/120/144/165/240) plus a custom field; the editor
+  reads the monitor's refresh rate at startup.

@@ -358,6 +358,14 @@ impl EditorApp {
         if fullscreen {
             window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
+        // The refresh rate of the display, offered as a frame-rate cap in the
+        // render settings. Read after the fullscreen switch, which may move
+        // the window to another monitor.
+        state.display_refresh_hz = window
+            .current_monitor()
+            .or_else(|| event_loop.primary_monitor())
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+            .map(|milli| (milli / 1000).max(1));
 
         let display_handle = event_loop.owned_display_handle();
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
