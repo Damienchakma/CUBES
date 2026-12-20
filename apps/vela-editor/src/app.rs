@@ -1203,6 +1203,9 @@ impl EditorApp {
                     },
                     self.surface_config.width,
                     self.surface_config.height,
+                    // Light shafts are a runtime showcase effect; the editor
+                    // viewport keeps its plain image.
+                    ([0.5, 0.5], 0.0, 0.0),
                 );
                 let mut post_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("vela-editor-viewport-post"),

@@ -5,6 +5,10 @@ struct PostParams {
     bloom_threshold: f32,
     bloom_intensity: f32,
     texel_size: f32,
+    // The sun's screen UV and the light-shaft strength (0 disables them).
+    sun_uv: vec2<f32>,
+    godray_intensity: f32,
+    sun_visible: f32,
 };
 
 @group(0) @binding(0) var hdr_texture: texture_2d<f32>;
@@ -45,6 +49,26 @@ fn pixel_hash(pixel: vec2<i32>) -> f32 {
     return f32(hash & 0x00FFFFFFu) * (1.0 / 16777216.0);
 }
 
+/// Screen-space light shafts: march from this pixel towards the sun,
+/// keeping only the bright sky that can scatter along the way. Cheap,
+/// bounded (24 fixed samples) and only drawn while the sun is on screen.
+fn god_rays(uv: vec2<f32>) -> vec3<f32> {
+    if (params.sun_visible <= 0.0 || params.godray_intensity <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let delta = (uv - params.sun_uv) / 24.0;
+    var coord = uv;
+    var accum = vec3<f32>(0.0);
+    var decay = 1.0;
+    for (var sample = 0; sample < 24; sample++) {
+        coord -= delta;
+        let texel = textureSampleLevel(
+            hdr_texture, linear_sampler, clamp(coord, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        accum += max(vec3<f32>(0.0), texel - vec3<f32>(params.bloom_threshold)) * decay;
+        decay *= 0.96;
+    }
+    return accum / 24.0;
+}
 @fragment
 fn fragment_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let dimensions = textureDimensions(hdr_texture);
@@ -64,7 +88,8 @@ fn fragment_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     bloom += bright(uv - vec2<f32>(step, -step) * 0.7);
     bloom /= 8.0;
 
-    let color = (hdr + bloom * params.bloom_intensity) * params.exposure;
+    let shafts = god_rays(uv) * params.godray_intensity;
+    let color = (hdr + bloom * params.bloom_intensity + shafts) * params.exposure;
     let mapped = aces(color);
     // The swapchain is a plain UNORM format (`Bgra8Unorm`), which stores the value as-is and
     // does not perform an sRGB transfer function. The encoded value therefore has to be

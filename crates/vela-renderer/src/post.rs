@@ -11,6 +11,12 @@ struct PostParams {
     bloom_threshold: f32,
     bloom_intensity: f32,
     texel_size: f32,
+    /// The sun's position on screen, in 0..1 UV, for the light shafts.
+    sun_uv: [f32; 2],
+    /// The strength of the screen-space sun shafts (0 disables them).
+    godray_intensity: f32,
+    /// 1 while the sun is in front of the camera and on screen, else 0.
+    sun_visible: f32,
 }
 
 pub struct PostTarget {
@@ -203,6 +209,12 @@ impl PostProcessor {
         }
     }
 
+    /// Writes the post parameters of the frame.
+    ///
+    /// `sun` carries the sun's screen UV, whether it is on screen (1 or 0)
+    /// and the strength of the light shafts; `(0.5, 0.5, 0, 0)` disables
+    /// them.
+    #[allow(clippy::too_many_arguments)]
     pub fn set_params(
         &self,
         queue: &wgpu::Queue,
@@ -211,7 +223,9 @@ impl PostProcessor {
         bloom_intensity: f32,
         width: u32,
         height: u32,
+        sun: ([f32; 2], f32, f32),
     ) {
+        let (sun_uv, sun_visible, godray_intensity) = sun;
         queue.write_buffer(
             &self.params,
             0,
@@ -220,6 +234,9 @@ impl PostProcessor {
                 bloom_threshold,
                 bloom_intensity,
                 texel_size: 1.0 / width.max(1) as f32,
+                sun_uv,
+                godray_intensity,
+                sun_visible,
             }),
         );
         let _ = height;

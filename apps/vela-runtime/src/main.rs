@@ -1405,6 +1405,11 @@ impl RuntimeSession {
                     multiview_mask: None,
                 });
                 let target = self.post_target.as_ref().expect("HDR target");
+                let sun = sun_screen_position(
+                    &camera,
+                    width as f32 / height.max(1) as f32,
+                    context.directional_light.as_ref(),
+                );
                 self.post.set_params(
                     &self.gpu.queue,
                     self.render.exposure,
@@ -1416,6 +1421,7 @@ impl RuntimeSession {
                     },
                     width,
                     height,
+                    sun,
                 );
                 self.post.render(&mut pass, target);
             }
@@ -3907,6 +3913,34 @@ fn presentation_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu::Pres
     }
 }
 
+/// The sun's screen UV, whether it is on screen (1 or 0) and the strength
+/// of the screen-space light shafts, from the camera and the scene's
+/// directional light. `(0.5, 0.5, 0, 0)` means no shafts.
+fn sun_screen_position(
+    camera: &Camera,
+    aspect: f32,
+    light: Option<&vela_renderer::DirectionalLight>,
+) -> ([f32; 2], f32, f32) {
+    let Some(light) = light else {
+        return ([0.5, 0.5], 0.0, 0.0);
+    };
+    // The light's direction is the way its rays travel: the sun is the other way.
+    let toward_sun = (-light.direction).normalize_or_zero();
+    if toward_sun == glam::Vec3::ZERO {
+        return ([0.5, 0.5], 0.0, 0.0);
+    }
+    let point = camera.position + toward_sun * 1000.0;
+    let clip = camera.view_projection(aspect) * point.extend(1.0);
+    if clip.w <= 0.0 {
+        // The sun is behind the camera.
+        return ([0.5, 0.5], 0.0, 0.0);
+    }
+    let ndc = glam::Vec2::new(clip.x, clip.y) / clip.w;
+    let uv = [ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5];
+    let on_screen = (0.0..=1.0).contains(&uv[0]) && (0.0..=1.0).contains(&uv[1]);
+    let intensity = (light.intensity * 0.08).clamp(0.0, 0.5);
+    ([uv[0], uv[1]], if on_screen { 1.0 } else { 0.0 }, intensity)
+}
 fn frame_interval(target_fps: u32) -> Duration {
     if target_fps == 0 {
         Duration::ZERO
@@ -4799,6 +4833,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_sun_projects_on_screen_or_reports_it_cannot() {
+        let camera = Camera {
+            position: glam::Vec3::ZERO,
+            target: glam::Vec3::new(0.0, 0.0, -1.0),
+            projection: vela_renderer::CameraProjection::Perspective {
+                vertical_fov_degrees: 60.0,
+            },
+            near: 0.1,
+            far: 100.0,
+        };
+        let light = vela_renderer::DirectionalLight {
+            // Rays travel towards +z, so the sun stands at -z: straight ahead.
+            direction: glam::Vec3::new(0.0, 0.0, 1.0),
+            color: [1.0, 1.0, 1.0],
+            intensity: 3.0,
+            cast_shadow: true,
+        };
+        let (uv, visible, intensity) = sun_screen_position(&camera, 16.0 / 9.0, Some(&light));
+        assert!(
+            (uv[0] - 0.5).abs() < 0.05 && (uv[1] - 0.5).abs() < 0.05,
+            "{uv:?}"
+        );
+        assert_eq!(visible, 1.0);
+        assert!(intensity > 0.0);
+        // Looking the other way, the sun is behind the camera.
+        let behind = Camera {
+            target: glam::Vec3::new(0.0, 0.0, 1.0),
+            ..camera
+        };
+        let (_, visible, _) = sun_screen_position(&behind, 16.0 / 9.0, Some(&light));
+        assert_eq!(visible, 0.0);
+        // No light at all means no shafts.
+        assert_eq!(
+            sun_screen_position(&camera, 1.0, None),
+            ([0.5, 0.5], 0.0, 0.0)
+        );
+    }
     #[test]
     fn target_fps_produces_a_frame_interval() {
         assert!(frame_interval(0).is_zero());
