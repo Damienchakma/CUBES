@@ -1227,4 +1227,9 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   true) round-trips through the sidecar params map, which was always
   empty; `vela import <project> <file> [--param key=value]` is the new
   CLI workflow. Verified end to end: with the setting off the glTF's
-  referenced texture is not copied, with the default it is.
+  referenced texture is not copied, with the default it is.- Understory palette: the procedural fern/grass/leaf cards were
+  saturated dark greens (mean luminance ~68/255) that read black in
+  shade; measured against the real fern asset (86, 98, 42) they now use
+  that yellow-green palette - (78, 100, 44), (68, 98, 39), (83, 125, 43)
+  after regeneration. A 320x180 CPU close-up reads green instead of
+  near-black.
