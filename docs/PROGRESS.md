@@ -1358,4 +1358,8 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   tests.
 - The Intent Layer workflow itself ran end to end on CPU: create-world
   (4 -> 5 entities), place-village (5 -> 46), set-mood (preset applied),
-  render-land (CPU, 0.3 s at 320x180).
+  render-land (CPU, 0.3 s at 320x180).- Terrain workflow verified end to end on CPU: a generated 64x64
+  heightmap imported into region storage (one 25 KB .velaterrain file
+  plus metadata, a Terrain entity created, spacing 2 m, height scale
+  100 m) and exported back to OBJ with exactly 4,225 vertices and 8,192
+  triangles - the heightmap's 65x65 grid and 64x64x2 quads.
