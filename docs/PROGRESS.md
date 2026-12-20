@@ -1362,4 +1362,12 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   heightmap imported into region storage (one 25 KB .velaterrain file
   plus metadata, a Terrain entity created, spacing 2 m, height scale
   100 m) and exported back to OBJ with exactly 4,225 vertices and 8,192
-  triangles - the heightmap's 65x65 grid and 64x64x2 quads.
+  triangles - the heightmap's 65x65 grid and 64x64x2 quads.- The convergence report was run on the flagship forest (48x27, 5.9 M
+  triangles): with a 12 spp reference the raw PSNR FALLS over passes
+  (12.85, 10.19, 7.88) and denoising gains ~0.05 dB, unlike the
+  low-dynamic-range starter scene (27.65 -> 29.05, denoise +0.5). The
+  suspected cause is the reference under-sampling the extremely bright
+  sun pixels - a noisy reference punishes convergence toward the true
+  mean - but that is a hypothesis; a much higher-sample reference (or a
+  variance-aware metric) would confirm it. The metric is not yet
+  trustworthy for HDR textured scenes.
