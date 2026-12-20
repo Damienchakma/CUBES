@@ -1290,4 +1290,10 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   1/3 and 2/3 positions, teleport). The render-side consumer belongs to
   the view path and waits for a GPU session - writing lagged transforms
   through the scene bridge would trip its external-write pull.
-- Roadmap after the verified sweep: 24 -> 23 open items.
+- Roadmap after the verified sweep: 24 -> 23 open items.- Shape casts: `PhysicsWorld::sphere_cast` sweeps a sphere next to the
+  raycast and returns the first ShapeHit (body, distance, centre,
+  normal). Sphere cores are exact; boxes use conservative advancement
+  with a 0.1 mm contact tolerance (a strict test never converges at
+  exact contact - the failing test found it). Tested: face hit,
+  grazing hit where a ray misses, sphere body, layers/distance,
+  overlapping start. vela-physics: 50 tests.
