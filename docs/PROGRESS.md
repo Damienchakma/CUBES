@@ -1223,4 +1223,8 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   starter scene (12 spp reference) the denoised image is about 1 dB
   above raw at every pass (33.92 vs 32.99 at pass 1); the raw curve
   wobbles because the reference is noisy at 12 spp. Reproducible and
-  GPU-free.
+  GPU-free.- Per-asset import settings: ImportSettings (gltfDependencies, default
+  true) round-trips through the sidecar params map, which was always
+  empty; `vela import <project> <file> [--param key=value]` is the new
+  CLI workflow. Verified end to end: with the setting off the glTF's
+  referenced texture is not copied, with the default it is.
