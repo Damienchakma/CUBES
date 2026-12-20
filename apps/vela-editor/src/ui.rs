@@ -11686,6 +11686,27 @@ mod tests {
     }
 
     #[test]
+    fn delete_removes_the_selected_entity_from_the_keyboard() {
+        // Selection made through the state, removal by the Delete shortcut
+        // dispatched by the real UI.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        settled_editor(&context, &mut state);
+        let doomed = state.scene.create_entity("Doomed".to_owned());
+        state.select_only(doomed);
+        assert!(state.scene.entity(doomed).is_ok());
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::Delete, true, egui::Modifiers::NONE),
+        );
+        assert!(
+            state.scene.entity(doomed).is_err(),
+            "Delete removed the selected entity"
+        );
+    }
+
+    #[test]
     fn play_mode_starts_and_stops_from_the_keyboard() {
         // F6 plays, F8 stops - through the same real UI and command dispatch.
         let context = egui::Context::default();
