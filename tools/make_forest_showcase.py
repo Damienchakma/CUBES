@@ -204,8 +204,17 @@ def build_world():
         wt.material_comp([0.22, 0.40, 0.14, 1.0], roughness=0.9, sway=True),
         wt.material_comp([0.28, 0.46, 0.16, 1.0], roughness=0.9, sway=True),
     ]
-    fern_mat = wt.material_comp([0.07, 0.22, 0.08, 1.0], roughness=0.9, sway=True)
-    grass_mat = wt.material_comp([0.14, 0.30, 0.10, 1.0], roughness=0.9, sway=True)
+    fern_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.9, sway=True,
+                                alpha_cutout=True, alpha_threshold=0.25,
+                                base_color_texture="assets/textures/foliage/fern_frond.png")
+    # Cutout leaf cards: the canopy silhouette is the texture's ragged
+    # leaves, not the sphere it covers.
+    canopy_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.9, sway=True,
+                                  alpha_cutout=True, alpha_threshold=0.4,
+                                  base_color_texture="assets/textures/foliage/leaf_cluster.png")
+    grass_mat = wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.9, sway=True,
+                                 alpha_cutout=True, alpha_threshold=0.25,
+                                 base_color_texture="assets/textures/foliage/grass_tuft.png")
     bush_mat = wt.material_comp([0.09, 0.24, 0.09, 1.0], roughness=0.93, sway=True)
     rock_mat = wt.material_comp([0.30, 0.32, 0.30, 1.0], roughness=0.96)
     moss_mat = wt.material_comp([0.16, 0.24, 0.12, 1.0], roughness=0.95)
@@ -245,12 +254,20 @@ def build_world():
             fraction = tier / (tiers - 1)
             cy = height * (0.22 + 0.66 * fraction)
             diam = (6.4 - 5.4 * fraction) * rng.uniform(0.85, 1.15)
+            ox, oz = rng.uniform(-0.45, 0.45), rng.uniform(-0.45, 0.45)
+            tier_height = (2.4 - 1.1 * fraction) * rng.uniform(0.75, 1.1)
+            # The tier is a cutout leaf card (no sphere): the plane lies in
+            # XZ, so pitching it 90 degrees stands it up with Z as height.
+            # The yaw steps by the golden angle, so neighbouring tiers face
+            # different directions and the crown reads full from any side.
             b.add_solid(f"{label} Canopy {tier + 1}", tree,
-                        (rng.uniform(-0.45, 0.45), cy, rng.uniform(-0.45, 0.45)),
-                        (diam * rng.uniform(0.85, 1.15),
-                         (2.4 - 1.1 * fraction) * rng.uniform(0.75, 1.1),
-                         diam * rng.uniform(0.85, 1.15)),
-                        spruce_mats[(i + tier) % 3], primitive="sphere")
+                        (ox, cy, oz),
+                        (diam * rng.uniform(1.0, 1.3), 1.0,
+                         tier_height * rng.uniform(1.5, 1.9)),
+                        canopy_mat, primitive="plane",
+                        rotation=wt.q_euler(
+                            yaw_deg=tier * 137.5 + rng.uniform(-15.0, 15.0),
+                            pitch_deg=90.0))
             stats["sway"] += 1
             # A side bough on the lower tiers breaks the sphere silhouette.
             if tier < 5 and rng.random() < 0.55:
@@ -283,12 +300,23 @@ def build_world():
             angle = crown * math.tau / 5.0 + rng.uniform(-0.4, 0.4)
             offset = rng.uniform(0.5, 1.8)
             diam = rng.uniform(2.2, 3.8)
+            lobe_pos = (math.cos(angle) * offset,
+                        crown_y + rng.uniform(-0.5, 0.7),
+                        math.sin(angle) * offset)
             b.add_solid(f"{label} Crown {crown + 1}", tree,
-                        (math.cos(angle) * offset,
-                         crown_y + rng.uniform(-0.5, 0.7),
-                         math.sin(angle) * offset),
-                        (diam, diam * rng.uniform(0.6, 0.8), diam),
+                        lobe_pos,
+                        (diam * 0.7, diam * rng.uniform(0.4, 0.55), diam * 0.7),
                         broad_mats[(i + crown) % 3], primitive="sphere")
+            # A cutout card over each lobe: the broadleaf silhouette is
+            # leaves too, not only the conifers.
+            b.add_solid(f"{label} Leaves {crown + 1}", tree,
+                        lobe_pos,
+                        (diam * rng.uniform(1.1, 1.5), 1.0, diam * rng.uniform(0.9, 1.2)),
+                        canopy_mat, primitive="plane",
+                        rotation=wt.q_euler(
+                            yaw_deg=crown * 137.5 + rng.uniform(-15.0, 15.0),
+                            pitch_deg=90.0))
+            stats["sway"] += 1
             stats["sway"] += 1
         stats["broadleaf"] += 1
 
@@ -332,7 +360,7 @@ def build_world():
             b.add_solid(f"{label} Frond {frond + 1}", fern,
                         (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
                          math.sin(angle) * 0.35),
-                        (rng.uniform(0.28, 0.42), 1.0, rng.uniform(1.1, 1.7)),
+                        (rng.uniform(0.55, 0.8), 1.0, rng.uniform(1.4, 2.1)),
                         fern_mat, primitive="plane",
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle),
                                             pitch_deg=-78.0))
@@ -359,7 +387,7 @@ def build_world():
                 b.add_solid(f"{label} Frond {frond + 1}", fern,
                             (math.cos(angle) * 0.3, rng.uniform(0.3, 0.55),
                              math.sin(angle) * 0.3),
-                            (rng.uniform(0.24, 0.36), 1.0, rng.uniform(0.9, 1.5)),
+                            (rng.uniform(0.45, 0.65), 1.0, rng.uniform(1.2, 1.8)),
                             fern_mat, primitive="plane",
                             rotation=wt.q_euler(yaw_deg=math.degrees(angle),
                                                 pitch_deg=-76.0))

@@ -1,0 +1,111 @@
+"""Generate cutout foliage textures for the forest showcase canopies.
+
+A leaf cluster drawn as overlapping ellipse leaves on a transparent
+background: the canopy cards are alpha-cutout quads, so the silhouette is
+ragged leaves instead of a smooth sphere.
+"""
+
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+SIZE = 256
+rng = np.random.default_rng(11)
+image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+draw = ImageDraw.Draw(image)
+center = SIZE / 2
+
+
+def leaf_color(depth):
+    # Lighter at the rim, darker towards the middle of the cluster.
+    green = 0.32 + 0.38 * depth + rng.uniform(-0.06, 0.06)
+    return (
+        int(255 * rng.uniform(0.10, 0.22)),
+        int(255 * max(0.08, min(1.0, green))),
+        int(255 * rng.uniform(0.06, 0.16)),
+        int(255 * rng.uniform(0.85, 1.0)),
+    )
+
+
+count = 950
+for _ in range(count):
+    angle = rng.uniform(0.0, math.tau)
+    # Denser in the middle, thinning towards the edge of the cluster.
+    radius = SIZE * 0.46 * rng.random() ** 0.55
+    x = center + math.cos(angle) * radius
+    y = center + math.sin(angle) * radius * 0.88
+    depth = 1.0 - radius / (SIZE * 0.46)
+    length = rng.uniform(8.0, 19.0) * (0.7 + 0.5 * depth)
+    width = length * rng.uniform(0.32, 0.5)
+    heading = angle + rng.uniform(-0.9, 0.9)
+    dx, dy = math.cos(heading) * length / 2, math.sin(heading) * length / 2
+    nx, ny = -math.sin(heading) * width / 2, math.cos(heading) * width / 2
+    draw.polygon(
+        [
+            (x + dx, y + dy),
+            (x + nx, y + ny),
+            (x - dx, y - dy),
+            (x - nx, y - ny),
+        ],
+        fill=leaf_color(depth),
+    )
+
+image.save("projects/Forest Showcase/assets/textures/foliage/leaf_cluster.png")
+print("wrote leaf_cluster.png")
+
+# A fern frond: a midrib with paired pinnae, tapering to the tip, drawn
+# upright so the card's height axis is the frond's length.
+frond = Image.new("RGBA", (128, 256), (0, 0, 0, 0))
+draw = ImageDraw.Draw(frond)
+midrib = 64
+draw.line([(midrib, 250), (midrib, 20)], fill=(52, 92, 40, 255), width=3)
+pairs = 26
+for index in range(pairs):
+    t = index / (pairs - 1)
+    y = 240 - t * 215
+    span = (1.0 - t) ** 0.8 * 54 + 6
+    droop = 6 + t * 10
+    leaf = (
+        int(255 * (0.10 + 0.12 * rng.random())),
+        int(255 * (0.30 + 0.10 * rng.random())),
+        int(255 * (0.08 + 0.06 * rng.random())),
+        255,
+    )
+    for side in (-1, 1):
+        tip_x = midrib + side * span
+        draw.polygon(
+            [
+                (midrib, y),
+                (tip_x, y + droop),
+                (midrib + side * span * 0.45, y + droop * 0.35 + 3),
+            ],
+            fill=leaf,
+        )
+frond.save("projects/Forest Showcase/assets/textures/foliage/fern_frond.png")
+print("wrote fern_frond.png")
+
+# A grass tuft: blades fanning up from a common root, for the upright cards.
+tuft = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+draw = ImageDraw.Draw(tuft)
+for _ in range(9):
+    root_x = 64 + rng.uniform(-10, 10)
+    lean = rng.uniform(-34, 34)
+    height = rng.uniform(60, 118)
+    width = rng.uniform(2.0, 4.0)
+    green = (
+        int(255 * rng.uniform(0.10, 0.2)),
+        int(255 * rng.uniform(0.30, 0.45)),
+        int(255 * rng.uniform(0.08, 0.16)),
+        255,
+    )
+    draw.polygon(
+        [
+            (root_x - width, 127),
+            (root_x + width, 127),
+            (root_x + lean, 127 - height),
+        ],
+        fill=green,
+    )
+tuft.save("projects/Forest Showcase/assets/textures/foliage/grass_tuft.png")
+print("wrote grass_tuft.png")

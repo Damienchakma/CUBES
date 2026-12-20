@@ -407,6 +407,7 @@ def mesh_comp(primitive, cast_shadow=True, terrain=None, visible=True):
 
 def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 0.0),
                   water=False, terrain_paint=False, sway=False,
+                  alpha_cutout=False, alpha_threshold=0.35,
                   base_color_texture=None, normal_texture=None,
                   metallic_roughness_texture=None, occlusion_texture=None,
                   emissive_texture=None, splat_texture=None,
@@ -420,8 +421,8 @@ def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 
         # glow comes from baseColor * emissive in the shader.
         "emissiveFactor": [0.0, 0.0, 0.0],
         "water": water,
-        "alphaCutout": False,
-        "alphaThreshold": 0.35,
+        "alphaCutout": alpha_cutout,
+        "alphaThreshold": alpha_threshold,
     }
     for name, value in (
         ("baseColorTexture", base_color_texture),
