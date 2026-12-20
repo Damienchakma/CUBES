@@ -932,7 +932,7 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
                 continue;
             };
             // The same tessellation density the realtime hosts use.
-            let samples = ((spline.spline.length(256) / 2.0).ceil() as usize).clamp(8, 512);
+            let samples = ((spline.spline.length(256) / 0.5).ceil() as usize).clamp(8, 512);
             let ribbon = spline.spline.ribbon(spline.width, samples);
             let mut mesh_data = SnapshotMeshData {
                 positions: ribbon.positions,

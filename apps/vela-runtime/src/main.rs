@@ -3702,7 +3702,7 @@ impl RuntimeSession {
             {
                 continue;
             }
-            let samples = ((spline.spline.length(256) / 2.0).ceil() as usize).clamp(8, 512);
+            let samples = ((spline.spline.length(256) / 0.5).ceil() as usize).clamp(8, 512);
             let key = vela_renderer::spline_ribbon_key(&spline.spline, spline.width, samples);
             if !self.renderer.has_asset_mesh(&key) {
                 let data = vela_renderer::spline_ribbon(&spline.spline, spline.width, samples);

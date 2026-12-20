@@ -471,6 +471,28 @@ def light_comp(color, intensity, light_type="directional", range_m=20.0, cast_sh
     }
 
 
+def spline_comp(points, width=4.0, kind="path", depth=1.0, visible=True):
+    """Native SplineComponent (spline.rs): the curve, what it is for, width.
+
+    The ribbon is tessellated from it by the realtime hosts and flattened
+    into the snapshot for the offline renderer and the path tracer.
+    """
+    return {
+        "type": "spline",
+        "properties": {
+            "spline": {
+                "points": [r6(point) for point in points],
+                "closed": False,
+                "interpolation": "catmullRom",
+            },
+            "kind": kind,
+            "width": round(float(width), 6),
+            "depth": round(float(depth), 6),
+            "visible": visible,
+        },
+    }
+
+
 def water_volume_comp(center_xz, radius, level):
     """Native WaterVolumeComponent (components.rs): centre [x, z], radius, level."""
     return {

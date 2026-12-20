@@ -158,27 +158,29 @@ def build_world():
         x = 7.0 * math.sin(t * 3.2) * (1.0 - 0.6 * t)
         z = CAM_Z - 5.0 - t * (CAM_Z - CLEARING_Z - 6.0)
         path_points.append((x, z))
+    # One continuous ribbon along the walk instead of 84 overlapping
+    # patches: the snapshot now flattens splines, so offline renders and
+    # the path tracer see it too. Each point sits above the highest ground
+    # across the ribbon's width, or rising terrain pokes through between
+    # cross-sections.
+    ribbon_points = []
+    half_width = 1.1
     for i, (x, z) in enumerate(path_points):
         ahead = path_points[min(i + 1, len(path_points) - 1)]
         behind = path_points[max(i - 1, 0)]
         heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
-        # A smoothly varying width and a small yaw jitter: random per-patch
-        # width and a wide jitter saw the band's edges into planks.
-        t = i / (len(path_points) - 1.0)
-        size_x, size_z = 1.5 + 0.35 * math.sin(t * 5.0), 1.4
-        # A flat quad over a 3.3 m terrain cell is buried wherever the mesh
-        # rises between vertices, leaving crescent slivers. The patch sits
-        # above the highest ground under its footprint.
         cos_h, sin_h = math.cos(heading), math.sin(heading)
         y = max(
             spec.world_height_at(x + dx * cos_h - dz * sin_h, z + dx * sin_h + dz * cos_h)
-            for dx, dz in ((0.0, 0.0), (-size_x, -size_z), (size_x, -size_z),
-                           (-size_x, size_z), (size_x, size_z))
+            for dx in (-half_width, 0.0, half_width)
+            for dz in (-half_width, 0.0, half_width)
         )
-        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.03, z),
-                    (size_x, 1.0, size_z), path_mat, primitive="plane",
-                    cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=math.degrees(heading) + rng.uniform(-4.0, 4.0)))
+        ribbon_points.append((x, y + 0.05, z))
+    b.add("Footpath", {
+        "transform": wt.transform((0.0, 0.0, 0.0)),
+        "spline": wt.spline_comp(ribbon_points, width=half_width * 2.0),
+        "material": path_mat,
+    }, parent=path_root)
     # Warm late sun from ahead-right of the camera: it backlights the stand.
     sun_direction = wt._norm3((0.38, -0.46, 0.72))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
