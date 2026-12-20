@@ -253,6 +253,38 @@ fn smoothstep_calls(source: &str) -> Vec<SmoothstepCall> {
 }
 
 #[test]
+fn the_light_shafts_are_bounded_and_gated() {
+    // The shafts march from each pixel towards the sun over the HDR image.
+    // The march has to stay bounded (a fixed sample count) and has to be off
+    // when the sun is off screen or the strength is zero: an unbounded or
+    // always-on march costs frames for nothing.
+    let post = include_str!("shaders/post.wgsl");
+    let rays = post
+        .split("fn god_rays(")
+        .nth(1)
+        .and_then(|rest| rest.split("@fragment").next())
+        .expect("the light-shaft march is missing");
+    assert!(
+        rays.contains("params.sun_visible <= 0.0 || params.godray_intensity <= 0.0"),
+        "the shafts are not gated on the sun being on screen"
+    );
+    assert!(
+        rays.contains("for (var sample = 0; sample < 24; sample++)"),
+        "the shaft march is not the bounded 24-sample loop"
+    );
+    assert!(
+        rays.contains("clamp(coord"),
+        "the march samples outside the HDR image"
+    );
+    // The shafts are scaled by their strength and added before exposure and
+    // tonemapping, like the rest of the HDR image.
+    assert!(
+        post.contains("let shafts = god_rays(uv) * params.godray_intensity;"),
+        "the shafts are not scaled by their strength"
+    );
+}
+
+#[test]
 fn the_ground_below_the_horizon_is_not_scattered_light() {
     // The ground is a surface: its colour is an albedo. Multiplying it with the
     // strength of the atmosphere turned it into a white sheet and polluted the lower
