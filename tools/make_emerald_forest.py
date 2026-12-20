@@ -507,14 +507,14 @@ def build_world():
     imported_root = b.add_group("Imported Assets", translation=(0.0, 0.0, 0.0))
     imported = [
         # label, gltf, spots, separation, reach, [(primitive, map, cutout)]
-        ("Fir Hero", "fir_tree_01/fir_tree_01_lod.gltf", 26, 7.0, 36.0, [
+        ("Fir Hero", "fir_tree_01/fir_tree_01_lod.gltf", 38, 6.0, 38.0, [
             (0, "fir_tree_01/textures/fir_tree_01_bark_diff_2k.jpg", False),
             (2, "fir_tree_01/textures/fir_tree_01_twig_diff_2k.jpg", True),
         ]),
-        ("Fir Sapling", "fir_sapling/fir_sapling_lod.gltf", 30, 4.0, 28.0, [
+        ("Fir Sapling", "fir_sapling/fir_sapling_lod.gltf", 44, 3.5, 30.0, [
             (0, "fir_sapling/textures/fir_sapling_branches_diff_1k.jpg", True),
         ]),
-        ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 20, 5.0, 30.0, [
+        ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 30, 4.5, 32.0, [
             (0, "fir_sapling_medium/textures/fir_sapling_medium_branches_diff_1k.jpg", True),
         ]),
         ("Fern", "fern_02/fern_02_2k.gltf", 120, 1.3, 24.0, [
