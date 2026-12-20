@@ -45,7 +45,7 @@ pub use offline::{
     SceneRenderSettings, render_landscape, render_scene,
 };
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
-pub use pathtrace::PathTraceAccumulator;
+pub use pathtrace::{PathTraceAccumulator, PathTracePlan};
 pub use prefab::{append_prefab, collect_subtree};
 pub use scene::{ChangedEntities, EntityRecord, Scene, SceneError};
 pub use skeleton::{

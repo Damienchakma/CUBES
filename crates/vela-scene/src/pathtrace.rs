@@ -87,9 +87,96 @@ impl PathTraceAccumulator {
     }
 }
 
+/// The per-frame plan of the runtime's path-traced mode: what resolution to
+/// trace, whether a pass is due, and when the accumulation starts over.
+///
+/// Kept apart from the display so it can be tested without a GPU: the
+/// runtime asks it each frame, runs the CPU trace it asks for, and uploads
+/// the resolved image.
+#[derive(Clone, Debug, Default)]
+pub struct PathTracePlan {
+    accumulator: PathTraceAccumulator,
+    target_samples: u32,
+}
+
+impl PathTracePlan {
+    pub fn new(target_samples: u32) -> Self {
+        Self {
+            accumulator: PathTraceAccumulator::new(),
+            target_samples: target_samples.max(1),
+        }
+    }
+
+    pub fn accumulator(&self) -> &PathTraceAccumulator {
+        &self.accumulator
+    }
+
+    /// Prepares this frame and returns the trace resolution when a pass is
+    /// due, or `None` once the target sample count is reached.
+    ///
+    /// `scale` is the traced resolution as a fraction of the window; a
+    /// change of `revision` (camera, scene, lighting) or of the resolution
+    /// clears the average first.
+    pub fn begin_frame(
+        &mut self,
+        revision: u64,
+        window: (u32, u32),
+        scale: f32,
+    ) -> Option<(u32, u32)> {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.1, 1.0)
+        } else {
+            1.0
+        };
+        let width = ((window.0.max(1) as f32) * scale).round().max(1.0) as u32;
+        let height = ((window.1.max(1) as f32) * scale).round().max(1.0) as u32;
+        self.accumulator.reset(width, height, revision);
+        if self.accumulator.is_complete(self.target_samples) {
+            return None;
+        }
+        Some((width, height))
+    }
+
+    /// Averages one finished CPU trace pass in. Returns whether it fit.
+    pub fn add_pass(&mut self, sample: &[[f32; 3]]) -> bool {
+        self.accumulator.add_sample(sample)
+    }
+
+    /// The averaged linear image, ready to upload and display.
+    pub fn resolved(&self) -> Option<&[[f32; 3]]> {
+        self.accumulator.resolved()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_plan_traces_at_scale_until_the_target_is_reached() {
+        let mut plan = PathTracePlan::new(2);
+        let (width, height) = plan.begin_frame(7, (1280, 720), 0.5).unwrap();
+        assert_eq!((width, height), (640, 360));
+        assert!(plan.add_pass(&vec![[1.0, 0.5, 0.0]; (width * height) as usize]));
+        // The second pass is still due at the same revision.
+        assert_eq!(plan.begin_frame(7, (1280, 720), 0.5), Some((640, 360)));
+        assert!(plan.add_pass(&vec![[0.0, 0.5, 1.0]; (width * height) as usize]));
+        // The target is reached: nothing more to trace...
+        assert_eq!(plan.begin_frame(7, (1280, 720), 0.5), None);
+        // ...until the camera or scene changes, which starts it over.
+        assert_eq!(plan.begin_frame(8, (1280, 720), 0.5), Some((640, 360)));
+        assert_eq!(plan.accumulator().sample_count(), 0);
+        assert!(plan.resolved().is_none());
+    }
+
+    #[test]
+    fn a_scale_change_resets_too() {
+        let mut plan = PathTracePlan::new(64);
+        assert!(plan.begin_frame(1, (100, 100), 1.0).is_some());
+        assert!(plan.add_pass(&vec![[0.5; 3]; 100 * 100]));
+        assert!(plan.begin_frame(1, (100, 100), 0.25).is_some());
+        assert_eq!(plan.accumulator().sample_count(), 0);
+    }
 
     #[test]
     fn a_reset_clears_only_when_the_inputs_change() {
