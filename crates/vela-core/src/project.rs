@@ -675,13 +675,21 @@ fn default_target() -> String {
 }
 
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(value)?;
+    write_bytes_atomic(path, &bytes)
+}
+
+/// Writes bytes through a temporary file, then renames it into place.
+///
+/// A reader never sees a half-written file: the temporary is complete
+/// before it replaces the target.
+pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|source| Error::Io {
         path: parent.to_path_buf(),
         source,
     })?;
     let temporary = path.with_extension("tmp");
-    let bytes = serde_json::to_vec_pretty(value)?;
     fs::write(&temporary, bytes).map_err(|source| Error::Io {
         path: temporary.clone(),
         source,

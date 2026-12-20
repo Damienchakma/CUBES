@@ -569,16 +569,43 @@ impl Scene {
             .collect()
     }
 
+    /// Writes the scene as JSON.
+    ///
+    /// A path whose extension is `gz` (for example `main.velascene.gz`)
+    /// writes it gzip-compressed instead; [`Scene::load`] detects the
+    /// container from its magic bytes, so either form loads the same way.
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), SceneError> {
-        write_json_atomic(path.as_ref(), self).map_err(|error| match error {
-            vela_core::Error::Io { source, .. } => SceneError::Io(source),
-            vela_core::Error::Serialization(error) => SceneError::Serialization(error),
-            other => SceneError::Io(std::io::Error::other(other.to_string())),
-        })
+        let path = path.as_ref();
+        if path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"))
+        {
+            use std::io::Write as _;
+            let json = serde_json::to_vec_pretty(self)?;
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(&json)?;
+            let compressed = encoder.finish()?;
+            vela_core::project::write_bytes_atomic(path, &compressed).map_err(project_error)
+        } else {
+            write_json_atomic(path, self).map_err(project_error)
+        }
     }
 
+    /// Reads a scene written by [`Scene::save`], plain or gzip-compressed.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SceneError> {
         let bytes = std::fs::read(path)?;
+        // gzip magic: 0x1f 0x8b. The extension is not trusted, the
+        // container is.
+        let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
+            use std::io::Read as _;
+            let mut plain = Vec::new();
+            flate2::read::GzDecoder::new(bytes.as_slice()).read_to_end(&mut plain)?;
+            plain
+        } else {
+            bytes
+        };
         let scene: Self = serde_json::from_slice(&bytes)?;
         if scene.schema_version > CURRENT_SCHEMA_VERSION {
             return Err(SceneError::UnsupportedSchemaVersion {
@@ -587,6 +614,15 @@ impl Scene {
             });
         }
         Ok(scene)
+    }
+}
+
+/// Maps a project-level error onto the scene's own.
+fn project_error(error: vela_core::Error) -> SceneError {
+    match error {
+        vela_core::Error::Io { source, .. } => SceneError::Io(source),
+        vela_core::Error::Serialization(error) => SceneError::Serialization(error),
+        other => SceneError::Io(std::io::Error::other(other.to_string())),
     }
 }
 
@@ -911,6 +947,48 @@ mod tests {
         let revision = scene.hierarchy_revision;
         scene.delete_entity(node).unwrap();
         assert!(scene.hierarchy_revision > revision);
+    }
+
+    #[test]
+    fn a_gzipped_scene_round_trips_and_is_smaller() {
+        let mut scene = Scene::default();
+        for index in 0..50 {
+            scene.create_entity(format!("Entity {index}"));
+        }
+        let root = std::env::temp_dir().join(format!(
+            "vela-scene-gzip-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let plain = root.join("main.velascene");
+        let compressed = root.join("main.velascene.gz");
+        scene.save(&plain).unwrap();
+        scene.save(&compressed).unwrap();
+
+        let bytes = std::fs::read(&compressed).unwrap();
+        assert!(bytes.starts_with(&[0x1f, 0x8b]), "a real gzip container");
+        assert!(
+            bytes.len() < std::fs::metadata(&plain).unwrap().len() as usize,
+            "compressed {} vs plain",
+            bytes.len()
+        );
+        let loaded = Scene::load(&compressed).unwrap();
+        assert_eq!(loaded.entities.len(), scene.entities.len());
+        assert_eq!(loaded.name, scene.name);
+        // The plain form still loads, and the extension is not what counts:
+        // a gzip container named .velascene loads too.
+        assert_eq!(Scene::load(&plain).unwrap().entities.len(), 50);
+        let disguised = root.join("disguised.velascene");
+        std::fs::copy(&compressed, &disguised).unwrap();
+        assert_eq!(Scene::load(&disguised).unwrap().entities.len(), 50);
+        // A truncated container is an error, not a panic.
+        std::fs::write(&compressed, [0x1f, 0x8b, 0x00]).unwrap();
+        assert!(Scene::load(&compressed).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
