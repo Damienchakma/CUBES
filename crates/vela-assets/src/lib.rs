@@ -5,12 +5,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub mod filesystem;
+pub mod import_status;
 pub mod loader;
 pub mod procedural;
 
 pub use filesystem::{
     AssetUid, DirectoryCache, FileCache, FileSystemCache, ImportRecord, ScanChanges,
 };
+pub use import_status::{ImportStatus, ReimportReason, current_importer_version, import_status};
 pub use loader::AsyncLoader;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

@@ -433,7 +433,49 @@ fn inspect_project(path: &std::path::Path) -> Result<()> {
                 .join(", ")
         );
     }
+    let root = project.paths().root();
+    let stale = stale_imports(root);
+    if stale.is_empty() {
+        println!("Import status: every imported asset is current");
+    } else {
+        println!("Import status: {} asset(s) need re-import", stale.len());
+        for (path, reason) in stale.iter().take(10) {
+            let relative = path.strip_prefix(root).unwrap_or(path);
+            println!("  {}: {reason}", relative.display());
+        }
+        if stale.len() > 10 {
+            println!("  ... and {} more", stale.len() - 10);
+        }
+    }
     Ok(())
+}
+
+/// Every file under `root` whose import sidecar is out of date, with the
+/// reason. Cache and build directories are skipped.
+fn stale_imports(root: &std::path::Path) -> Vec<(std::path::PathBuf, vela_assets::ReimportReason)> {
+    let mut stale = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(directory) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if path.is_dir() {
+                if !matches!(name.as_ref(), ".vela" | "target" | ".git") {
+                    stack.push(path);
+                }
+            } else if let vela_assets::ImportStatus::Stale(reason) =
+                vela_assets::import_status(&path)
+            {
+                stale.push((path, reason));
+            }
+        }
+    }
+    stale.sort_by(|a, b| a.0.cmp(&b.0));
+    stale
 }
 
 /// Loads a project's main scene for an intent operation.
@@ -1247,6 +1289,36 @@ mod tests {
             .join(format!("fake-runtime-{label}-{}.exe", std::process::id()));
         std::fs::write(&runtime, b"fake runtime bytes").unwrap();
         (root, runtime)
+    }
+
+    #[test]
+    fn stale_imports_lists_outdated_sidecars() {
+        let (root, _runtime) = temp_project("stale-imports");
+        let assets = root.join("assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let source = assets.join("tex.png");
+        std::fs::write(&source, b"png").unwrap();
+        let mut record = vela_assets::ImportRecord {
+            importer: "texture".to_owned(),
+            importer_version: 0,
+            valid: true,
+            ..Default::default()
+        };
+        vela_assets::filesystem::write_import_sidecar(&source, &record).unwrap();
+        let stale = stale_imports(&root);
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        assert!(matches!(
+            stale[0].1,
+            vela_assets::ReimportReason::ImporterVersion {
+                recorded: 0,
+                current: 1
+            }
+        ));
+        // Imported by the current build: nothing stale.
+        record.importer_version = vela_assets::current_importer_version("texture");
+        vela_assets::filesystem::write_import_sidecar(&source, &record).unwrap();
+        assert!(stale_imports(&root).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
