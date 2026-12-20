@@ -1240,4 +1240,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   scene switches rebuild it and restart the accumulation) and converts
   the runtime camera to the tracer's. Headless test: two passes resolve
   a 16x9 image, the target stops it, a scene change restarts it. The
-  resolved image's display upload is the GPU half - NOT VERIFIED.
+  resolved image's display upload is the GPU half - NOT VERIFIED.- Footpath: the 84 dirt patches had random widths and a +-9 degree yaw
+  jitter that sawed the band into planks; the width now follows the
+  curve smoothly and the jitter is +-4 degrees. Verified with a
+  determinism check and a 320x180 CPU close-up (continuous trail).
+- Known defect recorded for a future session: snapshot_from_scene does
+  not flatten Spline entities, so a spline ribbon renders in the
+  realtime hosts but silently vanishes from offline renders and the
+  path tracer.
