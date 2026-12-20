@@ -429,7 +429,10 @@ impl Default for RenderInstance {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct BatchKey {
     mesh: MeshKey,
-    maps: MaterialTextures,
+    /// Index into the frame's interned materials (`SceneRenderer::frame_materials`).
+    /// Interning keeps the key small: cloning and hashing nine texture paths per
+    /// shadow cascade was the bulk of the submission cost on a dense forest.
+    material: u32,
     double_sided: bool,
     water: bool,
 }
@@ -445,15 +448,13 @@ pub struct RenderMetrics {
 /// What the renderer knows about the last write into an instance buffer.
 ///
 /// The buffer is written again when the bytes differ from the bytes of the last
-/// write. The hash is enough to tell them apart: the bytes are the vertices of the
-/// visible meshes, and a difference in the hash means that at least one byte of the
-/// buffer has to change.
-#[derive(Clone, Copy, Debug, Default)]
+/// write. The last write is kept and compared exactly: hashing a megabyte of
+/// instance vertices every frame cost more than the rest of the upload, and a
+/// byte comparison cannot skip a write on a hash collision.
+#[derive(Clone, Debug, Default)]
 struct UploadState {
-    /// The hash of the bytes of the last write.
-    hash: u64,
-    /// The number of bytes of the last write.
-    bytes: usize,
+    /// The bytes of the last write.
+    last: Vec<u8>,
 }
 
 impl UploadState {
@@ -461,14 +462,14 @@ impl UploadState {
     ///
     /// The buffer is also written when it was made bigger, because a new buffer
     /// holds nothing but zeros.
-    fn needs_write(&self, hash: u64, bytes: usize, resized: bool) -> bool {
-        resized || self.hash != hash || self.bytes != bytes
+    fn needs_write(&self, bytes: &[u8], resized: bool) -> bool {
+        resized || self.last != bytes
     }
 
     /// Remembers the bytes of a write.
-    fn remember(&mut self, hash: u64, bytes: usize) {
-        self.hash = hash;
-        self.bytes = bytes;
+    fn remember(&mut self, bytes: &[u8]) {
+        self.last.clear();
+        self.last.extend_from_slice(bytes);
     }
 }
 
@@ -773,6 +774,11 @@ pub struct SceneRenderer {
     ssr_history_ready: bool,
     /// The batches of the frame, ready to be drawn.
     frame_batches: Vec<(BatchKey, u32, u32)>,
+    /// The interned materials of the frame's batches, indexed by
+    /// [`BatchKey::material`]. Rebuilt every `prepare`.
+    frame_materials: Vec<MaterialTextures>,
+    /// The material bind groups matching `frame_materials`.
+    frame_material_bind_groups: Vec<wgpu::BindGroup>,
     /// The number of draw calls the shadow maps of the last frame needed.
     shadow_draw_calls: u32,
     bind_group: wgpu::BindGroup,
@@ -2227,6 +2233,8 @@ impl SceneRenderer {
             ssr_history: None,
             ssr_history_ready: false,
             frame_batches: Vec::new(),
+            frame_materials: Vec::new(),
+            frame_material_bind_groups: Vec::new(),
             shadow_draw_calls: 0,
             bind_group: bind_group.clone(),
             globals_layout: bind_group_layout.clone(),
@@ -3279,16 +3287,30 @@ impl SceneRenderer {
         // One list for every point shadow face: a caster may be outside every
         // cascade but still inside a lantern's cube.
         let mut point_shadow_grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
+        // The materials of the frame, interned: the instances share a handful
+        // of materials, and a batch key carrying an id instead of nine texture
+        // paths stays cheap to clone and hash for every shadow cascade.
+        let mut material_ids: HashMap<MaterialTextures, u32> = HashMap::new();
+        let mut frame_materials: Vec<MaterialTextures> = Vec::new();
         for (instance, joint_offset) in instances.iter().zip(&joint_offsets) {
             let mesh = self.instance_mesh_key(device, instance);
             let mut maps = instance.maps.clone();
             if maps.base_color.is_none() {
                 maps.base_color = instance.texture.clone();
             }
-            self.load_material_textures(device, &maps);
+            let material = match material_ids.entry(maps) {
+                std::collections::hash_map::Entry::Occupied(slot) => *slot.get(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    let id = frame_materials.len() as u32;
+                    self.load_material_textures(device, slot.key());
+                    frame_materials.push(slot.key().clone());
+                    slot.insert(id);
+                    id
+                }
+            };
             let key = BatchKey {
                 mesh,
-                maps,
+                material,
                 double_sided: instance.alpha_cutout,
                 water: instance.water,
             };
@@ -3354,6 +3376,20 @@ impl SceneRenderer {
         }
         let shadows_enabled =
             shadows_requested && shadow_grouped.iter().any(|cascade| !cascade.is_empty());
+        // The bind groups of the interned materials, in id order: the draw
+        // paths index this list by `BatchKey::material`. Set before the shadow
+        // maps, which are drawn from inside this function.
+        let bind_groups = frame_materials
+            .iter()
+            .map(|maps| {
+                self.material_bind_groups
+                    .get(maps)
+                    .cloned()
+                    .expect("every interned material was loaded")
+            })
+            .collect::<Vec<_>>();
+        self.frame_materials = frame_materials;
+        self.frame_material_bind_groups = bind_groups;
         let sky_mode = if context.legacy_background {
             -1.0
         } else {
@@ -3721,8 +3757,8 @@ impl SceneRenderer {
                 pass.set_pipeline(&self.ao_prepass_pipeline);
             }
             let material_bind_group = self
-                .material_bind_groups
-                .get(&key.maps)
+                .frame_material_bind_groups
+                .get(key.material as usize)
                 .unwrap_or(&self.default_texture_bind_group);
             pass.set_bind_group(1, material_bind_group, &[]);
             pass.set_bind_group(
@@ -4083,8 +4119,8 @@ impl SceneRenderer {
                 render_pass.set_pipeline(&self.pipeline);
             }
             let material_bind_group = self
-                .material_bind_groups
-                .get(&key.maps)
+                .frame_material_bind_groups
+                .get(key.material as usize)
                 .unwrap_or(&self.default_texture_bind_group);
             render_pass.set_bind_group(1, material_bind_group, &[]);
             render_pass.set_bind_group(
@@ -4120,19 +4156,23 @@ impl SceneRenderer {
     fn upload_batches(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        mut grouped: HashMap<BatchKey, Vec<InstanceVertex>>,
+        grouped: HashMap<BatchKey, Vec<InstanceVertex>>,
         buffer: &mut wgpu::Buffer,
         capacity: &mut usize,
         state: &mut UploadState,
     ) -> Vec<(BatchKey, u32, u32)> {
-        let mut keys = grouped.keys().cloned().collect::<Vec<_>>();
-        // The water is transparent and does not write depth, so it has to be drawn after
-        // the opaque geometry. Otherwise the terrain paints over the pond.
-        keys.sort_by_key(|key| (key.water, key.mesh.label(), format!("{:?}", key.maps)));
-        let mut upload = Vec::new();
-        let mut batches = Vec::new();
-        for key in keys {
-            let batch = grouped.remove(&key).expect("key came from grouped");
+        // The batches are drained, not cloned by key: cloning every key and
+        // then hashing it again on remove was several milliseconds a frame on a
+        // dense forest. Sorting the entries directly keeps the water-last order
+        // without a debug-format allocation per key.
+        let mut entries = grouped.into_iter().collect::<Vec<_>>();
+        entries.sort_by(|(a, _), (b, _)| {
+            (a.water, a.mesh.label(), a.material).cmp(&(b.water, b.mesh.label(), b.material))
+        });
+        let total = entries.iter().map(|(_, batch)| batch.len()).sum();
+        let mut upload = Vec::with_capacity(total);
+        let mut batches = Vec::with_capacity(entries.len());
+        for (key, batch) in entries {
             let first_instance = upload.len() as u32;
             let count = batch.len() as u32;
             upload.extend_from_slice(&batch);
@@ -4147,13 +4187,12 @@ impl SceneRenderer {
         }
         if !upload.is_empty() {
             let bytes = bytemuck::cast_slice(&upload);
-            let hash = hash_bytes(bytes);
             // The buffer only has to be written when the bytes are different from
             // the ones of the last write. A scene that stands still writes its
             // instances once and then leaves the graphics card alone.
-            if state.needs_write(hash, bytes.len(), resized) {
+            if state.needs_write(bytes, resized) {
                 queue.write_buffer(buffer, 0, bytes);
-                state.remember(hash, bytes.len());
+                state.remember(bytes);
             }
         }
         batches
@@ -4295,8 +4334,8 @@ impl SceneRenderer {
                 // The batch's own material textures, for the foliage alpha
                 // test in the shadow fragment shader.
                 let material_bind_group = self
-                    .material_bind_groups
-                    .get(&key.maps)
+                    .frame_material_bind_groups
+                    .get(key.material as usize)
                     .unwrap_or(&self.default_texture_bind_group);
                 pass.set_bind_group(2, material_bind_group, &[]);
                 pass.set_bind_group(
@@ -4345,8 +4384,8 @@ impl SceneRenderer {
                         continue;
                     };
                     let material_bind_group = self
-                        .material_bind_groups
-                        .get(&key.maps)
+                        .frame_material_bind_groups
+                        .get(key.material as usize)
                         .unwrap_or(&self.default_texture_bind_group);
                     pass.set_bind_group(2, material_bind_group, &[]);
                     pass.set_bind_group(
@@ -4588,22 +4627,21 @@ mod tests {
         // card alone, so the write has to be skipped when the bytes are the same.
         let mut state = UploadState::default();
         let bytes = b"the instances of the forest";
-        let hash = hash_bytes(bytes);
 
         // The first write always happens.
-        assert!(state.needs_write(hash, bytes.len(), false));
-        state.remember(hash, bytes.len());
+        assert!(state.needs_write(bytes, false));
+        state.remember(bytes);
 
         // The same bytes are not written again.
-        assert!(!state.needs_write(hash, bytes.len(), false));
+        assert!(!state.needs_write(bytes, false));
 
         // Different bytes are written.
         let other = b"the instances of the forest, one more tree";
-        assert!(state.needs_write(hash_bytes(other), other.len(), false));
+        assert!(state.needs_write(other, false));
 
         // A buffer that was made bigger holds nothing, so it has to be written even
         // when the bytes are the same.
-        assert!(state.needs_write(hash, bytes.len(), true));
+        assert!(state.needs_write(bytes, true));
     }
 
     #[test]
