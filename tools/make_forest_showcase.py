@@ -287,8 +287,8 @@ def build_world():
         fern = b.add_group(label, translation=(x, ground_y, z),
                            rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
                            parent=under_root)
-        for frond in range(5):
-            angle = frond * math.tau / 5.0 + rng.uniform(-0.2, 0.2)
+        for frond in range(7):
+            angle = frond * math.tau / 7.0 + rng.uniform(-0.2, 0.2)
             b.add_solid(f"{label} Frond {frond + 1}", fern,
                         (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
                          math.sin(angle) * 0.35),
