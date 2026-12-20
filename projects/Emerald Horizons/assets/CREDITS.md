@@ -22,7 +22,8 @@ Credits are recorded anyway, as the licence record the project keeps.
 | Boulder 01 | Rico Cilliers | https://polyhaven.com/a/boulder_01 | `assets/imported/polyhaven/models/boulder_01/` | Raw model; textures 1k |
 | Dead Tree Trunk | Rob Tuytel | https://polyhaven.com/a/dead_tree_trunk | `assets/imported/polyhaven/models/dead_tree_trunk/` | Raw model; textures 1k |
 | Dry Branches Medium 01 | Rico Cilliers | https://polyhaven.com/a/dry_branches_medium_01 | `assets/imported/polyhaven/models/dry_branches_medium_01/` | Raw model; textures 1k |
-| Jacaranda Tree | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/jacaranda_tree | `assets/imported/polyhaven/models/jacaranda_tree/` | Decimated 3.86M -> 77k triangles; textures 1k; not placed in the scene |
+| Jacaranda Tree | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/jacaranda_tree | `assets/imported/polyhaven/models/jacaranda_tree/` | Decimated 3.86M -> 77k triangles; textures 1k |
+| Island Tree 02 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/island_tree_02 | `assets/imported/polyhaven/models/island_tree_02/` | Decimated 1.07M -> 107k triangles; textures 1k; third tree species |
 | Forest Floor | eye-candy.xyz | https://polyhaven.com/a/forest_floor | `assets/imported/polyhaven/textures/forest_floor/` | Ground base colour, normal, ARM, AO at 2k |
 | Forest Leaves 02 | Rob Tuytel | https://polyhaven.com/a/forest_leaves_02 | `assets/imported/polyhaven/textures/forest_leaves_02/` | Splat layer 2 |
 | Brown Mud Leaves 01 | Rob Tuytel | https://polyhaven.com/a/brown_mud_leaves_01 | `assets/imported/polyhaven/textures/brown_mud_leaves_01/` | Splat layer 3 |

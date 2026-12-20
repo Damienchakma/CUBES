@@ -285,5 +285,22 @@
     "resolution": "2k",
     "hdr": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/epping_forest_01_2k.hdr",
     "file": "epping_forest_01_2k.hdr"
+  },
+  "island_tree_02": {
+    "kind": "model",
+    "resolution": "1k",
+    "gltf": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/island_tree_02/island_tree_02_1k.gltf",
+    "files": [
+      "island_tree_02_1k.gltf",
+      "textures/island_tree_02_nor_gl_1k.jpg",
+      "textures/island_tree_02_diff_1k.jpg",
+      "textures/island_tree_02_arm_1k.jpg",
+      "textures/island_tree_02_leaves_nor_gl_1k.jpg",
+      "textures/island_tree_02_leaves_diff_1k.jpg",
+      "textures/island_tree_02_leaves_arm_1k.jpg",
+      "textures/island_tree_02_branches_nor_gl_1k.jpg",
+      "textures/island_tree_02_branches_diff_1k.jpg",
+      "textures/island_tree_02_branches_arm_1k.jpg"
+    ]
   }
 }

@@ -44,6 +44,7 @@ MANIFEST = [
     ("models", "dead_tree_trunk", "1k"),
     ("models", "dry_branches_medium_01", "1k"),
     ("models", "jacaranda_tree", "1k"),
+    ("models", "island_tree_02", "1k"),
     ("textures", "forest_floor", "2k"),
     ("textures", "forest_leaves_02", "2k"),
     ("textures", "brown_mud_leaves_01", "2k"),

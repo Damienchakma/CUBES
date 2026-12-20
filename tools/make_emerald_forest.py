@@ -537,6 +537,11 @@ def build_world():
             (1, "jacaranda_tree/textures/jacaranda_tree_trunk_diff_1k.jpg", False),
             (2, "jacaranda_tree/textures/jacaranda_tree_leaves_diff_1k.jpg", True),
         ]),
+        # A third species, rounded and broad: trunk plus cutout leaves.
+        ("Island Tree", "island_tree_02/island_tree_02_lod.gltf", 8, 10.0, 30.0, [
+            (0, "island_tree_02/textures/island_tree_02_diff_1k.jpg", False),
+            (1, "island_tree_02/textures/island_tree_02_leaves_diff_1k.jpg", True),
+        ]),
     ]
     # A stream of its own: tuning tree counts must not reshuffle the
     # imported placements (and vice versa).
