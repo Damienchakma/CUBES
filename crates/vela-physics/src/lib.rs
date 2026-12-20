@@ -107,6 +107,19 @@ pub struct RayHit {
     pub normal: Vec3,
 }
 
+/// The result of a swept shape in the world.
+#[derive(Clone, Copy, Debug)]
+pub struct ShapeHit {
+    /// The body that was hit.
+    pub body: BodyId,
+    /// How far the shape travelled before touching, in metres.
+    pub distance: f32,
+    /// The centre of the shape when it touched.
+    pub point: Vec3,
+    /// The contact normal, pointing back at the cast.
+    pub normal: Vec3,
+}
+
 /// One contact between two bodies, with everything the solver needs.
 #[derive(Clone, Copy, Debug)]
 struct ContactPair {
@@ -884,6 +897,83 @@ impl PhysicsWorld {
         best
     }
 
+    /// Sweeps a sphere of `radius` from `origin` along `direction` and
+    /// returns the first body it meets.
+    ///
+    /// The shape cast is to the raycast what a character's volume is to its
+    /// eye: a wall that a ray slips past is still hit by the body. Sphere
+    /// cores are solved exactly (a ray against the sphere grown by the
+    /// radius); boxes by conservative advancement in the box's own frame,
+    /// which also handles a shape that already overlaps.
+    pub fn sphere_cast(
+        &self,
+        origin: Vec3,
+        radius: f32,
+        direction: Vec3,
+        max_distance: f32,
+        layer: u8,
+        mask: u8,
+    ) -> Option<ShapeHit> {
+        let direction = direction.normalize_or_zero();
+        let radius = if radius.is_finite() {
+            radius.max(0.0)
+        } else {
+            0.0
+        };
+        if direction == Vec3::ZERO
+            || max_distance.is_nan()
+            || max_distance <= 0.0
+            || !origin.is_finite()
+        {
+            return None;
+        }
+        let mut best: Option<ShapeHit> = None;
+        for body in self.bodies() {
+            if body.layer & mask == 0 || layer & body.mask == 0 {
+                continue;
+            }
+            for core in cores(&body.shape) {
+                let centre = body.position + body.rotation * core.local_centre();
+                let hit = match core {
+                    Core::Point {
+                        radius: core_radius,
+                        ..
+                    } => ray_sphere(origin, direction, centre, core_radius + radius).map(
+                        |distance| {
+                            let point = origin + direction * distance;
+                            let normal = (point - centre).normalize_or_zero();
+                            (distance, point, normal)
+                        },
+                    ),
+                    Core::Box { half_extents } => swept_sphere_box(
+                        origin,
+                        direction,
+                        centre,
+                        body.rotation,
+                        half_extents,
+                        radius,
+                        max_distance,
+                    ),
+                };
+                let Some((distance, point, normal)) = hit else {
+                    continue;
+                };
+                if distance < 0.0 || distance > max_distance {
+                    continue;
+                }
+                if best.is_none_or(|current| distance < current.distance) {
+                    best = Some(ShapeHit {
+                        body: body.id,
+                        distance,
+                        point,
+                        normal,
+                    });
+                }
+            }
+        }
+        best
+    }
+
     /// Pushes a vertical capsule (a character) horizontally out of the static
     /// bodies: wall push-out for a kinematic character controller.
     ///
@@ -1130,6 +1220,72 @@ fn ray_box(
     Some((near, rotation * normal))
 }
 
+/// Sweeps a sphere against a box by conservative advancement, in the box's
+/// own frame.
+///
+/// Each iteration finds the distance from the sphere's centre to the box
+/// (zero inside it) and advances the sweep by that distance minus the
+/// radius: the sphere cannot touch anything sooner, so no contact is
+/// skipped. Returns the travelled distance, the sphere's centre at contact
+/// and the world-space contact normal.
+fn swept_sphere_box(
+    origin: Vec3,
+    direction: Vec3,
+    centre: Vec3,
+    rotation: Quat,
+    half_extents: Vec3,
+    radius: f32,
+    max_distance: f32,
+) -> Option<(f32, Vec3, Vec3)> {
+    let inverse = rotation.inverse();
+    let local_origin = inverse * (origin - centre);
+    let local_direction = inverse * direction;
+    let mut travelled = 0.0_f32;
+    for _ in 0..64 {
+        let point = local_origin + local_direction * travelled;
+        let closest = point.clamp(-half_extents, half_extents);
+        let delta = point - closest;
+        let distance = delta.length();
+        // A tiny tolerance: exactly at contact the advance shrinks to
+        // nothing and the loop would never satisfy the strict test.
+        if distance <= radius + 1e-4 {
+            // Inside the box the offset is zero: the normal is the face the
+            // centre is closest to.
+            let local_normal = if distance > 1e-6 {
+                delta / distance
+            } else {
+                nearest_face_normal(point, half_extents)
+            };
+            return Some((
+                travelled,
+                origin + direction * travelled,
+                rotation * local_normal,
+            ));
+        }
+        travelled += distance - radius;
+        if travelled > max_distance {
+            return None;
+        }
+    }
+    None
+}
+
+/// The outward normal of the face of the box that `point` (inside it) is
+/// closest to.
+fn nearest_face_normal(point: Vec3, half_extents: Vec3) -> Vec3 {
+    let gaps = half_extents - point.abs();
+    let axis = if gaps.x <= gaps.y && gaps.x <= gaps.z {
+        0
+    } else if gaps.y <= gaps.z {
+        1
+    } else {
+        2
+    };
+    let mut normal = Vec3::ZERO;
+    normal[axis] = if point[axis] >= 0.0 { 1.0 } else { -1.0 };
+    normal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1194,6 +1350,139 @@ mod tests {
         world.set_transform(id, Vec3::new(10.0, 0.0, 0.0), Quat::IDENTITY);
         let (position, _) = world.interpolated_transform(id).unwrap();
         assert!((position.x - 10.0).abs() < 1e-4, "{position:?}");
+    }
+
+    #[test]
+    fn a_sphere_cast_hits_a_wall_face_exactly() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut wall = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::new(4.0, 4.0, 0.5),
+            },
+        );
+        wall.body_type = BodyType::Static;
+        wall.position = Vec3::new(0.0, 0.0, -6.0);
+        world.add(wall);
+
+        let cast = world
+            .sphere_cast(Vec3::ZERO, 0.5, Vec3::new(0.0, 0.0, -1.0), 20.0, 1, u8::MAX)
+            .expect("the cast should hit the wall");
+        // The sphere touches the near face (z = -5.5) after 5 m.
+        assert!((cast.distance - 5.0).abs() < 1e-3, "{}", cast.distance);
+        assert!((cast.point.z - -5.0).abs() < 1e-3, "{:?}", cast.point);
+        assert!(
+            cast.normal.z > 0.99,
+            "the normal points back: {:?}",
+            cast.normal
+        );
+    }
+
+    #[test]
+    fn a_sphere_cast_hits_what_a_ray_slips_past() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut pillar = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::new(0.25, 2.0, 0.25),
+            },
+        );
+        pillar.body_type = BodyType::Static;
+        pillar.position = Vec3::new(0.6, 0.0, -5.0);
+        world.add(pillar);
+        let direction = Vec3::new(0.0, 0.0, -1.0);
+
+        // The ray passes 0.35 m beside the pillar and misses it.
+        assert!(
+            world
+                .raycast(Vec3::ZERO, direction, 20.0, 1, u8::MAX)
+                .is_none()
+        );
+        // A 0.5 m sphere touches the pillar's corner:
+        // sqrt(0.35^2 + dz^2) = 0.5 at the near z face.
+        let cast = world
+            .sphere_cast(Vec3::ZERO, 0.5, direction, 20.0, 1, u8::MAX)
+            .expect("the cast should graze the pillar");
+        let expected = 5.0 - 0.25 - (0.5f32.powi(2) - 0.35f32.powi(2)).sqrt();
+        assert!(
+            (cast.distance - expected).abs() < 1e-2,
+            "{} vs {expected}",
+            cast.distance
+        );
+        // The normal points from the corner back at the cast.
+        assert!(
+            cast.normal.x < 0.0 && cast.normal.z > 0.0,
+            "{:?}",
+            cast.normal
+        );
+    }
+
+    #[test]
+    fn a_sphere_cast_hits_a_sphere_body_exactly() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut sphere = Body::new(0, Shape::Sphere { radius: 1.0 });
+        sphere.body_type = BodyType::Static;
+        sphere.position = Vec3::new(0.0, 0.0, -5.0);
+        world.add(sphere);
+        let cast = world
+            .sphere_cast(Vec3::ZERO, 0.5, Vec3::new(0.0, 0.0, -1.0), 20.0, 1, u8::MAX)
+            .unwrap();
+        // 5 m to the centre, minus the body radius and the cast radius.
+        assert!((cast.distance - 3.5).abs() < 1e-4, "{}", cast.distance);
+    }
+
+    #[test]
+    fn a_sphere_cast_respects_layers_and_its_distance() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut wall = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::splat(1.0),
+            },
+        );
+        wall.body_type = BodyType::Static;
+        wall.layer = 2;
+        wall.position = Vec3::new(0.0, 0.0, -4.0);
+        world.add(wall);
+        let direction = Vec3::new(0.0, 0.0, -1.0);
+        // A cast on layer 1 only reaches layer 2 when its mask includes it.
+        assert!(
+            world
+                .sphere_cast(Vec3::ZERO, 0.2, direction, 20.0, 1, 1)
+                .is_none()
+        );
+        assert!(
+            world
+                .sphere_cast(Vec3::ZERO, 0.2, direction, 20.0, 1, 2)
+                .is_some()
+        );
+        // Out of reach: the wall's near face is at 3 m.
+        assert!(
+            world
+                .sphere_cast(Vec3::ZERO, 0.2, direction, 2.0, 1, 2)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_sphere_cast_that_starts_overlapping_touches_at_zero() {
+        let mut world = PhysicsWorld::new(Vec3::ZERO);
+        let mut wall = Body::new(
+            0,
+            Shape::Box {
+                half_extents: Vec3::splat(1.0),
+            },
+        );
+        wall.body_type = BodyType::Static;
+        wall.position = Vec3::new(0.0, 0.0, -1.0);
+        world.add(wall);
+        // The origin is inside the box (z between -2 and 0).
+        let cast = world
+            .sphere_cast(Vec3::ZERO, 0.3, Vec3::new(0.0, 0.0, -1.0), 20.0, 1, u8::MAX)
+            .unwrap();
+        assert_eq!(cast.distance, 0.0);
+        // A centre inside the box reports the nearest face.
+        assert!(cast.normal.z > 0.99, "{:?}", cast.normal);
     }
 
     #[test]

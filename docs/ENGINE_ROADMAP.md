@@ -136,7 +136,9 @@ floor that was always at the same height; it is gone.
 - [x] Interpolation between the two states of the fixed timestep.
       (vela-physics records the previous state per step and exposes
       interpolated_transform; the render-side use is pending a GPU session)
-- [ ] Shape casts, not only raycasts.
+- [x] Shape casts, not only raycasts.
+      (PhysicsWorld::sphere_cast: exact for sphere cores, conservative
+      advancement for boxes)
 - [x] Joints and constraints.
       (vela-physics::joint, used by the ragdolls)
 - [ ] Debug drawing of the shapes, the contacts and the velocities in the editor.
