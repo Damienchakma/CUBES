@@ -185,6 +185,40 @@ impl FileSystemCache {
                 changes.removed.push((*path).to_owned());
             }
         }
+        // A dependency whose contents changed forces the files that use it
+        // to import again, even though the dependency set itself is the
+        // same. The dirty set grows to a fixpoint so a chain (scene -> model
+        // -> texture) re-imports every link.
+        let mut dirty: BTreeSet<String> = changes
+            .added
+            .iter()
+            .chain(&changes.modified)
+            .chain(&changes.removed)
+            .cloned()
+            .collect();
+        let mut dependency_changed: BTreeSet<String> =
+            changes.dependency_changed.iter().cloned().collect();
+        loop {
+            let mut grew = false;
+            for (path, file) in &current {
+                if dirty.contains(*path) {
+                    continue;
+                }
+                if file
+                    .dependencies
+                    .iter()
+                    .any(|dependency| dirty.contains(dependency))
+                {
+                    dirty.insert((*path).to_owned());
+                    dependency_changed.insert((*path).to_owned());
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        changes.dependency_changed = dependency_changed.into_iter().collect();
         changes
     }
 
@@ -676,6 +710,53 @@ mod tests {
         let changes = second.diff(&first);
         assert!(changes.added.contains(&"b.png".to_owned()));
         assert!(changes.modified.contains(&"a.png".to_owned()));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn diff_marks_importers_of_changed_dependencies() {
+        let root = temp_root("dependency-content");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::create_dir_all(root.join("scenes")).unwrap();
+        std::fs::write(root.join("assets/tex.png"), b"png").unwrap();
+        std::fs::write(
+            root.join("assets/model.gltf"),
+            br#"{"asset":{"version":"2.0"},"images":[{"uri":"tex.png"}]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("scenes/main.velascene"),
+            br#"{"mesh":"assets/model.gltf"}"#,
+        )
+        .unwrap();
+        let first = FileSystemCache::scan(&root, None).unwrap();
+
+        // Only the texture changes.
+        std::fs::write(root.join("assets/tex.png"), b"changed png").unwrap();
+        let second = FileSystemCache::scan(&root, Some(&first)).unwrap();
+        let changes = second.diff(&first);
+        assert_eq!(changes.modified, vec!["assets/tex.png".to_owned()]);
+        // The model uses the texture and the scene uses the model: both
+        // must import again, though neither file itself changed.
+        assert!(
+            changes
+                .dependency_changed
+                .contains(&"assets/model.gltf".to_owned()),
+            "{:?}",
+            changes.dependency_changed
+        );
+        assert!(
+            changes
+                .dependency_changed
+                .contains(&"scenes/main.velascene".to_owned()),
+            "{:?}",
+            changes.dependency_changed
+        );
+
+        // Nothing changed since: nothing is reported.
+        let third = FileSystemCache::scan(&root, Some(&second)).unwrap();
+        assert!(third.diff(&second).is_empty());
 
         std::fs::remove_dir_all(root).unwrap();
     }

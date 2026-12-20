@@ -6901,10 +6901,11 @@ impl EditorState {
         let file_count = cache.files().len();
         self.assets = Some(cache);
         Ok(format!(
-            "Scanned {file_count} project files ({} added, {} changed, {} removed)",
+            "Scanned {file_count} project files ({} added, {} changed, {} removed, {} to re-import)",
             changes.added.len(),
             changes.modified.len(),
-            changes.removed.len()
+            changes.removed.len(),
+            changes.dependency_changed.len()
         ))
     }
 
