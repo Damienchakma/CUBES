@@ -45,9 +45,9 @@ RNG_SEED = 20261220
 GROUND_DIR = "assets/imported/polyhaven/textures"
 HDRI_PATH = "assets/imported/polyhaven/hdris/forest_slope_2k.hdr"
 
-SPRUCE_COUNT = 800
-BROADLEAF_COUNT = 280
-BIRCH_COUNT = 180
+SPRUCE_COUNT = 0
+BROADLEAF_COUNT = 0
+BIRCH_COUNT = 0
 FERN_COUNT = 560
 GRASS_COUNT = 1100
 BUSH_COUNT = 250
@@ -319,7 +319,7 @@ def build_world():
             # leaves too, not only the conifers.
             b.add_solid(f"{label} Leaves {crown + 1}", tree,
                         lobe_pos,
-                        (diam * rng.uniform(1.1, 1.5), 1.0, diam * rng.uniform(0.9, 1.2)),
+                        (diam * rng.uniform(0.8, 1.0), 1.0, diam * rng.uniform(0.7, 0.9)),
                         canopy_mat, primitive="plane", cast_shadow=False,
                         rotation=wt.q_euler(
                             yaw_deg=crown * 137.5 + rng.uniform(-15.0, 15.0),
@@ -474,17 +474,17 @@ def build_world():
     imported_root = b.add_group("Imported Assets", translation=(0.0, 0.0, 0.0))
     imported = [
         # label, gltf, spots, separation, reach, [(primitive, map, cutout)]
-        ("Fir Hero", "fir_tree_01/fir_tree_01_lod.gltf", 5, 9.0, 30.0, [
+        ("Fir Hero", "fir_tree_01/fir_tree_01_lod.gltf", 26, 7.0, 36.0, [
             (0, "fir_tree_01/textures/fir_tree_01_bark_diff_2k.jpg", False),
             (2, "fir_tree_01/textures/fir_tree_01_twig_diff_2k.jpg", True),
         ]),
-        ("Fir Sapling", "fir_sapling/fir_sapling_lod.gltf", 8, 5.0, 24.0, [
+        ("Fir Sapling", "fir_sapling/fir_sapling_lod.gltf", 30, 4.0, 28.0, [
             (0, "fir_sapling/textures/fir_sapling_branches_diff_1k.jpg", True),
         ]),
-        ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 4, 7.0, 26.0, [
+        ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 20, 5.0, 30.0, [
             (0, "fir_sapling_medium/textures/fir_sapling_medium_branches_diff_1k.jpg", True),
         ]),
-        ("Fern", "fern_02/fern_02_2k.gltf", 22, 2.0, 22.0, [
+        ("Fern", "fern_02/fern_02_2k.gltf", 30, 2.0, 22.0, [
             (0, "fern_02/textures/fern_02_diff_2k.jpg", True),
         ]),
         ("Grass Tuft", "grass_medium_01/grass_medium_01_1k.gltf", 16, 1.5, 18.0, [
@@ -500,10 +500,13 @@ def build_world():
             (0, "dry_branches_medium_01/textures/dry_branches_medium_01_diff_1k.jpg", False),
         ]),
     ]
+    # A stream of its own: tuning tree counts must not reshuffle the
+    # imported placements (and vice versa).
+    import_rng = random.Random(RNG_SEED + 7)
     for label, relative, count, min_sep, reach, parts in imported:
-        spots = scatter(rng, spec, count, [], min_sep, ground_accept, radius=reach)
+        spots = scatter(import_rng, spec, count, [], min_sep, ground_accept, radius=reach)
         for n, (x, z, ground_y) in enumerate(spots):
-            yaw = rng.uniform(0.0, 360.0)
+            yaw = import_rng.uniform(0.0, 360.0)
             for primitive, map_file, cutout in parts:
                 b.add(f"{label} {n + 1:02d} P{primitive}", {
                     "transform": wt.transform(
