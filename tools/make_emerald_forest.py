@@ -517,7 +517,7 @@ def build_world():
         ("Fir Sapling Medium", "fir_sapling_medium/fir_sapling_medium_lod.gltf", 30, 4.5, 32.0, [
             (0, "fir_sapling_medium/textures/fir_sapling_medium_branches_diff_1k.jpg", True),
         ]),
-        ("Fern", "fern_02/fern_02_2k.gltf", 120, 1.3, 24.0, [
+        ("Fern", "fern_02/fern_02_2k.gltf", 200, 1.1, 26.0, [
             (0, "fern_02/textures/fern_02_diff_2k.jpg", True),
         ]),
         ("Grass Tuft", "grass_medium_01/grass_medium_01_1k.gltf", 16, 1.5, 18.0, [
