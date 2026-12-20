@@ -1117,3 +1117,31 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - The render settings' Target FPS is now a preset list (Unlimited, Display
   refresh rate, 30/60/90/120/144/165/240) plus a custom field; the editor
   reads the monitor's refresh rate at startup.
+
+### 2026-12-20 (continued): binary FBX, offline HDRI/splat, render scale, presets
+
+- Binary FBX import: the FBX 7.x container decodes into the same node tree
+  as the ASCII parser (u32 fields before 7500, u64 after; typed properties;
+  zlib mesh arrays via flate2, already in the tree). A hand-built binary
+  container test triangulates identically to the ASCII fixture.
+- The offline scene renderer now samples the scene's HDRI sky (the CLI
+  loads it like render-land) and blends splat ground layers: render-scene of
+  Emerald Horizons reports 0 ignored textured materials (1 before), with
+  unit tests for both.
+- Dynamic render scale is real: internalRenderScale x dynamicResolutionScale
+  size the HDR target and the post pass stretches it to the window. The
+  depth attachment follows the target extent (a window-sized depth made the
+  pass invalid and the frame black) and the screenshot read-back uses the
+  target size. Verified on the RTX 3060 Ti at scale 0.5: same composition,
+  GPU scene pass 2.9 -> 2.2 ms.
+- Quality presets measured on an idle RTX 3060 Ti: High 112.8 FPS avg /
+  64.1 1% low, Medium 114.4 / 89.9, Low 117.9 / 98.6; recorded in
+  projects/Emerald Horizons/docs/reports/benchmark-presets.txt.
+- The debugger panel prints the offending source line under each error
+  (state::source_line, one-based and bounded, unit tested).
+- Emerald Horizons was rebuilt around real Poly Haven CC0 assets (models,
+  PBR ground sets, HDRIs) with assets/CREDITS.md and MANIFEST.json; the
+  heavy hero trees were Blender-decimated (tools/decimate_gltf.py) and the
+  glTF extensions the importer lacks are stripped (tools/sanitize_gltf.py).
+- Panel resize: confirmed fixed from a live width trace (the stored width
+  persists with no creep); the trace was removed afterwards.
