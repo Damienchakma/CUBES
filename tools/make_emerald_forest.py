@@ -240,6 +240,9 @@ def build_world():
     def tree_accept(x, z, ground_y):
         if math.hypot(x - CAM_X, z - CAM_Z) < 16.0:
             return False
+        # Nothing large stands on the walk: the path must stay readable.
+        if any(math.hypot(x - px, z - pz) < 3.5 for px, pz in path_points):
+            return False
         if math.hypot(x - CLEARING_X, z - CLEARING_Z) < CLEARING_R:
             return False
         if spec.slope_at(x, z) > 0.55:
@@ -508,10 +511,13 @@ def build_world():
         spots = scatter(import_rng, spec, count, [], min_sep, ground_accept, radius=reach)
         for n, (x, z, ground_y) in enumerate(spots):
             yaw = import_rng.uniform(0.0, 360.0)
+            # Natural variety: no two plants of a kind are the same size.
+            size = import_rng.uniform(0.8, 1.25)
             for primitive, map_file, cutout in parts:
                 b.add(f"{label} {n + 1:02d} P{primitive}", {
                     "transform": wt.transform(
-                        [x, ground_y, z], rotation=wt.q_euler(yaw_deg=yaw)),
+                        [x, ground_y, z], rotation=wt.q_euler(yaw_deg=yaw),
+                        scale=(size, size, size)),
                     "mesh": wt.mesh_comp(
                         "cube",
                         # Vegetation does not cast: a million-plus triangles
