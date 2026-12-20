@@ -595,18 +595,29 @@ impl Scene {
 
     /// Reads a scene written by [`Scene::save`], plain or gzip-compressed.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SceneError> {
-        let bytes = std::fs::read(path)?;
+        let file = std::fs::File::open(path)?;
+        Self::load_reader(std::io::BufReader::new(file))
+    }
+
+    /// Reads a scene from any reader, plain or gzip-compressed.
+    ///
+    /// The whole file is never held twice: the JSON parser reads straight
+    /// from the (decompressed) stream, which is the step the streaming
+    /// roadmap item builds on.
+    pub fn load_reader(mut reader: impl std::io::Read) -> Result<Self, SceneError> {
         // gzip magic: 0x1f 0x8b. The extension is not trusted, the
         // container is.
-        let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
-            use std::io::Read as _;
-            let mut plain = Vec::new();
-            flate2::read::GzDecoder::new(bytes.as_slice()).read_to_end(&mut plain)?;
-            plain
+        let mut magic = [0_u8; 2];
+        let read = read_up_to(&mut reader, &mut magic)?;
+        let scene: Self = if read == 2 && magic == [0x1f, 0x8b] {
+            let prefixed = std::io::Read::chain(std::io::Cursor::new(magic), reader);
+            let decoder = flate2::read::GzDecoder::new(prefixed);
+            serde_json::from_reader(std::io::BufReader::new(decoder))?
         } else {
-            bytes
+            let prefixed =
+                std::io::Read::chain(std::io::Cursor::new(magic[..read].to_vec()), reader);
+            serde_json::from_reader(std::io::BufReader::new(prefixed))?
         };
-        let scene: Self = serde_json::from_slice(&bytes)?;
         if scene.schema_version > CURRENT_SCHEMA_VERSION {
             return Err(SceneError::UnsupportedSchemaVersion {
                 found: scene.schema_version,
@@ -615,6 +626,19 @@ impl Scene {
         }
         Ok(scene)
     }
+}
+
+/// Fills as much of `buffer` as the reader gives before it ends.
+fn read_up_to(reader: &mut impl std::io::Read, buffer: &mut [u8]) -> Result<usize, std::io::Error> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        let read = reader.read(&mut buffer[filled..])?;
+        if read == 0 {
+            break;
+        }
+        filled += read;
+    }
+    Ok(filled)
 }
 
 /// Maps a project-level error onto the scene's own.
@@ -989,6 +1013,40 @@ mod tests {
         std::fs::write(&compressed, [0x1f, 0x8b, 0x00]).unwrap();
         assert!(Scene::load(&compressed).is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scenes_load_from_a_reader_in_both_containers() {
+        let mut scene = Scene::default();
+        scene.create_entity("From Reader");
+        let json = serde_json::to_vec(&scene).unwrap();
+        assert_eq!(
+            Scene::load_reader(json.as_slice()).unwrap().entities.len(),
+            1
+        );
+
+        use std::io::Write as _;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&json).unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert_eq!(
+            Scene::load_reader(compressed.as_slice())
+                .unwrap()
+                .entities
+                .len(),
+            1
+        );
+
+        // A future schema version is refused through the reader too.
+        let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        value["schemaVersion"] = serde_json::json!(CURRENT_SCHEMA_VERSION + 1);
+        let future = serde_json::to_vec(&value).unwrap();
+        assert!(matches!(
+            Scene::load_reader(future.as_slice()),
+            Err(SceneError::UnsupportedSchemaVersion { .. })
+        ));
+        // An empty stream is an error, not a panic.
+        assert!(Scene::load_reader(&[][..]).is_err());
     }
 
     #[test]
