@@ -62,11 +62,14 @@ CAM_X, CAM_Z, CAM_EYE = 0.0, 46.0, 3.4
 
 def forest_environment():
     """The engine's own "Emerald Horizons" artistic preset, number for number."""
-    return wt._env(
+    environment = wt._env(
         "atmosphere", [0.22, 0.42, 0.68], [0.72, 0.80, 0.86], [0.22, 0.28, 0.24],
         8.0, 0.3, 24.0, 0.7, 1.05, 1.0,
         [0.62, 0.70, 0.74], 0.50, 1.0, [0.70, 0.78, 0.82], 0.00045, 0.5, 0.04,
     )
+    # Haze tuned against the reference: soft depth without washing the stand out.
+    environment["fogDensity"] = 0.0018
+    return environment
 
 
 def scatter(rng, spec, count, placed, min_sep, accept, tries=150000, radius=160.0):
@@ -173,8 +176,10 @@ def build_world():
     b.add(spec.name, {
         "transform": wt.transform(spec.translation, scale=spec.scale),
         "mesh": terrain_mesh,
-        "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
-                                     terrain_paint=True),
+        "material": wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=spec.roughness,
+                                     terrain_paint=True,
+                                     base_color_texture="assets/textures/ground/floor_albedo.png",
+                                     normal_texture="assets/textures/ground/floor_normal.png"),
     })
 
     # -- Shared materials -----------------------------------------------------
@@ -312,10 +317,10 @@ def build_world():
             b.add_solid(f"{label} Frond {frond + 1}", fern,
                         (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
                          math.sin(angle) * 0.35),
-                        (rng.uniform(0.7, 1.1), rng.uniform(1.1, 1.7), 0.04),
+                        (rng.uniform(0.28, 0.42), 1.0, rng.uniform(1.1, 1.7)),
                         fern_mat, primitive="plane",
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle),
-                                            pitch_deg=-70.0))
+                                            pitch_deg=-78.0))
             stats["sway"] += 1
         stats["fern"] += 1
 
@@ -339,10 +344,10 @@ def build_world():
                 b.add_solid(f"{label} Frond {frond + 1}", fern,
                             (math.cos(angle) * 0.3, rng.uniform(0.3, 0.55),
                              math.sin(angle) * 0.3),
-                            (rng.uniform(0.6, 1.0), rng.uniform(0.9, 1.5), 0.04),
+                            (rng.uniform(0.24, 0.36), 1.0, rng.uniform(0.9, 1.5)),
                             fern_mat, primitive="plane",
                             rotation=wt.q_euler(yaw_deg=math.degrees(angle),
-                                                pitch_deg=-68.0))
+                                                pitch_deg=-76.0))
                 stats["sway"] += 1
             stats["fern"] += 1
             path_ferns += 1

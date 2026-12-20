@@ -406,7 +406,11 @@ def mesh_comp(primitive, cast_shadow=True, terrain=None, visible=True):
 
 
 def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 0.0),
-                  water=False, terrain_paint=False, sway=False):
+                  water=False, terrain_paint=False, sway=False,
+                  base_color_texture=None, normal_texture=None,
+                  metallic_roughness_texture=None, occlusion_texture=None,
+                  emissive_texture=None, splat_texture=None,
+                  layer1_texture=None, layer2_texture=None, layer3_texture=None):
     props = {
         "baseColor": r6(base_color),
         "metallic": metallic,
@@ -419,6 +423,19 @@ def material_comp(base_color, roughness=0.85, metallic=0.0, emissive=(0.0, 0.0, 
         "alphaCutout": False,
         "alphaThreshold": 0.35,
     }
+    for name, value in (
+        ("baseColorTexture", base_color_texture),
+        ("normalTexture", normal_texture),
+        ("metallicRoughnessTexture", metallic_roughness_texture),
+        ("occlusionTexture", occlusion_texture),
+        ("emissiveTexture", emissive_texture),
+        ("splatTexture", splat_texture),
+        ("layer1Texture", layer1_texture),
+        ("layer2Texture", layer2_texture),
+        ("layer3Texture", layer3_texture),
+    ):
+        if value is not None:
+            props[name] = value
     if terrain_paint:
         props["terrainPaint"] = True
     if sway:
