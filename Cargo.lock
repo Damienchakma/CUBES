@@ -4326,6 +4326,7 @@ name = "vela-renderer"
 version = "0.1.0-dev"
 dependencies = [
  "bytemuck",
+ "flate2",
  "glam",
  "gltf",
  "image",

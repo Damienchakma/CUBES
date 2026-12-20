@@ -42,6 +42,8 @@ cpal = "0.15"
 clap = { version = "4.6.9", features = ["derive"] }
 egui = { version = "0.37.0", features = ["default_fonts"] }
 egui-wgpu = "0.37.0"
+# Already in the tree; binary FBX arrays are zlib-compressed.
+flate2 = "1.1.11"
 egui-winit = "0.37.0"
 env_logger = "0.11.8"
 glam = { version = "0.34.3", features = ["serde"] }

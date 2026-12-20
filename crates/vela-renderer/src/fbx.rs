@@ -1,8 +1,9 @@
-//! Wavefront FBX import (ASCII files, geometry only).
+//! Wavefront FBX import (ASCII and binary files, geometry only).
 //!
-//! FBX is Autodesk's interchange format. Its binary form is a proprietary
-//! tagged binary and is not read here; the ASCII form is a small
-//! node/property text grammar that this module parses into a tree.
+//! FBX is Autodesk's interchange format. The ASCII form is a small
+//! node/property text grammar; the binary form is a nested record container
+//! with typed properties (zlib-compressed arrays for the mesh data). Both
+//! are read into the same node tree.
 //!
 //! From the tree only mesh geometry is taken: `Vertices`,
 //! `PolygonVertexIndex` (triangulated as a fan, like the OBJ reader),
@@ -109,23 +110,242 @@ impl FbxNode {
     }
 }
 
-/// Parses ASCII FBX text into its top-level nodes and turns every geometry
-/// into a primitive. `name` names the primitives.
+/// Parses an FBX file - ASCII text or the binary container - into its
+/// top-level nodes and turns every geometry into a primitive. `name` names
+/// the primitives.
 pub fn parse_fbx(bytes: &[u8], name: &str) -> Result<Vec<ImportedPrimitive>, RendererError> {
-    if bytes.starts_with(BINARY_MAGIC) {
-        return Err(RendererError::Model(
-            "binary FBX is not supported; export the file as ASCII FBX".to_owned(),
-        ));
-    }
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| RendererError::Model("the FBX file is not ASCII text".to_owned()))?;
-    let tokens = tokenize(text);
-    let mut parser = Parser { tokens, cursor: 0 };
-    let document = parser.parse_document();
+    let document = if bytes.starts_with(BINARY_MAGIC) {
+        parse_binary_fbx(bytes)?
+    } else {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| RendererError::Model("the FBX file is not ASCII text".to_owned()))?;
+        let tokens = tokenize(text);
+        let mut parser = Parser { tokens, cursor: 0 };
+        parser.parse_document()
+    };
     let mut primitives = Vec::new();
     let mut index = 0;
     collect_geometries(&document, name, &mut index, &mut primitives);
     Ok(primitives)
+}
+
+/// The full binary header before the version: the magic, two spaces, a NUL,
+/// `0x1a` and `0x00`.
+const BINARY_HEADER_LEN: usize = 23;
+
+/// Reads a binary FBX container into the same node tree the ASCII parser
+/// builds, so the geometry extraction is shared.
+///
+/// Layout (FBX 7.x): a fixed header, a little-endian `u32` version, then
+/// nested records. A record is `EndOffset`, `NumProperties`,
+/// `PropertyListLen` - `u32` each before version 7500, `u64` after - a `u8`
+/// name length, the name, the properties and the child records, ending at
+/// the absolute `EndOffset`. An all-zero record closes the current level.
+fn parse_binary_fbx(bytes: &[u8]) -> Result<Vec<FbxNode>, RendererError> {
+    let mut reader = BinaryReader {
+        bytes,
+        cursor: BINARY_HEADER_LEN,
+    };
+    let version = reader.u32()?;
+    read_binary_nodes(&mut reader, version >= 7500)
+}
+
+fn read_binary_nodes(
+    reader: &mut BinaryReader<'_>,
+    wide: bool,
+) -> Result<Vec<FbxNode>, RendererError> {
+    let mut nodes = Vec::new();
+    loop {
+        let (end_offset, property_count, property_len) = if wide {
+            (reader.u64()?, reader.u64()?, reader.u64()?)
+        } else {
+            (
+                u64::from(reader.u32()?),
+                u64::from(reader.u32()?),
+                u64::from(reader.u32()?),
+            )
+        };
+        let name_len = reader.u8()? as usize;
+        if end_offset == 0 {
+            // The null record that closes this level.
+            break;
+        }
+        let name = String::from_utf8_lossy(reader.take(name_len)?).into_owned();
+        let properties_end = reader
+            .cursor
+            .checked_add(property_len as usize)
+            .filter(|end| *end <= reader.bytes.len())
+            .ok_or_else(|| malformed("a property list runs past the end of the file"))?;
+        let mut values = Vec::new();
+        for _ in 0..property_count {
+            read_binary_property(reader, &mut values)?;
+        }
+        // Trust the declared end over the parsed values: some exporters pad.
+        reader.cursor = properties_end;
+        let end_offset = usize::try_from(end_offset)
+            .map_err(|_| malformed("a record offset does not fit this machine"))?;
+        if end_offset > reader.bytes.len() {
+            return Err(malformed("a record ends outside the file"));
+        }
+        // A record has children exactly when its declared end lies past the
+        // properties; a leaf must not read its next sibling as a child.
+        let mut children = Vec::new();
+        while reader.cursor < end_offset {
+            children.extend(read_binary_nodes(reader, wide)?);
+        }
+        if reader.cursor != end_offset {
+            return Err(malformed("a record ends outside its declared offset"));
+        }
+        nodes.push(FbxNode {
+            name,
+            values,
+            children,
+        });
+    }
+    Ok(nodes)
+}
+
+/// One typed property, appended to `values`.
+///
+/// Array properties are expanded into plain number values: `FbxNode::array`
+/// already falls back to the node's own values when there is no `a` child,
+/// so mesh data reads the same from both containers.
+fn read_binary_property(
+    reader: &mut BinaryReader<'_>,
+    values: &mut Vec<FbxValue>,
+) -> Result<(), RendererError> {
+    let kind = reader.u8()?;
+    match kind {
+        b'Y' => values.push(FbxValue::Number(f64::from(reader.i16()?))),
+        b'C' => values.push(FbxValue::Number(f64::from(reader.u8()?))),
+        b'I' => values.push(FbxValue::Number(f64::from(reader.i32()?))),
+        b'F' => values.push(FbxValue::Number(f64::from(reader.f32()?))),
+        b'D' => values.push(FbxValue::Number(reader.f64()?)),
+        b'L' => values.push(FbxValue::Number(reader.i64()? as f64)),
+        b'S' | b'R' => {
+            let length = reader.u32()? as usize;
+            let text = String::from_utf8_lossy(reader.take(length)?).into_owned();
+            values.push(FbxValue::Text(text));
+        }
+        b'f' | b'd' | b'i' | b'l' | b'b' => {
+            let count = reader.u32()? as usize;
+            let encoding = reader.u32()?;
+            let byte_length = reader.u32()? as usize;
+            let raw = reader.take(byte_length)?;
+            let data = match encoding {
+                0 => raw.to_vec(),
+                1 => inflate(raw)?,
+                other => {
+                    return Err(malformed(&format!(
+                        "an array uses unknown compression {other}"
+                    )));
+                }
+            };
+            let element = match kind {
+                b'f' | b'i' => 4,
+                b'd' | b'l' => 8,
+                _ => 1,
+            };
+            if data.len() < count * element {
+                return Err(malformed("an array is shorter than its element count"));
+            }
+            for chunk in data.chunks_exact(element).take(count) {
+                let value = match kind {
+                    b'f' => f64::from(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])),
+                    b'd' => f64::from_le_bytes(chunk.try_into().expect("eight bytes")),
+                    b'i' => f64::from(i32::from_le_bytes(chunk.try_into().expect("four bytes"))),
+                    b'l' => i64::from_le_bytes(chunk.try_into().expect("eight bytes")) as f64,
+                    _ => f64::from(chunk[0]),
+                };
+                values.push(FbxValue::Number(value));
+            }
+        }
+        other => {
+            return Err(malformed(&format!(
+                "unknown property type '{}'",
+                char::from(other)
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn inflate(bytes: &[u8]) -> Result<Vec<u8>, RendererError> {
+    use std::io::Read as _;
+    let mut out = Vec::new();
+    flate2::read::ZlibDecoder::new(bytes)
+        .read_to_end(&mut out)
+        .map_err(|error| malformed(&format!("an array could not be decompressed: {error}")))?;
+    Ok(out)
+}
+
+fn malformed(reason: &str) -> RendererError {
+    RendererError::Model(format!("invalid binary FBX: {reason}"))
+}
+
+/// A bounds-checked little-endian cursor over the file.
+struct BinaryReader<'a> {
+    bytes: &'a [u8],
+    cursor: usize,
+}
+
+impl<'a> BinaryReader<'a> {
+    fn take(&mut self, count: usize) -> Result<&'a [u8], RendererError> {
+        let end = self
+            .cursor
+            .checked_add(count)
+            .filter(|end| *end <= self.bytes.len())
+            .ok_or_else(|| malformed("the file ends inside a record"))?;
+        let slice = &self.bytes[self.cursor..end];
+        self.cursor = end;
+        Ok(slice)
+    }
+
+    fn u8(&mut self) -> Result<u8, RendererError> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn i16(&mut self) -> Result<i16, RendererError> {
+        Ok(i16::from_le_bytes(
+            self.take(2)?.try_into().expect("two bytes"),
+        ))
+    }
+
+    fn u32(&mut self) -> Result<u32, RendererError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("four bytes"),
+        ))
+    }
+
+    fn i32(&mut self) -> Result<i32, RendererError> {
+        Ok(i32::from_le_bytes(
+            self.take(4)?.try_into().expect("four bytes"),
+        ))
+    }
+
+    fn u64(&mut self) -> Result<u64, RendererError> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("eight bytes"),
+        ))
+    }
+
+    fn i64(&mut self) -> Result<i64, RendererError> {
+        Ok(i64::from_le_bytes(
+            self.take(8)?.try_into().expect("eight bytes"),
+        ))
+    }
+
+    fn f32(&mut self) -> Result<f32, RendererError> {
+        Ok(f32::from_le_bytes(
+            self.take(4)?.try_into().expect("four bytes"),
+        ))
+    }
+
+    fn f64(&mut self) -> Result<f64, RendererError> {
+        Ok(f64::from_le_bytes(
+            self.take(8)?.try_into().expect("eight bytes"),
+        ))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -480,9 +700,10 @@ Objects:  {
     }
 
     #[test]
-    fn binary_fbx_and_garbage_are_rejected_with_a_reason() {
+    fn truncated_binary_fbx_and_garbage_are_rejected_with_a_reason() {
+        // The magic alone promises a version and records that are not there.
         let error = parse_fbx(b"Kaydara FBX Binary  \0\x1a\x00", "robot").unwrap_err();
-        assert!(error.to_string().contains("binary FBX"), "{error}");
+        assert!(error.to_string().contains("invalid binary FBX"), "{error}");
         // Empty text has no geometry (the loader turns that into an
         // EmptyAsset error).
         assert!(parse_fbx(b"", "empty").unwrap().is_empty());
@@ -495,5 +716,124 @@ Objects:  {
         for vertex in &primitives[0].data.vertices {
             assert!((Vec3::from_array(vertex.normal).length() - 1.0).abs() < 1e-4);
         }
+    }
+
+    /// One record of a hand-built binary FBX: narrow (version 7400)
+    /// records with absolute end offsets.
+    struct BinNode {
+        name: &'static str,
+        properties: Vec<u8>,
+        property_count: u32,
+        children: Vec<BinNode>,
+    }
+
+    fn write_bin_node(node: &BinNode, start: usize, out: &mut Vec<u8>) {
+        let header = 13; // end offset, property count, property length, name length
+        let mut children = Vec::new();
+        let child_base = start + header + node.name.len() + node.properties.len();
+        for child in &node.children {
+            write_bin_node(child, child_base + children.len(), &mut children);
+        }
+        if !node.children.is_empty() {
+            children.extend_from_slice(&[0_u8; 13]);
+        }
+        let end = start + header + node.name.len() + node.properties.len() + children.len();
+        out.extend_from_slice(&(end as u32).to_le_bytes());
+        out.extend_from_slice(&node.property_count.to_le_bytes());
+        out.extend_from_slice(&(node.properties.len() as u32).to_le_bytes());
+        out.push(node.name.len() as u8);
+        out.extend_from_slice(node.name.as_bytes());
+        out.extend_from_slice(&node.properties);
+        out.extend_from_slice(&children);
+    }
+
+    fn bin_double_array(values: &[f64], compress: bool) -> (Vec<u8>, u32) {
+        let raw = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        let (data, encoding) = if compress {
+            use std::io::Write as _;
+            let mut encoder =
+                flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(&raw).unwrap();
+            (encoder.finish().unwrap(), 1_u32)
+        } else {
+            (raw, 0)
+        };
+        let mut bytes = vec![b'd'];
+        bytes.extend_from_slice(&(values.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&encoding.to_le_bytes());
+        bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&data);
+        (bytes, 1)
+    }
+
+    fn bin_int_array(values: &[i32]) -> (Vec<u8>, u32) {
+        let mut bytes = vec![b'i'];
+        bytes.extend_from_slice(&(values.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        bytes.extend_from_slice(&((values.len() * 4) as u32).to_le_bytes());
+        for value in values {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        (bytes, 1)
+    }
+
+    fn bin_string(text: &str) -> Vec<u8> {
+        let mut bytes = vec![b'S'];
+        bytes.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_binary_fbx_triangle_parses_like_the_ascii_one() {
+        let (vertices, vertex_count) =
+            bin_double_array(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], true);
+        let (corners, corner_count) = bin_int_array(&[0, 1, -3]);
+        let geometry = BinNode {
+            name: "Geometry",
+            properties: [
+                [vec![b'L'], 1_i64.to_le_bytes().to_vec()].concat(),
+                bin_string("Geometry"),
+                bin_string("Mesh"),
+            ]
+            .concat(),
+            property_count: 3,
+            children: vec![
+                BinNode {
+                    name: "Vertices",
+                    properties: vertices,
+                    property_count: vertex_count,
+                    children: Vec::new(),
+                },
+                BinNode {
+                    name: "PolygonVertexIndex",
+                    properties: corners,
+                    property_count: corner_count,
+                    children: Vec::new(),
+                },
+            ],
+        };
+        let objects = BinNode {
+            name: "Objects",
+            properties: Vec::new(),
+            property_count: 0,
+            children: vec![geometry],
+        };
+        // The real header, version 7.4, the records and the closing null record.
+        let mut file = b"Kaydara FBX Binary  \x00\x1a\x00".to_vec();
+        file.extend_from_slice(&7400_u32.to_le_bytes());
+        write_bin_node(&objects, file.len(), &mut file);
+        file.extend_from_slice(&[0_u8; 13]);
+
+        let primitives = parse_fbx(&file, "tri").unwrap();
+        assert_eq!(primitives.len(), 1);
+        // A compressed double array survived inflation, and the int corners
+        // triangulated the same way as the ASCII fixture.
+        assert_eq!(primitives[0].data.vertices.len(), 3);
+        assert_eq!(primitives[0].data.indices.len(), 3);
+        assert_eq!(primitives[0].name, "tri #0");
     }
 }
