@@ -1189,6 +1189,13 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   artifact-missing imports; `vela inspect-project` prints the stale
   list with reasons. Verified against Emerald Horizons ("every imported
   asset is current"). Tested: six status cases plus the CLI report.
+- Offline alpha cutout (parity bug): the CPU renderer ignored the
+  material's alpha cutout, so foliage cards drew as solid rectangles
+  with black transparent texels. `SnapshotMaterial` now carries
+  `alpha_cutout`/`alpha_threshold`; the tracer walks past discarded
+  texels for eye, shadow and ambient rays. A 320x180 understory
+  close-up shows fern silhouettes along the path instead of black
+  quads. Tested with a half-transparent card in front of a wall.
 - GPU access was suspended by the user this session: no NVIDIA command
   ran and nothing was reconfigured. Realtime captures, the path-trace
   display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
