@@ -1374,4 +1374,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   current engine: inspect-project loads it (328 entities, imports
   current) and the CPU renderer draws it in 3.4 s (40,160 triangles,
   6 point lights, 220 textured materials, 0 ignored) as a moonlit
-  village with glowing windows and lantern.
+  village with glowing windows and lantern.- Object animations import: glTF node TRS channels become engine
+  AnimationClips on their primitives (translation/scale verbatim,
+  rotation through `euler_degrees_from_quat` - the inverse of the
+  engine's XYZ apply, choosing the nearer Euler triple and unwrapping
+  turns so 170 -> 190 stays continuous). The editor attaches the clip on
+  import (`adopt_object_animation`, merged by name). Tested: the
+  conversion, a glTF fixture (90 degrees around Y), the editor merge.
+  Playback in the editor/runtime is GPU-session work.
