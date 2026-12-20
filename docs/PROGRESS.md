@@ -1247,4 +1247,9 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - Known defect recorded for a future session: snapshot_from_scene does
   not flatten Spline entities, so a spline ribbon renders in the
   realtime hosts but silently vanishes from offline renders and the
-  path tracer.
+  path tracer.- The spline snapshot gap is fixed: `Spline::ribbon` now lives in
+  vela-scene (vela-renderer's spline_ribbon adapts it), and the snapshot
+  flattens spline entities into ribbon triangles with their world
+  transform and material - offline renders and the path tracer no
+  longer lose trails. Tested for geometry and for the snapshot path.
+  The Emerald footpath could now become one spline ribbon.
