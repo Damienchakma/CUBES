@@ -1308,4 +1308,8 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   path is the streaming path and the whole existing suite exercises it;
   the gzip container still works by magic. Tested: callback order/count,
   and a fully non-default scene streaming equal to a plain parse.
-  vela-scene: 202 tests.
+  vela-scene: 202 tests.- glTF 2.0 mesh export: `write_gltf` writes POSITION (with min/max),
+  NORMAL, TEXCOORD_0 and 32-bit indices as one primitive with a neutral
+  material and a .bin buffer sidecar; an empty mesh is refused. Verified
+  by round-trip through the engine's own `load_gltf_mesh` (same
+  vertices, normals, UVs, indices). vela-renderer: 153 tests.
