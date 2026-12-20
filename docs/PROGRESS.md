@@ -1381,4 +1381,9 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   turns so 170 -> 190 stays continuous). The editor attaches the clip on
   import (`adopt_object_animation`, merged by name). Tested: the
   conversion, a glTF fixture (90 degrees around Y), the editor merge.
-  Playback in the editor/runtime is GPU-session work.
+  Playback in the editor/runtime is GPU-session work.- Background scene loading: `BackgroundSceneLoad` parses a scene on a
+  worker thread and drains entity records into a display scene per
+  frame (id counter and revisions kept consistent), with `finish`
+  returning the authoritative scene or the error. Tested: 50 entities
+  arrive exactly once and the joined result matches; a missing file
+  errors. The roadmap's streaming item is ticked.
