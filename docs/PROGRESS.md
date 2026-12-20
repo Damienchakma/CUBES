@@ -1216,4 +1216,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - The 4-sample wide CPU render with cutout is clean foliage, but the
   honest read against the reference is still "improved, not
   convincing": repetitive tree silhouettes, a warm ground palette and
-  very dark ferns.
+  very dark ferns.- Measurable path-trace convergence: `vela_scene::psnr` plus a
+  `vela path-trace-report` CLI command that renders a high-sample
+  reference and accumulates one-sample passes through the runtime's own
+  plan and denoiser, printing raw vs denoised PSNR per pass. On a 48x27
+  starter scene (12 spp reference) the denoised image is about 1 dB
+  above raw at every pass (33.92 vs 32.99 at pass 1); the raw curve
+  wobbles because the reference is noisy at 12 spp. Reproducible and
+  GPU-free.
