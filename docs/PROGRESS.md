@@ -1336,4 +1336,8 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
 - `vela export-texture <source> <out.png>` re-encodes any supported
   texture (PNG/JPEG/WebP/KTX2/HDR) through the shared decoder - the
   texture half of the exporter item. Tested (PNG round-trip, broken
-  input errors).
+  input errors).- An end-to-end CLI workflow was run on a temp project: new-project,
+  import (status current), export-texture, inspect-project and export
+  (6 files plus vela-runtime.exe). It exposed that the export shipped the
+  project's .vela cache; '.vela' is now skipped and the export test
+  seeds a cache and asserts it is left behind. vela-cli: 17 tests.
