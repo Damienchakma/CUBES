@@ -138,6 +138,24 @@ def build_world():
     camera_target = [CLEARING_X, spec.world_height_at(CLEARING_X, CLEARING_Z) + 14.0, CLEARING_Z]
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
+    # -- Footpath: flat dirt patches along a winding curve from the camera in.
+    path_root = b.add_group("Footpath", translation=(0.0, 0.0, 0.0))
+    path_mat = wt.material_comp([0.26, 0.19, 0.12, 1.0], roughness=0.98)
+    path_points = []
+    for step in range(48):
+        t = step / 47.0
+        x = 7.0 * math.sin(t * 3.2) * (1.0 - 0.6 * t)
+        z = CAM_Z - 5.0 - t * (CAM_Z - CLEARING_Z - 6.0)
+        path_points.append((x, z))
+    for i, (x, z) in enumerate(path_points):
+        y = spec.world_height_at(x, z)
+        ahead = path_points[min(i + 1, len(path_points) - 1)]
+        behind = path_points[max(i - 1, 0)]
+        heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
+        b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.04, z),
+                    (1.4, 1.0, 2.1), path_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=math.degrees(heading)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
     sun_direction = wt._norm3((0.35, -0.35, 0.75))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
