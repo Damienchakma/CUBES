@@ -1370,4 +1370,8 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   sun pixels - a noisy reference punishes convergence toward the true
   mean - but that is a hypothesis; a much higher-sample reference (or a
   variance-aware metric) would confirm it. The metric is not yet
-  trustworthy for HDR textured scenes.
+  trustworthy for HDR textured scenes.- Dark Fantasy Village (the second real project) verified through the
+  current engine: inspect-project loads it (328 entities, imports
+  current) and the CPU renderer draws it in 3.4 s (40,160 triangles,
+  6 point lights, 220 textured materials, 0 ignored) as a moonlit
+  village with glowing windows and lantern.
