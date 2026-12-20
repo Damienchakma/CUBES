@@ -81,11 +81,16 @@ possible.
 
 ### E2 — Scene architecture
 
-- [ ] A prefab: a subtree that is stored once and instanced many times.
-- [ ] A scene instance: another scene referenced from this one.
+- [x] A prefab: a subtree that is stored once and instanced many times.
+  (`vela-scene::prefab` - collect, append, tested)
+- [x] A scene instance: another scene referenced from this one.
+  (`vela-scene::instances` - expanded by the runtime at play time, tested)
 - [ ] Nested scenes and a runtime scene manager with transitions.
+  (nested scenes merge at play time and the runtime switches scenes;
+  no transitions yet)
 - [ ] A compact binary scene format for large scenes, with the JSON format still
       readable and still the source of truth for small scenes.
+      (a gzip container is supported: `Scene::save`/`load` by extension and magic)
 - [ ] Streaming: a scene can be loaded in parts instead of in one blocking parse.
 
 ### E3 — Resource system
@@ -94,10 +99,14 @@ possible.
 - [ ] One cache, shared by the editor and the runtime, keyed by the asset identifier
       that already exists in `vela-assets`.
 - [ ] Asynchronous loading with a completion queue the main loop drains.
-- [ ] Dependency tracking that actually triggers a re-import.
+  (`AsyncLoader<T>` in vela-assets; the editor's main loop is not wired yet)
+- [x] Dependency tracking that actually triggers a re-import.
+  (a changed dependency propagates to its importers in `FileSystemCache::diff`)
 - [ ] Unloading when the last user goes away, with the GPU memory actually released.
-- [ ] An import version that is compared, so a change of importer re-imports.
-- [ ] Per-asset import settings instead of an empty map.
+- [x] An import version that is compared, so a change of importer re-imports.
+  (`import_status`, reported by `inspect-project` and the editor scan)
+- [x] Per-asset import settings instead of an empty map.
+  (`ImportSettings` in the sidecar params, `vela import --param`)
 - [ ] Validation that actually decodes the file, so a broken PNG is reported.
 
 ### E4 — Physics
