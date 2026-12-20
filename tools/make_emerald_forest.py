@@ -48,9 +48,9 @@ HDRI_PATH = "assets/imported/polyhaven/hdris/forest_slope_2k.hdr"
 SPRUCE_COUNT = 0
 BROADLEAF_COUNT = 0
 BIRCH_COUNT = 0
-FERN_COUNT = 560
-GRASS_COUNT = 1100
-BUSH_COUNT = 250
+FERN_COUNT = 640
+GRASS_COUNT = 1600
+BUSH_COUNT = 0
 ROCK_COUNT = 100
 LOG_COUNT = 30
 MUSHROOM_COUNT = 60
@@ -362,7 +362,7 @@ def build_world():
 
     # -- Understory: ferns (three leaning fronds), grass tufts, bushes. --------
     under_root = b.add_group("Understory", translation=(0.0, 0.0, 0.0))
-    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept, radius=32.0)
+    fern_spots = scatter(rng, spec, FERN_COUNT, [], 1.6, ground_accept, radius=26.0)
     for i, (x, z, ground_y) in enumerate(fern_spots):
         label = f"Fern {i + 1:03d}"
         fern = b.add_group(label, translation=(x, ground_y, z),
@@ -407,7 +407,7 @@ def build_world():
                 stats["sway"] += 1
             stats["fern"] += 1
             path_ferns += 1
-    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept, radius=32.0)
+    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 0.7, ground_accept, radius=26.0)
     for i, (x, z, ground_y) in enumerate(grass_spots):
         b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.35, z),
                     (rng.uniform(0.4, 0.8), rng.uniform(0.5, 0.9), 0.03),
