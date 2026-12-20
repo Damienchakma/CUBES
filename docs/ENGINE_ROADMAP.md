@@ -175,12 +175,13 @@ floor that was always at the same height; it is gone.
 
 - [ ] Decoders for OBJ, KTX2, HDR and the audio formats.
       (OBJ, KTX2, HDR and WAV decode; OGG does not)
-- [ ] Exporters for glTF, meshes and textures.
+- [x] Exporters for glTF, meshes and textures.
       (Wavefront OBJ and glTF 2.0 are written: `write_obj`, `write_gltf`;
       textures re-encode through `vela export-texture`)
-      (only Wavefront OBJ is written so far: write_obj)
-- [ ] `cubes build` that writes a `builds/` folder with the runtime, the assets and
+- [x] `cubes build` that writes a `builds/` folder with the runtime, the assets and
       the configuration, so a game can be shipped.
+      (as `vela export`: validates the project, copies its files and the
+      runtime binary to an output outside the project)
 - [x] The runtime must not need the editor crates.
       (vela-runtime depends on neither vela-editor nor its modules; it
       links egui for its HUD overlay)
