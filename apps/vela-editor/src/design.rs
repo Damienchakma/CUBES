@@ -674,7 +674,7 @@ pub fn property_section_with_default(
     content: impl FnOnce(&mut Ui),
 ) {
     // The reference's component cards: one raised surface per component,
-    // its header name colour-coded like a component icon.
+    // its header name colour-coded with its glyph.
     let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
     Frame::new()
         .fill(ui.visuals().faint_bg_color)
@@ -682,17 +682,43 @@ pub fn property_section_with_default(
         .corner_radius(RADIUS_INSET as f32)
         .inner_margin(egui::Margin::same(6))
         .show(ui, |ui| {
-            egui::CollapsingHeader::new(
-                RichText::new(title)
-                    .strong()
-                    .color(component_accent(ui, title)),
-            )
-            .id_salt(id)
-            .default_open(default_open)
-            .open(force_open)
-            .show(ui, content);
+            let accent = component_accent(ui, title);
+            let mut collapsing =
+                egui::containers::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    ui.make_persistent_id(id),
+                    default_open,
+                );
+            if let Some(force) = force_open {
+                collapsing.set_open(force);
+            }
+            let header = collapsing.show_header(ui, |ui| {
+                if let Some(icon) = component_icon(title) {
+                    draw_svg_icon(ui, icon, 14.0, accent);
+                }
+                ui.label(RichText::new(title).strong().color(accent));
+            });
+            header.body(content);
         });
     ui.add_space(SPACING_XS);
+}
+
+/// The glyph of a component card, where a matching icon exists (`None` keeps
+/// the header text-only rather than borrowing a wrong glyph).
+fn component_icon(title: &str) -> Option<&'static str> {
+    Some(match title {
+        "Transform" => "tool-move",
+        "Mesh" => "entity-cube",
+        "Material" => "render-snapshot",
+        "Light" => "entity-light",
+        "Camera" => "entity-camera",
+        "Terrain" => "terrain-mountain",
+        "Skeletal Animation" => "transport-loop",
+        "AudioSource" => "entity-audio",
+        "Script" => "entity-script",
+        "UI Element" => "settings-layout",
+        _ => return None,
+    })
 }
 
 /// The hue of a component's header, standing in for the reference's coloured
