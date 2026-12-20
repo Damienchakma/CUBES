@@ -202,7 +202,7 @@ def build_world():
                                      splat_texture="assets/textures/ground/floor_splat.png",
                                      layer1_texture=f"{GROUND_DIR}/dirt_floor/dirt_floor_Diffuse.jpg",
                                      layer2_texture=f"{GROUND_DIR}/forest_leaves_02/forest_leaves_02_Diffuse.jpg",
-                                     layer3_texture=f"{GROUND_DIR}/brown_mud_leaves_01/brown_mud_leaves_01_Diffuse.jpg"),
+                                     layer3_texture=f"{GROUND_DIR}/forest_floor/forest_floor_Diffuse.jpg"),
     })
 
     # -- Shared materials -----------------------------------------------------
@@ -516,6 +516,11 @@ def build_world():
         ]),
         ("Dry Branches", "dry_branches_medium_01/dry_branches_medium_01_1k.gltf", 8, 3.0, 18.0, [
             (0, "dry_branches_medium_01/textures/dry_branches_medium_01_diff_1k.jpg", False),
+        ]),
+        # The broadleaf species: a deciduous crown between the conifers.
+        ("Jacaranda", "jacaranda_tree/jacaranda_tree_lod.gltf", 6, 11.0, 30.0, [
+            (1, "jacaranda_tree/textures/jacaranda_tree_trunk_diff_1k.jpg", False),
+            (2, "jacaranda_tree/textures/jacaranda_tree_leaves_diff_1k.jpg", True),
         ]),
     ]
     # A stream of its own: tuning tree counts must not reshuffle the
