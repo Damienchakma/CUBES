@@ -69,15 +69,15 @@ def forest_environment():
     )
 
 
-def scatter(rng, spec, count, placed, min_sep, accept, tries=150000):
+def scatter(rng, spec, count, placed, min_sep, accept, tries=150000, radius=160.0):
     """Seeded rejection scatter: accept(x, z, ground_y) -> bool."""
     out = []
     blockers = list(placed)
     attempts = 0
     while len(out) < count and attempts < tries:
         attempts += 1
-        x = rng.uniform(-160.0, 160.0)
-        z = rng.uniform(-160.0, 160.0)
+        x = rng.uniform(-radius, radius)
+        z = rng.uniform(-radius, radius)
         ground_y = spec.world_height_at(x, z)
         if not accept(x, z, ground_y):
             continue
@@ -139,7 +139,7 @@ def build_world():
     camera_rotation = wt.look_at_quat(camera_position, camera_target)
 
     # Warm late sun from ahead-right of the camera: it backlights the stand.
-    sun_direction = wt._norm3((-0.35, -0.55, -0.75))
+    sun_direction = wt._norm3((0.35, -0.35, 0.75))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
 
     b.add("Main Camera", {
@@ -211,16 +211,16 @@ def build_world():
                            parent=spruce_root)
         height = rng.uniform(18.0, 34.0)
         b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
-                    (rng.uniform(0.35, 0.55), height, rng.uniform(0.35, 0.55)),
+                    (rng.uniform(0.16, 0.28), height, rng.uniform(0.16, 0.28)),
                     bark_dark, primitive="cylinder")
         tiers = 7
         for tier in range(tiers):
             fraction = tier / (tiers - 1)
             cy = height * (0.28 + 0.62 * fraction)
-            diam = (4.6 - 4.0 * fraction) * rng.uniform(0.85, 1.2)
+            diam = (3.2 - 2.8 * fraction) * rng.uniform(0.85, 1.2)
             b.add_solid(f"{label} Canopy {tier + 1}", tree,
                         (rng.uniform(-0.2, 0.2), cy, rng.uniform(-0.2, 0.2)),
-                        (diam, 1.7 - 0.8 * fraction, diam),
+                        (diam, 1.2 - 0.6 * fraction, diam),
                         spruce_mats[(i + tier) % 3], primitive="sphere")
             stats["sway"] += 1
         stats["spruce"] += 1
@@ -281,7 +281,7 @@ def build_world():
 
     # -- Understory: ferns (three leaning fronds), grass tufts, bushes. --------
     under_root = b.add_group("Understory", translation=(0.0, 0.0, 0.0))
-    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept)
+    fern_spots = scatter(rng, spec, FERN_COUNT, [], 2.2, ground_accept, radius=60.0)
     for i, (x, z, ground_y) in enumerate(fern_spots):
         label = f"Fern {i + 1:03d}"
         fern = b.add_group(label, translation=(x, ground_y, z),
@@ -299,7 +299,7 @@ def build_world():
             stats["sway"] += 1
         stats["fern"] += 1
 
-    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept)
+    grass_spots = scatter(rng, spec, GRASS_COUNT, [], 1.0, ground_accept, radius=60.0)
     for i, (x, z, ground_y) in enumerate(grass_spots):
         b.add_solid(f"Grass {i + 1:03d}", under_root, (x, ground_y + 0.25, z),
                     (rng.uniform(0.4, 0.8), rng.uniform(0.4, 0.7), 0.03),
@@ -308,7 +308,7 @@ def build_world():
         stats["sway"] += 1
         stats["grass"] += 1
 
-    bush_spots = scatter(rng, spec, BUSH_COUNT, [], 3.5, ground_accept)
+    bush_spots = scatter(rng, spec, BUSH_COUNT, [], 3.5, ground_accept, radius=90.0)
     for i, (x, z, ground_y) in enumerate(bush_spots):
         label = f"Bush {i + 1:02d}"
         bush = b.add_group(label, translation=(x, ground_y, z),
