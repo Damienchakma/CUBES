@@ -60,6 +60,13 @@ enum Command {
         #[arg(long = "param", value_parser = parse_import_param)]
         params: Vec<(String, String)>,
     },
+    /// Re-encode an asset texture (PNG, JPEG, WebP, KTX2 or HDR) as a PNG.
+    ExportTexture {
+        /// The texture file to read.
+        source: PathBuf,
+        /// The PNG to write.
+        output: PathBuf,
+    },
     /// Render a project's terrain landscape with the CPU offline renderer
     /// (Render Lab). No GPU is used.
     RenderLand {
@@ -249,6 +256,7 @@ fn main() -> Result<()> {
             source,
             params,
         } => import(&project, &source, &params),
+        Command::ExportTexture { source, output } => export_texture(&source, &output),
         Command::RenderLand {
             path,
             output,
@@ -1336,6 +1344,19 @@ fn import(
     Ok(())
 }
 
+/// Decodes any supported texture and writes it as a PNG.
+fn export_texture(source: &std::path::Path, output: &std::path::Path) -> Result<()> {
+    let (width, height, rgba) = vela_renderer::decode_texture_file(source)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", source.display()))?;
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).context("output directory could not be created")?;
+    }
+    vela_renderer::write_rgba_png(output, &rgba, width, height)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", output.display()))?;
+    println!("Exported {width}x{height} texture to {}", output.display());
+    Ok(())
+}
+
 fn export(path: &std::path::Path, output: &std::path::Path) -> Result<()> {
     let runtime = sibling_runtime();
     let report = export_project(path, output, &runtime)?;
@@ -1609,6 +1630,25 @@ mod tests {
         // The default copies the referenced image.
         import(&root, &source, &[]).unwrap();
         assert!(root.join("assets/textures/albedo.png").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exporting_a_texture_round_trips_its_pixels() {
+        let (root, _runtime) = temp_project("texture-export");
+        let source = root.join("in.png");
+        image::RgbaImage::from_pixel(3, 2, image::Rgba([10, 20, 30, 255]))
+            .save(&source)
+            .unwrap();
+        let output = root.join("out.png");
+        export_texture(&source, &output).unwrap();
+        let read = image::open(&output).unwrap().to_rgba8();
+        assert_eq!(read.dimensions(), (3, 2));
+        assert_eq!(read.get_pixel(1, 1).0, [10, 20, 30, 255]);
+        // A file that is not a texture fails with a message, not a panic.
+        let broken = root.join("broken.png");
+        std::fs::write(&broken, b"nope").unwrap();
+        assert!(export_texture(&broken, &root.join("x.png")).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
