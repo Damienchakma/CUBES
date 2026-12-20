@@ -193,8 +193,9 @@ floor that was always at the same height; it is gone.
 - [x] Skeletal skinning, with joints and weights in the vertex format.
       (skin_mesh skins the snapshot)
 - [ ] Imported model animations.
-      (skeletal clips are imported onto skeletons; object/node animations
-      are not - the importer bakes node transforms into the primitives)
+      (skeletal clips import onto skeletons; object/node TRS channels now
+      import as Animation clips and are attached on import - playback
+      through the editor/runtime is unverified without a GPU session)
 - [x] Blending between clips and an animation state machine.
       (AnimationStateMachine, lend_poses)
 - [x] Events on the timeline, and root motion.

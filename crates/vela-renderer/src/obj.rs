@@ -137,6 +137,7 @@ pub fn parse_obj(text: &str, path: &Path) -> Result<ImportedPrimitive, RendererE
         data,
         material: None,
         skin: None,
+        animation: None,
     })
 }
 

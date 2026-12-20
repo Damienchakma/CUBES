@@ -282,6 +282,45 @@ impl AnimatedTransform {
     }
 }
 
+/// The XYZ Euler angles of `rotation`, in degrees - the inverse of
+/// [`AnimatedTransform::apply`]'s `Quat::from_euler(EulerRot::XYZ, ...)`.
+///
+/// `previous` unwraps each angle to the nearest equivalent turn, so a
+/// sequence of keys stays continuous instead of jumping by 360 degrees at
+/// glam's range boundaries. A non-finite rotation keeps the previous value
+/// (or zero).
+pub fn euler_degrees_from_quat(rotation: glam::Quat, previous: Option<[f32; 3]>) -> [f32; 3] {
+    if !rotation.is_finite() {
+        return previous.unwrap_or([0.0; 3]);
+    }
+    let rotation = rotation.normalize();
+    let (x, y, z) = rotation.to_euler(glam::EulerRot::XYZ);
+    let mut euler = [x.to_degrees(), y.to_degrees(), z.to_degrees()];
+    let reference = previous.unwrap_or([0.0; 3]);
+    // One rotation has two XYZ triples: the second flips x and z by half a
+    // turn and mirrors y. Pick the one nearer the reference (the last key,
+    // or identity for the first), then unwrap whole turns, so a sequence
+    // stays continuous and 170 -> 190 never becomes 170 -> -10.
+    let flipped = [euler[0] + 180.0, 180.0 - euler[1], euler[2] + 180.0];
+    let distance = |candidate: [f32; 3]| -> f32 {
+        (0..3)
+            .map(|axis| (candidate[axis] - reference[axis]).abs())
+            .sum()
+    };
+    if distance(flipped) < distance(euler) {
+        euler = flipped;
+    }
+    for axis in 0..3 {
+        while euler[axis] - reference[axis] > 180.0 {
+            euler[axis] -= 360.0;
+        }
+        while reference[axis] - euler[axis] > 180.0 {
+            euler[axis] += 360.0;
+        }
+    }
+    euler
+}
+
 /// Folds the clip time into the range the clip actually plays.
 pub fn fold_time(clip: &AnimationClip, time: f32) -> f32 {
     let duration = clip.duration;
@@ -393,6 +432,43 @@ pub fn sample_animation(component: &AnimationComponent) -> Option<AnimatedTransf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quaternion_keys_convert_to_continuous_euler_degrees() {
+        // The exact inverse of AnimatedTransform::apply (XYZ Euler, degrees).
+        let round_trip = |rotation: glam::Quat| {
+            let euler = euler_degrees_from_quat(rotation, None);
+            let rebuilt = glam::Quat::from_euler(
+                glam::EulerRot::XYZ,
+                euler[0].to_radians(),
+                euler[1].to_radians(),
+                euler[2].to_radians(),
+            );
+            assert!(
+                rebuilt.dot(rotation.normalize()).abs() > 0.9999,
+                "{rotation:?} -> {euler:?} -> {rebuilt:?}"
+            );
+        };
+        round_trip(glam::Quat::IDENTITY);
+        round_trip(glam::Quat::from_rotation_y(0.5));
+        round_trip(glam::Quat::from_rotation_x(-0.3) * glam::Quat::from_rotation_z(0.2));
+
+        // Across the 180-degree boundary the next key continues: 190, not
+        // -170, after 170.
+        let first = euler_degrees_from_quat(glam::Quat::from_rotation_y(170f32.to_radians()), None);
+        let second = euler_degrees_from_quat(
+            glam::Quat::from_rotation_y(190f32.to_radians()),
+            Some(first),
+        );
+        assert!((first[1] - 170.0).abs() < 1e-3, "{first:?}");
+        assert!((second[1] - 190.0).abs() < 1e-3, "{second:?}");
+
+        // A non-finite rotation keeps the previous value.
+        assert_eq!(
+            euler_degrees_from_quat(glam::Quat::from_array([f32::NAN; 4]), Some([1.0, 2.0, 3.0])),
+            [1.0, 2.0, 3.0]
+        );
+    }
 
     fn position_track(times: &[f32], values: &[[f32; 3]]) -> AnimationTrack {
         let mut track = AnimationTrack::new(AnimationProperty::Position);

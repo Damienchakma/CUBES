@@ -82,6 +82,10 @@ pub struct ImportedPrimitive {
     /// the skeleton they index. The positions are in skin (bind) space; the
     /// transform of a skinned mesh node is ignored, as the glTF spec says.
     pub skin: Option<ImportedSkin>,
+    /// The object animation of the node the primitive belongs to (its
+    /// translation, rotation and scale channels), ready to become the
+    /// entity's `Animation` component. `None` when the node is not animated.
+    pub animation: Option<vela_scene::AnimationClip>,
 }
 
 /// All mesh primitives in a glTF file, in traversal order.
@@ -144,6 +148,8 @@ pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
         // The blend-shape weights belong to the mesh, shared by its
         // primitives.
         let morph_weights: Vec<f32> = mesh.weights().map(<[f32]>::to_vec).unwrap_or_default();
+        // The node's object animation, shared by its primitives.
+        let object_animation = node_animation(&animations, node.index(), &buffers);
         for primitive in mesh.primitives() {
             if let Some(mut imported) = read_primitive(
                 path,
@@ -154,6 +160,7 @@ pub fn load_gltf_scene(path: &Path) -> Result<ImportedScene, RendererError> {
                 skin.clone(),
             )? {
                 imported.data.morph_weights = morph_weights.clone();
+                imported.animation = object_animation.clone();
                 primitives.push(imported);
             }
         }
@@ -315,6 +322,112 @@ fn read_skeleton(
         });
     }
     Some(vela_scene::Skeleton { joints })
+}
+
+/// One node's object animation as the engine's clip: the translation,
+/// rotation (as XYZ Euler degrees, the engine's convention) and scale
+/// channels that target the node, merged across the file's animations.
+///
+/// Cubic-spline samplers are read at their keyframe values (their tangents
+/// are ignored), like the skeletal clips.
+fn node_animation(
+    animations: &[gltf::Animation<'_>],
+    node_index: usize,
+    buffers: &[gltf::buffer::Data],
+) -> Option<vela_scene::AnimationClip> {
+    let mut tracks: Vec<vela_scene::AnimationTrack> = Vec::new();
+    let mut duration = 0.0_f32;
+    let mut name = String::new();
+    for animation in animations {
+        for channel in animation.channels() {
+            let target = channel.target();
+            if target.node().index() != node_index {
+                continue;
+            }
+            let property = match target.property() {
+                gltf::animation::Property::Translation => vela_scene::AnimationProperty::Position,
+                gltf::animation::Property::Rotation => vela_scene::AnimationProperty::Rotation,
+                gltf::animation::Property::Scale => vela_scene::AnimationProperty::Scale,
+                gltf::animation::Property::MorphTargetWeights => continue,
+            };
+            let sampler = channel.sampler();
+            let cubic = sampler.interpolation() == gltf::animation::Interpolation::CubicSpline;
+            let interpolation = match sampler.interpolation() {
+                gltf::animation::Interpolation::Step => vela_scene::Interpolation::Step,
+                // Linear, and the cubic values without their tangents.
+                _ => vela_scene::Interpolation::Linear,
+            };
+            let reader = channel.reader(|buffer| Some(&buffers[buffer.index()]));
+            let Some(times) = reader.read_inputs() else {
+                continue;
+            };
+            let times: Vec<f32> = times.collect();
+            let Some(outputs) = reader.read_outputs() else {
+                continue;
+            };
+            let values: Vec<[f32; 3]> = match outputs {
+                gltf::animation::util::ReadOutputs::Translations(iter) => {
+                    iter.map(|value| [value[0], value[1], value[2]]).collect()
+                }
+                gltf::animation::util::ReadOutputs::Rotations(iter) => {
+                    let mut previous = None;
+                    iter.into_f32()
+                        .map(|value| {
+                            let euler = vela_scene::euler_degrees_from_quat(
+                                glam::Quat::from_array(value),
+                                previous,
+                            );
+                            previous = Some(euler);
+                            euler
+                        })
+                        .collect()
+                }
+                gltf::animation::util::ReadOutputs::Scales(iter) => {
+                    iter.map(|value| [value[0], value[1], value[2]]).collect()
+                }
+                gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => continue,
+            };
+            let mut keyframes = Vec::with_capacity(times.len());
+            for (index, time) in times.iter().enumerate() {
+                // A cubic keyframe stores its in-tangent, value and
+                // out-tangent: the value is the middle one.
+                let value_index = if cubic { index * 3 + 1 } else { index };
+                let Some(value) = values.get(value_index).copied() else {
+                    break;
+                };
+                duration = duration.max(*time);
+                keyframes.push(vela_scene::Keyframe {
+                    time: *time,
+                    value,
+                    interpolation,
+                });
+            }
+            if !keyframes.is_empty() {
+                tracks.push(vela_scene::AnimationTrack {
+                    property,
+                    keyframes,
+                });
+            }
+        }
+        if name.is_empty()
+            && let Some(animation_name) = animation.name()
+        {
+            name = animation_name.to_owned();
+        }
+    }
+    if tracks.is_empty() {
+        return None;
+    }
+    Some(vela_scene::AnimationClip {
+        name: if name.is_empty() {
+            "Object".to_owned()
+        } else {
+            name
+        },
+        duration,
+        loop_mode: vela_scene::LoopMode::default(),
+        tracks,
+    })
 }
 
 /// Maps the glTF animations onto one skeleton: a channel that targets a
@@ -555,6 +668,8 @@ fn read_primitive(
         data,
         material: imported_material,
         skin: imported_skin,
+        // Attached by the caller, which knows the node.
+        animation: None,
     }))
 }
 
@@ -658,6 +773,132 @@ mod tests {
         // default, because the scene may have authored a material for it.
         assert!(mesh.material.is_none());
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn node_animations_import_as_object_clips() {
+        // A triangle node animated by translation and rotation channels:
+        // the primitive carries the clip, translation keys verbatim and
+        // rotation keys as the engine's XYZ Euler degrees.
+        let root = std::env::temp_dir().join(format!(
+            "vela-gltf-anim-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut bin = Vec::new();
+        for position in [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            bin.extend_from_slice(bytemuck::bytes_of(&position));
+        }
+        for _ in 0..3 {
+            bin.extend_from_slice(bytemuck::bytes_of(&[0.0_f32, 0.0, 1.0]));
+        }
+        bin.extend_from_slice(
+            &[0_u16, 1, 2]
+                .into_iter()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
+        for _ in 0..3 {
+            bin.extend_from_slice(bytemuck::bytes_of(&[0.0_f32, 0.0]));
+        }
+        // The animation accessors need 4-byte alignment.
+        while bin.len() % 4 != 0 {
+            bin.push(0);
+        }
+        let times_offset = bin.len();
+        for time in [0.0_f32, 1.0] {
+            bin.extend_from_slice(&time.to_le_bytes());
+        }
+        let translations_offset = bin.len();
+        for value in [[0.0_f32, 0.0, 0.0], [0.0, 2.0, 0.0]] {
+            for channel in value {
+                bin.extend_from_slice(&channel.to_le_bytes());
+            }
+        }
+        let rotations_offset = bin.len();
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        for value in [[0.0_f32, 0.0, 0.0, 1.0], [0.0, half, 0.0, half]] {
+            for channel in value {
+                bin.extend_from_slice(&channel.to_le_bytes());
+            }
+        }
+        std::fs::write(root.join("anim.bin"), &bin).unwrap();
+        let manifest = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [ { "nodes": [0] } ],
+            "nodes": [ { "mesh": 0 } ],
+            "meshes": [ { "primitives": [ {
+                "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 3 },
+                "indices": 2,
+                "mode": 4
+            } ] } ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR" },
+                { "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC2" },
+                { "bufferView": 4, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1] },
+                { "bufferView": 5, "componentType": 5126, "count": 2, "type": "VEC3" },
+                { "bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC4" }
+            ],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 72, "byteLength": 6 },
+                { "buffer": 0, "byteOffset": 78, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": times_offset, "byteLength": 8 },
+                { "buffer": 0, "byteOffset": translations_offset, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": rotations_offset, "byteLength": 32 }
+            ],
+            "buffers": [ { "uri": "anim.bin", "byteLength": bin.len() } ],
+            "animations": [ {
+                "channels": [
+                    { "sampler": 0, "target": { "node": 0, "path": "translation" } },
+                    { "sampler": 1, "target": { "node": 0, "path": "rotation" } }
+                ],
+                "samplers": [
+                    { "input": 4, "output": 5 },
+                    { "input": 4, "output": 6 }
+                ]
+            } ]
+        });
+        std::fs::write(
+            root.join("anim.gltf"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let scene = load_gltf_scene(&root.join("anim.gltf")).unwrap();
+        let animation = scene.primitives[0]
+            .animation
+            .as_ref()
+            .expect("the node is animated");
+        assert_eq!(animation.duration, 1.0);
+        let position = animation
+            .tracks
+            .iter()
+            .find(|track| matches!(track.property, vela_scene::AnimationProperty::Position))
+            .expect("a translation track");
+        assert_eq!(position.keyframes.len(), 2);
+        assert_eq!(position.keyframes[1].value, [0.0, 2.0, 0.0]);
+        let rotation = animation
+            .tracks
+            .iter()
+            .find(|track| matches!(track.property, vela_scene::AnimationProperty::Rotation))
+            .expect("a rotation track");
+        assert_eq!(rotation.keyframes.len(), 2);
+        // 90 degrees around Y, in the engine's Euler degrees.
+        assert!(
+            (rotation.keyframes[1].value[1] - 90.0).abs() < 0.01,
+            "{:?}",
+            rotation.keyframes[1].value
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

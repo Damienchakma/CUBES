@@ -6060,6 +6060,34 @@ impl EditorState {
         });
     }
 
+    /// Attaches an imported object animation to the entity, merged with any
+    /// clip already there (a clip of the same name is not duplicated).
+    pub fn adopt_object_animation(&mut self, id: EntityId, clip: vela_scene::AnimationClip) {
+        let Ok(entity) = self.scene.entity_mut(id) else {
+            return;
+        };
+        match entity.components.get_mut(&ComponentKind::Animation) {
+            Some(Component::Animation(animation)) => {
+                if !animation
+                    .clips
+                    .iter()
+                    .any(|existing| existing.name == clip.name)
+                {
+                    animation.clips.push(clip);
+                }
+            }
+            _ => {
+                entity.components.insert(
+                    ComponentKind::Animation,
+                    Component::Animation(vela_scene::AnimationComponent {
+                        clips: vec![clip],
+                        ..Default::default()
+                    }),
+                );
+            }
+        }
+    }
+
     /// Folds an imported skin into an entity's skeletal component: the asset
     /// owns the skeleton and clips, while the scene keeps its playback
     /// settings (chosen clip, weights, root motion, ...).
@@ -9656,6 +9684,36 @@ mod tests {
         assert!(state.stale_imports().is_empty());
 
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn adopting_an_object_animation_merges_clips_by_name() {
+        let (root, mut state) = open_drop_test_project("object-animation");
+        let id = state.scene.create_entity("Animated");
+        let clip = |name: &str| vela_scene::AnimationClip {
+            name: name.to_owned(),
+            duration: 1.0,
+            loop_mode: vela_scene::LoopMode::default(),
+            tracks: Vec::new(),
+        };
+        state.adopt_object_animation(id, clip("Spin"));
+        state.adopt_object_animation(id, clip("Spin"));
+        state.adopt_object_animation(id, clip("Bob"));
+        let Some(Component::Animation(animation)) = state
+            .scene
+            .entity(id)
+            .unwrap()
+            .components
+            .get(&ComponentKind::Animation)
+        else {
+            panic!("no animation component");
+        };
+        assert_eq!(
+            animation.clips.len(),
+            2,
+            "the duplicate name is not added twice"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

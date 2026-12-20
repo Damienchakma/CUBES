@@ -1474,6 +1474,11 @@ impl EditorApp {
                     .adopt_skeletal_asset(*id, skin.skeleton.clone(), skin.clips.clone());
             }
         }
+        if let Some(animation) = imported.animation {
+            for id in entity_ids {
+                self.state.adopt_object_animation(*id, animation.clone());
+            }
+        }
         if !imported.data.morph_weights.is_empty() {
             let weights = imported.data.morph_weights.clone();
             for id in entity_ids {

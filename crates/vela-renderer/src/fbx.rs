@@ -511,6 +511,7 @@ fn collect_geometries(
                 data,
                 material: None,
                 skin: None,
+                animation: None,
             });
             *index += 1;
         }

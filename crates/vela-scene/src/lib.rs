@@ -21,8 +21,8 @@ mod ui;
 
 pub use animation::{
     AnimatedTransform, AnimationClip, AnimationComponent, AnimationProperty, AnimationTrack,
-    Interpolation, Keyframe, LoopMode, advance_animation, fold_time, sample_animation, sample_clip,
-    sample_track,
+    Interpolation, Keyframe, LoopMode, advance_animation, euler_degrees_from_quat, fold_time,
+    sample_animation, sample_clip, sample_track,
 };
 pub use binary::{BinaryError, decode as decode_binary, encode as encode_binary};
 pub use character::{
