@@ -240,6 +240,29 @@ pub fn denoise(image: &[[f32; 3]], width: u32, height: u32, iterations: u32) -> 
     current
 }
 
+/// Peak signal-to-noise ratio of `image` against `reference`, in dB.
+///
+/// Pixels are in display range (0..1). Identical images report 99 dB
+/// (a finite stand-in for infinity); a size mismatch or an empty input
+/// is `None`.
+pub fn psnr(reference: &[[f32; 3]], image: &[[f32; 3]]) -> Option<f32> {
+    if reference.is_empty() || reference.len() != image.len() {
+        return None;
+    }
+    let mut squared_error = 0.0f64;
+    for (expected, actual) in reference.iter().zip(image) {
+        for channel in 0..3 {
+            let difference = f64::from(expected[channel]) - f64::from(actual[channel]);
+            squared_error += difference * difference;
+        }
+    }
+    let mean = squared_error / (reference.len() * 3) as f64;
+    if mean <= f64::from(f32::EPSILON) {
+        return Some(99.0);
+    }
+    Some((10.0 * (1.0 / mean).log10()) as f32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,6 +338,66 @@ mod tests {
         let denoised = plan.resolved_denoised(2).unwrap();
         assert_eq!(denoised.len(), 64);
         assert!(denoised[0][0] > 0.45 && denoised[0][0] < 0.55);
+    }
+
+    #[test]
+    fn psnr_measures_the_error() {
+        let reference = [[0.5; 3], [0.25; 3]];
+        assert_eq!(psnr(&reference, &reference), Some(99.0));
+        // A uniform error of 0.1 is an MSE of 0.01, which is 20 dB.
+        let off = reference.map(|pixel| pixel.map(|channel| channel + 0.1));
+        let measured = psnr(&reference, &off).unwrap();
+        assert!((measured - 20.0).abs() < 1e-3, "{measured}");
+        assert_eq!(psnr(&reference, &[[0.0; 3]]), None, "size mismatch");
+        assert_eq!(psnr(&[], &[]), None, "empty");
+    }
+
+    #[test]
+    fn denoising_raises_the_psnr_of_a_noisy_pass() {
+        // A synthetic edge image with deterministic noise: the denoised
+        // image must be measurably closer to the clean reference, and more
+        // accumulated passes must keep improving both forms.
+        let (width, height) = (24u32, 24u32);
+        let clean: Vec<[f32; 3]> = (0..(width * height) as usize)
+            .map(|index| {
+                let x = (index % width as usize) as f32 / width as f32;
+                let y = (index / width as usize) as f32 / height as f32;
+                let value = if x < 0.5 { 0.15 } else { 0.8 };
+                [value + y * 0.1; 3]
+            })
+            .collect();
+        let mut seed = 0x1234_5678u32;
+        let mut noisy_pass = || {
+            clean
+                .iter()
+                .map(|pixel| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let jitter = (seed >> 16) as f32 / 65535.0 - 0.5;
+                    pixel.map(|channel| (channel + 0.12 * jitter).clamp(0.0, 1.0))
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut plan = PathTracePlan::new(8);
+        assert_eq!(
+            plan.begin_frame(1, (width, height), 1.0),
+            Some((width, height))
+        );
+        let mut raw = Vec::new();
+        let mut denoised = Vec::new();
+        for _ in 0..4 {
+            assert!(plan.add_pass(&noisy_pass()));
+            raw.push(psnr(&clean, plan.resolved().unwrap()).unwrap());
+            let filtered = plan.resolved_denoised(2).unwrap();
+            denoised.push(psnr(&clean, &filtered).unwrap());
+        }
+        assert!(
+            denoised[0] > raw[0] + 1.0,
+            "denoise at one pass: raw {} denoised {}",
+            raw[0],
+            denoised[0]
+        );
+        assert!(denoised[3] > denoised[0], "more passes help: {denoised:?}");
+        assert!(raw[3] > raw[0], "raw accumulation converges: {raw:?}");
     }
 
     #[test]

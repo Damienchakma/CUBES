@@ -99,6 +99,20 @@ enum Command {
         #[arg(long = "bounce-samples")]
         bounce_samples: Option<u32>,
     },
+    /// Measure the path tracer's convergence on a project's main scene:
+    /// accumulate one-sample passes and print the PSNR against a
+    /// high-sample reference, raw and denoised. No GPU is used.
+    PathTraceReport {
+        path: PathBuf,
+        #[arg(long, default_value_t = 96)]
+        width: u32,
+        #[arg(long, default_value_t = 54)]
+        height: u32,
+        #[arg(long, default_value_t = 4)]
+        passes: u32,
+        #[arg(long, default_value_t = 16)]
+        reference_samples: u32,
+    },
     /// Intent Layer: create/update the world terrain and optionally apply
     /// an artistic environment preset (same operation and parameters as
     /// the MCP `vela_create_world` tool).
@@ -248,6 +262,13 @@ fn main() -> Result<()> {
             render_scene_project(&path, &output, width, height, samples, seed, &overrides)
                 .map(|_| ())
         }
+        Command::PathTraceReport {
+            path,
+            width,
+            height,
+            passes,
+            reference_samples,
+        } => pathtrace_report(&path, width, height, passes, reference_samples),
         Command::CreateWorld {
             project,
             seed,
@@ -832,23 +853,28 @@ struct RenderSceneOverrides {
     bounce_samples: Option<u32>,
 }
 
-/// Renders a project's whole scene with the CPU renderer
-/// (`vela_scene::render_scene`). Loads the project like `render-land`,
+/// Everything one CPU scene render needs: the flattened scene, the
+/// camera, the sampling settings and the decoded sky.
+struct PreparedSceneRender {
+    snapshot: vela_scene::SceneSnapshot,
+    camera: vela_scene::SceneCamera,
+    settings: vela_scene::SceneRenderSettings,
+    sky_hdri: Option<vela_scene::HdriImage>,
+}
+
+/// Loads a project's main scene and prepares it for the CPU renderer
+/// (`vela_scene::render_scene`): loads the project like `render-land`,
 /// flattens its main scene (mesh geometry comes from `vela-renderer`'s own
 /// builders via [`vela_renderer::ProjectMeshProvider`], which also decodes authored texture
-/// PNGs), and saves a PNG. The project manifest's effective exposure
-/// overrides the scene environment's, as in the runtime post pass.
-/// Returns the snapshot stats so callers (tests) can assert what was
-/// actually sampled.
-fn render_scene_project(
+/// PNGs), resolves the camera and its overrides, and decodes the HDRI sky.
+fn prepare_scene_render(
     project_path: &std::path::Path,
-    output: &std::path::Path,
     width: u32,
     height: u32,
     samples: Option<u32>,
     seed: Option<u64>,
     overrides: &RenderSceneOverrides,
-) -> Result<vela_scene::SnapshotStats> {
+) -> Result<PreparedSceneRender> {
     let (project, scene) = load_intent_scene(project_path)?;
     let camera = vela_renderer::scene_camera(&scene)
         .ok_or_else(|| anyhow::anyhow!("the scene has no camera"))?;
@@ -905,19 +931,6 @@ fn render_scene_project(
     // Bounce rays follow --samples unless --bounce-samples says otherwise;
     // 0 disables the bounce (stage-1 direct-lighting image).
     let bounce_samples = overrides.bounce_samples.unwrap_or(samples_per_pixel);
-    let settings = vela_scene::SceneRenderSettings {
-        width: width.max(1),
-        height: height.max(1),
-        seed: seed.unwrap_or(0),
-        samples_per_pixel,
-        shadow_samples: samples_per_pixel.clamp(1, 4),
-        hemisphere_samples: 4,
-        bounce_samples,
-        max_bounces: 4,
-        sun_angular_diameter_degrees: 2.0,
-    };
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    let height_total = settings.height;
     // The scene's HDRI sky, decoded exactly like `render-land` does: the CPU
     // renderer takes the image from the host, it cannot read the project.
     let sky_hdri = scene.sky_hdri.as_ref().and_then(|relative| {
@@ -939,11 +952,37 @@ fn render_scene_project(
             }
         }
     });
-    let pixels = vela_scene::render_scene(
-        &snapshot,
-        &scene_camera,
-        &settings,
-        sky_hdri.as_ref(),
+    let settings = vela_scene::SceneRenderSettings {
+        width: width.max(1),
+        height: height.max(1),
+        seed: seed.unwrap_or(0),
+        samples_per_pixel,
+        shadow_samples: samples_per_pixel.clamp(1, 4),
+        hemisphere_samples: 4,
+        bounce_samples,
+        max_bounces: 4,
+        sun_angular_diameter_degrees: 2.0,
+    };
+    Ok(PreparedSceneRender {
+        snapshot,
+        camera: scene_camera,
+        settings,
+        sky_hdri,
+    })
+}
+
+/// Renders a prepared scene with the CPU renderer, returning RGBA8 pixels.
+fn render_prepared(
+    prepared: &PreparedSceneRender,
+    settings: &vela_scene::SceneRenderSettings,
+) -> Result<Vec<u8>> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let height_total = settings.height;
+    vela_scene::render_scene(
+        &prepared.snapshot,
+        &prepared.camera,
+        settings,
+        prepared.sky_hdri.as_ref(),
         &cancel,
         &|row| {
             if row == height_total || row % (height_total / 10).max(1) == 0 {
@@ -956,7 +995,26 @@ fn render_scene_project(
         vela_scene::OfflineRenderError::TooLarge => {
             anyhow::anyhow!("image exceeds the renderer's size budget")
         }
-    })?;
+    })
+}
+
+/// Renders a project's whole scene with the CPU renderer and saves a PNG.
+/// The project manifest's effective exposure overrides the scene
+/// environment's, as in the runtime post pass.
+/// Returns the snapshot stats so callers (tests) can assert what was
+/// actually sampled.
+fn render_scene_project(
+    project_path: &std::path::Path,
+    output: &std::path::Path,
+    width: u32,
+    height: u32,
+    samples: Option<u32>,
+    seed: Option<u64>,
+    overrides: &RenderSceneOverrides,
+) -> Result<vela_scene::SnapshotStats> {
+    let prepared = prepare_scene_render(project_path, width, height, samples, seed, overrides)?;
+    let settings = prepared.settings;
+    let pixels = render_prepared(&prepared, &settings)?;
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).context("output directory could not be created")?;
     }
@@ -968,6 +1026,7 @@ fn render_scene_project(
         image::ColorType::Rgba8,
     )
     .context("rendered image could not be written")?;
+    let snapshot = &prepared.snapshot;
     if snapshot.stats.textured_materials_ignored > 0 {
         eprintln!(
             "render-scene: warning: {} textured material(s) could not be sampled (missing files, no UVs, or splat maps) and shaded untextured",
@@ -982,11 +1041,106 @@ fn render_scene_project(
         snapshot.point_lights.len(),
         snapshot.stats.textured_materials_sampled,
         snapshot.stats.textured_materials_ignored,
-        bounce_samples,
+        settings.bounce_samples,
         snapshot.textures.len(),
         output.display()
     );
-    Ok(snapshot.stats)
+    Ok(prepared.snapshot.stats)
+}
+
+/// One row of the path-tracer convergence report.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ConvergenceRow {
+    /// Accumulated one-sample passes so far.
+    samples: u32,
+    /// PSNR of the raw average against the reference, in dB.
+    raw_db: f32,
+    /// PSNR of the edge-aware denoised average.
+    denoised_db: f32,
+}
+
+/// Measures how the path tracer converges: renders a high-sample reference,
+/// then accumulates one-sample passes in the `PathTracePlan`, reporting the
+/// PSNR of the raw and the denoised image after each pass.
+///
+/// This is the runtime's pipeline (accumulate, denoise, compare) on the
+/// project's own scene, so the numbers are the engine's, not a mock's.
+fn convergence_rows(
+    prepared: &PreparedSceneRender,
+    passes: u32,
+    reference_samples: u32,
+) -> Result<Vec<ConvergenceRow>> {
+    let reference_settings = vela_scene::SceneRenderSettings {
+        samples_per_pixel: reference_samples.clamp(1, 64),
+        shadow_samples: reference_samples.clamp(1, 4),
+        seed: 10_000,
+        ..prepared.settings
+    };
+    let reference = vela_scene::rgba8_pass(&render_prepared(prepared, &reference_settings)?);
+    let passes = passes.max(1);
+    let mut plan = vela_scene::PathTracePlan::new(passes);
+    let mut rows = Vec::with_capacity(passes as usize);
+    for pass in 0..passes {
+        let settings = vela_scene::SceneRenderSettings {
+            samples_per_pixel: 1,
+            shadow_samples: 1,
+            seed: u64::from(pass),
+            ..prepared.settings
+        };
+        let pixels = vela_scene::rgba8_pass(&render_prepared(prepared, &settings)?);
+        plan.begin_frame(u64::from(pass), (settings.width, settings.height), 1.0);
+        if !plan.add_pass(&pixels) {
+            anyhow::bail!("a pass did not match the accumulation size");
+        }
+        let raw_db = plan
+            .resolved()
+            .and_then(|image| vela_scene::psnr(&reference, image))
+            .unwrap_or(f32::NAN);
+        let denoised_db = plan
+            .resolved_denoised(2)
+            .and_then(|image| vela_scene::psnr(&reference, &image))
+            .unwrap_or(f32::NAN);
+        rows.push(ConvergenceRow {
+            samples: pass + 1,
+            raw_db,
+            denoised_db,
+        });
+    }
+    Ok(rows)
+}
+
+/// Prints the convergence table of `path-trace-report`.
+fn pathtrace_report(
+    project_path: &std::path::Path,
+    width: u32,
+    height: u32,
+    passes: u32,
+    reference_samples: u32,
+) -> Result<()> {
+    let prepared = prepare_scene_render(
+        project_path,
+        width,
+        height,
+        Some(1),
+        None,
+        &RenderSceneOverrides::default(),
+    )?;
+    let rows = convergence_rows(&prepared, passes, reference_samples)?;
+    println!(
+        "Path-trace convergence at {}x{} ({} triangles), reference {} spp:",
+        prepared.settings.width,
+        prepared.settings.height,
+        prepared.snapshot.stats.triangles,
+        reference_samples.clamp(1, 64)
+    );
+    println!("  samples  raw PSNR dB  denoised PSNR dB");
+    for row in rows {
+        println!(
+            "  {:7}  {:11.2}  {:16.2}",
+            row.samples, row.raw_db, row.denoised_db
+        );
+    }
+    Ok(())
 }
 
 /// Builds the offline render job for a scene: the terrain under the camera
@@ -1318,6 +1472,32 @@ mod tests {
         record.importer_version = vela_assets::current_importer_version("texture");
         vela_assets::filesystem::write_import_sidecar(&source, &record).unwrap();
         assert!(stale_imports(&root).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_convergence_report_improves_with_samples() {
+        let (root, _runtime) = temp_project("convergence");
+        let prepared = prepare_scene_render(
+            &root,
+            32,
+            18,
+            Some(1),
+            None,
+            &RenderSceneOverrides::default(),
+        )
+        .unwrap();
+        let rows = convergence_rows(&prepared, 3, 8).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].samples, 1);
+        assert!(
+            rows[2].raw_db > rows[0].raw_db,
+            "raw PSNR should grow: {rows:?}"
+        );
+        assert!(
+            rows[0].denoised_db >= rows[0].raw_db,
+            "denoising should not hurt: {rows:?}"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
