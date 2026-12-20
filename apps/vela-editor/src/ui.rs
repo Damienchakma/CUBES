@@ -1545,11 +1545,12 @@ fn effective_dock_layout(
 /// `Panel::show`, and the record calls track the dragged size into the
 /// stored preferences, which is what we write back here next frame.
 fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size: f32) {
-    // Never fight the pointer: while a drag is in progress the panel's own
-    // size wins, and the record calls below track it into the stored
-    // preferences. Driving the stored size every frame (as before) snapped a
-    // dragged panel straight back.
-    if root.input(|input| input.pointer.any_down()) {
+    // Never fight the pointer: while a drag is in progress - and on the
+    // frame it is released, where egui has not yet stored the final size -
+    // the panel's own size wins, and the record calls below track it into
+    // the stored preferences. Driving the stored size every frame (as
+    // before) snapped a dragged panel straight back.
+    if root.input(|input| input.pointer.any_down() || input.pointer.any_released()) {
         return;
     }
     let ctx = root.ctx();
