@@ -148,9 +148,41 @@ impl PathTracePlan {
     }
 }
 
+/// Converts one finished RGBA8 pass - what [`crate::render_scene`] emits,
+/// already tone mapped - into the accumulator's triples.
+///
+/// The average of tone-mapped passes is not the tone map of the average
+/// (noise converges in display space, not radiance), which is the price of
+/// reusing the existing CPU tracer unchanged; it still converges to a clean
+/// image.
+pub fn rgba8_pass(pixels: &[u8]) -> Vec<[f32; 3]> {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|texel| {
+            [
+                f32::from(texel[0]) / 255.0,
+                f32::from(texel[1]) / 255.0,
+                f32::from(texel[2]) / 255.0,
+            ]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rgba8_passes_convert_to_triples() {
+        let converted = rgba8_pass(&[255, 128, 0, 255, 0, 0, 64, 255]);
+        assert_eq!(converted.len(), 2);
+        assert_eq!(converted[0], [1.0, 128.0 / 255.0, 0.0]);
+        assert_eq!(converted[1], [0.0, 0.0, 64.0 / 255.0]);
+        // A short tail is not a texel.
+        assert_eq!(rgba8_pass(&[1, 2, 3]).len(), 0);
+    }
 
     #[test]
     fn the_plan_traces_at_scale_until_the_target_is_reached() {
