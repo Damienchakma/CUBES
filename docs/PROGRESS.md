@@ -1175,6 +1175,15 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   the depth limit are refused with warnings and the reference is kept.
   The runtime expands on every scene switch. Tested in vela-scene
   (offset, nesting, cycles, missing, depth, parenting, serde round-trip).
+- Asset dependency tracking is real: `diff` now propagates an in-place
+  change of a dependency (a texture) to the files that use it to a
+  fixpoint, so the model and the scene re-import; the editor's scan
+  message reports the re-import count. Tested transitively in
+  vela-assets.
+- `AsyncLoader<T>` in vela-assets: bounded worker threads with a
+  completion queue the main loop drains without blocking (the first
+  half of the roadmap's async loading; the editor hookup still needs a
+  GPU session). Tested with bounded waits.
 - GPU access was suspended by the user this session: no NVIDIA command
   ran and nothing was reconfigured. Realtime captures, the path-trace
   display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
