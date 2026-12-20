@@ -1309,11 +1309,7 @@ impl RuntimeSession {
             // is due. The resolved image's display is the GPU half, wired
             // with the GPU session.
             let revision = self.scene.content_revision;
-            let stale = match &self.path_trace_snapshot {
-                Some((cached, _)) => *cached != revision,
-                None => true,
-            };
-            if stale {
+            if trace_snapshot_is_stale(self.path_trace_snapshot.as_ref(), revision) {
                 let mut provider =
                     vela_renderer::ProjectMeshProvider::new(self.project.paths().clone());
                 let snapshot = vela_scene::snapshot_from_scene(
@@ -4084,6 +4080,17 @@ impl PathTraceMode {
     }
 }
 
+/// Whether the cached trace snapshot must be rebuilt for `revision`.
+fn trace_snapshot_is_stale(
+    cached: Option<&(u64, vela_scene::SceneSnapshot)>,
+    revision: u64,
+) -> bool {
+    match cached {
+        Some((cached, _)) => *cached != revision,
+        None => true,
+    }
+}
+
 /// The runtime camera as the offline tracer's camera.
 fn scene_camera_from_runtime(camera: &Camera) -> vela_scene::SceneCamera {
     vela_scene::SceneCamera {
@@ -5046,6 +5053,49 @@ mod tests {
             ([0.5, 0.5], 0.0, 0.0)
         );
     }
+    #[test]
+    fn the_trace_snapshot_is_rebuilt_only_when_the_scene_changes() {
+        assert!(trace_snapshot_is_stale(None, 3), "no cache, build it");
+        let cached = (3u64, vela_scene::SceneSnapshot::default());
+        assert!(!trace_snapshot_is_stale(Some(&cached), 3));
+        assert!(trace_snapshot_is_stale(Some(&cached), 4));
+    }
+
+    #[test]
+    fn the_runtime_camera_converts_to_the_tracer_camera() {
+        let camera = Camera {
+            position: glam::Vec3::new(1.0, 2.0, 3.0),
+            target: glam::Vec3::new(1.0, 2.0, -1.0),
+            projection: CameraProjection::Perspective {
+                vertical_fov_degrees: 66.0,
+            },
+            near: 0.1,
+            far: 900.0,
+        };
+        let converted = scene_camera_from_runtime(&camera);
+        assert_eq!(converted.position, [1.0, 2.0, 3.0]);
+        // Forward is target - position, not a unit vector: the tracer
+        // normalizes.
+        assert_eq!(converted.forward, [0.0, 0.0, -4.0]);
+        assert_eq!((converted.near, converted.far), (0.1, 900.0));
+        assert!(matches!(
+            converted.projection,
+            vela_scene::SceneProjection::Perspective {
+                vertical_fov_degrees
+            } if (vertical_fov_degrees - 66.0).abs() < 1e-6
+        ));
+        let orthographic = Camera {
+            projection: CameraProjection::Orthographic {
+                vertical_size: 10.0,
+            },
+            ..camera
+        };
+        assert!(matches!(
+            scene_camera_from_runtime(&orthographic).projection,
+            vela_scene::SceneProjection::Orthographic { vertical_size } if vertical_size == 10.0
+        ));
+    }
+
     #[test]
     fn the_path_trace_revision_changes_with_the_camera_and_scene() {
         let camera = vela_scene::SceneCamera::default();
