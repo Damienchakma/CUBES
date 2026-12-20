@@ -600,6 +600,14 @@ pub const LENS_PRESETS: [(&str, f32); 2] = [("Vista 24mm", 24.0), ("Still 48mm",
 /// Full-frame sensor height the lens focal lengths are judged against.
 const FULL_FRAME_SENSOR_HEIGHT_MM: f32 = 24.0;
 
+/// The source line a one-based diagnostic line points at, trimmed, for the
+/// debugger panel. Out-of-range lines (a stale error after the script was
+/// edited) read `None` instead of panicking.
+pub fn source_line(source: &str, line: u32) -> Option<&str> {
+    let index = usize::try_from(line.checked_sub(1)?).ok()?;
+    source.lines().nth(index).map(str::trim)
+}
+
 /// Vertical FOV in degrees for a focal length on a full-frame sensor:
 /// `2·atan(sensor_height / (2·focal))`. Non-finite or non-positive focal
 /// lengths fall back to the editor's default FOV instead of poisoning
@@ -7824,6 +7832,16 @@ mod tests {
             })
             .expect("transform");
         assert!((transform.translation.x - 5.0).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn source_lines_are_one_based_and_bounded() {
+        let source = "first\n  second  \nthird";
+        assert_eq!(source_line(source, 1), Some("first"));
+        assert_eq!(source_line(source, 2), Some("second"));
+        assert_eq!(source_line(source, 3), Some("third"));
+        assert_eq!(source_line(source, 0), None);
+        assert_eq!(source_line(source, 4), None);
     }
 
     #[test]

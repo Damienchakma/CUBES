@@ -7167,6 +7167,18 @@ fn debugger_panel(ui: &mut Ui, state: &mut EditorState) {
                         open_script = true;
                     }
                 });
+                // The offending source line, so the panel reads like a
+                // debugger entry instead of a bare message.
+                if let Some(source) =
+                    crate::state::source_line(&state.script_source, diagnostic.line)
+                {
+                    ui.label(
+                        RichText::new(format!("    {source}"))
+                            .monospace()
+                            .weak()
+                            .small(),
+                    );
+                }
             }
             ui.add_space(design::SPACING_SM);
         }
@@ -7189,6 +7201,16 @@ fn debugger_panel(ui: &mut Ui, state: &mut EditorState) {
                         open_script = true;
                     }
                 });
+                if let Some(source) =
+                    crate::state::source_line(&state.script_source, diagnostic.line)
+                {
+                    ui.label(
+                        RichText::new(format!("    {source}"))
+                            .monospace()
+                            .weak()
+                            .small(),
+                    );
+                }
             }
             ui.add_space(design::SPACING_SM);
         }
