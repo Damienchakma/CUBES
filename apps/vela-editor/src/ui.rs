@@ -11610,6 +11610,36 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_command_runs_from_the_palette() {
+        // Ctrl+K, type "settings", Enter: the palette is the keyboard's way
+        // to every command, so this closes the loop from key to action.
+        let context = egui::Context::default();
+        let mut state = EditorState::default();
+        settled_editor(&context, &mut state);
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::K, true, egui::Modifiers::COMMAND),
+        );
+        assert!(state.command_palette_open);
+        editor_frame(
+            &context,
+            &mut state,
+            vec![egui::Event::Text("settings".to_owned())],
+        );
+        editor_frame(
+            &context,
+            &mut state,
+            key_events(egui::Key::Enter, true, egui::Modifiers::NONE),
+        );
+        // Either Settings command opens the Settings window.
+        assert!(
+            state.settings_draft.is_some(),
+            "Enter ran the matching command"
+        );
+    }
+
+    #[test]
     fn play_mode_starts_and_stops_from_the_keyboard() {
         // F6 plays, F8 stops - through the same real UI and command dispatch.
         let context = egui::Context::default();
