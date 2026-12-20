@@ -1196,6 +1196,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   texels for eye, shadow and ambient rays. A 320x180 understory
   close-up shows fern silhouettes along the path instead of black
   quads. Tested with a half-transparent card in front of a wall.
+- Gzip scene container: `Scene::save` compresses a `.gz` path and
+  `Scene::load` inflates by magic bytes (JSON still the format;
+  `write_bytes_atomic` added to vela-core). Verified end to end - a
+  gzipped starter scene (6.9 KB -> 1.2 KB) loads through
+  `vela inspect-project` - plus a 50-entity round-trip test.
 - GPU access was suspended by the user this session: no NVIDIA command
   ran and nothing was reconfigured. Realtime captures, the path-trace
   display and the preset benchmarks remain NOT VERIFIED - GPU ACCESS
