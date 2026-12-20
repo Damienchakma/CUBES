@@ -7526,6 +7526,8 @@ fn script_editor(ui: &mut Ui, state: &mut EditorState) {
 
 fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
     egui::CentralPanel::no_frame().show(root, |ui| {
+        // The tab strip sits at the top of the viewport, like the reference.
+        viewport_toolbar(ui, state);
         state.viewport_rect = ui.available_rect_before_wrap();
     });
 
@@ -7601,6 +7603,8 @@ fn play_mode_viewport(root: &mut Ui, state: &mut EditorState) {
 
 fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
     egui::CentralPanel::no_frame().show(root, |ui| {
+        // The tab strip sits at the top of the viewport, like the reference.
+        viewport_toolbar(ui, state);
         let rect = ui.available_rect_before_wrap();
         state.viewport_rect = rect;
 
@@ -7845,109 +7849,6 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         // The corner orientation widget: the world axes as the camera sees
         // them (the reference's viewport compass).
         orientation_widget(ui, &camera, rect);
-
-        // The viewport toolbar: display-mode tabs (the reference's
-        // Perspective / Lit / Shadows / GI), the play state, the selection
-        // and the frame action.
-        egui::Frame::new()
-            .fill(design::chip_fill())
-            .stroke(Stroke::new(
-                design::HAIRLINE_PT,
-                ui.visuals().widgets.noninteractive.bg_stroke.color,
-            ))
-            .corner_radius(4.0)
-            .inner_margin(egui::Margin::symmetric(10, 4))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Perspective").strong());
-                    ui.separator();
-                    if design::tab_button(ui, "Lit", state.viewport_lit) {
-                        state.viewport_lit = !state.viewport_lit;
-                    }
-                    if design::tab_button(ui, "Shadows", state.viewport_shadows) {
-                        state.viewport_shadows = !state.viewport_shadows;
-                    }
-                    if design::tab_button(ui, "GI", state.viewport_gi) {
-                        state.viewport_gi = !state.viewport_gi;
-                    }
-                    ui.separator();
-                    if design::tab_button(ui, "Snap", state.transform_snap) {
-                        state.transform_snap = !state.transform_snap;
-                    }
-                    ui.separator();
-                    // The reference's viewport tool row: the gizmo tools and
-                    // the grid toggle, running the same commands as the rail.
-                    for (icon, tool, command, tooltip) in [
-                        (
-                            "tool-move",
-                            TransformTool::Translate,
-                            CommandId::TransformMove,
-                            "Move tool (W)",
-                        ),
-                        (
-                            "tool-rotate",
-                            TransformTool::Rotate,
-                            CommandId::TransformRotate,
-                            "Rotate tool (E)",
-                        ),
-                        (
-                            "tool-scale",
-                            TransformTool::Scale,
-                            CommandId::TransformScale,
-                            "Scale tool (R)",
-                        ),
-                    ] {
-                        if design::svg_icon_button(
-                            ui,
-                            icon,
-                            tooltip,
-                            state.transform_tool == tool,
-                            commands::is_enabled(command, state),
-                        ) {
-                            commands::execute(CommandRequest::new(command), state, ui.ctx());
-                        }
-                    }
-                    if design::tab_button(ui, "Grid", state.viewport_grid) {
-                        state.viewport_grid = !state.viewport_grid;
-                    }
-                    ui.separator();
-                    ui.label(
-                        RichText::new(match state.play_mode {
-                            PlayMode::Editing => "Editing",
-                            PlayMode::Playing => "Playing",
-                            PlayMode::Paused => "Paused",
-                        })
-                        .color(ACCENT),
-                    );
-                    ui.separator();
-                    if let Some(id) = state.selected {
-                        let name = state
-                            .scene
-                            .entities
-                            .get(&id)
-                            .map(|entity| entity.name.as_str())
-                            .unwrap_or("Missing entity");
-                        ui.label(RichText::new(name).strong());
-                    } else {
-                        ui.label(RichText::new("Nothing selected").weak());
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        if design::toolbar_button(
-                            ui,
-                            "Focus",
-                            false,
-                            commands::is_enabled(CommandId::FocusSelected, state),
-                            "Frame the selection in the viewport",
-                        ) {
-                            commands::execute(
-                                CommandRequest::new(CommandId::FocusSelected),
-                                state,
-                                ui.ctx(),
-                            );
-                        }
-                    });
-                });
-            });
     });
 }
 
@@ -8000,6 +7901,112 @@ fn orientation_widget(ui: &Ui, camera: &Camera, rect: Rect) {
             Color32::from_rgb(12, 16, 22),
         );
     }
+}
+
+/// The viewport's tab strip: display modes, gizmo tools and actions.
+fn viewport_toolbar(ui: &mut Ui, state: &mut EditorState) {
+    // The viewport toolbar: display-mode tabs (the reference's
+    // Perspective / Lit / Shadows / GI), the play state, the selection
+    // and the frame action.
+    egui::Frame::new()
+        .fill(design::chip_fill())
+        .stroke(Stroke::new(
+            design::HAIRLINE_PT,
+            ui.visuals().widgets.noninteractive.bg_stroke.color,
+        ))
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Perspective").strong());
+                ui.separator();
+                if design::tab_button(ui, "Lit", state.viewport_lit) {
+                    state.viewport_lit = !state.viewport_lit;
+                }
+                if design::tab_button(ui, "Shadows", state.viewport_shadows) {
+                    state.viewport_shadows = !state.viewport_shadows;
+                }
+                if design::tab_button(ui, "GI", state.viewport_gi) {
+                    state.viewport_gi = !state.viewport_gi;
+                }
+                ui.separator();
+                if design::tab_button(ui, "Snap", state.transform_snap) {
+                    state.transform_snap = !state.transform_snap;
+                }
+                ui.separator();
+                // The reference's viewport tool row: the gizmo tools and
+                // the grid toggle, running the same commands as the rail.
+                for (icon, tool, command, tooltip) in [
+                    (
+                        "tool-move",
+                        TransformTool::Translate,
+                        CommandId::TransformMove,
+                        "Move tool (W)",
+                    ),
+                    (
+                        "tool-rotate",
+                        TransformTool::Rotate,
+                        CommandId::TransformRotate,
+                        "Rotate tool (E)",
+                    ),
+                    (
+                        "tool-scale",
+                        TransformTool::Scale,
+                        CommandId::TransformScale,
+                        "Scale tool (R)",
+                    ),
+                ] {
+                    if design::svg_icon_button(
+                        ui,
+                        icon,
+                        tooltip,
+                        state.transform_tool == tool,
+                        commands::is_enabled(command, state),
+                    ) {
+                        commands::execute(CommandRequest::new(command), state, ui.ctx());
+                    }
+                }
+                if design::tab_button(ui, "Grid", state.viewport_grid) {
+                    state.viewport_grid = !state.viewport_grid;
+                }
+                ui.separator();
+                ui.label(
+                    RichText::new(match state.play_mode {
+                        PlayMode::Editing => "Editing",
+                        PlayMode::Playing => "Playing",
+                        PlayMode::Paused => "Paused",
+                    })
+                    .color(ACCENT),
+                );
+                ui.separator();
+                if let Some(id) = state.selected {
+                    let name = state
+                        .scene
+                        .entities
+                        .get(&id)
+                        .map(|entity| entity.name.as_str())
+                        .unwrap_or("Missing entity");
+                    ui.label(RichText::new(name).strong());
+                } else {
+                    ui.label(RichText::new("Nothing selected").weak());
+                }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if design::toolbar_button(
+                        ui,
+                        "Focus",
+                        false,
+                        commands::is_enabled(CommandId::FocusSelected, state),
+                        "Frame the selection in the viewport",
+                    ) {
+                        commands::execute(
+                            CommandRequest::new(CommandId::FocusSelected),
+                            state,
+                            ui.ctx(),
+                        );
+                    }
+                });
+            });
+        });
 }
 
 fn world_to_screen(point: Vec3, camera: &Camera, rect: Rect, aspect: f32) -> Option<Pos2> {
