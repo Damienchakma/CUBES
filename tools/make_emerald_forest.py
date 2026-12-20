@@ -162,7 +162,10 @@ def build_world():
         ahead = path_points[min(i + 1, len(path_points) - 1)]
         behind = path_points[max(i - 1, 0)]
         heading = math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
-        size_x, size_z = rng.uniform(1.1, 1.9), 1.4
+        # A smoothly varying width and a small yaw jitter: random per-patch
+        # width and a wide jitter saw the band's edges into planks.
+        t = i / (len(path_points) - 1.0)
+        size_x, size_z = 1.5 + 0.35 * math.sin(t * 5.0), 1.4
         # A flat quad over a 3.3 m terrain cell is buried wherever the mesh
         # rises between vertices, leaving crescent slivers. The patch sits
         # above the highest ground under its footprint.
@@ -175,7 +178,7 @@ def build_world():
         b.add_solid(f"Path {i + 1:02d}", path_root, (x, y + 0.03, z),
                     (size_x, 1.0, size_z), path_mat, primitive="plane",
                     cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=math.degrees(heading) + rng.uniform(-9.0, 9.0)))
+                    rotation=wt.q_euler(yaw_deg=math.degrees(heading) + rng.uniform(-4.0, 4.0)))
     # Warm late sun from ahead-right of the camera: it backlights the stand.
     sun_direction = wt._norm3((0.38, -0.46, 0.72))
     sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
