@@ -1272,4 +1272,9 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   12 spp reference, raw/denoised PSNR is 27.65/28.16 at pass 1 and
   29.05/29.70 at pass 3 - the denoiser gains 0.5-0.65 dB per pass. The
   absolute values are lower than the display-space ones because
-  radiance has a wider dynamic range; that is the honest measure.
+  radiance has a wider dynamic range; that is the honest measure.- Imports validate what they copy: textures are really decoded (image
+  crate formats), KTX2 is checked against its identifier, .gltf must be
+  JSON with an asset section and .glb must carry its magic - a broken
+  file is reported at import instead of failing later. The editor test
+  fixtures that imported fake files now write real content. vela-assets
+  has 29 tests, the editor 224.
