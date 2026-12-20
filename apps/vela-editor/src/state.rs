@@ -1864,8 +1864,9 @@ impl EditorState {
                 self.set_bottom_panel_visible(true);
                 self.set_inspector_tab(Inspector::World);
                 // World building: the terrain tools are the point of this
-                // workspace.
+                // workspace, and the grid helps read the ground.
                 self.set_bottom_tab(Bottom::Terrain);
+                self.viewport_grid = true;
             }
             Workspace::RenderLab => {
                 // The viewport gets the room; environment and performance stay.
@@ -1874,6 +1875,8 @@ impl EditorState {
                 self.set_bottom_panel_visible(true);
                 self.set_inspector_tab(Inspector::World);
                 self.set_bottom_tab(Bottom::Renders);
+                // A clean frame for judging renders: no editor grid.
+                self.viewport_grid = false;
             }
             Workspace::GameStudio => {
                 self.set_hierarchy_visible(true);
