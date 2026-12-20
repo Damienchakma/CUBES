@@ -213,14 +213,14 @@ def build_world():
         b.add_solid(f"{label} Trunk", tree, (0.0, height * 0.5, 0.0),
                     (rng.uniform(0.16, 0.28), height, rng.uniform(0.16, 0.28)),
                     bark_dark, primitive="cylinder")
-        tiers = 7
+        tiers = 8
         for tier in range(tiers):
             fraction = tier / (tiers - 1)
             cy = height * (0.28 + 0.62 * fraction)
             diam = (3.2 - 2.8 * fraction) * rng.uniform(0.85, 1.2)
             b.add_solid(f"{label} Canopy {tier + 1}", tree,
                         (rng.uniform(-0.2, 0.2), cy, rng.uniform(-0.2, 0.2)),
-                        (diam, 1.2 - 0.6 * fraction, diam),
+                        (diam, 2.6 - 1.2 * fraction, diam),
                         spruce_mats[(i + tier) % 3], primitive="sphere")
             stats["sway"] += 1
         stats["spruce"] += 1
@@ -287,12 +287,12 @@ def build_world():
         fern = b.add_group(label, translation=(x, ground_y, z),
                            rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
                            parent=under_root)
-        for frond in range(3):
-            angle = frond * math.tau / 3.0
+        for frond in range(5):
+            angle = frond * math.tau / 5.0 + rng.uniform(-0.2, 0.2)
             b.add_solid(f"{label} Frond {frond + 1}", fern,
                         (math.cos(angle) * 0.35, rng.uniform(0.35, 0.6),
                          math.sin(angle) * 0.35),
-                        (rng.uniform(0.5, 0.8), rng.uniform(0.9, 1.4), 0.04),
+                        (rng.uniform(0.7, 1.1), rng.uniform(1.1, 1.7), 0.04),
                         fern_mat, primitive="plane",
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle),
                                             pitch_deg=-55.0))
