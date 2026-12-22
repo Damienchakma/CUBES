@@ -35,7 +35,7 @@ PROJECT_NAME = "Tropical Jungle"
 TERRAIN_SEED = 20261222
 TERRAIN_RESOLUTION = 192
 TERRAIN_WIDTH_M = 560.0
-TERRAIN_Y_SCALE = 30.0
+TERRAIN_Y_SCALE = 45.0
 TERRAIN_Y = -4.0
 RNG_SEED = 20261222
 
@@ -100,8 +100,10 @@ def build_world():
     terrain = b.add("Tropical Floor", {
         "transform": wt.transform(spec.translation, scale=spec.scale),
         "mesh": wt.mesh_comp("terrain", terrain=spec, cast_shadow=True),
-        "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
-                                     terrain_paint=True),
+        "material": wt.material_comp(
+            [1.0, 1.0, 1.0, 1.0], roughness=0.95, terrain_paint=True,
+            base_color_texture="assets/imported/polyhaven/textures/forest_floor/forest_floor_Diffuse.jpg",
+            normal_texture="assets/imported/polyhaven/textures/forest_floor/forest_floor_nor_gl.jpg"),
     })
     stats = {"palm": 0, "broadleaf_tree": 0, "fern": 0, "broadleaf": 0, "shrub": 0,
              "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "imported": 0,
@@ -264,9 +266,11 @@ def build_world():
         angle = index / 96.0 * math.tau
         x = CAM_X + math.cos(angle) * 82.0
         z = CAM_Z + math.sin(angle) * 82.0
+        # From below the local ground to well above the eye: a gap under
+        # the belt is the pale line that survived every other attempt.
         b.add_solid(f"Understory Belt {index + 1:03d}", canopy_root,
-                    (x, eye + rng.uniform(-3.0, 4.0), z),
-                    (rng.uniform(12.0, 18.0), 1.0, rng.uniform(12.0, 18.0)),
+                    (x, spec.world_height_at(x, z) + 8.0, z),
+                    (rng.uniform(24.0, 32.0), 1.0, rng.uniform(24.0, 32.0)),
                     moss_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0))

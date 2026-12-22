@@ -75,3 +75,9 @@ until GPU permission returns.
   the densest capture yet; the band is a thin strip and the interior reads
   as layered jungle. Still open: the remaining strip, a truly flat horizon
   line, and more real understory species.
+- v19: the imported Poly Haven ground set now textures the terrain (with its
+  normal map) and the terrain relief rose (Y-scale 45).
+- v20-v21: the opaque belt is tall and grounded (local ground + 8 m, 24-32 m
+  cards), which closes the band to a thin sliver - the gaps under and over
+  the belt were the survivors. The floor is textured and the interior dense;
+  the last sliver and the horizon line remain.
