@@ -289,6 +289,21 @@ def build_world():
                                         pitch_deg=rng.uniform(-90.0, -30.0)))
         stats["sway"] += 1
 
+    # A vertical mid field: the canopy and ceiling cards are nearly
+    # horizontal, so at a distance they subtend almost nothing and the sky
+    # shows between them. Upright cards at many radii and heights are what
+    # closes the view sideways.
+    upright_spots = scatter(rng, spec, 320, [], 1.4, ground_accept, radius=90.0)
+    for index, (x, z, ground) in enumerate(upright_spots):
+        b.add_solid(f"Upright Foliage {index + 1:03d}", canopy_root,
+                    (x, ground + rng.uniform(4.0, 18.0), z),
+                    (rng.uniform(4.0, 8.0), 1.0, rng.uniform(4.0, 8.0)),
+                    cluster_mat if index % 2 else palm_frond_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-12.0, 12.0)))
+        stats["sway"] += 1
+
     # -- Understory fern banks ----------------------------------------------
     fern_spots = scatter(rng, spec, FERN_COUNT, [], 0.8, ground_accept, radius=30.0)
     for index, (x, z, ground) in enumerate(fern_spots):
@@ -320,7 +335,7 @@ def build_world():
          "grass_medium_01/textures/grass_medium_01_diff_1k.jpg",
          80, (0.7, 1.2), 28.0, True),
         ("Mossy Boulder", "boulder_01/boulder_01_1k.gltf", 0,
-         "boulder_01/textures/boulder_01_diff_1k.jpg", 10, (0.6, 1.4), 36.0, False),
+         "boulder_01/textures/boulder_01_diff_1k.jpg", 18, (0.6, 1.6), 36.0, False),
     ]
     for label, gltf, primitive, map_file, count, scale_range, reach, cutout in imported_species:
         material = wt.material_comp(

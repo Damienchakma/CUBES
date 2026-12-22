@@ -81,3 +81,8 @@ until GPU permission returns.
   cards), which closes the band to a thin sliver - the gaps under and over
   the belt were the survivors. The floor is textured and the interior dense;
   the last sliver and the horizon line remain.
+- v22: a vertical mid field (320 upright cards, 4-18 m up, out to 90 m) -
+  ceiling cards are horizontal and subtend nothing at distance, so upright
+  cover is what closes the view sideways - and the boulder species raised
+  to 18. Multi-sample capture (2 spp): densest yet (2.43 M triangles, 17
+  textures, 0 ignored); a thin pale strip at eye level remains.
