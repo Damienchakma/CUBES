@@ -1386,4 +1386,11 @@ Emerald Horizons screenshots inspected. Workspace: 30 test binaries green, clipp
   frame (id counter and revisions kept consistent), with `finish`
   returning the authoritative scene or the error. Tested: 50 entities
   arrive exactly once and the joined result matches; a missing file
-  errors. The roadmap's streaming item is ticked.
+  errors. The roadmap's streaming item is ticked.- Path-traced display upload (GPU-VERIFIED): `ImageDisplay` uploads the
+  resolved linear image (Rgba32Float, nearest) and draws it into the HDR
+  target, so the post pass tone-maps it and the screenshot path sees it.
+  The runtime clears it when path tracing is off or the scene changes.
+  Evidence: Dark Fantasy Village traced at 0.1 scale with 1 sample
+  captured through the runtime - a 10x-blocky traced frame with the
+  crisp HUD over it. Remaining GPU items: sun-shaft visuals, realtime
+  forest captures, High/Medium/Low benchmarks.
