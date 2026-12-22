@@ -63,7 +63,7 @@ def jungle_environment():
     environment = wt._env(
         "atmosphere", [0.30, 0.48, 0.58], [0.78, 0.84, 0.78], [0.10, 0.16, 0.08],
         7.0, 0.35, 16.0, 0.6, 0.9, 1.0,
-        [0.55, 0.62, 0.45], 0.30, 1.10, [0.58, 0.66, 0.55], 0.0045, 0.7, 0.06,
+        [0.55, 0.62, 0.45], 0.30, 1.10, [0.30, 0.38, 0.26], 0.0045, 0.35, 0.06,
     )
     return environment
 
@@ -255,6 +255,34 @@ def build_world():
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
                                         pitch_deg=rng.uniform(-10.0, 10.0)))
+        stats["sway"] += 1
+
+    # An opaque belt behind the cutout wall: the leaves' gaps must show dark
+    # green, not sky. It is a plain material, so it adds no sway part.
+    eye = spec.world_height_at(CAM_X, CAM_Z) + CAM_EYE
+    for index in range(96):
+        angle = index / 96.0 * math.tau
+        x = CAM_X + math.cos(angle) * 82.0
+        z = CAM_Z + math.sin(angle) * 82.0
+        b.add_solid(f"Understory Belt {index + 1:03d}", canopy_root,
+                    (x, eye + rng.uniform(-3.0, 4.0), z),
+                    (rng.uniform(12.0, 18.0), 1.0, rng.uniform(12.0, 18.0)),
+                    moss_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0))
+
+    # Mid-height foliage through the near field: the sky between the high
+    # canopy and the distance is what keeps the interior from reading as a
+    # jungle, and only foliage at that height closes it.
+    mid_spots = scatter(rng, spec, 250, [], 1.8, ground_accept, radius=55.0)
+    for index, (x, z, ground) in enumerate(mid_spots):
+        b.add_solid(f"Mid Foliage {index + 1:03d}", canopy_root,
+                    (x, ground + rng.uniform(4.0, 12.0), z),
+                    (rng.uniform(3.0, 6.0), 1.0, rng.uniform(3.0, 6.0)),
+                    cluster_mat if index % 3 else palm_frond_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-90.0, -30.0)))
         stats["sway"] += 1
 
     # -- Understory fern banks ----------------------------------------------

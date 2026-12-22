@@ -66,3 +66,8 @@ until GPU permission returns.
   NOT closed - it is still the main open visual defect, together with the
   flat horizon. Next: an opaque understory belt or a distant-terrain
   treatment, judged by capture.
+- v15-v17: an opaque understory belt at 82 m, a mid-height foliage layer
+  (250 cards, 4-12 m up, within 55 m) and a darker jungle fog. Each layer
+  narrows the band; it remains. The band is sky between foliage layers,
+  so the lever is more mid-height cover, not fog - best judged with the
+  realtime renderer.
