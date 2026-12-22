@@ -277,7 +277,7 @@ def build_world():
                     (rng.uniform(24.0, 32.0), 1.0, rng.uniform(24.0, 32.0)),
                     moss_mat, primitive="plane",
                     cast_shadow=False,
-                    rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0))
+                    rotation=wt.q_euler(yaw_deg=270.0 - math.degrees(angle)))
 
     # Mid-height foliage through the near field: the sky between the high
     # canopy and the distance is what keeps the interior from reading as a
@@ -321,6 +321,39 @@ def build_world():
                                         pitch_deg=rng.uniform(-12.0, 12.0)))
         stats["sway"] += 1
 
+    # An opaque backdrop ring close in: cutout foliage is transparent by
+    # nature, so the last sky specks only close behind something solid.
+    for index in range(64):
+        angle = index / 64.0 * math.tau
+        x = CAM_X + math.cos(angle) * 45.0
+        z = CAM_Z + math.sin(angle) * 45.0
+        b.add_solid(f"Backdrop {index + 1:02d}", canopy_root,
+                    (x, eye + rng.uniform(0.0, 4.0), z),
+                    (rng.uniform(18.0, 26.0), 1.0, rng.uniform(18.0, 26.0)),
+                    moss_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=270.0 - math.degrees(angle)))
+
+    # A canopy dome: rings of large leaf cards at fixed elevations that
+    # cover every upward angle, so no sky is left between scattered cards.
+    for ring, elevation_deg in enumerate((0.5, 4.0, 12.0, 26.0, 42.0)):
+        elevation = math.radians(elevation_deg)
+        height = eye + math.sin(elevation) * 40.0
+        ring_radius = math.cos(elevation) * 40.0
+        count = 40 + ring * 12
+        for index in range(count):
+            angle = index / count * math.tau
+            x = CAM_X + math.cos(angle) * ring_radius
+            z = CAM_Z + math.sin(angle) * ring_radius
+            b.add_solid(f"Canopy Dome {ring}-{index:02d}", canopy_root,
+                        (x, height, z),
+                        (rng.uniform(18.0, 26.0), 1.0, rng.uniform(18.0, 26.0)),
+                        cluster_mat if index % 2 else palm_frond_mat, primitive="plane",
+                        cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=270.0 - math.degrees(angle),
+                                            pitch_deg=rng.uniform(-10.0, 10.0)))
+            stats["sway"] += 1
+
     # -- Understory fern banks ----------------------------------------------
     fern_spots = scatter(rng, spec, FERN_COUNT, [], 0.8, ground_accept, radius=30.0)
     for index, (x, z, ground) in enumerate(fern_spots):
@@ -353,6 +386,12 @@ def build_world():
          80, (0.7, 1.2), 28.0, True),
         ("Mossy Boulder", "boulder_01/boulder_01_1k.gltf", 0,
          "boulder_01/textures/boulder_01_diff_1k.jpg", 18, (0.6, 1.6), 36.0, False),
+        ("Fallen Trunk", "dead_tree_trunk/dead_tree_trunk_1k.gltf", 0,
+         "dead_tree_trunk/textures/dead_tree_trunk_diff_1k.jpg",
+         8, (0.8, 1.6), 40.0, False),
+        ("Dry Branches", "dry_branches_medium_01/dry_branches_medium_01_1k.gltf", 0,
+         "dry_branches_medium_01/textures/dry_branches_medium_01_diff_1k.jpg",
+         14, (0.6, 1.2), 35.0, False),
     ]
     for label, gltf, primitive, map_file, count, scale_range, reach, cutout in imported_species:
         material = wt.material_comp(

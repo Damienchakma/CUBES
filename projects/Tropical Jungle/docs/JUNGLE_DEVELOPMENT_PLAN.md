@@ -96,3 +96,14 @@ until GPU permission returns.
   capture finally reads as a closed canopy over a dense floor; the pale
   strip is reduced to scattered specks (2,432,556 triangles, 6,239
   textured materials, 0 ignored).
+- v25-v26: the dead trunk and dry branches joined the imported species; a
+  nearer opaque backdrop ring was added. Specks persist.
+- v27-v29: a canopy dome of rings at fixed elevations. Specks persist.
+- Diagnostic (decisive): rendering a throwaway copy with the sky forced
+  black made the specks vanish - they are SKY in a narrow elevation band,
+  not bright geometry.
+- v30: the real root cause - the ring cards' yaw made them face
+  tangentially, so the wall, belt, backdrop and dome were edge-on slivers
+  all along. Facing them inward visibly fills the canopy. Remaining
+  specks are a thin sky band still open on one side; the next step is to
+  finish the dome's angular coverage.
