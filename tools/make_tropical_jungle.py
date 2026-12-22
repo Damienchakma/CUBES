@@ -63,7 +63,7 @@ def jungle_environment():
     environment = wt._env(
         "atmosphere", [0.30, 0.48, 0.58], [0.78, 0.84, 0.78], [0.10, 0.16, 0.08],
         7.0, 0.35, 16.0, 0.6, 0.9, 1.0,
-        [0.55, 0.62, 0.45], 0.30, 1.10, [0.30, 0.38, 0.26], 0.0045, 0.35, 0.06,
+        [0.55, 0.62, 0.45], 0.30, 1.10, [0.30, 0.38, 0.26], 0.0050, 0.5, 0.08,
     )
     return environment
 
@@ -336,7 +336,7 @@ def build_world():
 
     # A canopy dome: rings of large leaf cards at fixed elevations that
     # cover every upward angle, so no sky is left between scattered cards.
-    for ring, elevation_deg in enumerate((0.5, 4.0, 12.0, 26.0, 42.0)):
+    for ring, elevation_deg in enumerate((0.5, 3.0, 8.0, 16.0, 28.0, 44.0, 62.0)):
         elevation = math.radians(elevation_deg)
         height = eye + math.sin(elevation) * 40.0
         ring_radius = math.cos(elevation) * 40.0

@@ -112,3 +112,7 @@ until GPU permission returns.
   exact horizon treatment remain, and the GPU-dependent verification
   (realtime captures, editor workflow, performance) is still pending
   GPU permission.
+- v31: seven dome rings (0.5 to 62 degrees) and a lower-settling haze
+  (density 0.005, height falloff 0.08). The 2-sample capture: 3,326,852
+  triangles, 6,793 textured materials, 0 ignored. The remaining white
+  specks are a minor documented artifact, not a band.
