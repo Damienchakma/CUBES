@@ -55,3 +55,6 @@ until GPU permission returns.
 - v7: ceiling focused to 220 cards within 25 m - the first capture that
   reads as a jungle interior (dense leaf ceiling over the understory).
   Sky gaps and the flat horizon remain the next targets.
+- v8: the first real CC0 asset - 40 Poly Haven anthurium instances with
+  their own diffuse and normal maps (790,752 triangles, 6 textures,
+  0 ignored). The canopy still needs to close toward the horizon.

@@ -11,13 +11,19 @@ here without a verified source.
 | tropical_leaf_cluster.png | CUBES (generated) | `tools/make_jungle_foliage_texture.py` | Original work, CUBES-owned | `assets/textures/foliage/tropical_leaf_cluster.png` |
 | Terrain, trunks, rocks, logs | CUBES primitives | engine primitives + procedural placement | n/a | scene entities |
 
+## Imported from Poly Haven (CC0, see assets/CREDITS.md and MANIFEST.json)
+
+| Asset | Kind | Used by the scene |
+|---|---|---|
+| anthurium_botany_01 | model | yes - 40 understory instances |
+| fern_02, grass_medium_01 | models | imported, for the next iterations |
+| boulder_01, dead_tree_trunk, dry_branches_medium_01 | models | imported, for the next iterations |
+| forest_floor, forest_ground_04, forest_leaves_02, brown_mud_leaves_01, dirt_floor | textures | imported, for ground materials |
+
 ## Candidates for later (not yet downloaded - each needs its own licence check)
 
 | Asset | Source | Licence to verify |
 |---|---|---|
-| anthurium_botany_01 | Poly Haven models | CC0 (Poly Haven states CC0 for all assets; re-check on download) |
-| fern_02 | Poly Haven models (already in Emerald Horizons) | CC0 |
-| Ground materials | ambientCG | CC0 |
 | Tropical plants | OpenGameArt | per-asset; only individually verified ones may be used |
 
 ## Rules
