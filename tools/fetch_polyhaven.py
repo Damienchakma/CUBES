@@ -157,7 +157,16 @@ def fetch_hdri(asset: str, resolution: str, record: dict) -> None:
 
 def main() -> None:
     record = {}
-    for kind, asset, resolution in MANIFEST:
+    # Extra assets from the command line: `kind:asset:resolution`, appended
+    # to the curated manifest (the project is the first argument).
+    extras = []
+    for argument in sys.argv[2:]:
+        kind, _, rest = argument.partition(":")
+        asset, _, resolution = rest.partition(":")
+        if kind not in ("models", "textures", "hdris") or not asset or not resolution:
+            raise SystemExit(f"expected kind:asset:resolution, got '{argument}'")
+        extras.append((kind, asset, resolution))
+    for kind, asset, resolution in MANIFEST + extras:
         print(f"{kind}: {asset} ({resolution})")
         if kind == "models":
             fetch_model(asset, resolution, record)

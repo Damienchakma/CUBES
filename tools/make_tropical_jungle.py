@@ -104,7 +104,8 @@ def build_world():
                                      terrain_paint=True),
     })
     stats = {"palm": 0, "broadleaf_tree": 0, "fern": 0, "broadleaf": 0, "shrub": 0,
-             "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "sway": 0}
+             "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "anthurium": 0,
+             "sway": 0}
 
     # -- Materials -----------------------------------------------------------
     trunk_mat = wt.material_comp([0.26, 0.20, 0.13, 1.0], roughness=0.95)
@@ -241,6 +242,28 @@ def build_world():
                                             pitch_deg=rng.uniform(-70.0, -40.0)))
             stats["sway"] += 1
         stats["fern"] += 1
+
+    # -- Real CC0 anthurium (Poly Haven; see assets/CREDITS.md) -------------
+    imported_root = b.add_group("Imported Plants", translation=(0.0, 0.0, 0.0))
+    anthurium_mat = wt.material_comp(
+        [1.0, 1.0, 1.0, 1.0], roughness=0.85, sway=True,
+        alpha_cutout=True, alpha_threshold=0.35,
+        base_color_texture="assets/imported/polyhaven/models/anthurium_botany_01/textures/anthurium_botany_01_diff_1k.jpg",
+        normal_texture="assets/imported/polyhaven/models/anthurium_botany_01/textures/anthurium_botany_01_nor_gl_1k.jpg")
+    anthurium_spots = scatter(rng, spec, 40, [], 2.0, ground_accept, radius=30.0)
+    for index, (x, z, ground) in enumerate(anthurium_spots):
+        size = rng.uniform(0.8, 1.5)
+        b.add(f"Anthurium {index + 1:02d}", {
+            "transform": wt.transform([x, ground, z],
+                                      rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                                      scale=(size, size, size)),
+            "mesh": wt.mesh_comp(
+                "cube", cast_shadow=False,
+                asset="assets/imported/polyhaven/models/anthurium_botany_01/anthurium_botany_01_1k.gltf#0"),
+            "material": anthurium_mat,
+        }, parent=imported_root)
+        stats["anthurium"] += 1
+        stats["sway"] += 1
 
     # -- Broadleaf plants and shrubs ----------------------------------------
     plant_spots = scatter(rng, spec, BROADLEAF_PLANT_COUNT, [], 1.6, ground_accept, radius=32.0)

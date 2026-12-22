@@ -12,8 +12,24 @@ shapes with a measured tropical leaf palette. No external source.
 
 ## Third-party assets
 
-None yet. When a CC0/CC-BY asset is added, record here: name, creator,
-source URL, licence and any attribution the licence requires.
+All imported from **Poly Haven** (https://polyhaven.com), which releases
+its assets under **CC0** (public domain dedication - no attribution
+required; credited here anyway). Source URLs are recorded per asset in
+`assets/imported/polyhaven/MANIFEST.json`.
+
+| Asset | Kind | Local path |
+|---|---|---|
+| Anthurium Botany 01 | model | `assets/imported/polyhaven/models/anthurium_botany_01/` |
+| Boulder 01 | model | `assets/imported/polyhaven/models/boulder_01/` |
+| Dead Tree Trunk | model | `assets/imported/polyhaven/models/dead_tree_trunk/` |
+| Dry Branches Medium 01 | model | `assets/imported/polyhaven/models/dry_branches_medium_01/` |
+| Fern 02 | model | `assets/imported/polyhaven/models/fern_02/` |
+| Grass Medium 01 | model | `assets/imported/polyhaven/models/grass_medium_01/` |
+| Forest Floor, Forest Ground 04, Forest Leaves 02, Brown Mud Leaves 01, Dirt Floor | textures | `assets/imported/polyhaven/textures/` |
+
+Currently referenced by the scene: the anthurium model. The rest are
+imported and ready for the next iterations; any that ends up unused is
+removed rather than left silently.
 
 ## Reference (not an asset source)
 
