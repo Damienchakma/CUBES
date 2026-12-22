@@ -86,3 +86,8 @@ until GPU permission returns.
   cover is what closes the view sideways - and the boulder species raised
   to 18. Multi-sample capture (2 spp): densest yet (2.43 M triangles, 17
   textures, 0 ignored); a thin pale strip at eye level remains.
+- v23: the imported ground sets blend as real splat layers (a generated
+  splat map weights forest_floor/ground_04/leaves_02/mud_leaves) and a
+  lower upright pass sits at the horizon line. Multi-sample capture
+  (2 spp): 2.43 M triangles, 21 textures, 0 ignored. The strip is thinner;
+  the canopy still has gaps.

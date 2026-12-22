@@ -18,7 +18,7 @@ here without a verified source.
 | anthurium_botany_01 | model | yes - 40 understory instances |
 | fern_02, grass_medium_01 | models | imported, for the next iterations |
 | boulder_01, dead_tree_trunk, dry_branches_medium_01 | models | imported, for the next iterations |
-| forest_floor, forest_ground_04, forest_leaves_02, brown_mud_leaves_01, dirt_floor | textures | imported, for ground materials |
+| forest_floor, forest_ground_04, forest_leaves_02, brown_mud_leaves_01, dirt_floor | textures | yes - blended as splat layers on the terrain (the path uses dirt_floor) |`n| ground_splat.png | CUBES (generated) | original work | `assets/textures/ground_splat.png` |
 
 ## Candidates for later (not yet downloaded - each needs its own licence check)
 

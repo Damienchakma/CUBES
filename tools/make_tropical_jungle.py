@@ -103,7 +103,11 @@ def build_world():
         "material": wt.material_comp(
             [1.0, 1.0, 1.0, 1.0], roughness=0.95, terrain_paint=True,
             base_color_texture="assets/imported/polyhaven/textures/forest_floor/forest_floor_Diffuse.jpg",
-            normal_texture="assets/imported/polyhaven/textures/forest_floor/forest_floor_nor_gl.jpg"),
+            normal_texture="assets/imported/polyhaven/textures/forest_floor/forest_floor_nor_gl.jpg",
+            splat_texture="assets/textures/ground_splat.png",
+            layer1_texture="assets/imported/polyhaven/textures/forest_ground_04/forest_ground_04_Diffuse.jpg",
+            layer2_texture="assets/imported/polyhaven/textures/forest_leaves_02/forest_leaves_02_Diffuse.jpg",
+            layer3_texture="assets/imported/polyhaven/textures/brown_mud_leaves_01/brown_mud_leaves_01_Diffuse.jpg"),
     })
     stats = {"palm": 0, "broadleaf_tree": 0, "fern": 0, "broadleaf": 0, "shrub": 0,
              "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "imported": 0,
@@ -298,6 +302,19 @@ def build_world():
         b.add_solid(f"Upright Foliage {index + 1:03d}", canopy_root,
                     (x, ground + rng.uniform(4.0, 18.0), z),
                     (rng.uniform(4.0, 8.0), 1.0, rng.uniform(4.0, 8.0)),
+                    cluster_mat if index % 2 else palm_frond_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-12.0, 12.0)))
+        stats["sway"] += 1
+
+    # A lower upright pass right at the horizon line: the strip that
+    # survives every other layer lives just above the belt.
+    low_spots = scatter(rng, spec, 200, [], 1.6, ground_accept, radius=95.0)
+    for index, (x, z, ground) in enumerate(low_spots):
+        b.add_solid(f"Low Foliage {index + 1:03d}", canopy_root,
+                    (x, ground + rng.uniform(2.0, 8.0), z),
+                    (rng.uniform(6.0, 10.0), 1.0, rng.uniform(6.0, 10.0)),
                     cluster_mat if index % 2 else palm_frond_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),

@@ -113,3 +113,22 @@ for index in range(14):
         fill=leaf_color(rng.uniform(0.8, 1.1)),
     )
 save(cluster, "tropical_leaf_cluster.png")
+
+# -- Ground splat: where each imported ground set shows ----------------------
+# R/G/B weight the three layers of the terrain material; the base set takes
+# the rest. Blurred value noise, scaled so the weights never exceed one.
+SPLAT = 512
+coarse = rng.random((SPLAT // 8, SPLAT // 8, 3)).astype(np.float32)
+splat = np.zeros((SPLAT, SPLAT, 4), dtype=np.uint8)
+for channel in range(3):
+    field = Image.fromarray((coarse[:, :, channel] * 255).astype(np.uint8))
+    field = field.resize((SPLAT, SPLAT), Image.BICUBIC)
+    splat[:, :, channel] = np.asarray(field)
+total = splat[:, :, :3].astype(np.int32).sum(axis=2)
+scale = np.minimum(1.0, 200.0 / np.maximum(1, total))
+for channel in range(3):
+    splat[:, :, channel] = (splat[:, :, channel] * scale).astype(np.uint8)
+GROUND_DIR = FOLIAGE.parent
+GROUND_DIR.mkdir(parents=True, exist_ok=True)
+Image.fromarray(splat, "RGBA").save(str(GROUND_DIR / "ground_splat.png"))
+print("wrote ground_splat.png")
