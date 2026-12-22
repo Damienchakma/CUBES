@@ -1562,15 +1562,33 @@ fn effective_dock_layout(
 /// still works: a drag recomputes the size from the pointer inside
 /// `Panel::show`, and the record calls track the dragged size into the
 /// stored preferences, which is what we write back here next frame.
+/// Whether a release is a real resize of a panel the layout drove to
+/// `driven_width`: the outer width must have moved away from it.
+///
+/// A plain click anywhere in the app also releases the pointer, and
+/// recording then would bake whatever width the layout happened to drive
+/// (clamped for a small window or the viewport floor) into the preferences -
+/// the panel ratcheted back to its default click by click.
+fn is_panel_resize(outer_width: f32, driven_width: f32) -> bool {
+    const JITTER: f32 = 2.0;
+    outer_width.is_finite()
+        && driven_width.is_finite()
+        && (outer_width - driven_width).abs() > JITTER
+        && outer_width >= FixedDockLayout::MIN_PANEL_WIDTH
+}
+
 /// Records a resized panel's outer size, read from egui's own panel state,
 /// into the preferences on the frame the pointer is released.
 ///
 /// This is the size `drive_panel_size` writes back, so a drag persists
 /// exactly. The panel's response rect is not used: it carries the frame's
 /// chrome (margins + separator), whose width differs between contexts.
+/// `driven_width` is what the layout drove the panel to this frame: a
+/// release that did not move the panel away from it is not a resize.
 fn record_dragged_panel_size(
     root: &Ui,
     id_salt: &str,
+    driven_width: f32,
     record: impl FnOnce(&mut EditorState, f32),
     state: &mut EditorState,
 ) {
@@ -1579,7 +1597,7 @@ fn record_dragged_panel_size(
         return;
     };
     let width = panel_state.outer_rect.width();
-    if width >= FixedDockLayout::MIN_PANEL_WIDTH {
+    if is_panel_resize(width, driven_width) {
         record(state, width);
     }
 }
@@ -1638,6 +1656,7 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         record_dragged_panel_size(
             root,
             "hierarchy",
+            effective.hierarchy_width,
             |state, width| state.record_hierarchy_width(width),
             state,
         );
@@ -2279,6 +2298,7 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         record_dragged_panel_size(
             root,
             "inspector",
+            effective.inspector_width,
             |state, width| state.record_inspector_width(width),
             state,
         );
@@ -12082,6 +12102,21 @@ mod tests {
         let extreme = app_bar_fit(300.0, &segments);
         assert!(!extreme.show_project_label);
         assert_eq!(extreme.project_width_pt, segments.dirty_extra_pt);
+    }
+
+    #[test]
+    fn only_a_real_resize_is_recorded() {
+        // A plain click leaves the panel at the width the layout drove.
+        assert!(!is_panel_resize(320.0, 320.0));
+        // Sub-pixel jitter from egui's layout is not a drag.
+        assert!(!is_panel_resize(321.0, 320.0));
+        // A drag moves the panel away from the driven width, either way.
+        assert!(is_panel_resize(400.0, 320.0));
+        assert!(is_panel_resize(250.0, 320.0));
+        // Nonsense and unusably small widths are refused.
+        assert!(!is_panel_resize(f32::NAN, 320.0));
+        assert!(!is_panel_resize(f32::INFINITY, 320.0));
+        assert!(!is_panel_resize(60.0, 320.0));
     }
 
     #[test]
