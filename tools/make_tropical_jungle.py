@@ -354,6 +354,25 @@ def build_world():
                                             pitch_deg=rng.uniform(-10.0, 10.0)))
             stats["sway"] += 1
 
+    # An opaque shell behind the cutout dome: overlapping cutout cards still
+    # leave pinholes wherever every layer is transparent, and only something
+    # solid behind them closes the sky.
+    for ring, elevation_deg in enumerate((-3.0, 2.0, 10.0, 22.0, 38.0, 55.0)):
+        elevation = math.radians(elevation_deg)
+        height = eye + math.sin(elevation) * 48.0
+        ring_radius = math.cos(elevation) * 48.0
+        count = 48 + ring * 8
+        for index in range(count):
+            angle = index / count * math.tau
+            x = CAM_X + math.cos(angle) * ring_radius
+            z = CAM_Z + math.sin(angle) * ring_radius
+            b.add_solid(f"Canopy Shell {ring}-{index:02d}", canopy_root,
+                        (x, height, z),
+                        (rng.uniform(24.0, 32.0), 1.0, rng.uniform(24.0, 32.0)),
+                        moss_mat, primitive="plane",
+                        cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=270.0 - math.degrees(angle)))
+
     # -- Understory fern banks ----------------------------------------------
     fern_spots = scatter(rng, spec, FERN_COUNT, [], 0.8, ground_accept, radius=30.0)
     for index, (x, z, ground) in enumerate(fern_spots):

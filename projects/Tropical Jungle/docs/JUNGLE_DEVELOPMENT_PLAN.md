@@ -116,3 +116,9 @@ until GPU permission returns.
   (density 0.005, height falloff 0.08). The 2-sample capture: 3,326,852
   triangles, 6,793 textured materials, 0 ignored. The remaining white
   specks are a minor documented artifact, not a band.
+- v32-v33: an opaque canopy shell behind the cutout dome, ringed by
+  elevation. The specks sat *below* the dome's lowest ring because the
+  camera is on a hill - the visible horizon is at negative elevation - so
+  the shell now spans -3 to 55 degrees. The 2-sample capture (3,327,220
+  triangles, 0 ignored) is the most solid canopy yet, with only a few
+  horizon remnants left.
