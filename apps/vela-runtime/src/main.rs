@@ -409,6 +409,9 @@ struct RuntimeSession {
     particle_world: vela_scene::ParticleWorld,
     post: PostProcessor,
     post_target: Option<PostTarget>,
+    /// Draws the resolved path-traced image into the HDR target, where the
+    /// post pass tone-maps it like the rasterized scene.
+    image_display: vela_renderer::ImageDisplay,
     /// The path-traced mode's decision state (the plan and the scene
     /// revision it belongs to). The trace pass runs the CPU fallback; the
     /// resolved image's display is wired with the GPU session.
@@ -694,6 +697,8 @@ impl RuntimeSession {
             .collect();
         // Built before the settings move into the session.
         let path_trace = PathTraceMode::new(render.path_trace_samples);
+        let image_display =
+            vela_renderer::ImageDisplay::new(&gpu.device, vela_renderer::HDR_FORMAT);
         let mut session = Self {
             window,
             surface,
@@ -742,6 +747,7 @@ impl RuntimeSession {
             seen_stamps: std::cell::RefCell::new(Vec::new()),
             seen_epoch: std::cell::Cell::new(0),
             post,
+            image_display,
             post_target: None,
             path_trace,
             path_trace_snapshot: None,
@@ -947,6 +953,7 @@ impl RuntimeSession {
         // A different world: the path-traced average must not carry over.
         self.path_trace.on_scene_changed();
         self.path_trace_snapshot = None;
+        self.image_display.clear();
         self.enter_scene()?;
         log::info!("scene switched to '{path}'");
         Ok(())
@@ -1331,8 +1338,21 @@ impl RuntimeSession {
                     self.render.path_trace_denoise,
                 )
             {
-                log::debug!("path tracing: resolved {} pixels", image.len());
+                // The resolved image (linear radiance) becomes the displayed
+                // frame: the post pass tone-maps it like the rasterized scene.
+                let (trace_width, trace_height) = self.path_trace.resolved_size();
+                self.image_display.set_image(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    trace_width,
+                    trace_height,
+                    &image,
+                );
+                log::debug!("path tracing: resolved {trace_width}x{trace_height}");
             }
+        } else {
+            // Off means off: the last resolved image is not left on screen.
+            self.image_display.clear();
         }
         let cull_start = Instant::now();
         let instances = self.render_instances(&camera);
@@ -1448,6 +1468,29 @@ impl RuntimeSession {
             (width, height),
         );
         self.scene_submit_ms = scene_start.elapsed().as_secs_f32() * 1_000.0;
+        // The resolved path-traced image replaces the rasterized frame: it is
+        // drawn into the HDR target as linear radiance, so the post pass and
+        // the screenshot read-back treat it exactly like the scene.
+        if self.image_display.is_ready() {
+            let target = self.post_target.as_ref().expect("HDR target");
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vela-runtime-traced-display"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.hdr_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.image_display.draw(&mut pass);
+        }
         let post_start = Instant::now();
         // Without a swapchain texture (a hidden benchmark frame) there is
         // nothing to present to: the HDR target above already holds the
@@ -4031,6 +4074,11 @@ impl PathTraceMode {
 
     fn on_scene_changed(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
+    }
+
+    /// The resolution of the accumulated image.
+    fn resolved_size(&self) -> (u32, u32) {
+        self.plan.accumulator().size()
     }
 
     /// Runs one bounded CPU pass when the plan says one is due, and returns

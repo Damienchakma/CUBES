@@ -85,6 +85,10 @@ const SHADERS: &[(&str, &str)] = &[
         ),
     ),
     ("post.wgsl", include_str!("shaders/post.wgsl")),
+    (
+        "image_display.wgsl",
+        include_str!("shaders/image_display.wgsl"),
+    ),
 ];
 
 #[test]
