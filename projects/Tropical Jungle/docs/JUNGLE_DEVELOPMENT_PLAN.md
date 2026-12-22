@@ -91,3 +91,8 @@ until GPU permission returns.
   lower upright pass sits at the horizon line. Multi-sample capture
   (2 spp): 2.43 M triangles, 21 textures, 0 ignored. The strip is thinner;
   the canopy still has gaps.
+- v24: a dense ceiling lid (500 cards of 8-12 m within 22 m) and a much
+  denser low upright field (420 cards, 3-10 m, within 60 m). The 2-sample
+  capture finally reads as a closed canopy over a dense floor; the pale
+  strip is reduced to scattered specks (2,432,556 triangles, 6,239
+  textured materials, 0 ignored).

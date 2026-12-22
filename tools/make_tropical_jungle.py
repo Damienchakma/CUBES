@@ -220,11 +220,11 @@ def build_world():
     # -- Canopy ceiling: broad leaf cards overhead, filtering the sky -----
     # The crowns of individual trees leave gaps everywhere; a jungle reads
     # as a closed ceiling of leaves with light breaking through.
-    ceiling_spots = scatter(rng, spec, 340, [], 1.2, ground_accept, radius=30.0)
+    ceiling_spots = scatter(rng, spec, 500, [], 1.0, ground_accept, radius=22.0)
     for index, (x, z, ground) in enumerate(ceiling_spots):
         b.add_solid(f"Canopy Leaf {index + 1:03d}", canopy_root,
-                    (x, ground + rng.uniform(7.0, 14.0), z),
-                    (rng.uniform(4.0, 7.0), 1.0, rng.uniform(4.0, 7.0)),
+                    (x, ground + rng.uniform(9.0, 14.0), z),
+                    (rng.uniform(8.0, 12.0), 1.0, rng.uniform(8.0, 12.0)),
                     cluster_mat if index % 2 else monstera_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
@@ -310,11 +310,11 @@ def build_world():
 
     # A lower upright pass right at the horizon line: the strip that
     # survives every other layer lives just above the belt.
-    low_spots = scatter(rng, spec, 200, [], 1.6, ground_accept, radius=95.0)
+    low_spots = scatter(rng, spec, 420, [], 1.2, ground_accept, radius=60.0)
     for index, (x, z, ground) in enumerate(low_spots):
         b.add_solid(f"Low Foliage {index + 1:03d}", canopy_root,
-                    (x, ground + rng.uniform(2.0, 8.0), z),
-                    (rng.uniform(6.0, 10.0), 1.0, rng.uniform(6.0, 10.0)),
+                    (x, ground + rng.uniform(3.0, 10.0), z),
+                    (rng.uniform(8.0, 12.0), 1.0, rng.uniform(8.0, 12.0)),
                     cluster_mat if index % 2 else palm_frond_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
