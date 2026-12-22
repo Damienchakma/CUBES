@@ -63,7 +63,7 @@ def jungle_environment():
     environment = wt._env(
         "atmosphere", [0.30, 0.48, 0.58], [0.78, 0.84, 0.78], [0.10, 0.16, 0.08],
         7.0, 0.35, 16.0, 0.6, 0.9, 1.0,
-        [0.55, 0.62, 0.45], 0.30, 1.10, [0.62, 0.70, 0.60], 0.0025, 0.35, 0.06,
+        [0.55, 0.62, 0.45], 0.30, 1.10, [0.58, 0.66, 0.55], 0.0045, 0.7, 0.06,
     )
     return environment
 
@@ -104,7 +104,7 @@ def build_world():
                                      terrain_paint=True),
     })
     stats = {"palm": 0, "broadleaf_tree": 0, "fern": 0, "broadleaf": 0, "shrub": 0,
-             "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "anthurium": 0,
+             "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "imported": 0,
              "sway": 0}
 
     # -- Materials -----------------------------------------------------------
@@ -225,6 +225,38 @@ def build_world():
                                         pitch_deg=rng.uniform(-100.0, -60.0)))
         stats["sway"] += 1
 
+    # The far ceiling: bigger, higher cards out toward the horizon ring, so
+    # the stand does not end in open sky.
+    far_ceiling = scatter(rng, spec, 140, [], 3.0, ground_accept, radius=80.0)
+    for index, (x, z, ground) in enumerate(far_ceiling):
+        b.add_solid(f"Far Canopy {index + 1:03d}", canopy_root,
+                    (x, ground + rng.uniform(10.0, 18.0), z),
+                    (rng.uniform(6.0, 10.0), 1.0, rng.uniform(6.0, 10.0)),
+                    cluster_mat if index % 3 else palm_frond_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-95.0, -70.0)))
+        stats["sway"] += 1
+
+    # A green wall of foliage at the edge of the stand closes the horizon:
+    # the jungle does not end in open sky.
+    for index in range(64):
+        angle = index / 64.0 * math.tau
+        x = CAM_X + math.cos(angle) * 75.0
+        z = CAM_Z + math.sin(angle) * 75.0
+        # Anchored to the camera's eye height, not the local ground: the
+        # terrain drops away, so a ground-anchored wall hangs below the
+        # horizon line and covers nothing.
+        eye = spec.world_height_at(CAM_X, CAM_Z) + CAM_EYE
+        b.add_solid(f"Foliage Wall {index + 1:02d}", canopy_root,
+                    (x, eye + rng.uniform(-2.0, 5.0), z),
+                    (rng.uniform(9.0, 14.0), 1.0, rng.uniform(9.0, 14.0)),
+                    cluster_mat if index % 2 else palm_frond_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
+                                        pitch_deg=rng.uniform(-10.0, 10.0)))
+        stats["sway"] += 1
+
     # -- Understory fern banks ----------------------------------------------
     fern_spots = scatter(rng, spec, FERN_COUNT, [], 0.8, ground_accept, radius=30.0)
     for index, (x, z, ground) in enumerate(fern_spots):
@@ -243,27 +275,40 @@ def build_world():
             stats["sway"] += 1
         stats["fern"] += 1
 
-    # -- Real CC0 anthurium (Poly Haven; see assets/CREDITS.md) -------------
+    # -- Real CC0 models (Poly Haven; see assets/CREDITS.md) ----------------
     imported_root = b.add_group("Imported Plants", translation=(0.0, 0.0, 0.0))
-    anthurium_mat = wt.material_comp(
-        [1.0, 1.0, 1.0, 1.0], roughness=0.85, sway=True,
-        alpha_cutout=True, alpha_threshold=0.35,
-        base_color_texture="assets/imported/polyhaven/models/anthurium_botany_01/textures/anthurium_botany_01_diff_1k.jpg",
-        normal_texture="assets/imported/polyhaven/models/anthurium_botany_01/textures/anthurium_botany_01_nor_gl_1k.jpg")
-    anthurium_spots = scatter(rng, spec, 40, [], 2.0, ground_accept, radius=30.0)
-    for index, (x, z, ground) in enumerate(anthurium_spots):
-        size = rng.uniform(0.8, 1.5)
-        b.add(f"Anthurium {index + 1:02d}", {
-            "transform": wt.transform([x, ground, z],
-                                      rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
-                                      scale=(size, size, size)),
-            "mesh": wt.mesh_comp(
-                "cube", cast_shadow=False,
-                asset="assets/imported/polyhaven/models/anthurium_botany_01/anthurium_botany_01_1k.gltf#0"),
-            "material": anthurium_mat,
-        }, parent=imported_root)
-        stats["anthurium"] += 1
-        stats["sway"] += 1
+    imported_species = [
+        # label, gltf, primitive, diffuse map, count, scale range, reach, cutout
+        ("Anthurium", "anthurium_botany_01/anthurium_botany_01_1k.gltf", 0,
+         "anthurium_botany_01/textures/anthurium_botany_01_diff_1k.jpg",
+         40, (0.8, 1.5), 30.0, True),
+        ("Jungle Fern", "fern_02/fern_02_2k.gltf", 0,
+         "fern_02/textures/fern_02_diff_2k.jpg", 160, (1.0, 1.8), 34.0, True),
+        ("Jungle Grass", "grass_medium_01/grass_medium_01_1k.gltf", 0,
+         "grass_medium_01/textures/grass_medium_01_diff_1k.jpg",
+         80, (0.7, 1.2), 28.0, True),
+        ("Mossy Boulder", "boulder_01/boulder_01_1k.gltf", 0,
+         "boulder_01/textures/boulder_01_diff_1k.jpg", 10, (0.6, 1.4), 36.0, False),
+    ]
+    for label, gltf, primitive, map_file, count, scale_range, reach, cutout in imported_species:
+        material = wt.material_comp(
+            [1.0, 1.0, 1.0, 1.0], roughness=0.85, sway=cutout,
+            alpha_cutout=cutout, alpha_threshold=0.35,
+            base_color_texture=f"assets/imported/polyhaven/models/{map_file}")
+        spots = scatter(rng, spec, count, [], 1.6, ground_accept, radius=reach)
+        for index, (x, z, ground) in enumerate(spots):
+            size = rng.uniform(*scale_range)
+            b.add(f"{label} {index + 1:03d}", {
+                "transform": wt.transform([x, ground, z],
+                                          rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                                          scale=(size, size, size)),
+                "mesh": wt.mesh_comp(
+                    "cube", cast_shadow=False,
+                    asset=f"assets/imported/polyhaven/models/{gltf}#{primitive}"),
+                "material": material,
+            }, parent=imported_root)
+            stats["imported"] += 1
+            stats["sway"] += int(cutout)
 
     # -- Broadleaf plants and shrubs ----------------------------------------
     plant_spots = scatter(rng, spec, BROADLEAF_PLANT_COUNT, [], 1.6, ground_accept, radius=32.0)
@@ -399,7 +444,7 @@ def build_world():
         f"terrain: seed {TERRAIN_SEED}, resolution {TERRAIN_RESOLUTION}, "
         f"{TERRAIN_WIDTH_M:.0f} m, peak {spec.peak_world_y:.2f} m, terrainPaint on",
         f"canopy: palms {stats['palm']}, broadleaf trees {stats['broadleaf_tree']}",
-        f"understory: ferns {stats['fern']}, monstera {stats['broadleaf']}, "
+        f"understory: ferns {stats['fern']}, monstera {stats['broadleaf']}, imported plants {stats['imported']}, "
         f"shrubs {stats['shrub']}, ground cover {stats['cover']}, vines {stats['vine']}",
         f"floor: rocks {stats['rock']}, logs {stats['log']}, roots {stats['root']}; "
         f"sway parts {stats['sway']}",

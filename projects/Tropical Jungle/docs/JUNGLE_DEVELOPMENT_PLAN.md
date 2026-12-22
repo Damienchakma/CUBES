@@ -58,3 +58,11 @@ until GPU permission returns.
 - v8: the first real CC0 asset - 40 Poly Haven anthurium instances with
   their own diffuse and normal maps (790,752 triangles, 6 textures,
   0 ignored). The canopy still needs to close toward the horizon.
+- v9: the imported-asset block became a species loop (anthurium, fern_02,
+  grass_medium_01, boulder_01 - 290 real model instances), a far canopy
+  ring was added and the haze tuned (1.9 M triangles, 15 textures).
+- v10-v14: horizon attempts (stronger fog, a foliage wall at 75 m
+  anchored to the camera eye). The pale band at eye level is reduced but
+  NOT closed - it is still the main open visual defect, together with the
+  flat horizon. Next: an opaque understory belt or a distant-terrain
+  treatment, judged by capture.
