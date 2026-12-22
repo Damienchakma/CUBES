@@ -46,3 +46,12 @@ until GPU permission returns.
   plants larger and denser - understory reads, canopy still sparse.
 - v3: vines extended to canopy height - improved but the canopy needs
   many more fronds and larger crowns.
+- v4: palm crowns doubled into two frond tiers, lianas attached to real
+  crowns; canopy still sparse.
+- v5: a palm standing 1.9 m from the camera was the huge grey card in
+  the frame - trees now keep 8-14 m clear of the camera.
+- v6: a canopy ceiling layer (160 broad leaf cards) added; still thin
+  over a 55 m radius.
+- v7: ceiling focused to 220 cards within 25 m - the first capture that
+  reads as a jungle interior (dense leaf ceiling over the understory).
+  Sky gaps and the flat horizon remain the next targets.

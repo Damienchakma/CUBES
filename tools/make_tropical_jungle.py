@@ -135,7 +135,10 @@ def build_world():
 
     # -- Emergent palms: a segmented, leaning trunk and a radiating crown ----
     palm_spots = scatter(rng, spec, PALM_COUNT, [], 12.0,
-                         lambda x, z, gy: not near_clearing(x, z, CLEARING_R), radius=70.0)
+                         lambda x, z, gy: not near_clearing(x, z, CLEARING_R)
+                         and math.hypot(x - CAM_X, z - CAM_Z) > 14.0, radius=70.0)
+    # Where lianas can hang from: the crown of every built tree.
+    tree_tops = []
     for index, (x, z, ground) in enumerate(palm_spots):
         label = f"Palm {index + 1:02d}"
         height = rng.uniform(14.0, 22.0)
@@ -155,23 +158,28 @@ def build_world():
                         palm_trunk_mat, primitive="cylinder", cast_shadow=True)
         crown_x = math.cos(lean_dir) * lean * height
         crown_z = math.sin(lean_dir) * lean * height
-        for frond in range(9):
-            angle = frond * math.tau / 9.0 + rng.uniform(-0.2, 0.2)
-            length = rng.uniform(3.0, 4.5)
-            b.add_solid(f"{label} Frond {frond + 1:02d}", tree,
-                        (crown_x + math.cos(angle) * length * 0.45,
-                         height + rng.uniform(-0.2, 0.3),
-                         crown_z + math.sin(angle) * length * 0.45),
-                        (length, 1.0, rng.uniform(0.6, 0.9)),
-                        palm_frond_mat, primitive="plane", cast_shadow=False,
-                        rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
-                                            pitch_deg=rng.uniform(-32.0, -14.0)))
-            stats["sway"] += 1
+        # Two tiers of fronds: a thin ring of cards reads as a single palm
+        # leaf, not a crown.
+        for tier in range(2):
+            for frond in range(6):
+                angle = frond * math.tau / 6.0 + tier * 0.5 + rng.uniform(-0.2, 0.2)
+                length = rng.uniform(3.5, 5.2) * (1.0 - 0.18 * tier)
+                b.add_solid(f"{label} Frond {tier + 1}-{frond + 1:02d}", tree,
+                            (crown_x + math.cos(angle) * length * 0.45,
+                             height - tier * 0.8 + rng.uniform(-0.2, 0.3),
+                             crown_z + math.sin(angle) * length * 0.45),
+                            (length, 1.0, rng.uniform(0.7, 1.0)),
+                            palm_frond_mat, primitive="plane", cast_shadow=False,
+                            rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
+                                                pitch_deg=rng.uniform(-34.0, -12.0)))
+                stats["sway"] += 1
+        tree_tops.append((x + crown_x, ground + height, z + crown_z))
         stats["palm"] += 1
 
     # -- Mid-story broadleaf trees: shorter, thicker crowns ------------------
     tree_spots = scatter(rng, spec, BROADLEAF_TREE_COUNT, [], 7.0,
-                         lambda x, z, gy: spec.slope_at(x, z) < 0.9, radius=95.0)
+                         lambda x, z, gy: spec.slope_at(x, z) < 0.9
+                         and math.hypot(x - CAM_X, z - CAM_Z) > 8.0, radius=95.0)
     for index, (x, z, ground) in enumerate(tree_spots):
         label = f"Broadleaf {index + 1:02d}"
         height = rng.uniform(4.5, 9.0)
@@ -187,19 +195,34 @@ def build_world():
                         (radius, height / segments / 2.0, radius),
                         trunk_mat, primitive="cylinder", cast_shadow=True)
         crown = b.add_group(f"{label} Crown", translation=(0.0, height, 0.0), parent=tree)
-        for leaf in range(7):
-            angle = leaf * math.tau / 7.0 + rng.uniform(-0.3, 0.3)
-            reach = rng.uniform(0.8, 1.8)
+        for leaf in range(10):
+            angle = leaf * math.tau / 10.0 + rng.uniform(-0.3, 0.3)
+            reach = rng.uniform(0.8, 2.0)
             material = cluster_mat if leaf % 2 else monstera_mat
             b.add_solid(f"{label} Leaf {leaf + 1:02d}", crown,
-                        (math.cos(angle) * reach, rng.uniform(-0.4, 0.9),
+                        (math.cos(angle) * reach, rng.uniform(-0.4, 1.1),
                          math.sin(angle) * reach),
-                        (rng.uniform(1.6, 2.6), 1.0, rng.uniform(1.6, 2.6)),
+                        (rng.uniform(2.2, 3.4), 1.0, rng.uniform(2.2, 3.4)),
                         material, primitive="plane", cast_shadow=False,
                         rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
                                             pitch_deg=rng.uniform(-60.0, -20.0)))
             stats["sway"] += 1
+        tree_tops.append((x, ground + height, z))
         stats["broadleaf_tree"] += 1
+
+    # -- Canopy ceiling: broad leaf cards overhead, filtering the sky -----
+    # The crowns of individual trees leave gaps everywhere; a jungle reads
+    # as a closed ceiling of leaves with light breaking through.
+    ceiling_spots = scatter(rng, spec, 220, [], 1.4, ground_accept, radius=25.0)
+    for index, (x, z, ground) in enumerate(ceiling_spots):
+        b.add_solid(f"Canopy Leaf {index + 1:03d}", canopy_root,
+                    (x, ground + rng.uniform(7.0, 14.0), z),
+                    (rng.uniform(4.0, 7.0), 1.0, rng.uniform(4.0, 7.0)),
+                    cluster_mat if index % 2 else monstera_mat, primitive="plane",
+                    cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-100.0, -60.0)))
+        stats["sway"] += 1
 
     # -- Understory fern banks ----------------------------------------------
     fern_spots = scatter(rng, spec, FERN_COUNT, [], 0.8, ground_accept, radius=30.0)
@@ -258,20 +281,20 @@ def build_world():
         stats["cover"] += 1
         stats["sway"] += 1
 
-    # -- Vines: hanging ropes from the canopy, plus leaning ones ------------
-    vine_spots = scatter(rng, spec, VINE_COUNT, [], 2.0, ground_accept, radius=55.0)
-    for index, (x, z, ground) in enumerate(vine_spots):
-        label = f"Vine {index + 1:03d}"
-        # Lianas run from the canopy to the floor: a rope that ends in the
-        # air reads as a floating stick.
-        length = rng.uniform(12.0, 20.0)
-        segments = max(2, int(length / 1.5))
+    # -- Lianas: hanging from real crowns, not open air ----------------------
+    for index, (top_x, top_y, top_z) in enumerate(tree_tops):
+        if index % 2:
+            continue
+        label = f"Liana {index // 2 + 1:03d}"
+        # Down to the floor, with a little extra so the end is buried.
+        length = top_y - spec.world_height_at(top_x, top_z) + rng.uniform(0.5, 3.0)
+        segments = max(3, int(length / 1.5))
         for segment in range(segments):
             t = (segment + 0.5) / segments
-            sway = math.sin(t * 3.0 + index) * 0.3
+            sway = math.sin(t * 3.0 + index) * 0.4
             b.add_solid(f"{label} {segment + 1:02d}", props_root,
-                        (x + sway * t, ground + length - t * length, z + sway * t),
-                        (0.03, length / segments / 2.0, 0.03),
+                        (top_x + sway * t, top_y + 0.5 - t * length, top_z + sway * t),
+                        (0.04, length / segments / 2.0, 0.04),
                         vine_mat, primitive="cylinder", cast_shadow=False)
             stats["sway"] += 1
         stats["vine"] += 1
