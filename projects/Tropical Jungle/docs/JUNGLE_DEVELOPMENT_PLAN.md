@@ -107,3 +107,8 @@ until GPU permission returns.
   all along. Facing them inward visibly fills the canopy. Remaining
   specks are a thin sky band still open on one side; the next step is to
   finish the dome's angular coverage.
+- Final CPU state: the black-sky diagnostic of the v30 scene shows only a
+  faint haze band - the open sky is largely closed. Residual haze and the
+  exact horizon treatment remain, and the GPU-dependent verification
+  (realtime captures, editor workflow, performance) is still pending
+  GPU permission.
