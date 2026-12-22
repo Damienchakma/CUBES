@@ -357,7 +357,7 @@ def build_world():
     # An opaque shell behind the cutout dome: overlapping cutout cards still
     # leave pinholes wherever every layer is transparent, and only something
     # solid behind them closes the sky.
-    for ring, elevation_deg in enumerate((-3.0, 2.0, 10.0, 22.0, 38.0, 55.0)):
+    for ring, elevation_deg in enumerate((-8.0, -3.0, 2.0, 10.0, 22.0, 38.0, 55.0)):
         elevation = math.radians(elevation_deg)
         height = eye + math.sin(elevation) * 48.0
         ring_radius = math.cos(elevation) * 48.0
