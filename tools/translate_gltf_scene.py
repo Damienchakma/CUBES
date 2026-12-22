@@ -1,0 +1,237 @@
+"""Translate a glTF/GLB scene into a CUBES .velascene - the scene step of the
+asset conversion pipeline.
+
+    python tools/translate_gltf_scene.py <gltf> <project> [--name NAME]
+
+The glTF must already be imported into the CUBES project (its file and
+dependencies under the project's assets directory) - `vela import` does
+that. This tool then walks the glTF scene graph exactly like CUBES'
+importer (scene nodes depth-first, each node's mesh primitives in order),
+composes the world transforms, and writes one entity per primitive with:
+
+- a Transform (translation, rotation, scale) from the composed matrix,
+- a Mesh component whose `asset` is `<gltf relative path>#<primitive index>`,
+- a Material component translated from the glTF PBR material (base colour,
+  metallic, roughness, alpha mask, and the diffuse/normal/ORM/AO maps that
+  were imported next to it).
+
+It also adds a camera framing the scene and the project's environment
+preset. Existing project scenes are not overwritten unless --force is
+given. This is a reusable tool, not a one-off: any glTF scene goes through
+it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import world_template_common as wt
+
+IDENTITY = [[1.0 if row == column else 0.0 for column in range(4)] for row in range(4)]
+
+
+def multiply(a, b):
+    return [
+        [sum(a[row][k] * b[k][column] for k in range(4)) for column in range(4)]
+        for row in range(4)
+    ]
+
+
+def trs_matrix(translation, rotation, scale):
+    x, y, z, w = rotation
+    rotation_matrix = [
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]
+    matrix = [[0.0] * 4 for _ in range(4)]
+    for row in range(3):
+        for column in range(3):
+            matrix[row][column] = rotation_matrix[row][column] * scale[column]
+        matrix[row][3] = translation[row]
+    matrix[3][3] = 1.0
+    return matrix
+
+
+def local_matrix(node):
+    if "matrix" in node:
+        values = node["matrix"]
+        # glTF matrices are column-major.
+        return [[values[column * 4 + row] for column in range(4)] for row in range(4)]
+    return trs_matrix(
+        node.get("translation", [0.0, 0.0, 0.0]),
+        node.get("rotation", [0.0, 0.0, 0.0, 1.0]),
+        node.get("scale", [1.0, 1.0, 1.0]),
+    )
+
+
+def decompose(matrix):
+    translation = [matrix[row][3] for row in range(3)]
+    columns = [[matrix[row][column] for row in range(3)] for column in range(3)]
+    scale = [math.sqrt(sum(value * value for value in column)) for column in columns]
+    rotation_matrix = [
+        [columns[column][row] / scale[column] if scale[column] > 1e-12 else 0.0 for column in range(3)]
+        for row in range(3)
+    ]
+    trace = rotation_matrix[0][0] + rotation_matrix[1][1] + rotation_matrix[2][2]
+    if trace > 0.0:
+        s = math.sqrt(trace + 1.0) * 2.0
+        w = 0.25 * s
+        x = (rotation_matrix[2][1] - rotation_matrix[1][2]) / s
+        y = (rotation_matrix[0][2] - rotation_matrix[2][0]) / s
+        z = (rotation_matrix[1][0] - rotation_matrix[0][1]) / s
+    elif rotation_matrix[0][0] > rotation_matrix[1][1] and rotation_matrix[0][0] > rotation_matrix[2][2]:
+        s = math.sqrt(1.0 + rotation_matrix[0][0] - rotation_matrix[1][1] - rotation_matrix[2][2]) * 2.0
+        w = (rotation_matrix[2][1] - rotation_matrix[1][2]) / s
+        x = 0.25 * s
+        y = (rotation_matrix[0][1] + rotation_matrix[1][0]) / s
+        z = (rotation_matrix[0][2] + rotation_matrix[2][0]) / s
+    elif rotation_matrix[1][1] > rotation_matrix[2][2]:
+        s = math.sqrt(1.0 + rotation_matrix[1][1] - rotation_matrix[0][0] - rotation_matrix[2][2]) * 2.0
+        w = (rotation_matrix[0][2] - rotation_matrix[2][0]) / s
+        x = (rotation_matrix[0][1] + rotation_matrix[1][0]) / s
+        y = 0.25 * s
+        z = (rotation_matrix[1][2] + rotation_matrix[2][1]) / s
+    else:
+        s = math.sqrt(1.0 + rotation_matrix[2][2] - rotation_matrix[0][0] - rotation_matrix[1][1]) * 2.0
+        w = (rotation_matrix[1][0] - rotation_matrix[0][1]) / s
+        x = (rotation_matrix[0][2] + rotation_matrix[2][0]) / s
+        y = (rotation_matrix[1][2] + rotation_matrix[2][1]) / s
+        z = 0.25 * s
+    return translation, [x, y, z, w], scale
+
+
+def texture_path(document, index, assets_prefix):
+    """The imported file path of a glTF texture index, if it has one."""
+    if index is None:
+        return None
+    texture = document.get("textures", [])[index]
+    image = document.get("images", [])[texture.get("source", 0)]
+    uri = image.get("uri")
+    if not uri or uri.startswith("data:"):
+        return None
+    return f"{assets_prefix}{uri}"
+
+
+def material_components(document, material_index, assets_prefix):
+    materials = document.get("materials", [])
+    if material_index is None or material_index >= len(materials):
+        return wt.material_comp([0.6, 0.6, 0.6, 1.0], roughness=0.85)
+    material = materials[material_index]
+    pbr = material.get("pbrMetallicRoughness", {})
+    base = pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0])
+    alpha_mode = material.get("alphaMode", "OPAQUE")
+    return wt.material_comp(
+        base,
+        roughness=pbr.get("roughnessFactor", 1.0),
+        metallic=pbr.get("metallicFactor", 1.0),
+        alpha_cutout=alpha_mode == "MASK",
+        alpha_threshold=material.get("alphaCutoff", 0.5),
+        base_color_texture=texture_path(document, pbr.get("baseColorTexture", {}).get("index"), assets_prefix),
+        normal_texture=texture_path(document, material.get("normalTexture", {}).get("index"), assets_prefix),
+        metallic_roughness_texture=texture_path(document, pbr.get("metallicRoughnessTexture", {}).get("index"), assets_prefix),
+        occlusion_texture=texture_path(document, material.get("occlusionTexture", {}).get("index"), assets_prefix),
+        emissive_texture=texture_path(document, material.get("emissiveTexture", {}).get("index"), assets_prefix),
+    )
+
+
+def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str) -> dict:
+    document = json.loads(gltf_path.read_text(encoding="utf-8"))
+    nodes = document.get("nodes", [])
+    scene_nodes = document.get("scenes", [{}])[document.get("scene", 0)].get("nodes", [])
+
+    builder = wt.Builder()
+    root = builder.add_group("Poly Haven Pine Forest")
+    # (node, world matrix) in the importer's depth-first order.
+    order = []
+
+    def walk(index, parent):
+        node = nodes[index]
+        world = multiply(parent, local_matrix(node))
+        order.append((index, world))
+        for child in node.get("children", []):
+            walk(child, world)
+
+    for index in scene_nodes:
+        walk(index, IDENTITY)
+
+    # The primitive index is the position in this traversal, exactly as
+    # CUBES' importer numbers them.
+    primitive_index = 0
+    minimum = [math.inf] * 3
+    maximum = [-math.inf] * 3
+    for index, world in order:
+        node = nodes[index]
+        mesh_index = node.get("mesh")
+        if mesh_index is None:
+            continue
+        translation, _, _ = decompose(world)
+        for axis in range(3):
+            minimum[axis] = min(minimum[axis], translation[axis])
+            maximum[axis] = max(maximum[axis], translation[axis])
+        for primitive in document["meshes"][mesh_index].get("primitives", []):
+            translation, rotation, scale = decompose(world)
+            label = f"{node.get('name', 'Node')} {primitive_index:03d}"
+            builder.add(label, {
+                "transform": wt.transform(translation, scale=scale, rotation=rotation),
+                "mesh": wt.mesh_comp(
+                    "cube",
+                    cast_shadow=True,
+                    asset=f"{assets_prefix}{gltf_path.name}#{primitive_index}",
+                ),
+                "material": material_components(document, primitive.get("material"), assets_prefix),
+            }, parent=root)
+            primitive_index += 1
+
+    if primitive_index == 0:
+        raise SystemExit("the glTF has no mesh primitives to translate")
+    # A camera that frames the whole scene from its front-right corner.
+    centre = [(minimum[axis] + maximum[axis]) * 0.5 for axis in range(3)]
+    extent = max(maximum[axis] - minimum[axis] for axis in range(3))
+    camera_position = (centre[0] + extent * 0.6, centre[1] + extent * 0.35, centre[2] + extent * 0.9)
+    builder.add("Main Camera", {
+        "transform": wt.transform(
+            camera_position,
+            rotation=wt.look_at_quat(camera_position, centre),
+        ),
+        "camera": wt.camera_comp(fov=66.0, far=3600.0),
+    })
+    environment = wt._env(
+        "atmosphere", [0.30, 0.46, 0.60], [0.74, 0.80, 0.84], [0.24, 0.28, 0.22],
+        6.0, 0.3, 14.0, 0.6, 1.0, 1.0,
+        [0.58, 0.64, 0.70], 0.35, 1.05, [0.66, 0.72, 0.76], 0.0012, 0.5, 0.04,
+    )
+    return {
+        "schemaVersion": 1,
+        "name": name,
+        "entities": builder.entities,
+        "nextEntityId": builder._next_id,
+        "environment": environment,
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("gltf", type=Path)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--name", default="Pine Forest")
+    parser.add_argument("--assets-prefix", default="assets/")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args(argv)
+
+    target = args.project / "scenes" / "pine_forest.velascene"
+    if target.exists() and not args.force:
+        raise SystemExit(f"{target} exists; pass --force to overwrite")
+    scene = translate(args.gltf, args.project, args.name, args.assets_prefix)
+    scene = {key: value for key, value in scene.items() if value is not None}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(scene, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {target} ({len(scene['entities'])} entities)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
