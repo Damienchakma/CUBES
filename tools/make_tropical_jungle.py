@@ -1,0 +1,389 @@
+"""Build the "Tropical Jungle" showcase.
+
+    python tools/make_tropical_jungle.py --check
+    python tools/make_tropical_jungle.py
+
+Writes projects/Tropical Jungle (project.vela.json + scenes/main.velascene).
+Pure Python generation via world_template_common.py - no cargo/GPU. The
+foliage card textures come from tools/make_jungle_foliage_texture.py.
+
+The reference is the Jungle Demo's *look* (dense layered vegetation, humid
+haze, dappled sun), never its assets: everything here is procedural
+primitives and generated textures. Real CC0 models can be added later.
+
+Composition
+-----------
+A low camera looks into the heart of a dense tropical stand: emergent
+palms over a mid-story of broadleaf trees, a fern and monstera understory,
+climbing and hanging vines, mossy rocks and fallen logs on uneven ground,
+under a humid green haze with warm sun breaking through the canopy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import random
+from pathlib import Path
+
+import world_template_common as wt
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_TARGET = ROOT / "projects" / "Tropical Jungle"
+PROJECT_NAME = "Tropical Jungle"
+
+TERRAIN_SEED = 20261222
+TERRAIN_RESOLUTION = 192
+TERRAIN_WIDTH_M = 560.0
+TERRAIN_Y_SCALE = 30.0
+TERRAIN_Y = -4.0
+RNG_SEED = 20261222
+
+PALM_COUNT = 24
+BROADLEAF_TREE_COUNT = 56
+FERN_COUNT = 520
+BROADLEAF_PLANT_COUNT = 160
+SHRUB_COUNT = 48
+GROUND_COVER_COUNT = 420
+VINE_COUNT = 90
+ROCK_COUNT = 28
+LOG_COUNT = 14
+ROOT_COUNT = 40
+
+# The camera's clearing: nothing tall inside, understory allowed.
+CLEARING_X, CLEARING_Z, CLEARING_R = 0.0, 0.0, 7.0
+CAM_X, CAM_Z, CAM_EYE = 0.0, 10.0, 1.7
+CAM_TARGET = (0.0, 2.2, -18.0)
+
+FOLIAGE = "assets/textures/foliage"
+
+
+def jungle_environment():
+    """Warm sun, humid green haze, bright sky in the gaps."""
+    environment = wt._env(
+        "atmosphere", [0.30, 0.48, 0.58], [0.78, 0.84, 0.78], [0.10, 0.16, 0.08],
+        7.0, 0.35, 16.0, 0.6, 0.9, 1.0,
+        [0.55, 0.62, 0.45], 0.30, 1.10, [0.62, 0.70, 0.60], 0.0025, 0.35, 0.06,
+    )
+    return environment
+
+
+def scatter(rng, spec, count, placed, min_sep, accept, tries=200000, radius=120.0):
+    """Seeded rejection scatter: accept(x, z, ground_y) -> bool."""
+    out = []
+    blockers = list(placed)
+    attempts = 0
+    while len(out) < count and attempts < tries:
+        attempts += 1
+        x = rng.uniform(-radius, radius)
+        z = rng.uniform(-radius, radius)
+        ground_y = spec.world_height_at(x, z)
+        if not accept(x, z, ground_y):
+            continue
+        if any(math.hypot(x - bx, z - bz) < min_sep for bx, bz in blockers):
+            continue
+        out.append((x, z, ground_y))
+        blockers.append((x, z))
+    if len(out) != count:
+        raise RuntimeError(f"only scattered {len(out)} of {count} spots")
+    return out
+
+
+def build_world():
+    rng = random.Random(RNG_SEED)
+    spec = wt.make_spec(
+        "Tropical Floor", TERRAIN_SEED, TERRAIN_RESOLUTION, False,
+        [0.0, TERRAIN_Y, 0.0], [TERRAIN_WIDTH_M / 2.0, TERRAIN_Y_SCALE, TERRAIN_WIDTH_M / 2.0],
+        [0.30, 0.42, 0.20, 1.0], 0.95,
+    )
+    b = wt.Builder()
+    terrain = b.add("Tropical Floor", {
+        "transform": wt.transform(spec.translation, scale=spec.scale),
+        "mesh": wt.mesh_comp("terrain", terrain=spec, cast_shadow=True),
+        "material": wt.material_comp(spec.base_color, roughness=spec.roughness,
+                                     terrain_paint=True),
+    })
+    stats = {"palm": 0, "broadleaf_tree": 0, "fern": 0, "broadleaf": 0, "shrub": 0,
+             "cover": 0, "vine": 0, "rock": 0, "log": 0, "root": 0, "sway": 0}
+
+    # -- Materials -----------------------------------------------------------
+    trunk_mat = wt.material_comp([0.26, 0.20, 0.13, 1.0], roughness=0.95)
+    palm_trunk_mat = wt.material_comp([0.38, 0.32, 0.22, 1.0], roughness=0.9)
+    vine_mat = wt.material_comp([0.22, 0.28, 0.12, 1.0], roughness=0.9, sway=True)
+    moss_mat = wt.material_comp([0.20, 0.30, 0.12, 1.0], roughness=0.96)
+    rock_mat = wt.material_comp([0.32, 0.33, 0.28, 1.0], roughness=0.95)
+    log_mat = wt.material_comp([0.24, 0.17, 0.11, 1.0], roughness=0.97)
+
+    def card_material(texture, threshold=0.3):
+        return wt.material_comp([1.0, 1.0, 1.0, 1.0], roughness=0.85, sway=True,
+                                alpha_cutout=True, alpha_threshold=threshold,
+                                base_color_texture=f"{FOLIAGE}/{texture}")
+
+    palm_frond_mat = card_material("palm_frond.png")
+    monstera_mat = card_material("monstera_leaf.png")
+    banana_mat = card_material("banana_leaf.png")
+    cluster_mat = card_material("tropical_leaf_cluster.png")
+
+    ground_accept = lambda x, z, gy: spec.slope_at(x, z) < 1.0
+
+    def near_clearing(x, z, radius):
+        return math.hypot(x - CLEARING_X, z - CLEARING_Z) < radius
+
+    canopy_root = b.add_group("Canopy", translation=(0.0, 0.0, 0.0))
+    under_root = b.add_group("Understory", translation=(0.0, 0.0, 0.0))
+    props_root = b.add_group("Jungle Floor", translation=(0.0, 0.0, 0.0))
+
+    # -- Emergent palms: a segmented, leaning trunk and a radiating crown ----
+    palm_spots = scatter(rng, spec, PALM_COUNT, [], 12.0,
+                         lambda x, z, gy: not near_clearing(x, z, CLEARING_R), radius=70.0)
+    for index, (x, z, ground) in enumerate(palm_spots):
+        label = f"Palm {index + 1:02d}"
+        height = rng.uniform(14.0, 22.0)
+        lean = rng.uniform(0.06, 0.16)
+        lean_dir = rng.uniform(0.0, math.tau)
+        segments = 9
+        tree = b.add_group(label, translation=(x, ground, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=canopy_root)
+        for segment in range(segments):
+            t = (segment + 0.5) / segments
+            offset = lean * height * t * t
+            radius = 0.28 * (1.0 - 0.55 * t) + 0.05
+            b.add_solid(f"{label} Trunk {segment + 1:02d}", tree,
+                        (math.cos(lean_dir) * offset, t * height, math.sin(lean_dir) * offset),
+                        (radius, height / segments / 2.0, radius),
+                        palm_trunk_mat, primitive="cylinder", cast_shadow=True)
+        crown_x = math.cos(lean_dir) * lean * height
+        crown_z = math.sin(lean_dir) * lean * height
+        for frond in range(9):
+            angle = frond * math.tau / 9.0 + rng.uniform(-0.2, 0.2)
+            length = rng.uniform(3.0, 4.5)
+            b.add_solid(f"{label} Frond {frond + 1:02d}", tree,
+                        (crown_x + math.cos(angle) * length * 0.45,
+                         height + rng.uniform(-0.2, 0.3),
+                         crown_z + math.sin(angle) * length * 0.45),
+                        (length, 1.0, rng.uniform(0.6, 0.9)),
+                        palm_frond_mat, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
+                                            pitch_deg=rng.uniform(-32.0, -14.0)))
+            stats["sway"] += 1
+        stats["palm"] += 1
+
+    # -- Mid-story broadleaf trees: shorter, thicker crowns ------------------
+    tree_spots = scatter(rng, spec, BROADLEAF_TREE_COUNT, [], 7.0,
+                         lambda x, z, gy: spec.slope_at(x, z) < 0.9, radius=95.0)
+    for index, (x, z, ground) in enumerate(tree_spots):
+        label = f"Broadleaf {index + 1:02d}"
+        height = rng.uniform(4.5, 9.0)
+        segments = 5
+        tree = b.add_group(label, translation=(x, ground, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=canopy_root)
+        for segment in range(segments):
+            t = (segment + 0.5) / segments
+            radius = 0.22 * (1.0 - 0.5 * t) + 0.04
+            b.add_solid(f"{label} Trunk {segment + 1:02d}", tree,
+                        (0.02 * segment, t * height, 0.0),
+                        (radius, height / segments / 2.0, radius),
+                        trunk_mat, primitive="cylinder", cast_shadow=True)
+        crown = b.add_group(f"{label} Crown", translation=(0.0, height, 0.0), parent=tree)
+        for leaf in range(7):
+            angle = leaf * math.tau / 7.0 + rng.uniform(-0.3, 0.3)
+            reach = rng.uniform(0.8, 1.8)
+            material = cluster_mat if leaf % 2 else monstera_mat
+            b.add_solid(f"{label} Leaf {leaf + 1:02d}", crown,
+                        (math.cos(angle) * reach, rng.uniform(-0.4, 0.9),
+                         math.sin(angle) * reach),
+                        (rng.uniform(1.6, 2.6), 1.0, rng.uniform(1.6, 2.6)),
+                        material, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
+                                            pitch_deg=rng.uniform(-60.0, -20.0)))
+            stats["sway"] += 1
+        stats["broadleaf_tree"] += 1
+
+    # -- Understory fern banks ----------------------------------------------
+    fern_spots = scatter(rng, spec, FERN_COUNT, [], 0.8, ground_accept, radius=30.0)
+    for index, (x, z, ground) in enumerate(fern_spots):
+        label = f"Fern {index + 1:03d}"
+        bank = b.add_group(label, translation=(x, ground, z),
+                           rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                           parent=under_root)
+        for frond in range(4):
+            angle = frond * math.tau / 4.0 + rng.uniform(-0.3, 0.3)
+            b.add_solid(f"{label} Frond {frond + 1}", bank,
+                        (math.cos(angle) * 0.2, 0.3, math.sin(angle) * 0.2),
+                        (rng.uniform(1.2, 2.0), 1.0, rng.uniform(1.2, 2.0)),
+                        palm_frond_mat, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=math.degrees(angle),
+                                            pitch_deg=rng.uniform(-70.0, -40.0)))
+            stats["sway"] += 1
+        stats["fern"] += 1
+
+    # -- Broadleaf plants and shrubs ----------------------------------------
+    plant_spots = scatter(rng, spec, BROADLEAF_PLANT_COUNT, [], 1.6, ground_accept, radius=32.0)
+    for index, (x, z, ground) in enumerate(plant_spots):
+        label = f"Monstera {index + 1:03d}"
+        b.add_solid(label, under_root, (x, ground + 0.5, z),
+                    (rng.uniform(1.3, 2.2), 1.0, rng.uniform(1.3, 2.2)),
+                    monstera_mat, primitive="plane", cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-55.0, -30.0)))
+        stats["broadleaf"] += 1
+        stats["sway"] += 1
+
+    shrub_spots = scatter(rng, spec, SHRUB_COUNT, [], 4.0, ground_accept, radius=60.0)
+    for index, (x, z, ground) in enumerate(shrub_spots):
+        label = f"Shrub {index + 1:03d}"
+        shrub = b.add_group(label, translation=(x, ground, z), parent=under_root)
+        for leaf in range(6):
+            angle = leaf * math.tau / 6.0 + rng.uniform(-0.4, 0.4)
+            b.add_solid(f"{label} Leaf {leaf + 1}", shrub,
+                        (math.cos(angle) * 0.4, rng.uniform(0.4, 1.0), math.sin(angle) * 0.4),
+                        (rng.uniform(0.8, 1.3), 1.0, rng.uniform(0.8, 1.3)),
+                        cluster_mat, primitive="plane", cast_shadow=False,
+                        rotation=wt.q_euler(yaw_deg=math.degrees(angle) + 90.0,
+                                            pitch_deg=rng.uniform(-50.0, -15.0)))
+            stats["sway"] += 1
+        stats["shrub"] += 1
+
+    # -- Ground cover -------------------------------------------------------
+    cover_spots = scatter(rng, spec, GROUND_COVER_COUNT, [], 0.5, ground_accept, radius=25.0)
+    for index, (x, z, ground) in enumerate(cover_spots):
+        b.add_solid(f"Ground Cover {index + 1:03d}", under_root,
+                    (x, ground + 0.15, z),
+                    (rng.uniform(0.5, 0.9), 1.0, rng.uniform(0.5, 0.9)),
+                    cluster_mat, primitive="plane", cast_shadow=False,
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),
+                                        pitch_deg=rng.uniform(-80.0, -60.0)))
+        stats["cover"] += 1
+        stats["sway"] += 1
+
+    # -- Vines: hanging ropes from the canopy, plus leaning ones ------------
+    vine_spots = scatter(rng, spec, VINE_COUNT, [], 2.0, ground_accept, radius=55.0)
+    for index, (x, z, ground) in enumerate(vine_spots):
+        label = f"Vine {index + 1:03d}"
+        # Lianas run from the canopy to the floor: a rope that ends in the
+        # air reads as a floating stick.
+        length = rng.uniform(12.0, 20.0)
+        segments = max(2, int(length / 1.5))
+        for segment in range(segments):
+            t = (segment + 0.5) / segments
+            sway = math.sin(t * 3.0 + index) * 0.3
+            b.add_solid(f"{label} {segment + 1:02d}", props_root,
+                        (x + sway * t, ground + length - t * length, z + sway * t),
+                        (0.03, length / segments / 2.0, 0.03),
+                        vine_mat, primitive="cylinder", cast_shadow=False)
+            stats["sway"] += 1
+        stats["vine"] += 1
+
+    # -- Rocks, logs, roots --------------------------------------------------
+    rock_spots = scatter(rng, spec, ROCK_COUNT, [], 4.0,
+                         lambda x, z, gy: spec.slope_at(x, z) < 1.0, radius=40.0)
+    for index, (x, z, ground) in enumerate(rock_spots):
+        diameter = rng.uniform(0.8, 2.6)
+        b.add_solid(f"Rock {index + 1:02d}", props_root,
+                    (x, ground + diameter * 0.15, z),
+                    (diameter, diameter * rng.uniform(0.5, 0.8), diameter * rng.uniform(0.7, 1.1)),
+                    rock_mat if index % 3 else moss_mat, primitive="sphere",
+                    rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)))
+        stats["rock"] += 1
+
+    log_spots = scatter(rng, spec, LOG_COUNT, [], 8.0, ground_accept, radius=45.0)
+    for index, (x, z, ground) in enumerate(log_spots):
+        label = f"Fallen Log {index + 1:02d}"
+        log = b.add_group(label, translation=(x, ground + 0.3, z),
+                          rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0)),
+                          parent=props_root)
+        length = rng.uniform(4.0, 8.0)
+        b.add_solid(f"{label} Trunk", log, (0.0, 0.0, 0.0),
+                    (0.3, length / 2.0, 0.3), log_mat, primitive="cylinder",
+                    rotation=wt.q_euler(pitch_deg=90.0))
+        for moss in range(3):
+            b.add_solid(f"{label} Moss {moss + 1}", log,
+                        (rng.uniform(-0.5, 0.5), 0.25, rng.uniform(-length * 0.3, length * 0.3)),
+                        (rng.uniform(0.3, 0.7), 0.1, rng.uniform(0.3, 0.7)),
+                        moss_mat, primitive="sphere")
+        stats["log"] += 1
+
+    root_spots = scatter(rng, spec, ROOT_COUNT, [], 1.5, ground_accept, radius=45.0)
+    for index, (x, z, ground) in enumerate(root_spots):
+        angle = rng.uniform(0.0, math.tau)
+        length = rng.uniform(1.2, 3.0)
+        b.add_solid(f"Root {index + 1:02d}", props_root,
+                    (x + math.cos(angle) * length * 0.5, ground + 0.06,
+                     z + math.sin(angle) * length * 0.5),
+                    (0.06, length / 2.0, 0.06), trunk_mat, primitive="cylinder",
+                    rotation=wt.q_euler(yaw_deg=math.degrees(angle), pitch_deg=90.0))
+        stats["root"] += 1
+
+    # -- Camera and sun -----------------------------------------------------
+    camera_position = (CAM_X, spec.world_height_at(CAM_X, CAM_Z) + CAM_EYE, CAM_Z)
+    # Slightly up into the canopy: the stand towers over the walker.
+    camera_target = (CAM_TARGET[0], camera_position[1] + 1.6, CAM_TARGET[2])
+    camera_rotation = wt.look_at_quat(camera_position, camera_target)
+    b.add("Main Camera", {
+        "transform": wt.transform(camera_position, rotation=camera_rotation),
+        "camera": wt.camera_comp(fov=70.0, far=900.0),
+    })
+    # Warm sun from ahead-left and high: it backlights the canopy.
+    sun_direction = wt._norm3((0.30, -0.52, 0.80))
+    sun_rotation = wt.quat_from_to((0.0, 0.0, -1.0), sun_direction)
+    b.add("Sun", {
+        "transform": wt.transform([0.0, 0.0, 0.0], rotation=sun_rotation),
+        "light": wt.light_comp([1.0, 0.92, 0.78], 1.4, light_type="directional", cast_shadow=True),
+    })
+
+    scene = {
+        "schemaVersion": 1,
+        "name": PROJECT_NAME,
+        "entities": b.entities,
+        "nextEntityId": b._next_id,
+        "environment": jungle_environment(),
+    }
+    counts = wt.validate_scene(scene, PROJECT_NAME)
+    assert counts["terrain"] == 1 and counts["terrain_paint"] == 1
+    assert counts["sway_material"] == stats["sway"]
+    forward = wt.q_rotate(camera_rotation, (0.0, 0.0, -1.0))
+    wanted = wt._norm3(tuple(camera_target[i] - camera_position[i] for i in range(3)))
+    assert wt._dot(forward, wanted) > 0.999
+    lit = wt.q_rotate(sun_rotation, (0.0, 0.0, -1.0))
+    assert wt._dot(lit, sun_direction) > 0.999 and lit[1] < 0
+
+    summary = [
+        f"terrain: seed {TERRAIN_SEED}, resolution {TERRAIN_RESOLUTION}, "
+        f"{TERRAIN_WIDTH_M:.0f} m, peak {spec.peak_world_y:.2f} m, terrainPaint on",
+        f"canopy: palms {stats['palm']}, broadleaf trees {stats['broadleaf_tree']}",
+        f"understory: ferns {stats['fern']}, monstera {stats['broadleaf']}, "
+        f"shrubs {stats['shrub']}, ground cover {stats['cover']}, vines {stats['vine']}",
+        f"floor: rocks {stats['rock']}, logs {stats['log']}, roots {stats['root']}; "
+        f"sway parts {stats['sway']}",
+        f"camera at {[round(v, 2) for v in camera_position]} looking into the stand",
+    ]
+    return scene, wt.build_manifest(PROJECT_NAME, exposure=1.1), summary
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true",
+                        help="build twice in memory, compare hashes, write nothing")
+    parser.add_argument("--output-root", type=Path, default=DEFAULT_TARGET)
+    args = parser.parse_args(argv)
+
+    scene, manifest, summary = build_world()
+    scene_hash = wt.canonical_hash(scene)
+    if args.check:
+        scene2, manifest2, _ = build_world()
+        assert scene == scene2 and manifest == manifest2
+        assert scene_hash == wt.canonical_hash(scene2)
+        wt.print_template_summary(PROJECT_NAME, "Tropical Jungle", scene, summary,
+                                  scene_hash, None)
+        print("  --check: second build identical (scene == scene, hashes equal)")
+        return 0
+    target = wt.write_project(args.output_root, scene, manifest)
+    wt.print_template_summary(PROJECT_NAME, "Tropical Jungle", scene, summary,
+                              scene_hash, target)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
