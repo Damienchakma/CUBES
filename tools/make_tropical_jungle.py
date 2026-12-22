@@ -214,7 +214,7 @@ def build_world():
     # -- Canopy ceiling: broad leaf cards overhead, filtering the sky -----
     # The crowns of individual trees leave gaps everywhere; a jungle reads
     # as a closed ceiling of leaves with light breaking through.
-    ceiling_spots = scatter(rng, spec, 220, [], 1.4, ground_accept, radius=25.0)
+    ceiling_spots = scatter(rng, spec, 340, [], 1.2, ground_accept, radius=30.0)
     for index, (x, z, ground) in enumerate(ceiling_spots):
         b.add_solid(f"Canopy Leaf {index + 1:03d}", canopy_root,
                     (x, ground + rng.uniform(7.0, 14.0), z),
@@ -274,11 +274,11 @@ def build_world():
     # Mid-height foliage through the near field: the sky between the high
     # canopy and the distance is what keeps the interior from reading as a
     # jungle, and only foliage at that height closes it.
-    mid_spots = scatter(rng, spec, 250, [], 1.8, ground_accept, radius=55.0)
+    mid_spots = scatter(rng, spec, 700, [], 1.2, ground_accept, radius=90.0)
     for index, (x, z, ground) in enumerate(mid_spots):
         b.add_solid(f"Mid Foliage {index + 1:03d}", canopy_root,
                     (x, ground + rng.uniform(4.0, 12.0), z),
-                    (rng.uniform(3.0, 6.0), 1.0, rng.uniform(3.0, 6.0)),
+                    (rng.uniform(3.0, 7.0), 1.0, rng.uniform(3.0, 7.0)),
                     cluster_mat if index % 3 else palm_frond_mat, primitive="plane",
                     cast_shadow=False,
                     rotation=wt.q_euler(yaw_deg=rng.uniform(0.0, 360.0),

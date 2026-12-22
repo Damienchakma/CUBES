@@ -71,3 +71,7 @@ until GPU permission returns.
   narrows the band; it remains. The band is sky between foliage layers,
   so the lever is more mid-height cover, not fog - best judged with the
   realtime renderer.
+- v18: near ceiling 340 and mid foliage 700 out to 90 m with larger cards -
+  the densest capture yet; the band is a thin strip and the interior reads
+  as layered jungle. Still open: the remaining strip, a truly flat horizon
+  line, and more real understory species.
