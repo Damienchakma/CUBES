@@ -221,6 +221,15 @@ Still to do: the world sky and original lighting reproduced in CUBES, a
 completed bake applied to the whole scene, and the side-by-side comparison
 against the Blender reference.
 
+Attempted this far (recorded so it is not repeated blindly): the world sky
+is the scene's `evening_road_01_puresky_8k.exr` (already converted to
+`assets/textures/evening_road_sky.png`), and the camera converted by hand
+(position (23.155, 0.922, 47.56), target (13.3, 2.2, 46.2), 44.1 degree
+vertical FOV) renders a nearby rock face instead of the reference clearing -
+the hand conversion is the suspect. The robust route is to export the camera
+in the glTF (`export_cameras=True`) and let the translator read that node,
+so Blender does the axis conversion.
+
 ## Known limits
 - Modifiers are not applied on export (memory safety).
 - Morph targets and animations are not carried by the scene translation.
