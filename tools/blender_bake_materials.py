@@ -56,7 +56,7 @@ def main() -> None:
                 representative[slot.material.name] = obj.name
 
     passes = {
-        "base": ("DIFFUSE", {"color": True, "direct": False, "indirect": False}),
+        "base": ("DIFFUSE", {"pass_filter": {"COLOR"}}),
         "rough": ("ROUGHNESS", {}),
         "normal": ("NORMAL", {}),
     }

@@ -116,13 +116,25 @@ def texture_path(document, index, assets_prefix):
     return f"{assets_prefix}{uri}"
 
 
-def material_components(document, material_index, assets_prefix, gains=None):
+def material_components(document, material_index, assets_prefix, gains=None, baked_dir=None):
     materials = document.get("materials", [])
     if material_index is None or material_index >= len(materials):
         return wt.material_comp([0.6, 0.6, 0.6, 1.0], roughness=0.85)
     material = materials[material_index]
+    # The adapter's baked maps, when this material has them: the original
+    # node graph's appearance rather than its source texture links. The
+    # roughness bake rides in the ORM slot (G is roughness; metallic stays 0
+    # through its factor, so the B channel cannot turn it metallic).
+    baked = {}
+    if baked_dir:
+        for role in ("base", "rough", "normal"):
+            candidate = Path(baked_dir) / f"{material.get('name', '')}-{role}.png"
+            if candidate.exists():
+                baked[role] = str(candidate).replace("\\", "/")
     pbr = material.get("pbrMetallicRoughness", {})
     base = list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]))
+    if "base" in baked:
+        base = [1.0, 1.0, 1.0, 1.0]
     # A measured correction for a source whose exported texture lost the
     # multipliers of its shader graph (dark foliage) or is too bright under
     # the sky IBL (terrain). Keyed by the exact material name, applied to
@@ -136,12 +148,14 @@ def material_components(document, material_index, assets_prefix, gains=None):
     component = wt.material_comp(
         base,
         roughness=pbr.get("roughnessFactor", 1.0),
-        metallic=pbr.get("metallicFactor", 1.0),
+        # The baked roughness rides in the ORM slot's G channel; metallic is
+        # forced to zero so its B channel cannot be misread as metal.
+        metallic=0.0 if "rough" in baked else pbr.get("metallicFactor", 1.0),
         alpha_cutout=alpha_mode == "MASK",
         alpha_threshold=material.get("alphaCutoff", 0.5),
-        base_color_texture=texture_path(document, pbr.get("baseColorTexture", {}).get("index"), assets_prefix),
-        normal_texture=texture_path(document, material.get("normalTexture", {}).get("index"), assets_prefix),
-        metallic_roughness_texture=texture_path(document, pbr.get("metallicRoughnessTexture", {}).get("index"), assets_prefix),
+        base_color_texture=baked.get("base") or texture_path(document, pbr.get("baseColorTexture", {}).get("index"), assets_prefix),
+        normal_texture=baked.get("normal") or texture_path(document, material.get("normalTexture", {}).get("index"), assets_prefix),
+        metallic_roughness_texture=baked.get("rough") or texture_path(document, pbr.get("metallicRoughnessTexture", {}).get("index"), assets_prefix),
         occlusion_texture=texture_path(document, material.get("occlusionTexture", {}).get("index"), assets_prefix),
         emissive_texture=texture_path(document, material.get("emissiveTexture", {}).get("index"), assets_prefix),
     )
@@ -153,7 +167,7 @@ def material_components(document, material_index, assets_prefix, gains=None):
 
 def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
               camera_override=None, fov: float = 66.0, skip=(), sky_hdri=None,
-              fill_lights: int = 0, gains=None) -> dict:
+              fill_lights: int = 0, gains=None, baked_dir=None) -> dict:
     """skip: node-name prefixes to leave out (e.g. a transparent fog volume
     that a cutout-only renderer would draw as an opaque wall).
     sky_hdri: project-relative equirect image to light the scene with.
@@ -230,7 +244,7 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
                         cast_shadow=alpha_mode != "MASK",
                         asset=f"{assets_prefix}{gltf_path.name}#{primitive_index}",
                     ),
-                    "material": material_components(document, primitive.get("material"), assets_prefix, gains),
+                    "material": material_components(document, primitive.get("material"), assets_prefix, gains, baked_dir),
                 }, parent=group)
                 primitive_index += 1
         for child in node.get("children", []):
@@ -344,6 +358,11 @@ def main(argv=None) -> int:
         default="",
         help='comma-separated NAME=GAIN base-colour corrections, e.g. "pine_cover=3,main_terrain=0.6"',
     )
+    parser.add_argument(
+        "--baked-dir",
+        default=None,
+        help="directory of Blender-baked PBR maps (<material>-base/rough/normal.png)",
+    )
     args = parser.parse_args(argv)
 
     gains = {}
@@ -366,7 +385,7 @@ def main(argv=None) -> int:
     scene = translate(args.gltf, args.project, args.name, args.assets_prefix,
                       camera_override, args.fov,
                       tuple(part for part in args.skip.split(",") if part),
-                      args.sky_hdri, args.fill_lights, gains)
+                      args.sky_hdri, args.fill_lights, gains, args.baked_dir)
     scene = {key: value for key, value in scene.items() if value is not None}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(scene, indent=2) + "\n", encoding="utf-8")

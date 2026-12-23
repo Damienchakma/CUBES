@@ -13928,15 +13928,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.7,
-              1.9,
-              119.5
+              23.16,
+              0.92,
+              47.56
             ],
             "rotation": [
-              0.01666,
-              0.0,
-              0.0,
-              0.999861
+              0.048176,
+              0.655682,
+              -0.041987,
+              0.752328
             ],
             "scale": [
               1.0,
@@ -13949,7 +13949,7 @@
           "type": "camera",
           "properties": {
             "projection": "perspective",
-            "verticalFovDegrees": 60.0,
+            "verticalFovDegrees": 44.2,
             "near": 0.1,
             "far": 3600.0,
             "clearColor": [
@@ -14011,7 +14011,7 @@
   "nextEntityId": 287,
   "environment": {
     "sky": {
-      "mode": "hdri",
+      "mode": "atmosphere",
       "solidColor": [
         0.3,
         0.46,
@@ -14056,6 +14056,5 @@
     "fogSkyBlend": 0.5,
     "fogHeightFalloff": 0.04,
     "fogBaseHeight": 0.0
-  },
-  "skyHdri": "assets/textures/evening_road_sky_warm.png"
+  }
 }
