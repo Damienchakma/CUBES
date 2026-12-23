@@ -13928,15 +13928,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              23.155,
-              0.922,
-              47.56
+              31.616892,
+              34.88589,
+              202.510049
             ],
             "rotation": [
-              0.048127,
-              0.655659,
-              -0.041942,
-              0.752354
+              -0.059392,
+              0.0,
+              0.0,
+              0.998235
             ],
             "scale": [
               1.0,
@@ -13949,7 +13949,7 @@
           "type": "camera",
           "properties": {
             "projection": "perspective",
-            "verticalFovDegrees": 44.1,
+            "verticalFovDegrees": 66.0,
             "near": 0.1,
             "far": 3600.0,
             "clearColor": [

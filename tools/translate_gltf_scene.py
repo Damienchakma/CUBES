@@ -200,6 +200,7 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
     primitive_index = 0
     minimum = [math.inf] * 3
     maximum = [-math.inf] * 3
+    camera_nodes = []
 
     def build_node(index, parent_entity, parent_matrix):
         nonlocal primitive_index
@@ -221,6 +222,8 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
             rotation=rotation,
             parent=parent_entity,
         )
+        if node.get("camera") is not None:
+            camera_nodes.append((index, world))
         mesh_index = node.get("mesh")
         if mesh_index is not None:
             for primitive in document["meshes"][mesh_index].get("primitives", []):
@@ -255,8 +258,26 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
 
     if primitive_index == 0:
         raise SystemExit("the glTF has no mesh primitives to translate")
-    # A vantage clearly outside the stand, above the canopy line, looking
-    # into it - an eye-level camera landed inside the terrain shell.
+    # A camera exported inside the glTF is the scene's own: Blender did the
+    # axis conversion, so its node transform is used verbatim. Without one,
+    # frame the bounds from outside (an eye-level guess landed in the shell).
+    gltf_camera = None
+    if camera_nodes:
+        index, world = camera_nodes[0]
+        node = nodes[index]
+        position = [world[row][3] for row in range(3)]
+        # A glTF camera looks along its node's local -Z.
+        forward = [-world[row][2] for row in range(3)]
+        length = math.sqrt(sum(value * value for value in forward)) or 1.0
+        forward = [value / length for value in forward]
+        target = [position[axis] + forward[axis] * 10.0 for axis in range(3)]
+        camera_fov = fov
+        cameras = document.get("cameras", [])
+        if node.get("camera") is not None and node["camera"] < len(cameras):
+            yfov = cameras[node["camera"]].get("perspective", {}).get("yfov")
+            if yfov:
+                camera_fov = math.degrees(yfov)
+        gltf_camera = (position, target, camera_fov)
     centre = [(minimum[axis] + maximum[axis]) * 0.5 for axis in range(3)]
     span = max(maximum[axis] - minimum[axis] for axis in range(3))
     camera_position = (
@@ -265,6 +286,8 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         maximum[2] + span * 0.55,
     )
     camera_target = (centre[0], minimum[1] + span * 0.1, centre[2])
+    if gltf_camera:
+        camera_position, camera_target, fov = gltf_camera
     if camera_override:
         camera_position, camera_target = camera_override
     builder.add("Main Camera", {
