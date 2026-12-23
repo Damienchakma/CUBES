@@ -41,6 +41,15 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
+- High/Medium/Low presets benchmarked on the Pine Forest (240 frames,
+  1280x720, report in `projects/Pine Forest/docs/reports/benchmark-presets.txt`):
+  High worst frame 7.87 ms (127 FPS), Medium 9.29 ms (108), Low 5.81 ms (172) -
+  every preset is more than twice the 60 FPS target. At High the shadow pass
+  (3.98 ms) costs more than the scene pass (2.20 ms). The Medium row's GPU
+  timestamps resolved to 0 ms (printed as 8.4e9 FPS) - a reporting defect now
+  fixed by `format_gpu_pass` (a zero or negative time with samples counted
+  reads "not measured", with a unit test).
+
 - Culling verdict (instrumented): `instances: 8 submitted, 138 considered,
   130 culled by view, 0 hidden` with the camera override confirmed applied
   (forward (0, 0.03, -1); every sampled culled centre sits at z 125-151,

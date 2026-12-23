@@ -1941,7 +1941,7 @@ impl RuntimeSession {
              worst frame: {:.2} ms ({:.1} FPS)\n\
              cpu per frame: {:.2} ms (cull {:.2} ms, scene submit {:.2} ms, post {:.2} ms)\n\
              gpu scene pass: {}\n\
-             gpu shadow pass: {}ms\n\
+             gpu shadow pass: {}\n\
              draw calls: {}\n\
              shadow draw calls: {}\n\
              triangles: {}\n\
@@ -1967,21 +1967,8 @@ impl RuntimeSession {
             self.cull_ms,
             self.scene_submit_ms,
             self.post_ms,
-            if self.gpu_frame_samples > 0 {
-                format!(
-                    "{:.2} ms ({:.1} FPS, {} samples)",
-                    self.gpu_frame_ms,
-                    1000.0 / self.gpu_frame_ms.max(f32::EPSILON),
-                    self.gpu_frame_samples
-                )
-            } else {
-                "not measured (the device does not support timestamp queries)".to_owned()
-            },
-            if self.gpu_frame_samples > 0 {
-                format!("{:.2}", self.gpu_shadow_ms)
-            } else {
-                "not measured".to_owned()
-            },
+            format_gpu_pass(self.gpu_frame_ms, self.gpu_frame_samples),
+            format_gpu_pass(self.gpu_shadow_ms, self.gpu_frame_samples),
             metrics.draw_calls,
             metrics.shadow_draw_calls,
             metrics.triangles,
@@ -4038,6 +4025,24 @@ fn gamepad_axis(axis: GilrsAxis) -> Option<GamepadAxis> {
 /// correctly, so the no-vsync choice is `FifoRelaxed` when offered
 /// (it only tears when the app outruns the refresh), else `Fifo`.
 /// `Immediate` and `Mailbox` are never chosen.
+/// A measured GPU pass time, or why there is none.
+///
+/// A zero time with samples counted means the timestamps resolved to
+/// nothing (seen on the Medium preset of the Pine Forest benchmark);
+/// printing 1000/0 as a frame rate is worse than saying it is unmeasured.
+fn format_gpu_pass(milliseconds: f32, samples: u32) -> String {
+    if samples == 0 {
+        return "not measured (the device does not support timestamp queries)".to_owned();
+    }
+    if milliseconds.is_nan() || milliseconds <= 0.0 {
+        return format!("not measured ({samples} samples resolved to no time)");
+    }
+    format!(
+        "{milliseconds:.2} ms ({:.1} FPS, {samples} samples)",
+        1000.0 / milliseconds
+    )
+}
+
 fn presentation_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu::PresentMode {
     if vsync {
         wgpu::PresentMode::Fifo
@@ -5232,6 +5237,20 @@ mod tests {
                 .is_some()
         );
     }
+    #[test]
+    fn a_gpu_pass_without_time_is_reported_as_unmeasured() {
+        // The Medium preset once counted 180 samples but resolved 0 ms,
+        // which printed 8388608000 FPS. Say it is unmeasured instead.
+        assert!(format_gpu_pass(0.0, 0).contains("does not support"));
+        assert_eq!(
+            format_gpu_pass(0.0, 180),
+            "not measured (180 samples resolved to no time)"
+        );
+        assert_eq!(format_gpu_pass(2.2, 90), "2.20 ms (454.5 FPS, 90 samples)");
+        // A negative time is nonsense too, and never a division.
+        assert!(format_gpu_pass(-1.0, 4).starts_with("not measured"));
+    }
+
     #[test]
     fn target_fps_produces_a_frame_interval() {
         assert!(frame_interval(0).is_zero());

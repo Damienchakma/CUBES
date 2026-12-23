@@ -1,0 +1,47 @@
+# Preset benchmarks - 2026-12-23 22:06
+
+## High
+    config: 1280x720, preset=Custom, vsync=false, frame limiter=off, shadows=true (2048 px), msaa=4x, bloom=false, exposure=1.10
+    frames: 240
+    average: 7.31 ms (136.7 FPS)
+    1% low: 7.62 ms (131.2 FPS)
+    worst frame: 7.87 ms (127.1 FPS)
+    cpu per frame: 7.03 ms (cull 0.05 ms, scene submit 0.24 ms, post 0.01 ms)
+    gpu scene pass: 2.20 ms (454.4 FPS, 90 samples)
+    gpu shadow pass: 3.98ms
+    draw calls: 14
+    shadow draw calls: 20
+    triangles: 1887923
+    instances: 13
+gpu after: 42 C, 0%
+
+## Medium
+    config: 1280x720, preset=Custom, vsync=false, frame limiter=off, shadows=true (1024 px), msaa=2x, bloom=false, exposure=1.10
+    frames: 240
+    average: 5.56 ms (179.9 FPS)
+    1% low: 6.12 ms (163.4 FPS)
+    worst frame: 9.29 ms (107.6 FPS)
+    cpu per frame: 5.97 ms (cull 0.22 ms, scene submit 0.71 ms, post 0.03 ms)
+    gpu scene pass: 0.00 ms (8388608000.0 FPS, 180 samples)
+    gpu shadow pass: 0.00ms
+    draw calls: 14
+    shadow draw calls: 19
+    triangles: 1887923
+    instances: 13
+gpu after: 40 C, 0%
+
+## Low
+    config: 1280x720, preset=Custom, vsync=false, frame limiter=off, shadows=true (512 px), msaa=1x, bloom=false, exposure=1.10
+    frames: 240
+    average: 5.55 ms (180.0 FPS)
+    1% low: 5.69 ms (175.8 FPS)
+    worst frame: 5.81 ms (172.1 FPS)
+    cpu per frame: 5.61 ms (cull 0.05 ms, scene submit 0.19 ms, post 0.01 ms)
+    gpu scene pass: 2.02 ms (494.3 FPS, 177 samples)
+    gpu shadow pass: 1.74ms
+    draw calls: 14
+    shadow draw calls: 15
+    triangles: 1887923
+    instances: 13
+gpu after: 51 C, 7%
+
