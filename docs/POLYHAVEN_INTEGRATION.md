@@ -106,6 +106,11 @@ blue down 12% into a derived asset, `evening_road_sky_warm.png`; the original
 conversion is kept). The median is 4.9 low and the p90 11.3 high - the
 remaining contrast difference that needs the viewport.
 
+The showcase's own Blender camera was also retried with every later fix in
+place (fog excluded, sun, fills, warm HDRI): it renders nearly black (mean
+4.7) because in the exported scene it sits inside a plant - so it is not a
+usable viewpoint in CUBES, and the scene keeps the measured-best vantage.
+
 The last row is the best balance: every metric within ~12 of the reference
 and the green mean exact. The IBL 0.7 row is instructive and was reverted:
 lowering IBL made the image *brighter*, because the ambient mixes toward the
