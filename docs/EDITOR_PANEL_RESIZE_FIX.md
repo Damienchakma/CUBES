@@ -54,7 +54,12 @@ records nothing; a real drag differs from the driven width and persists.
 
 ## Known remaining gaps
 
-- The bottom panel (`assets_console`) is driven but never records a dragged
-  height - a drag there is not persisted. Tracked for the next pass.
+- The bottom panel (`assets_console`) still records its response rect every
+  frame - the pre-fix pattern. An attempt to move it to the same
+  separator-gated record was reverted: removing the per-frame pin lets the
+  panel height shift between frames, and the viewport picking test
+  (`a_click_in_the_viewport_selects_the_entity_under_it`) then misses its
+  target. This needs a settled-layout-aware fix, not a swap of the record
+  line.
 - Interactive confirmation (drag, click, switch workspaces, restart) needs the
   editor running, which needs GPU permission.
