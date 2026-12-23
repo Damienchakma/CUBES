@@ -3459,6 +3459,9 @@ impl RuntimeSession {
 
     fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
         let mut instances = Vec::new();
+        let mut considered = 0_usize;
+        let mut hidden = 0_usize;
+        let mut culled = 0_usize;
         // Skinned entities: one palette per entity for this frame.
         let mut palettes: HashMap<EntityId, Arc<[glam::Mat4]>> = HashMap::new();
         for id in &self.skeletal_entities {
@@ -3558,8 +3561,10 @@ impl RuntimeSession {
                         continue;
                     };
                     if !cached.visible {
+                        hidden += 1;
                         continue;
                     }
+                    considered += 1;
                     // Camera-relative culling using the mesh's real bounding sphere. Using only the
                     // entity translation culled the 1 km terrain as soon as the player walked away
                     // from the world origin.
@@ -3581,6 +3586,18 @@ impl RuntimeSession {
                     };
                     if !vela_renderer::is_visible(to_instance, forward, cached.radius, max_distance)
                     {
+                        if culled < 3 {
+                            log::info!(
+                                "culled: center {:?} radius {:.1} distance {:.1} dot {:.1} forward {:?} max {:.0}",
+                                cached.center,
+                                cached.radius,
+                                distance,
+                                to_instance.dot(forward),
+                                forward,
+                                max_distance
+                            );
+                        }
+                        culled += 1;
                         continue;
                     }
                     if cached.is_grass
@@ -3632,6 +3649,15 @@ impl RuntimeSession {
                 }
             }
         }
+        // What the culling did this frame: the counts that explain a frame
+        // with fewer instances than the scene has entities.
+        log::info!(
+            "instances: {} submitted, {} considered, {} culled by view, {} hidden",
+            instances.len(),
+            considered,
+            culled,
+            hidden
+        );
         // Particles ride along as tiny emissive cubes through the normal
         // instanced path — no dedicated pipeline until they earn one.
         for (entity, spec) in &self.particle_emitters {

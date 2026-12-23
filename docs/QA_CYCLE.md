@@ -41,6 +41,14 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
+- Culling verdict (instrumented): `instances: 8 submitted, 138 considered,
+  130 culled by view, 0 hidden` with the camera override confirmed applied
+  (forward (0, 0.03, -1); every sampled culled centre sits at z 125-151,
+  behind a camera at z 97, with a negative cone dot). The culling is correct
+  - the stand is sparse in front of that vantage, not buggy. The washed-out
+  captures are a lighting/exposure matter, not missing geometry (the same
+  frame draws 1.9 M triangles).
+
 - The first realtime GPU capture of the Pine Forest (`vela-runtime --benchmark-hidden
   --screenshot`, release) came out blown out white: the exposure 2.0 and twelve
   120-intensity fill lights tuned for the CPU path tracer are far too bright for
