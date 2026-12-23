@@ -82,6 +82,20 @@ reference:
 | 8 lights, intensity 40 | (43.9, 40.0, 26.4) | 28.5 | 83.6 |
 | 12 lights, intensity 120 | (72.1, 68.6, 50.1) | 29.7 | 168.7 |
 | 12 lights, exposure 2.5, preset custom | (103.2, 99.9, 79.7) | 57.0 | 217.8 |
+| leaf transmission, exposure 2.5 | (117.4, 115.4, 96.7) | 96.2 | 225.7 |
+| leaf transmission, exposure 2.2 | (112.9, 110.6, 91.9) | 88.4 | 221.2 |
+
+The last row is the closest match: the mean and the median essentially
+equal the reference (88.4 against 88.0). The p90 stays hot (221 against
+193) - bright highlights from the sky and the fill lights - which is a
+contrast/art-direction difference for the interactive viewport.
+
+Leaf transmission is an engine change: ambient rays that hit a thin sheet
+(cutout, double-sided or swaying) now receive `LEAF_TRANSMITTANCE` (0.3) of
+the sky instead of nothing, classified by `SceneRenderer::sky_blocker` and
+unit-tested (a leaf classifies as Leaf, a wall as Solid, nothing as Clear).
+That is what lifted the median from 57 to 96, because the canopy underside
+is most of the frame.
 
 The last row is the closest match yet. Two findings behind it: raising the
 lights into the canopy REGRESSED the p90 (86.3 vs 168.7) because the falloff

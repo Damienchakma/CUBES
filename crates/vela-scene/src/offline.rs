@@ -23,6 +23,22 @@ use crate::terrain::{TerrainParams, effective_heightfield};
 /// `params` are the unit-sheet parameters (as `MeshComponent::terrain_params`
 /// returns: `size_m` 2, `mountain_height_m` 0.42); world size and relief
 /// come from `scale`, exactly like the entity transform in the real-time path.
+/// How much of the sky a leaf lets through: the diffuse transmittance of a
+/// thin leaf is roughly a fifth to a third.
+const LEAF_TRANSMITTANCE: f32 = 0.3;
+
+/// What blocks the sky in one direction, as classified by
+/// [`SceneRenderer::sky_blocker`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SkyBlocker {
+    /// Nothing does.
+    Clear,
+    /// Only a thin sheet (a leaf).
+    Leaf,
+    /// A solid surface.
+    Solid,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct OfflineTerrain {
     pub params: TerrainParams,
@@ -1001,6 +1017,35 @@ impl<'a> SceneRenderer<'a> {
     ///
     /// The cheap any-hit query runs first; only a real blocker is walked
     /// texel by texel.
+    /// What blocks the sky in one direction.
+    ///
+    /// A thin sheet (a cutout, double-sided or swaying leaf) is not a wall:
+    /// leaves transmit part of the light, and treating them as opaque is what
+    /// leaves a dense canopy interior black.
+    fn sky_blocker(&self, origin: [f32; 3], direction: [f32; 3], far: f32) -> SkyBlocker {
+        let mut t_min = 0.0001;
+        for _ in 0..64 {
+            let Some(hit) =
+                self.bvh
+                    .intersect(&self.snapshot.triangles, origin, direction, t_min, far)
+            else {
+                return SkyBlocker::Clear;
+            };
+            let triangle = &self.snapshot.triangles[hit.triangle];
+            if self.texel_is_discarded(triangle, hit.u, hit.v) {
+                t_min = hit.t + (hit.t * 1e-5).max(0.0001);
+                continue;
+            }
+            let material = &triangle.material;
+            return if material.alpha_cutout || material.sway || material.two_sided {
+                SkyBlocker::Leaf
+            } else {
+                SkyBlocker::Solid
+            };
+        }
+        SkyBlocker::Solid
+    }
+
     fn cutout_occluded(&self, origin: [f32; 3], direction: [f32; 3], far: f32) -> bool {
         if !self
             .bvh
@@ -1097,9 +1142,6 @@ impl<'a> SceneRenderer<'a> {
                 ),
                 normal,
             );
-            if self.cutout_occluded(origin, direction, far) {
-                continue;
-            }
             // The sky that lights the point: the HDRI when the scene has one
             // (it is the real sky the showcase ships with), else the
             // procedural gradient. The sun disc is left out - the direct sun
@@ -1108,8 +1150,16 @@ impl<'a> SceneRenderer<'a> {
                 Some(hdri) => hdri.sample(direction),
                 None => self.sky_gradient(direction),
             };
-            for channel in 0..3 {
-                sum[channel] += sky[channel];
+            // A leaf transmits part of the sky instead of blocking it all.
+            let transmitted = match self.sky_blocker(origin, direction, far) {
+                SkyBlocker::Clear => 1.0,
+                SkyBlocker::Leaf => LEAF_TRANSMITTANCE,
+                SkyBlocker::Solid => 0.0,
+            };
+            if transmitted > 0.0 {
+                for channel in 0..3 {
+                    sum[channel] += sky[channel] * transmitted;
+                }
             }
         }
         scale3(sum, 1.0 / samples as f32)
@@ -2810,6 +2860,47 @@ mod tests {
             render_scene_hdr_with_bvh(&snapshot, &camera, &settings, None, &cancel, &|_| {}, &bvh)
                 .unwrap();
         assert_eq!(plain, reused);
+    }
+
+    #[test]
+    fn the_sky_blocker_tells_leaves_from_walls() {
+        // A leaf transmits, a wall does not, nothing blocks nothing.
+        let card = |material| {
+            scene_quad(
+                [
+                    [-3.0, 6.0, -6.0],
+                    [3.0, 6.0, -6.0],
+                    [3.0, 6.0, 6.0],
+                    [-3.0, 6.0, 6.0],
+                ],
+                [0.0, 1.0, 0.0],
+                material,
+            )
+        };
+        let up = [0.0, 1.0, 0.0];
+        let classify = |triangles| {
+            let snapshot = scene_snapshot(triangles, scene_env());
+            let camera = SceneCamera::default();
+            let settings = ValidatedSceneSettings::new(&SceneRenderSettings::default());
+            let renderer = SceneRenderer {
+                snapshot: &snapshot,
+                bvh: &crate::snapshot::Bvh::build(&snapshot.triangles),
+                camera: &camera,
+                settings,
+                points: Vec::new(),
+                spots: Vec::new(),
+                sky_hdri: None,
+            };
+            renderer.sky_blocker([0.0, 0.0, 0.0], up, f32::MAX)
+        };
+        let mut thin = scene_test_material([0.6, 0.6, 0.6], [0.0; 3]);
+        thin.alpha_cutout = true;
+        assert_eq!(classify(card(thin)), SkyBlocker::Leaf);
+        assert_eq!(
+            classify(card(scene_test_material([0.6, 0.6, 0.6], [0.0; 3]))),
+            SkyBlocker::Solid
+        );
+        assert_eq!(classify(Vec::new()), SkyBlocker::Clear);
     }
 
     #[test]
