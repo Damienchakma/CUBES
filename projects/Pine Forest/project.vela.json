@@ -22,7 +22,7 @@
     "viewDistance": 2000.0,
     "foliageDistance": 420.0,
     "dynamicResolutionScale": 1.0,
-    "exposure": 1.0,
+    "exposure": 1.4,
     "bloom": false,
     "bloomThreshold": 1.15,
     "bloomIntensity": 0.55,

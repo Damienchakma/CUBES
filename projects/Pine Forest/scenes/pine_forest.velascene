@@ -9563,15 +9563,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              23.16,
-              2.0,
-              47.56
+              8.52983,
+              53.367163,
+              229.855107
             ],
             "rotation": [
-              -0.005024,
-              0.150718,
-              0.000766,
-              0.988564
+              -0.097507,
+              0.0,
+              0.0,
+              0.995235
             ],
             "scale": [
               1.0,
@@ -9584,7 +9584,7 @@
           "type": "camera",
           "properties": {
             "projection": "perspective",
-            "verticalFovDegrees": 60.0,
+            "verticalFovDegrees": 66.0,
             "near": 0.1,
             "far": 3600.0,
             "clearColor": [
@@ -9635,7 +9635,7 @@
               0.94,
               0.82
             ],
-            "intensity": 2.4,
+            "intensity": 5.0,
             "range": 20.0,
             "castShadow": true
           }
@@ -9679,7 +9679,7 @@
       0.64,
       0.7
     ],
-    "ambientIntensity": 0.35,
+    "ambientIntensity": 0.7,
     "exposure": 1.05,
     "toneMapping": "aces",
     "fogColor": [
