@@ -91,3 +91,12 @@ check confirmed the translation binds the real diffuse maps as base colour
 darkness is the scene's own shading under a single translated sun - the
 showcase's look depends on engine-specific lighting that one directional
 light plus ambient does not reproduce.
+
+Eliminated one by one (each tested, none the cause): exposure (1.4, 1.8),
+sun intensity (2.4, 5.0, 8.0), ambient (0.35, 0.7, 1.0), the HDRI sky, the
+fog volume, cutout foliage casting shadows (now off, mirroring CUBES' own
+forest convention), and material metallic (0 everywhere) or texture
+binding. The remaining explanation: Godot's demo look relies on its full
+lighting stack (SDFGI, SSIL, SSAO), which a single sun cannot reproduce -
+faithful visual parity is a project of its own, best judged in the
+interactive viewport once GPU permission returns.

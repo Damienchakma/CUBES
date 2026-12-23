@@ -193,11 +193,19 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
                         maximum[axis] = max(maximum[axis], world_point[axis])
             translation, rotation, scale = decompose(world)
             label = f"{node.get('name', 'Node')} {primitive_index:03d}"
+            # Cutout foliage does not cast: CUBES' own forest convention -
+            # millions of needle triangles cost more than their shadows read,
+            # and a fully shadowed canopy turns the interior black.
+            alpha_mode = (
+                document["materials"][primitive["material"]].get("alphaMode", "OPAQUE")
+                if primitive.get("material") is not None
+                else "OPAQUE"
+            )
             builder.add(label, {
                 "transform": wt.transform(translation, scale=scale, rotation=rotation),
                 "mesh": wt.mesh_comp(
                     "cube",
-                    cast_shadow=True,
+                    cast_shadow=alpha_mode != "MASK",
                     asset=f"{assets_prefix}{gltf_path.name}#{primitive_index}",
                 ),
                 "material": material_components(document, primitive.get("material"), assets_prefix),
