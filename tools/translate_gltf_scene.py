@@ -138,7 +138,8 @@ def material_components(document, material_index, assets_prefix):
     )
 
 
-def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str) -> dict:
+def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
+              camera_override=None, fov: float = 66.0) -> dict:
     document = json.loads(gltf_path.read_text(encoding="utf-8"))
     nodes = document.get("nodes", [])
     scene_nodes = document.get("scenes", [{}])[document.get("scene", 0)].get("nodes", [])
@@ -209,12 +210,26 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str) -> 
         maximum[2] + span * 0.55,
     )
     camera_target = (centre[0], minimum[1] + span * 0.1, centre[2])
+    if camera_override:
+        camera_position, camera_target = camera_override
     builder.add("Main Camera", {
         "transform": wt.transform(
             camera_position,
             rotation=wt.look_at_quat(camera_position, camera_target),
         ),
-        "camera": wt.camera_comp(fov=66.0, far=3600.0),
+        "camera": wt.camera_comp(fov=fov, far=3600.0),
+    })
+    # The glTF export carries no lights, and an interior lit by ambient alone
+    # is black. A warm sun from high behind the viewer matches the showcase.
+    sun_direction = wt._norm3((0.35, -0.62, 0.70))
+    builder.add("Sun", {
+        "transform": wt.transform(
+            [0.0, 0.0, 0.0],
+            rotation=wt.quat_from_to((0.0, 0.0, -1.0), sun_direction),
+        ),
+        "light": wt.light_comp(
+            [1.0, 0.94, 0.82], 2.4, light_type="directional", cast_shadow=True
+        ),
     })
     environment = wt._env(
         "atmosphere", [0.30, 0.46, 0.60], [0.74, 0.80, 0.84], [0.24, 0.28, 0.22],
@@ -237,12 +252,29 @@ def main(argv=None) -> int:
     parser.add_argument("--name", default="Pine Forest")
     parser.add_argument("--assets-prefix", default="assets/")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--camera-position",
+        default=None,
+        help="x,y,z - the official camera of the source scene, when known",
+    )
+    parser.add_argument("--camera-target", default=None, help="x,y,z")
+    parser.add_argument("--fov", type=float, default=66.0, help="vertical FOV in degrees")
     args = parser.parse_args(argv)
+
+    def xyz(text):
+        return tuple(float(part) for part in text.split(","))
+
+    camera_override = None
+    if args.camera_position and args.camera_target:
+        camera_override = (xyz(args.camera_position), xyz(args.camera_target))
+    elif args.camera_position or args.camera_target:
+        raise SystemExit("--camera-position and --camera-target go together")
 
     target = args.project / "scenes" / "pine_forest.velascene"
     if target.exists() and not args.force:
         raise SystemExit(f"{target} exists; pass --force to overwrite")
-    scene = translate(args.gltf, args.project, args.name, args.assets_prefix)
+    scene = translate(args.gltf, args.project, args.name, args.assets_prefix,
+                      camera_override, args.fov)
     scene = {key: value for key, value in scene.items() if value is not None}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(scene, indent=2) + "\n", encoding="utf-8")

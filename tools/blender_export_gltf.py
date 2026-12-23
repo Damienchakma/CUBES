@@ -12,6 +12,7 @@ importer can then read. It is a CPU-only conversion: nothing is rendered.
 import sys
 
 import bpy
+import mathutils
 
 
 def arguments() -> list[str]:
@@ -36,6 +37,14 @@ def report() -> None:
         print(f"BLENDER-REPORT image {name!r} {width}x{height} {source}")
     collections = [collection.name for collection in bpy.data.collections]
     print(f"BLENDER-REPORT collections={collections}")
+    for obj in scene.objects:
+        if obj.type == "CAMERA":
+            matrix = obj.matrix_world
+            location = tuple(round(value, 2) for value in matrix.translation)
+            print(f"BLENDER-REPORT camera {obj.name!r} location={location}")
+            forward = -(matrix.to_3x3() @ mathutils.Vector((0.0, 0.0, 1.0)))
+            print(f"BLENDER-REPORT camera forward={tuple(round(v, 3) for v in forward)}")
+            print(f"BLENDER-REPORT camera lens={obj.data.lens} sensor={obj.data.sensor_width}")
 
 
 def export(target: str) -> None:

@@ -9563,15 +9563,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.52983,
-              53.367163,
-              229.855107
+              23.16,
+              2.0,
+              47.56
             ],
             "rotation": [
-              -0.097507,
-              0.0,
-              0.0,
-              0.995235
+              -0.005024,
+              0.150718,
+              0.000766,
+              0.988564
             ],
             "scale": [
               1.0,
@@ -9584,7 +9584,7 @@
           "type": "camera",
           "properties": {
             "projection": "perspective",
-            "verticalFovDegrees": 66.0,
+            "verticalFovDegrees": 60.0,
             "near": 0.1,
             "far": 3600.0,
             "clearColor": [
@@ -9597,9 +9597,53 @@
           }
         }
       }
+    },
+    "144": {
+      "id": 144,
+      "name": "Sun",
+      "parent": null,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              -0.803117,
+              -0.453373,
+              0.0,
+              0.386596
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "light": {
+          "type": "light",
+          "properties": {
+            "lightType": "directional",
+            "color": [
+              1.0,
+              0.94,
+              0.82
+            ],
+            "intensity": 2.4,
+            "range": 20.0,
+            "castShadow": true
+          }
+        }
+      }
     }
   },
-  "nextEntityId": 144,
+  "nextEntityId": 145,
   "environment": {
     "sky": {
       "mode": "atmosphere",

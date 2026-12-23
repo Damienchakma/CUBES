@@ -40,7 +40,7 @@ camera, atmosphere) -> `vela inspect-project` -> CPU render.
 | Assembled scene confirmed | Verified (Blender report) |
 | glTF export + sanitize + import | Verified (`inspect-project`: 143 entities, imports current) |
 | Scene translation | Implemented + tested (loads) |
-| Visual capture | **Incomplete** - the CPU render of the 2.8 M-polygon scene exceeded 74 min / 8.15 GB and was stopped for PC safety; a 160x90 direct-only attempt is still running |
+| Visual capture | **Partial** - completed at 64x36, 160x90 and 240x135 after the per-file glTF cache; the interior is dark and the framing not yet faithful to the showcase |
 | Faithfulness to the showcase | Not yet verified visually |
 
 ## Known limits
