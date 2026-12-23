@@ -41,11 +41,14 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
-- Editor capture mode hung: `vela-editor --capture ... --capture-frames 12`
-  ran for 1,337 s of CPU without writing its PNG (the interactive editor had
-  also been idle for 4,275 s of CPU). Both were stopped at the user's
-  request. Captures of editor workspaces are therefore unverified until the
-  hang is investigated.
+- Editor capture mode did not produce its PNG: `vela-editor --capture ...
+  --capture-frames 12` spent 1,337 s of CPU without writing it, and the
+  interactive editor had sat idle for 4,275 s. Both were stopped at the
+  user's request. The capture loop only counts a frame after a successful
+  readback, so a very slow debug render of the 2.8 M-triangle scene is the
+  likelier explanation than a hard hang - not proven either way. Editor
+  workspace captures remain unverified; a release editor is the obvious
+  next attempt.
 
 - All nine projects GPU-captured and inspected (hidden-window runtime screenshots):
   Alpine (coherent landscape with cottages and pond), AO Test (white test
