@@ -43,8 +43,26 @@ camera, atmosphere) -> `vela inspect-project` -> CPU render.
 | Visual capture | **Partial** - completed at 64x36, 160x90 and 240x135 after the per-file glTF cache; the interior is dark and the framing not yet faithful to the showcase |
 | Faithfulness to the showcase | Not yet verified visually |
 
-## Known limits
+## The official reference
 
+The collection preview is saved at
+`projects/Pine Forest/docs/reference/pine_forest_reference.png`
+(`cdn.polyhaven.com/collections/pine_forest.png`). Measured against the
+latest capture:
+
+| | mean RGB | median luma | p90 |
+|---|---|---|---|
+| Poly Haven reference | (112.2, 100.7, 79.1) | 88.0 | 193.2 |
+| CUBES capture | (26.1, 22.0, 13.8) | 18.7 | 39.0 |
+
+The showcase is 4-5 times brighter. The scene's own sun values are now
+translated (direction (0.273, -0.513, 0.814) Y-up, colour
+(1.0, 0.843, 0.483), from `sun_main` energy 5 plus the `sun_secondary`
+fill), and the capture is still dark: the remaining deficit is the shading
+of back-facing foliage cards seen from below the canopy plus weak GI -
+viewport work.
+
+## Known limits
 - Modifiers are not applied on export (memory safety).
 - Morph targets and animations are not carried by the scene translation.
 - The CUBES tracer is pathologically slow on this scene; the performance

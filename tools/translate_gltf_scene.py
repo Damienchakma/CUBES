@@ -234,15 +234,18 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         "camera": wt.camera_comp(fov=fov, far=3600.0),
     })
     # The glTF export carries no lights, and an interior lit by ambient alone
-    # is black. A warm sun from high behind the viewer matches the showcase.
-    sun_direction = wt._norm3((0.35, -0.62, 0.70))
+    # is black. These are the showcase's own sun values, read from the .blend
+    # (sun_main: warm, energy 5, plus a weaker orange fill of energy 1 -
+    # the engine keeps the first directional light, so the fill is folded in
+    # as intensity).
+    sun_direction = wt._norm3((0.273, -0.513, 0.814))
     builder.add("Sun", {
         "transform": wt.transform(
             [0.0, 0.0, 0.0],
             rotation=wt.quat_from_to((0.0, 0.0, -1.0), sun_direction),
         ),
         "light": wt.light_comp(
-            [1.0, 0.94, 0.82], 8.0, light_type="directional", cast_shadow=True
+            [1.0, 0.843, 0.483], 4.0, light_type="directional", cast_shadow=True
         ),
     })
     environment = wt._env(

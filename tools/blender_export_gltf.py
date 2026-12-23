@@ -45,6 +45,15 @@ def report() -> None:
             forward = -(matrix.to_3x3() @ mathutils.Vector((0.0, 0.0, 1.0)))
             print(f"BLENDER-REPORT camera forward={tuple(round(v, 3) for v in forward)}")
             print(f"BLENDER-REPORT camera lens={obj.data.lens} sensor={obj.data.sensor_width}")
+        elif obj.type == "LIGHT":
+            data = obj.data
+            colour = tuple(round(value, 3) for value in data.color)
+            direction = -(obj.matrix_world.to_3x3() @ mathutils.Vector((0.0, 0.0, 1.0)))
+            print(
+                f"BLENDER-REPORT light {obj.name!r} {data.type} energy={data.energy}"
+                f" colour={colour} direction={tuple(round(v, 3) for v in direction)}"
+                f" location={tuple(round(v, 2) for v in obj.matrix_world.translation)}"
+            )
 
 
 def export(target: str) -> None:
