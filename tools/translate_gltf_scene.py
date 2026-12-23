@@ -203,6 +203,10 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
             # Cutout foliage does not cast: CUBES' own forest convention -
             # millions of needle triangles cost more than their shadows read,
             # and a fully shadowed canopy turns the interior black.
+            # Measured: terrain-only casters cut the High shadow pass from
+            # 3.98 to 0.02 ms (130 -> 180 FPS), but both are far above the
+            # 60 FPS target and tree shadows matter visually, so the trees
+            # keep casting.
             alpha_mode = (
                 document["materials"][primitive["material"]].get("alphaMode", "OPAQUE")
                 if primitive.get("material") is not None

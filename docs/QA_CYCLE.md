@@ -41,6 +41,13 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
+- Shadow-pass experiment (High preset, 240 frames): with terrain-only shadow
+  casters the shadow pass fell from **3.98 to 0.02 ms** and the frame from
+  ~130 to **180 FPS average** (5.56 ms; shadow draw calls 20 -> 3). It was
+  REVERTED: both configurations are far above the 60 FPS target and tree
+  shadows are visually significant, so the 4 ms is not worth the quality
+  loss. The measurement stands for any future decision.
+
 - Showcase material finding: the translated terrain albedo is a normal mid-tone
   (rocky_trail_diff mean (147, 128, 107)) which the bright sky IBL lifts to
   near-white in realtime, while the pine foliage albedo is almost black
