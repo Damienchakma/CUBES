@@ -94,6 +94,15 @@ reference:
 | leaf transmittance 0.38 | (111.5, 104.4, 81.1) | 90.0 | 207.7 |
 | fill 40, exposure 2.1 | (106.4, 98.6, 73.3) | 91.9 | 190.6 |
 
+A five-vantage batch rendered in release (inside-up, inside-diagonal,
+edge-in, inside-level, high-down; ~15 s each after the build-profile
+finding) was inspected: all five share the same character - a wide sunlit
+floor with a thin dark canopy overhead - and the terrain was verified flat
+at y=0 under every one of them, so this is the stand's density, not a camera
+error. The reference shot is a composition the artist chose inside a far
+denser arrangement; matching it is art direction that needs the interactive
+viewport.
+
 The last row is the best-balanced of the whole effort: every metric within
 about 6 of the reference (p90 within 2.6) - the fill halved since the bright
 pixels were located at the fill-lit ground, and the exposure lifted 0.1 to
