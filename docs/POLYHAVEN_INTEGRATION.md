@@ -62,6 +62,14 @@ fill), and the capture is still dark: the remaining deficit is the shading
 of back-facing foliage cards seen from below the canopy plus weak GI -
 viewport work.
 
+Two-sided leaf shading was then implemented (`MaterialComponent.two_sided`
+from glTF `doubleSided`, carried into the snapshot; the CPU tracer no
+longer flips thin surfaces toward the camera). Measured after it: median
+17.7, p90 36.6 - essentially unchanged, because the canopy occludes the sun
+and sky from every direction. The fix is correct (a leaf is lit from either
+side) but occlusion is the physical limit; a believable bright jungle needs
+the demo's own multi-effect lighting or an art-directed light rig.
+
 ## Known limits
 - Modifiers are not applied on export (memory safety).
 - Morph targets and animations are not carried by the scene translation.

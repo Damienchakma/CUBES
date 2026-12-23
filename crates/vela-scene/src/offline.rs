@@ -1222,7 +1222,12 @@ impl<'a> SceneRenderer<'a> {
         } else {
             vertex_normal
         };
-        if dot3(normal, scale3(ray_direction, -1.0)) < 0.0 {
+        // A leaf is not a wall: thin cards (cutout foliage) are lit from
+        // whichever side the light is on. Flipping their normal toward the
+        // camera made every card seen from below the canopy black - the sun
+        // above gave N.L = 0 and the ambient sampled the ground hemisphere.
+        let thin = material.alpha_cutout || material.sway || material.two_sided;
+        if !thin && dot3(normal, scale3(ray_direction, -1.0)) < 0.0 {
             normal = scale3(normal, -1.0);
         }
         if material.terrain_paint {
@@ -2805,6 +2810,60 @@ mod tests {
             render_scene_hdr_with_bvh(&snapshot, &camera, &settings, None, &cancel, &|_| {}, &bvh)
                 .unwrap();
         assert_eq!(plain, reused);
+    }
+
+    #[test]
+    fn a_leaf_seen_from_below_is_lit_from_either_side() {
+        // Camera under a horizontal card with the sun above it: a thin
+        // cutout leaf keeps its upward normal and is lit, while an opaque
+        // sheet flips toward the camera and goes dark.
+        let mut thin = scene_test_material([0.6, 0.6, 0.6], [0.0; 3]);
+        thin.alpha_cutout = true;
+        let wall = scene_test_material([0.6, 0.6, 0.6], [0.0; 3]);
+        let quad = |material| {
+            scene_quad(
+                [
+                    [-3.0, 6.0, -6.0],
+                    [3.0, 6.0, -6.0],
+                    [3.0, 6.0, 6.0],
+                    [-3.0, 6.0, 6.0],
+                ],
+                [0.0, 1.0, 0.0],
+                material,
+            )
+        };
+        let mut env = scene_env();
+        // Isolate the sun: no ambient, no IBL.
+        env.sky_ibl_intensity = 0.0;
+        env.ambient_intensity = 0.0;
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let settings = scene_settings();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mean = |material| {
+            let mut snapshot = scene_snapshot(quad(material), env);
+            snapshot.directional = Some(SnapshotDirectionalLight {
+                direction: [0.0, 1.0, 0.0],
+                color: [3.0; 3],
+                cast_shadow: false,
+            });
+            let pixels =
+                render_scene_hdr(&snapshot, &camera, &settings, None, &cancel, &|_| {}).unwrap();
+            pixels.iter().map(|pixel| f64::from(pixel[0])).sum::<f64>() / pixels.len() as f64
+        };
+        let lit = mean(thin);
+        let dark = mean(wall);
+        assert!(
+            lit > dark + 0.01,
+            "a thin leaf must stay lit from below: thin {lit:.3} vs opaque {dark:.3}"
+        );
+        // glTF doubleSided reaches the same branch without a cutout.
+        let mut two_sided = scene_test_material([0.6, 0.6, 0.6], [0.0; 3]);
+        two_sided.two_sided = true;
+        let sided = mean(two_sided);
+        assert!(
+            sided > dark + 0.01,
+            "a doubleSided surface must stay lit from below: {sided:.3} vs {dark:.3}"
+        );
     }
 
     #[test]

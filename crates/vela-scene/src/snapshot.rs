@@ -239,6 +239,9 @@ pub struct SnapshotMaterial {
     /// Carried from the material's `sway` flag. Enables the leaf
     /// translucency term in the renderer; wind displacement is ignored.
     pub sway: bool,
+    /// Carried from the material's `two_sided` flag (glTF `doubleSided`):
+    /// the CPU tracer lights thin sheets from whichever side the light is on.
+    pub two_sided: bool,
     /// Paint rock/snow bands over the authored colour, mirroring
     /// `terrain_paint_color` in `vela-renderer`'s `terrain_paint.rs`.
     pub terrain_paint: bool,
@@ -270,6 +273,7 @@ impl Default for SnapshotMaterial {
             textures: SnapshotTextureRefs::default(),
             water: false,
             sway: false,
+            two_sided: false,
             terrain_paint: false,
             cast_shadow: true,
             alpha_cutout: false,
@@ -646,6 +650,7 @@ fn snapshot_material(
         textures,
         water: authored.water,
         sway: authored.sway,
+        two_sided: authored.two_sided,
         terrain_paint: authored.terrain_paint,
         cast_shadow: cast_shadow && !authored.water,
         alpha_cutout: authored.alpha_cutout,

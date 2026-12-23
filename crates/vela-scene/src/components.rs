@@ -273,6 +273,12 @@ pub struct MaterialComponent {
     /// amount in metres still lives on the render instance, not here.
     #[serde(default)]
     pub sway: bool,
+    /// A two-sided surface (glTF `doubleSided`): thin sheets like leaves and
+    /// needles are lit from whichever side the light is on, instead of being
+    /// flipped toward the camera. The CPU tracer honours it; the realtime
+    /// opaque pipeline still culls back faces.
+    #[serde(default)]
+    pub two_sided: bool,
     /// Paint this surface as terrain in the realtime scene shader: rock on
     /// steep slopes and snow near the top of the sheet, blended over the
     /// authored base colour by smoothstep bands that mirror the offline
@@ -315,6 +321,7 @@ impl Default for MaterialComponent {
             alpha_cutout: false,
             alpha_threshold: default_alpha_threshold(),
             sway: false,
+            two_sided: false,
             terrain_paint: false,
             splat_texture: None,
             layer1_texture: None,

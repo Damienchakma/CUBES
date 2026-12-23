@@ -124,7 +124,7 @@ def material_components(document, material_index, assets_prefix):
     pbr = material.get("pbrMetallicRoughness", {})
     base = pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0])
     alpha_mode = material.get("alphaMode", "OPAQUE")
-    return wt.material_comp(
+    component = wt.material_comp(
         base,
         roughness=pbr.get("roughnessFactor", 1.0),
         metallic=pbr.get("metallicFactor", 1.0),
@@ -136,6 +136,10 @@ def material_components(document, material_index, assets_prefix):
         occlusion_texture=texture_path(document, material.get("occlusionTexture", {}).get("index"), assets_prefix),
         emissive_texture=texture_path(document, material.get("emissiveTexture", {}).get("index"), assets_prefix),
     )
+    # glTF doubleSided: thin leaves are lit from either side.
+    if material.get("doubleSided"):
+        component["properties"]["twoSided"] = True
+    return component
 
 
 def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
