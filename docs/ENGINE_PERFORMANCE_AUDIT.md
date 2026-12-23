@@ -51,7 +51,9 @@ the one parse plus the snapshot, not the pixel count.
 `vela path-trace-report`): measured on Dark Fantasy Village (48x27,
 2 passes, 4-spp reference) **2.8 s -> 2.2 s** with byte-identical output
 (an equivalence test pins it). The saving scales with scene size, since
-the BVH build dominates a small pass on a large scene.
+the BVH build dominates a small pass on a large scene. The report now
+prints the split it always paid: **BVH build 0.206 s against 0.387 s of
+traced passes** on the village - the build is about a third of the work.
 
 **Build profile** (the same village report, `vela path-trace-report`):
 debug **2.2 s**, release **0.49 s** - a 4.5x difference, and the reason
