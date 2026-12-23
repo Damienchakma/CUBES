@@ -252,12 +252,12 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
             rotation=wt.quat_from_to((0.0, 0.0, -1.0), sun_direction),
         ),
         "light": wt.light_comp(
-            [1.0, 0.843, 0.483], 4.0, light_type="directional", cast_shadow=True
+            [1.0, 0.843, 0.483], 1.5, light_type="directional", cast_shadow=True
         ),
     })
     environment = wt._env(
         "atmosphere", [0.30, 0.46, 0.60], [0.74, 0.80, 0.84], [0.24, 0.28, 0.22],
-        6.0, 0.3, 14.0, 0.6, 1.0, 1.0,
+        6.0, 0.3, 14.0, 0.6, 1.0, 0.5,
         [0.58, 0.64, 0.70], 1.00, 1.05, [0.66, 0.72, 0.76], 0.0012, 0.5, 0.04,
     )
     # An art-directed fill rig: point lights around the camera so the stand's

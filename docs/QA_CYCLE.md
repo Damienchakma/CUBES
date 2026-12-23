@@ -41,6 +41,19 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
+- Showcase material finding: the translated terrain albedo is a normal mid-tone
+  (rocky_trail_diff mean (147, 128, 107)) which the bright sky IBL lifts to
+  near-white in realtime, while the pine foliage albedo is almost black
+  (pine_cover_01_diffuse mean (23, 19, 15)) - the source materials are complex
+  Blender node graphs whose glTF approximation cannot reproduce the showcase's
+  lush look. The geometry, hierarchy and transforms import correctly; the
+  appearance gap is a documented conversion limit (ASSET_CONVERSION_PIPELINE.md).
+- Control experiment: the Dark Fantasy Village renders correctly through the
+  same realtime path, so the renderer is sound and the wash-out is specific to
+  the translated materials.
+- Realtime lighting was lowered to the realtime-appropriate sun 1.5 / IBL 0.5
+  (from the CPU-tuned 4.0 / 1.0).
+
 - High/Medium/Low presets benchmarked on the Pine Forest (240 frames,
   1280x720, report in `projects/Pine Forest/docs/reports/benchmark-presets.txt`):
   High worst frame 7.87 ms (127 FPS), Medium 9.29 ms (108), Low 5.81 ms (172) -

@@ -9638,15 +9638,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              132.0,
-              2.2,
-              118.0
+              115.7,
+              1.9,
+              119.5
             ],
             "rotation": [
-              -0.007495,
-              0.413202,
-              0.003401,
-              0.910602
+              0.01666,
+              0.0,
+              0.0,
+              0.999861
             ],
             "scale": [
               1.0,
@@ -9710,7 +9710,7 @@
               0.843,
               0.483
             ],
-            "intensity": 4.0,
+            "intensity": 1.5,
             "range": 20.0,
             "castShadow": true
           }
@@ -9747,7 +9747,7 @@
       "mieAsymmetry": 0.6,
       "cloudBrightness": 1.0,
       "sunDiscIntensity": 6.0,
-      "iblIntensity": 1.0
+      "iblIntensity": 0.5
     },
     "ambientColor": [
       0.58,
