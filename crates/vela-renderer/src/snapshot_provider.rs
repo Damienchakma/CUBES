@@ -24,6 +24,10 @@ use vela_scene::{
 pub struct ProjectMeshProvider {
     paths: ProjectPaths,
     cache: HashMap<String, Option<SnapshotMeshData>>,
+    /// Parsed glTF primitives by resolved file path: one file is read once,
+    /// however many primitives or entities reference it. Re-importing a
+    /// large glTF per primitive is what made a showcase scene take hours.
+    gltf_primitives: HashMap<std::path::PathBuf, Option<Vec<crate::ImportedPrimitive>>>,
     /// Region terrain by `vela://` source, loaded once per project (an
     /// `Err` entry remembers a missing/corrupt source instead of retrying
     /// every chunk).
@@ -35,11 +39,12 @@ impl ProjectMeshProvider {
         Self {
             paths,
             cache: HashMap::new(),
+            gltf_primitives: HashMap::new(),
             terrains: HashMap::new(),
         }
     }
 
-    fn load_uncached(&self, mesh: &MeshComponent) -> Option<SnapshotMeshData> {
+    fn load_uncached(&mut self, mesh: &MeshComponent) -> Option<SnapshotMeshData> {
         if let Some(asset) = &mesh.asset {
             let (path_part, primitive_index) = super::split_asset_key(asset);
             let resolved = match self.paths.resolve_existing(path_part) {
@@ -49,11 +54,43 @@ impl ProjectMeshProvider {
                     return None;
                 }
             };
-            let imported = match super::load_model_primitive(&resolved, primitive_index) {
-                Ok(imported) => imported,
-                Err(error) => {
-                    eprintln!("snapshot: asset '{asset}' could not be loaded: {error}");
-                    return None;
+            let is_gltf = resolved
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case("gltf") || extension.eq_ignore_ascii_case("glb")
+                });
+            let imported = if is_gltf {
+                if !self.gltf_primitives.contains_key(&resolved) {
+                    let loaded = match crate::gltf::load_gltf_scene(&resolved) {
+                        Ok(scene) => Some(scene.primitives),
+                        Err(error) => {
+                            eprintln!("snapshot: asset '{asset}' could not be loaded: {error}");
+                            None
+                        }
+                    };
+                    self.gltf_primitives.insert(resolved.clone(), loaded);
+                }
+                let primitive = self
+                    .gltf_primitives
+                    .get(&resolved)
+                    .and_then(|primitives| primitives.as_ref())
+                    .and_then(|primitives| primitives.get(primitive_index))
+                    .cloned();
+                match primitive {
+                    Some(imported) => imported,
+                    None => {
+                        eprintln!("snapshot: asset '{asset}' has no primitive {primitive_index}");
+                        return None;
+                    }
+                }
+            } else {
+                match super::load_model_primitive(&resolved, primitive_index) {
+                    Ok(imported) => imported,
+                    Err(error) => {
+                        eprintln!("snapshot: asset '{asset}' could not be loaded: {error}");
+                        return None;
+                    }
                 }
             };
             let material_override =

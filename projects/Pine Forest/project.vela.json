@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "name": "Pine Forest Showcase",
+  "version": "0.1.0",
+  "mainScene": "scenes/pine_forest.velascene",
+  "target": "windows-x86_64",
+  "render": {
+    "backend": "auto",
+    "preset": "balanced",
+    "width": 1920,
+    "height": 1080,
+    "windowWidth": 1280,
+    "windowHeight": 720,
+    "internalRenderScale": 1.0,
+    "uiScale": 1.0,
+    "targetFps": 60,
+    "vsync": true,
+    "msaaSamples": 1,
+    "shadowsEnabled": true,
+    "shadowResolution": 1024,
+    "shadowDistance": 300.0,
+    "viewDistance": 2000.0,
+    "foliageDistance": 420.0,
+    "dynamicResolutionScale": 1.0,
+    "exposure": 1.0,
+    "bloom": false,
+    "bloomThreshold": 1.15,
+    "bloomIntensity": 0.55,
+    "windStrength": 1.0,
+    "ambientOcclusion": true,
+    "pathTracing": false,
+    "pathTraceSamples": 64,
+    "pathTraceScale": 0.5,
+    "pathTraceDenoise": true,
+    "ambientOcclusionRadius": 1.0
+  },
+  "inputMap": {
+    "version": 1,
+    "actions": [
+      {
+        "name": "move",
+        "kind": "axis2D",
+        "bindings": [
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "KeyW",
+              "direction": "positiveY"
+            }
+          },
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "KeyS",
+              "direction": "negativeY"
+            }
+          },
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "KeyD",
+              "direction": "positiveX"
+            }
+          },
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "KeyA",
+              "direction": "negativeX"
+            }
+          },
+          {
+            "axis": {
+              "type": "gamepad",
+              "axis": "leftX",
+              "target": "x",
+              "invert": false,
+              "scale": 1.0
+            }
+          },
+          {
+            "axis": {
+              "type": "gamepad",
+              "axis": "leftY",
+              "target": "y",
+              "invert": false,
+              "scale": 1.0
+            }
+          }
+        ],
+        "deadzone": 0.2,
+        "sensitivity": 1.0
+      },
+      {
+        "name": "look",
+        "kind": "axis2D",
+        "bindings": [
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "ArrowLeft",
+              "direction": "negativeX"
+            }
+          },
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "ArrowRight",
+              "direction": "positiveX"
+            }
+          },
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "ArrowUp",
+              "direction": "positiveY"
+            }
+          },
+          {
+            "axis": {
+              "type": "keyboard",
+              "key": "ArrowDown",
+              "direction": "negativeY"
+            }
+          },
+          {
+            "axis": {
+              "type": "gamepad",
+              "axis": "rightX",
+              "target": "x",
+              "invert": false,
+              "scale": 1.0
+            }
+          },
+          {
+            "axis": {
+              "type": "gamepad",
+              "axis": "rightY",
+              "target": "y",
+              "invert": false,
+              "scale": 1.0
+            }
+          }
+        ],
+        "deadzone": 0.15,
+        "sensitivity": 1.0
+      },
+      {
+        "name": "mouse_look",
+        "kind": "delta2D",
+        "bindings": [
+          {
+            "delta": {
+              "type": "mouse",
+              "axis": "horizontal",
+              "target": "x",
+              "invert": false,
+              "scale": 0.002
+            }
+          },
+          {
+            "delta": {
+              "type": "mouse",
+              "axis": "vertical",
+              "target": "y",
+              "invert": true,
+              "scale": 0.002
+            }
+          }
+        ],
+        "deadzone": 0.0,
+        "sensitivity": 1.0
+      },
+      {
+        "name": "jump",
+        "kind": "button",
+        "bindings": [
+          {
+            "button": {
+              "keyboard": "Space"
+            }
+          },
+          {
+            "button": {
+              "gamepad": "south"
+            }
+          }
+        ],
+        "deadzone": 0.0,
+        "sensitivity": 1.0
+      },
+      {
+        "name": "sprint",
+        "kind": "button",
+        "bindings": [
+          {
+            "button": {
+              "keyboard": "ShiftLeft"
+            }
+          },
+          {
+            "button": {
+              "gamepad": "east"
+            }
+          }
+        ],
+        "deadzone": 0.0,
+        "sensitivity": 1.0
+      },
+      {
+        "name": "interact",
+        "kind": "button",
+        "bindings": [
+          {
+            "button": {
+              "keyboard": "KeyE"
+            }
+          },
+          {
+            "button": {
+              "gamepad": "west"
+            }
+          }
+        ],
+        "deadzone": 0.0,
+        "sensitivity": 1.0
+      },
+      {
+        "name": "cancel",
+        "kind": "button",
+        "bindings": [
+          {
+            "button": {
+              "keyboard": "Escape"
+            }
+          },
+          {
+            "button": {
+              "gamepad": "start"
+            }
+          }
+        ],
+        "deadzone": 0.0,
+        "sensitivity": 1.0
+      }
+    ]
+  }
+}

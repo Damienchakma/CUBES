@@ -1,0 +1,17 @@
+[remap]
+
+importer="gltf"
+importer_version=1
+type="Mesh"
+uid="uid://ab7c36d429456aa2"
+path="pine_forest.gltf"
+valid=true
+
+[deps]
+
+source_file="pine_forest.gltf"
+dest_files=["pine_forest.gltf"]
+
+[params]
+
+gltfDependencies=true

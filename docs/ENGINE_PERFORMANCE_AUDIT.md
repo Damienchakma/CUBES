@@ -39,6 +39,14 @@ fell from 8.15 GB to 4.65 GB. **Wall time did not improve**: the next
 stopped for PC safety. Conclusion: texture memory is not the time
 bottleneck; traversal and per-hit shading are.
 
+**Per-file glTF cache in the snapshot provider** (`ProjectMeshProvider`):
+the mesh cache was keyed by `asset key` = `path#primitive`, so a showcase
+scene referencing one large glTF from 143 entities re-imported the whole
+file 143 times. The provider now caches the parsed primitives per resolved
+path. Measured on the Pine Forest (64x36, 1 spp, direct only): **> 920 s
+(stopped) -> 162 s**, and 160x90 renders in 160 s - the remaining cost is
+the one parse plus the snapshot, not the pixel count.
+
 **BVH reuse across passes** (`render_scene_hdr_with_bvh`, used by
 `vela path-trace-report`): measured on Dark Fantasy Village (48x27,
 2 passes, 4-spp reference) **2.8 s -> 2.2 s** with byte-identical output

@@ -168,11 +168,22 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str) -> 
         mesh_index = node.get("mesh")
         if mesh_index is None:
             continue
-        translation, _, _ = decompose(world)
-        for axis in range(3):
-            minimum[axis] = min(minimum[axis], translation[axis])
-            maximum[axis] = max(maximum[axis], translation[axis])
         for primitive in document["meshes"][mesh_index].get("primitives", []):
+            # The mesh's real extents: the accessor bounds through the world
+            # matrix, not just the node's origin.
+            bounds = document["accessors"][primitive["attributes"]["POSITION"]]
+            low, high = bounds.get("min"), bounds.get("max")
+            if low and high:
+                for corner in range(8):
+                    point = [high[axis] if (corner >> axis) & 1 else low[axis] for axis in range(3)]
+                    world_point = [
+                        sum(world[row][column] * point[column] for column in range(3))
+                        + world[row][3]
+                        for row in range(3)
+                    ]
+                    for axis in range(3):
+                        minimum[axis] = min(minimum[axis], world_point[axis])
+                        maximum[axis] = max(maximum[axis], world_point[axis])
             translation, rotation, scale = decompose(world)
             label = f"{node.get('name', 'Node')} {primitive_index:03d}"
             builder.add(label, {
@@ -188,14 +199,20 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str) -> 
 
     if primitive_index == 0:
         raise SystemExit("the glTF has no mesh primitives to translate")
-    # A camera that frames the whole scene from its front-right corner.
+    # A vantage clearly outside the stand, above the canopy line, looking
+    # into it - an eye-level camera landed inside the terrain shell.
     centre = [(minimum[axis] + maximum[axis]) * 0.5 for axis in range(3)]
-    extent = max(maximum[axis] - minimum[axis] for axis in range(3))
-    camera_position = (centre[0] + extent * 0.6, centre[1] + extent * 0.35, centre[2] + extent * 0.9)
+    span = max(maximum[axis] - minimum[axis] for axis in range(3))
+    camera_position = (
+        centre[0],
+        maximum[1] + span * 0.15,
+        maximum[2] + span * 0.55,
+    )
+    camera_target = (centre[0], minimum[1] + span * 0.1, centre[2])
     builder.add("Main Camera", {
         "transform": wt.transform(
             camera_position,
-            rotation=wt.look_at_quat(camera_position, centre),
+            rotation=wt.look_at_quat(camera_position, camera_target),
         ),
         "camera": wt.camera_comp(fov=66.0, far=3600.0),
     })
