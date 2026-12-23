@@ -1672,6 +1672,7 @@ pub fn render_scene(
         sky_hdri,
         cancel,
         on_row,
+        None,
         |index, color| {
             let column = (index % width) as u32;
             let row = (index / width) as u32;
@@ -1715,6 +1716,36 @@ pub fn render_scene_hdr(
         sky_hdri,
         cancel,
         on_row,
+        None,
+        |index, color| pixels[index] = color,
+    )?;
+    Ok(pixels)
+}
+
+/// [`render_scene_hdr`] reusing an acceleration structure already built for
+/// the same snapshot.
+///
+/// An accumulation renders one scene many times; rebuilding the BVH per pass
+/// is pure waste, and for a large scene the build dominates a small pass.
+pub fn render_scene_hdr_with_bvh(
+    snapshot: &SceneSnapshot,
+    camera: &SceneCamera,
+    settings: &SceneRenderSettings,
+    sky_hdri: Option<&HdriImage>,
+    cancel: &AtomicBool,
+    on_row: &dyn Fn(u32),
+    bvh: &crate::snapshot::Bvh,
+) -> Result<Vec<[f32; 3]>, OfflineRenderError> {
+    let mut pixels =
+        vec![[0.0_f32; 3]; settings.width.max(1) as usize * settings.height.max(1) as usize];
+    trace_scene_rows(
+        snapshot,
+        camera,
+        settings,
+        sky_hdri,
+        cancel,
+        on_row,
+        Some(bvh),
         |index, color| pixels[index] = color,
     )?;
     Ok(pixels)
@@ -1722,6 +1753,10 @@ pub fn render_scene_hdr(
 
 /// The shared row loop of the scene renderers: traces every pixel and hands
 /// its averaged linear colour to `emit` with the pixel index.
+///
+/// `bvh` may be a structure already built for the same snapshot (an
+/// accumulation renders the same scene many times; rebuilding the
+/// acceleration structure per pass is pure waste). `None` builds one.
 #[allow(clippy::too_many_arguments)]
 fn trace_scene_rows(
     snapshot: &SceneSnapshot,
@@ -1730,6 +1765,7 @@ fn trace_scene_rows(
     sky_hdri: Option<&HdriImage>,
     cancel: &AtomicBool,
     on_row: &dyn Fn(u32),
+    bvh: Option<&crate::snapshot::Bvh>,
     mut emit: impl FnMut(usize, [f32; 3]),
 ) -> Result<(), OfflineRenderError> {
     if settings.width > 16_384
@@ -1739,7 +1775,14 @@ fn trace_scene_rows(
         return Err(OfflineRenderError::TooLarge);
     }
     let validated = ValidatedSceneSettings::new(settings);
-    let bvh = crate::snapshot::Bvh::build(&snapshot.triangles);
+    let built_bvh;
+    let bvh = match bvh {
+        Some(bvh) => bvh,
+        None => {
+            built_bvh = crate::snapshot::Bvh::build(&snapshot.triangles);
+            &built_bvh
+        }
+    };
     // Points and spots share the one combined twelve-light budget, nearest
     // to the camera first, exactly as the realtime renderer selects.
     let (points, spots) = select_snapshot_dynamic_lights(
@@ -1752,7 +1795,7 @@ fn trace_scene_rows(
     let up = cross(right, forward);
     let renderer = SceneRenderer {
         snapshot,
-        bvh: &bvh,
+        bvh,
         camera,
         settings: validated,
         points,
@@ -2725,6 +2768,36 @@ mod tests {
                 resolved.base_color
             );
         }
+    }
+
+    #[test]
+    fn a_prebuilt_bvh_renders_the_same_image() {
+        // Accumulation reuses one BVH across passes: that must be byte for
+        // byte what building it per pass produces.
+        let material = scene_test_material([0.5, 0.5, 0.5], [0.2, 0.2, 0.2]);
+        let snapshot = scene_snapshot(
+            scene_quad(
+                [
+                    [-3.0, -3.0, -6.0],
+                    [3.0, -3.0, -6.0],
+                    [3.0, 3.0, -6.0],
+                    [-3.0, 3.0, -6.0],
+                ],
+                [0.0, 0.0, 1.0],
+                material,
+            ),
+            scene_env(),
+        );
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = scene_settings();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let bvh = crate::snapshot::Bvh::build(&snapshot.triangles);
+        let plain =
+            render_scene_hdr(&snapshot, &camera, &settings, None, &cancel, &|_| {}).unwrap();
+        let reused =
+            render_scene_hdr_with_bvh(&snapshot, &camera, &settings, None, &cancel, &|_| {}, &bvh)
+                .unwrap();
+        assert_eq!(plain, reused);
     }
 
     #[test]

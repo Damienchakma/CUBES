@@ -49,6 +49,7 @@ pub use intent::{
 pub use offline::{
     HdriImage, OfflineRenderError, OfflineRenderJob, OfflineTerrain, SceneCamera, SceneProjection,
     SceneRenderSettings, render_landscape, render_scene, render_scene_hdr,
+    render_scene_hdr_with_bvh,
 };
 pub use particles::{Particle, ParticleSpec, ParticleSystem, ParticleWorld};
 pub use pathtrace::{PathTraceAccumulator, PathTracePlan, denoise, psnr, rgba8_pass};

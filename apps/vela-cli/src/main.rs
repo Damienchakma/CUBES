@@ -1078,17 +1078,29 @@ fn render_scene_project(
 fn render_prepared_hdr(
     prepared: &PreparedSceneRender,
     settings: &vela_scene::SceneRenderSettings,
+    bvh: Option<&vela_scene::Bvh>,
 ) -> Result<Vec<[f32; 3]>> {
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    vela_scene::render_scene_hdr(
-        &prepared.snapshot,
-        &prepared.camera,
-        settings,
-        prepared.sky_hdri.as_ref(),
-        &cancel,
-        &|_| {},
-    )
-    .map_err(|error| match error {
+    let rendered = match bvh {
+        Some(bvh) => vela_scene::render_scene_hdr_with_bvh(
+            &prepared.snapshot,
+            &prepared.camera,
+            settings,
+            prepared.sky_hdri.as_ref(),
+            &cancel,
+            &|_| {},
+            bvh,
+        ),
+        None => vela_scene::render_scene_hdr(
+            &prepared.snapshot,
+            &prepared.camera,
+            settings,
+            prepared.sky_hdri.as_ref(),
+            &cancel,
+            &|_| {},
+        ),
+    };
+    rendered.map_err(|error| match error {
         vela_scene::OfflineRenderError::Cancelled => anyhow::anyhow!("render cancelled"),
         vela_scene::OfflineRenderError::TooLarge => {
             anyhow::anyhow!("image exceeds the renderer's size budget")
@@ -1124,7 +1136,10 @@ fn convergence_rows(
         seed: 10_000,
         ..prepared.settings
     };
-    let reference = render_prepared_hdr(prepared, &reference_settings)?;
+    // One acceleration structure for every pass: an accumulation is the same
+    // scene rendered many times.
+    let bvh = vela_scene::Bvh::build(&prepared.snapshot.triangles);
+    let reference = render_prepared_hdr(prepared, &reference_settings, Some(&bvh))?;
     let passes = passes.max(1);
     let mut plan = vela_scene::PathTracePlan::new(passes);
     let mut rows = Vec::with_capacity(passes as usize);
@@ -1135,7 +1150,7 @@ fn convergence_rows(
             seed: u64::from(pass),
             ..prepared.settings
         };
-        let pixels = render_prepared_hdr(prepared, &settings)?;
+        let pixels = render_prepared_hdr(prepared, &settings, Some(&bvh))?;
         plan.begin_frame(u64::from(pass), (settings.width, settings.height), 1.0);
         if !plan.add_pass(&pixels) {
             anyhow::bail!("a pass did not match the accumulation size");
