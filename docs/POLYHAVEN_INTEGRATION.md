@@ -49,3 +49,18 @@ camera, atmosphere) -> `vela inspect-project` -> CPU render.
 - Morph targets and animations are not carried by the scene translation.
 - The CUBES tracer is pathologically slow on this scene; the performance
   audit tracks it.
+
+## Framing investigation (recorded so it is not repeated)
+
+- The 140 tree instances cluster at centroid (105.1, 0.2, 96.7), rms spread
+  34.6 / 1.0 / 18.3; the densest 20 m neighbourhood is at (115.7, 0.0, 101.5)
+  with 129 trees.
+- The scene's own Blender camera is `Camera1` at (23.16, -47.56, 0.92)
+  (Z-up), 25 mm on a 36 mm sensor - converted: (23.16, 0.92, 47.56),
+  ~44 degree vertical FOV.
+- Exterior vantages are readable but distant; interior vantages are
+  dominated by near foliage cards at 1 spp. A vertical ray query at the
+  centroid finds no surface (the stand is sparse at any exact point).
+- Conclusion: choosing the showcase shot needs the interactive viewport.
+  That is GPU-dependent and GPU permission is suspended, so the current
+  framing is the readable exterior one.
