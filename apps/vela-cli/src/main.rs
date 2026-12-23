@@ -117,6 +117,9 @@ enum Command {
         /// `--samples`. 0 disables bouncing (direct lighting only).
         #[arg(long = "bounce-samples")]
         bounce_samples: Option<u32>,
+        /// Hemisphere ambient/GI rays per shading point (default 4).
+        #[arg(long = "gi-samples")]
+        gi_samples: Option<u32>,
     },
     /// Measure the path tracer's convergence on a project's main scene:
     /// accumulate one-sample passes and print the PSNR against a
@@ -275,6 +278,7 @@ fn main() -> Result<()> {
             camera_target,
             fov_degrees,
             bounce_samples,
+            gi_samples,
         } => {
             let output = resolve_render_output(output, output_flag)
                 .ok_or_else(|| anyhow::anyhow!("render-scene requires an output PNG path"))?;
@@ -283,6 +287,7 @@ fn main() -> Result<()> {
                 camera_target,
                 fov_degrees,
                 bounce_samples,
+                gi_samples,
             };
             render_scene_project(&path, &output, width, height, samples, seed, &overrides)
                 .map(|_| ())
@@ -876,6 +881,7 @@ struct RenderSceneOverrides {
     camera_target: Option<[f32; 3]>,
     fov_degrees: Option<f32>,
     bounce_samples: Option<u32>,
+    gi_samples: Option<u32>,
 }
 
 /// Everything one CPU scene render needs: the flattened scene, the
@@ -983,7 +989,7 @@ fn prepare_scene_render(
         seed: seed.unwrap_or(0),
         samples_per_pixel,
         shadow_samples: samples_per_pixel.clamp(1, 4),
-        hemisphere_samples: 4,
+        hemisphere_samples: overrides.gi_samples.unwrap_or(4).clamp(0, 64),
         bounce_samples,
         max_bounces: 4,
         sun_angular_diameter_degrees: 2.0,
@@ -2282,6 +2288,7 @@ mod tests {
                 camera_target,
                 fov_degrees,
                 bounce_samples,
+                gi_samples,
             } => {
                 assert_eq!(path, PathBuf::from("proj"));
                 assert_eq!(output, Some(PathBuf::from("out.png")));
@@ -2294,6 +2301,7 @@ mod tests {
                 assert_eq!(camera_target, None);
                 assert_eq!(fov_degrees, None);
                 assert_eq!(bounce_samples, None);
+                assert_eq!(gi_samples, None);
                 assert_eq!(
                     resolve_render_output(output, output_flag),
                     Some(PathBuf::from("out.png"))
@@ -2454,6 +2462,7 @@ mod tests {
             camera_target: Some([0.0, 1.0, 0.0]),
             fov_degrees: Some(38.0),
             bounce_samples: Some(0),
+            gi_samples: None,
         };
         render_scene_project(
             &root,

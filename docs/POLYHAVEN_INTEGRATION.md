@@ -100,3 +100,15 @@ binding. The remaining explanation: Godot's demo look relies on its full
 lighting stack (SDFGI, SSIL, SSAO), which a single sun cannot reproduce -
 faithful visual parity is a project of its own, best judged in the
 interactive viewport once GPU permission returns.
+
+Two further fixes came out of this even though the capture is still dark:
+
+- The offline tracer's hemisphere sampling ignored the HDRI (only the
+  background used it), so a scene's real sky lit nothing. Ambient rays now
+  sample the HDRI when the scene has one (test: a bright HDRI raises the
+  mean radiance over a black one). The interior is still dark because most
+  rays are occluded by the canopy - that is physical.
+- `render-scene --gi-samples N` exposes the hemisphere sample count
+  (default 4) for cheaper or deeper GI; 12 samples still left the interior
+  dark, which is further evidence the occlusion, not the sampling, is the
+  limit.

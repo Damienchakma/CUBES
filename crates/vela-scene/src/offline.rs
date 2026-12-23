@@ -1100,7 +1100,14 @@ impl<'a> SceneRenderer<'a> {
             if self.cutout_occluded(origin, direction, far) {
                 continue;
             }
-            let sky = self.sky_gradient(direction);
+            // The sky that lights the point: the HDRI when the scene has one
+            // (it is the real sky the showcase ships with), else the
+            // procedural gradient. The sun disc is left out - the direct sun
+            // term already carries it.
+            let sky = match self.sky_hdri {
+                Some(hdri) => hdri.sample(direction),
+                None => self.sky_gradient(direction),
+            };
             for channel in 0..3 {
                 sum[channel] += sky[channel];
             }
@@ -2798,6 +2805,50 @@ mod tests {
             render_scene_hdr_with_bvh(&snapshot, &camera, &settings, None, &cancel, &|_| {}, &bvh)
                 .unwrap();
         assert_eq!(plain, reused);
+    }
+
+    #[test]
+    fn an_hdri_sky_lights_the_ambient() {
+        // The visible background is not the point: the HDRI must reach the
+        // hemisphere sampling that lights surfaces, or a scene lit by its
+        // real sky stays as dark as its gradient.
+        let material = scene_test_material([0.6, 0.6, 0.6], [0.0; 3]);
+        let snapshot = scene_snapshot(
+            scene_quad(
+                [
+                    [-3.0, -3.0, -6.0],
+                    [3.0, -3.0, -6.0],
+                    [3.0, 3.0, -6.0],
+                    [-3.0, 3.0, -6.0],
+                ],
+                [0.0, 0.0, 1.0],
+                material,
+            ),
+            scene_env(),
+        );
+        let camera = scene_camera([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let settings = SceneRenderSettings {
+            hemisphere_samples: 8,
+            ..scene_settings()
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let uniform = |value: u8| HdriImage {
+            width: 2,
+            height: 1,
+            rgba: vec![value, value, value, 255, value, value, value, 255],
+        };
+        let mean = |sky: &HdriImage| {
+            let pixels =
+                render_scene_hdr(&snapshot, &camera, &settings, Some(sky), &cancel, &|_| {})
+                    .unwrap();
+            pixels.iter().map(|pixel| f64::from(pixel[0])).sum::<f64>() / pixels.len() as f64
+        };
+        let bright = mean(&uniform(255));
+        let dark = mean(&uniform(0));
+        assert!(
+            bright > dark + 0.05,
+            "the HDRI must light the ambient: bright {bright:.3} vs dark {dark:.3}"
+        );
     }
 
     #[test]
