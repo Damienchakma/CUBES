@@ -116,13 +116,22 @@ def texture_path(document, index, assets_prefix):
     return f"{assets_prefix}{uri}"
 
 
-def material_components(document, material_index, assets_prefix):
+def material_components(document, material_index, assets_prefix, gains=None):
     materials = document.get("materials", [])
     if material_index is None or material_index >= len(materials):
         return wt.material_comp([0.6, 0.6, 0.6, 1.0], roughness=0.85)
     material = materials[material_index]
     pbr = material.get("pbrMetallicRoughness", {})
-    base = pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0])
+    base = list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]))
+    # A measured correction for a source whose exported texture lost the
+    # multipliers of its shader graph (dark foliage) or is too bright under
+    # the sky IBL (terrain). Keyed by the exact material name, applied to
+    # the base colour factor only.
+    if gains:
+        gain = gains.get(material.get("name", ""))
+        if gain:
+            for channel in range(3):
+                base[channel] *= gain
     alpha_mode = material.get("alphaMode", "OPAQUE")
     component = wt.material_comp(
         base,
@@ -144,7 +153,7 @@ def material_components(document, material_index, assets_prefix):
 
 def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
               camera_override=None, fov: float = 66.0, skip=(), sky_hdri=None,
-              fill_lights: int = 0) -> dict:
+              fill_lights: int = 0, gains=None) -> dict:
     """skip: node-name prefixes to leave out (e.g. a transparent fog volume
     that a cutout-only renderer would draw as an opaque wall).
     sky_hdri: project-relative equirect image to light the scene with.
@@ -170,58 +179,65 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         walk(index, IDENTITY)
 
     # The primitive index is the position in this traversal, exactly as
-    # CUBES' importer numbers them.
+    # CUBES' importer numbers them. The node hierarchy is preserved: one
+    # group entity per node, its children parented under it, and the mesh
+    # primitive entities at identity inside their node's group (the group
+    # carries the world transform).
     primitive_index = 0
     minimum = [math.inf] * 3
     maximum = [-math.inf] * 3
-    for index, world in order:
+
+    def build_node(index, parent_entity, parent_matrix):
+        nonlocal primitive_index
         node = nodes[index]
+        if any(
+            node.get("name", "").lower().startswith(prefix.lower()) for prefix in skip
+        ):
+            # A skipped node takes its subtree with it (a fog volume has no
+            # meaningful children).
+            return
+        world = multiply(parent_matrix, local_matrix(node))
+        translation, rotation, scale = decompose(world)
+        for axis in range(3):
+            minimum[axis] = min(minimum[axis], translation[axis])
+            maximum[axis] = max(maximum[axis], translation[axis])
+        group = builder.add_group(
+            node.get("name", f"node{index}"),
+            translation=translation,
+            rotation=rotation,
+            parent=parent_entity,
+        )
         mesh_index = node.get("mesh")
-        if mesh_index is None:
-            continue
-        label = node.get("name", "")
-        if any(label.lower().startswith(prefix.lower()) for prefix in skip):
-            continue
-        for primitive in document["meshes"][mesh_index].get("primitives", []):
-            # The mesh's real extents: the accessor bounds through the world
-            # matrix, not just the node's origin.
-            bounds = document["accessors"][primitive["attributes"]["POSITION"]]
-            low, high = bounds.get("min"), bounds.get("max")
-            if low and high:
-                for corner in range(8):
-                    point = [high[axis] if (corner >> axis) & 1 else low[axis] for axis in range(3)]
-                    world_point = [
-                        sum(world[row][column] * point[column] for column in range(3))
-                        + world[row][3]
-                        for row in range(3)
-                    ]
-                    for axis in range(3):
-                        minimum[axis] = min(minimum[axis], world_point[axis])
-                        maximum[axis] = max(maximum[axis], world_point[axis])
-            translation, rotation, scale = decompose(world)
-            label = f"{node.get('name', 'Node')} {primitive_index:03d}"
-            # Cutout foliage does not cast: CUBES' own forest convention -
-            # millions of needle triangles cost more than their shadows read,
-            # and a fully shadowed canopy turns the interior black.
-            # Measured: terrain-only casters cut the High shadow pass from
-            # 3.98 to 0.02 ms (130 -> 180 FPS), but both are far above the
-            # 60 FPS target and tree shadows matter visually, so the trees
-            # keep casting.
-            alpha_mode = (
-                document["materials"][primitive["material"]].get("alphaMode", "OPAQUE")
-                if primitive.get("material") is not None
-                else "OPAQUE"
-            )
-            builder.add(label, {
-                "transform": wt.transform(translation, scale=scale, rotation=rotation),
-                "mesh": wt.mesh_comp(
-                    "cube",
-                    cast_shadow=alpha_mode != "MASK",
-                    asset=f"{assets_prefix}{gltf_path.name}#{primitive_index}",
-                ),
-                "material": material_components(document, primitive.get("material"), assets_prefix),
-            }, parent=root)
-            primitive_index += 1
+        if mesh_index is not None:
+            for primitive in document["meshes"][mesh_index].get("primitives", []):
+                label = f"{node.get('name', 'Node')} {primitive_index:03d}"
+                # Cutout foliage does not cast: CUBES' own forest convention -
+                # millions of needle triangles cost more than their shadows
+                # read, and a fully shadowed canopy turns the interior black.
+                # Measured: terrain-only casters cut the High shadow pass from
+                # 3.98 to 0.02 ms (130 -> 180 FPS), but both are far above the
+                # 60 FPS target and tree shadows matter visually, so the trees
+                # keep casting.
+                alpha_mode = (
+                    document["materials"][primitive["material"]].get("alphaMode", "OPAQUE")
+                    if primitive.get("material") is not None
+                    else "OPAQUE"
+                )
+                builder.add(label, {
+                    "transform": wt.transform((0.0, 0.0, 0.0)),
+                    "mesh": wt.mesh_comp(
+                        "cube",
+                        cast_shadow=alpha_mode != "MASK",
+                        asset=f"{assets_prefix}{gltf_path.name}#{primitive_index}",
+                    ),
+                    "material": material_components(document, primitive.get("material"), assets_prefix, gains),
+                }, parent=group)
+                primitive_index += 1
+        for child in node.get("children", []):
+            build_node(child, group, world)
+
+    for index in scene_nodes:
+        build_node(index, root, IDENTITY)
 
     if primitive_index == 0:
         raise SystemExit("the glTF has no mesh primitives to translate")
@@ -323,7 +339,17 @@ def main(argv=None) -> int:
         default=0,
         help="point lights around the camera to fill the canopy's occlusion",
     )
+    parser.add_argument(
+        "--material-gain",
+        default="",
+        help='comma-separated NAME=GAIN base-colour corrections, e.g. "pine_cover=3,main_terrain=0.6"',
+    )
     args = parser.parse_args(argv)
+
+    gains = {}
+    for pair in filter(None, args.material_gain.split(",")):
+        material_name, _, value = pair.partition("=")
+        gains[material_name.strip()] = float(value)
 
     def xyz(text):
         return tuple(float(part) for part in text.split(","))
@@ -340,7 +366,7 @@ def main(argv=None) -> int:
     scene = translate(args.gltf, args.project, args.name, args.assets_prefix,
                       camera_override, args.fov,
                       tuple(part for part in args.skip.split(",") if part),
-                      args.sky_hdri, args.fill_lights)
+                      args.sky_hdri, args.fill_lights, gains)
     scene = {key: value for key, value in scene.items() if value is not None}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(scene, indent=2) + "\n", encoding="utf-8")
