@@ -16,6 +16,9 @@ pub struct PathTraceAccumulator {
     color: Vec<[f32; 3]>,
     /// The identity of the inputs the accumulated samples belong to.
     revision: Option<u64>,
+    /// The mean absolute change of the last pass (see
+    /// [`Self::last_change`]).
+    last_change: f32,
 }
 
 impl PathTraceAccumulator {
@@ -48,6 +51,7 @@ impl PathTraceAccumulator {
         self.height = height;
         self.color = vec![[0.0; 3]; (width * height) as usize];
         self.samples = 0;
+        self.last_change = 0.0;
         self.revision = Some(revision);
         true
     }
@@ -63,6 +67,7 @@ impl PathTraceAccumulator {
         }
         self.samples += 1;
         let weight = 1.0 / self.samples as f32;
+        let mut change = 0.0_f32;
         for (accumulated, value) in self.color.iter_mut().zip(sample) {
             for channel in 0..3 {
                 let value = if value[channel].is_finite() {
@@ -70,10 +75,19 @@ impl PathTraceAccumulator {
                 } else {
                     0.0
                 };
+                change += (value - accumulated[channel]).abs();
                 accumulated[channel] += (value - accumulated[channel]) * weight;
             }
         }
+        self.last_change = change / (self.color.len() * 3) as f32;
         true
+    }
+
+    /// The mean absolute change the last pass made to the average, per
+    /// channel - the convergence signal adaptive sampling reads. Large while
+    /// the image is still noisy, near zero once passes agree.
+    pub fn last_change(&self) -> f32 {
+        self.last_change
     }
 
     /// The averaged linear image, or `None` before the first sample.
@@ -97,6 +111,9 @@ impl PathTraceAccumulator {
 pub struct PathTracePlan {
     accumulator: PathTraceAccumulator,
     target_samples: u32,
+    /// When set, accumulation also stops once a pass changes the average by
+    /// less than this (adaptive sampling).
+    noise_floor: Option<f32>,
 }
 
 impl PathTracePlan {
@@ -104,7 +121,16 @@ impl PathTracePlan {
         Self {
             accumulator: PathTraceAccumulator::new(),
             target_samples: target_samples.max(1),
+            noise_floor: None,
         }
+    }
+
+    /// Stops early once a pass changes the average by less than
+    /// `noise_floor` (per channel, mean absolute). The target sample count
+    /// stays the ceiling; a non-finite or non-positive floor disables it.
+    pub fn with_adaptive(mut self, noise_floor: f32) -> Self {
+        self.noise_floor = (noise_floor.is_finite() && noise_floor > 0.0).then_some(noise_floor);
+        self
     }
 
     pub fn accumulator(&self) -> &PathTraceAccumulator {
@@ -132,6 +158,14 @@ impl PathTracePlan {
         let height = ((window.1.max(1) as f32) * scale).round().max(1.0) as u32;
         self.accumulator.reset(width, height, revision);
         if self.accumulator.is_complete(self.target_samples) {
+            return None;
+        }
+        // Adaptive sampling: two agreeing passes are enough evidence that
+        // more passes would not change the picture.
+        if let Some(floor) = self.noise_floor
+            && self.accumulator.sample_count() >= 2
+            && self.accumulator.last_change() < floor
+        {
             return None;
         }
         Some((width, height))
@@ -398,6 +432,30 @@ mod tests {
         );
         assert!(denoised[3] > denoised[0], "more passes help: {denoised:?}");
         assert!(raw[3] > raw[0], "raw accumulation converges: {raw:?}");
+    }
+
+    #[test]
+    fn adaptive_accumulation_stops_once_passes_agree() {
+        // Two identical passes change nothing: with a noise floor the plan
+        // stops well before its target.
+        let mut plan = PathTracePlan::new(64).with_adaptive(0.01);
+        assert!(plan.begin_frame(1, (4, 2), 1.0).is_some());
+        assert!(plan.add_pass(&[[0.5; 3]; 8]));
+        assert!(plan.begin_frame(1, (4, 2), 1.0).is_some());
+        assert!(plan.add_pass(&[[0.5; 3]; 8]));
+        assert_eq!(plan.begin_frame(1, (4, 2), 1.0), None);
+        assert!(plan.accumulator().sample_count() < 64, "stopped early");
+
+        // Disagreeing passes keep it going.
+        let mut noisy = PathTracePlan::new(64).with_adaptive(0.01);
+        assert!(noisy.begin_frame(2, (4, 2), 1.0).is_some());
+        assert!(noisy.add_pass(&[[0.0; 3]; 8]));
+        assert!(noisy.begin_frame(2, (4, 2), 1.0).is_some());
+        assert!(noisy.add_pass(&[[1.0; 3]; 8]));
+        assert!(noisy.begin_frame(2, (4, 2), 1.0).is_some());
+
+        // A camera move starts over, so the convergence signal does too.
+        assert!(plan.begin_frame(9, (4, 2), 1.0).is_some());
     }
 
     #[test]
