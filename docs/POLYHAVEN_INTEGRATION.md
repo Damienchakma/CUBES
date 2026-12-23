@@ -85,6 +85,14 @@ reference:
 | leaf transmission, exposure 2.5 | (117.4, 115.4, 96.7) | 96.2 | 225.7 |
 | leaf transmission, exposure 2.2 | (112.9, 110.6, 91.9) | 88.4 | 221.2 |
 | warm fill 80, exposure 2.4 | (113.4, 108.3, 90.3) | 93.4 | 213.1 |
+| ... with IBL 0.7 | (119.6, 114.7, 97.3) | 110.3 | 218.3 |
+| warm fill 80, exposure 2.0 | (106.6, 100.9, 83.1) | 82.6 | 204.7 |
+
+The last row is the best balance: every metric within ~12 of the reference
+and the green mean exact. The IBL 0.7 row is instructive and was reverted:
+lowering IBL made the image *brighter*, because the ambient mixes toward the
+flat ambient colour as IBL falls (`mix3(flat_ambient, hemi, ibl)`), so the
+lever ran backwards.
 
 The last two rows trade places: the first matches the median almost exactly
 (88.4 against 88.0) while the second brings the p90 down (213 against 193)
