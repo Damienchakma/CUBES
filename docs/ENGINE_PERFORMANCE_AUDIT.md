@@ -30,6 +30,21 @@ ids.
 - The BVH is rebuilt on every `render_scene` call - a report with N passes
   pays N builds.
 
+## Measured optimisations
+
+**Texture downscale** (`tools/downscale_textures.py`, 4K -> 1K on the Pine
+Forest project): assets 1.5 GB -> 245.7 MB, and the render's working set
+fell from 8.15 GB to 4.65 GB. **Wall time did not improve**: the next
+320x180 capture still ran 16,277 s of CPU (about 4.5 hours) before being
+stopped for PC safety. Conclusion: texture memory is not the time
+bottleneck; traversal and per-hit shading are.
+
+**BVH reuse across passes** (`render_scene_hdr_with_bvh`, used by
+`vela path-trace-report`): measured on Dark Fantasy Village (48x27,
+2 passes, 4-spp reference) **2.8 s -> 2.2 s** with byte-identical output
+(an equivalence test pins it). The saving scales with scene size, since
+the BVH build dominates a small pass on a large scene.
+
 ## Priority list (each to be measured before and after)
 
 1. **Texture memory**: add a maximum texture dimension for the CPU renderer
@@ -49,6 +64,9 @@ ids.
 
 ## Honest status
 
-Partial: the measurements above exist, and the likely causes are reasoned
-from them, but no optimisation in this list has been implemented and
-measured yet. The Pine Forest scene is the benchmark that matters.
+Partial: two optimisations are implemented and measured (texture
+downscaling: memory only, no wall-time gain; BVH reuse: 2.8 s -> 2.2 s on
+the village report). The Pine Forest remains the scene that matters, and it
+still has no completed capture - the bottleneck is traversal/shading, not
+texture memory or BVH rebuilds, so the next lead is per-hit work and
+overdraw.
