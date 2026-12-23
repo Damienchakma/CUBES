@@ -61,6 +61,13 @@ every figure above must be read as a debug-build number. The PSNR table is
 identical to the last digit modulo float ordering. Release is the profile
 to quote for the product; debug stays the iteration profile.
 
+**The Pine Forest capture in release**: **14.6 s** against ~160 s in debug
+(11x) for the same 160x90, 4-spp image - the load and vertex work benefits
+most. Its measured palette differs slightly from the debug capture
+(median 85.0 vs 91.9, mean red 102.3 vs 106.4) because float optimisation
+changes the random sample sequence: at 4 spp, differences of a few points
+between builds are measurement noise and should not be over-read.
+
 ## Priority list (each to be measured before and after)
 
 1. **Texture memory**: add a maximum texture dimension for the CPU renderer
