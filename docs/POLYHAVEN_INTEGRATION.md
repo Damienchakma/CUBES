@@ -82,3 +82,12 @@ through the new `--sky-hdri` option.
 Even with the fog gone, the brighter sun/ambient/exposure and the HDRI sky,
 the interior capture stays dark at 1-2 spp: the remaining gap is shading
 parity (multi-bounce GI, denoised high-sample renders), not a missing knob.
+
+Further attempts, all inspected and all dark (recorded so they are not
+repeated): 8 spp at the densest neighbourhood (260 s), and a 4 spp view from
+the sunlit south-east edge with the sun behind the camera. A material sanity
+check confirmed the translation binds the real diffuse maps as base colour
+(`pine_cover_01_diffuse.png`, `dead_tree_tiled_diff.png`, ...), so the
+darkness is the scene's own shading under a single translated sun - the
+showcase's look depends on engine-specific lighting that one directional
+light plus ambient does not reproduce.
