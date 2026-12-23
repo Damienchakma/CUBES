@@ -9754,7 +9754,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9798,7 +9798,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9842,7 +9842,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9886,7 +9886,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9930,7 +9930,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9974,7 +9974,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10018,7 +10018,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10062,7 +10062,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10106,7 +10106,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10150,7 +10150,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10194,7 +10194,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10238,7 +10238,7 @@
               0.95,
               0.86
             ],
-            "intensity": 80.0,
+            "intensity": 40.0,
             "range": 30.0,
             "castShadow": false
           }

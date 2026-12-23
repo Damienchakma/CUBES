@@ -271,7 +271,7 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         y = camera_position[1] + 3.0 + (index % 2) * 2.0
         builder.add(f"Fill Light {index + 1:02d}", {
             "transform": wt.transform([x, y, z]),
-            "light": wt.light_comp([1.0, 0.95, 0.86], 80.0, light_type="point",
+            "light": wt.light_comp([1.0, 0.95, 0.86], 40.0, light_type="point",
                                    range_m=30.0, cast_shadow=False),
         })
     if sky_hdri:

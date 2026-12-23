@@ -92,6 +92,12 @@ reference:
 | warm HDRI, exposure 2.0 | (108.5, 100.9, 78.0) | 83.1 | 204.5 |
 | warm HDRI, fill 25, exposure 2.2 | (99.7, 91.2, 65.4) | 86.9 | 174.2 |
 | leaf transmittance 0.38 | (111.5, 104.4, 81.1) | 90.0 | 207.7 |
+| fill 40, exposure 2.1 | (106.4, 98.6, 73.3) | 91.9 | 190.6 |
+
+The last row is the best-balanced of the whole effort: every metric within
+about 6 of the reference (p90 within 2.6) - the fill halved since the bright
+pixels were located at the fill-lit ground, and the exposure lifted 0.1 to
+keep the median.
 
 The last row is the best overall: the mean is within 4 of the reference on
 every channel (red within 0.7), the median within 2.0, and only the p90 is
