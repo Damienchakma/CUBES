@@ -184,6 +184,43 @@ The mean and p90 are now in the reference's range; the median stays low
 because most of the frame is still shadowed canopy. Further parity is
 art-direction work, best done in the interactive viewport.
 
+## The original-scene adapter (current approach)
+
+The earlier glTF translation approximated the scene; the requirement is the
+original `.blend` itself. CUBES renders PBR maps while Blender renders shader
+node graphs, so the adapter is built around **evaluating the original in
+Blender and transferring its appearance**:
+
+```
+original .blend (read-only, from the preserved ZIP)
+  -> blender_scene_report.py     deep structure report: collections, objects,
+                                 materials and node types, images and colour
+                                 spaces, world, camera, lights
+  -> blender_bake_materials.py   CPU-Cycles bakes of each material's appearance
+                                 into base colour / roughness / normal maps
+                                 (resumable; the GPU is never used)
+  -> blender_export_gltf.py      evaluated geometry, hierarchy and transforms
+  -> translate_gltf_scene.py --baked-dir   preserves the node hierarchy and
+                                 maps the baked maps onto the materials
+  -> vela render / inspect-project
+```
+
+Verified so far:
+
+- The deep report of the original: 53 materials (Principled BSDF with image,
+  normal-map, mapping, attribute, vertex-colour, hue and mix nodes), 127
+  images (87 Non-Color), a sky-texture world, Camera1 (25 mm) and two suns.
+- The original scene rendered by Blender itself as the visual reference:
+  `docs/reference/blender_reference.png` (Cycles CPU, 480x270, 16 samples) -
+  a sunlit clearing with a stream, rocks, ferns and tall pines.
+- The bake stage proven end to end on two materials, then run for all
+  materials; `--baked-dir` maps the results into the translated materials.
+- Hierarchy preserved: 286 entities, 285 parented, three roots.
+
+Still to do: the world sky and original lighting reproduced in CUBES, a
+completed bake applied to the whole scene, and the side-by-side comparison
+against the Blender reference.
+
 ## Known limits
 - Modifiers are not applied on export (memory safety).
 - Morph targets and animations are not carried by the scene translation.

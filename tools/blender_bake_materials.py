@@ -46,9 +46,11 @@ def main() -> None:
     scene.render.bake.margin = 4
     scene.render.image_settings.file_format = "PNG"
 
-    # A representative object per material: baking needs UVs and a surface.
+    # A representative object per material: baking needs UVs, a surface and
+    # an object that is actually in the view layer (excluded ones such as the
+    # fog volume cannot be selected for a bake).
     representative = {}
-    for obj in scene.objects:
+    for obj in bpy.context.view_layer.objects:
         if obj.type != "MESH":
             continue
         for slot in obj.material_slots:
