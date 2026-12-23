@@ -64,3 +64,21 @@ camera, atmosphere) -> `vela inspect-project` -> CPU render.
 - Conclusion: choosing the showcase shot needs the interactive viewport.
   That is GPU-dependent and GPU permission is suspended, so the current
   framing is the readable exterior one.
+
+## The "near foliage card" was the fog volume (fixed)
+
+A world-AABB scan of every primitive found the largest object by far: a
+`fog` mesh spanning 208.8 m around the whole scene (AABB +/-104 x 14.6 m).
+CUBES supports alpha cutout but not blended transparency, so the demo's fog
+volume drew as an opaque noisy wall from anywhere inside the scene - that is
+what filled half of every interior capture. `translate_gltf_scene.py` now
+takes `--skip` (default `fog`) and leaves it out; CUBES' own height fog in the
+environment takes its place.
+
+The sky was also converted: the scene's 8K EXR cannot be decoded by CUBES,
+so `tools/blender_sky_to_png.py` saves it as a 4096x2048 equirect PNG, used
+through the new `--sky-hdri` option.
+
+Even with the fog gone, the brighter sun/ambient/exposure and the HDRI sky,
+the interior capture stays dark at 1-2 spp: the remaining gap is shading
+parity (multi-bounce GI, denoised high-sample renders), not a missing knob.

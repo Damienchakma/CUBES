@@ -139,7 +139,10 @@ def material_components(document, material_index, assets_prefix):
 
 
 def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
-              camera_override=None, fov: float = 66.0) -> dict:
+              camera_override=None, fov: float = 66.0, skip=(), sky_hdri=None) -> dict:
+    """skip: node-name prefixes to leave out (e.g. a transparent fog volume
+    that a cutout-only renderer would draw as an opaque wall).
+    sky_hdri: project-relative equirect image to light the scene with."""
     document = json.loads(gltf_path.read_text(encoding="utf-8"))
     nodes = document.get("nodes", [])
     scene_nodes = document.get("scenes", [{}])[document.get("scene", 0)].get("nodes", [])
@@ -168,6 +171,9 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         node = nodes[index]
         mesh_index = node.get("mesh")
         if mesh_index is None:
+            continue
+        label = node.get("name", "")
+        if any(label.lower().startswith(prefix.lower()) for prefix in skip):
             continue
         for primitive in document["meshes"][mesh_index].get("primitives", []):
             # The mesh's real extents: the accessor bounds through the world
@@ -228,22 +234,28 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
             rotation=wt.quat_from_to((0.0, 0.0, -1.0), sun_direction),
         ),
         "light": wt.light_comp(
-            [1.0, 0.94, 0.82], 5.0, light_type="directional", cast_shadow=True
+            [1.0, 0.94, 0.82], 8.0, light_type="directional", cast_shadow=True
         ),
     })
     environment = wt._env(
         "atmosphere", [0.30, 0.46, 0.60], [0.74, 0.80, 0.84], [0.24, 0.28, 0.22],
         6.0, 0.3, 14.0, 0.6, 1.0, 1.0,
-        [0.58, 0.64, 0.70], 0.70, 1.05, [0.66, 0.72, 0.76], 0.0012, 0.5, 0.04,
+        [0.58, 0.64, 0.70], 1.00, 1.05, [0.66, 0.72, 0.76], 0.0012, 0.5, 0.04,
     )
-    return {
+    if sky_hdri:
+        # The equirect image lights the scene and fills its sky; the
+        # atmosphere colours above stay as the fallback while it loads.
+        environment["sky"]["mode"] = "hdri"
+    shipped = {
         "schemaVersion": 1,
         "name": name,
         "entities": builder.entities,
         "nextEntityId": builder._next_id,
         "environment": environment,
     }
-
+    if sky_hdri:
+        shipped["skyHdri"] = sky_hdri
+    return shipped
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -259,6 +271,16 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--camera-target", default=None, help="x,y,z")
     parser.add_argument("--fov", type=float, default=66.0, help="vertical FOV in degrees")
+    parser.add_argument(
+        "--skip",
+        default="fog",
+        help="comma-separated node-name prefixes to leave out (default: fog)",
+    )
+    parser.add_argument(
+        "--sky-hdri",
+        default=None,
+        help="project-relative equirect image to light the scene with",
+    )
     args = parser.parse_args(argv)
 
     def xyz(text):
@@ -274,7 +296,9 @@ def main(argv=None) -> int:
     if target.exists() and not args.force:
         raise SystemExit(f"{target} exists; pass --force to overwrite")
     scene = translate(args.gltf, args.project, args.name, args.assets_prefix,
-                      camera_override, args.fov)
+                      camera_override, args.fov,
+                      tuple(part for part in args.skip.split(",") if part),
+                      args.sky_hdri)
     scene = {key: value for key, value in scene.items() if value is not None}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(scene, indent=2) + "\n", encoding="utf-8")

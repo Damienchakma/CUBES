@@ -2736,7 +2736,7 @@
     },
     "42": {
       "id": 42,
-      "name": "fog 040",
+      "name": "grass_medium_01_large_a_lod0 040",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -2745,9 +2745,9 @@
           "type": "transform",
           "properties": {
             "translation": [
+              112.746346,
               0.0,
-              0.0,
-              0.0
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -2780,7 +2780,7 @@
               1.0,
               1.0
             ],
-            "metallic": 1.0,
+            "metallic": 0,
             "roughness": 1.0,
             "emissive": [
               0.0,
@@ -2794,14 +2794,17 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5
+            "alphaThreshold": 0.5,
+            "baseColorTexture": "assets/grass_medium_01_diff-grass_medium_01_alpha.png",
+            "normalTexture": "assets/grass_medium_01_nor_gl.png",
+            "metallicRoughnessTexture": "assets/grass_medium_01_rough.png"
           }
         }
       }
     },
     "43": {
       "id": 43,
-      "name": "grass_medium_01_large_a_lod0 041",
+      "name": "grass_medium_01_large_a_lod1 041",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -2812,7 +2815,7 @@
             "translation": [
               112.746346,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -2869,7 +2872,7 @@
     },
     "44": {
       "id": 44,
-      "name": "grass_medium_01_large_a_lod1 042",
+      "name": "grass_medium_01_large_b_lod0 042",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -2878,9 +2881,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.746346,
+              113.146347,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -2937,7 +2940,7 @@
     },
     "45": {
       "id": 45,
-      "name": "grass_medium_01_large_b_lod0 043",
+      "name": "grass_medium_01_large_b_lod1 043",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -2948,7 +2951,7 @@
             "translation": [
               113.146347,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3005,7 +3008,7 @@
     },
     "46": {
       "id": 46,
-      "name": "grass_medium_01_large_b_lod1 044",
+      "name": "grass_medium_01_large_c_lod0 044",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3014,9 +3017,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.146347,
+              113.546349,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -3073,7 +3076,7 @@
     },
     "47": {
       "id": 47,
-      "name": "grass_medium_01_large_c_lod0 045",
+      "name": "grass_medium_01_large_c_lod1 045",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3084,7 +3087,7 @@
             "translation": [
               113.546349,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3141,7 +3144,7 @@
     },
     "48": {
       "id": 48,
-      "name": "grass_medium_01_large_c_lod1 046",
+      "name": "grass_medium_01_mid_a_lod0 046",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3150,9 +3153,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.546349,
+              113.94635,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -3209,7 +3212,7 @@
     },
     "49": {
       "id": 49,
-      "name": "grass_medium_01_mid_a_lod0 047",
+      "name": "grass_medium_01_mid_a_lod1 047",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3220,7 +3223,7 @@
             "translation": [
               113.94635,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3277,7 +3280,7 @@
     },
     "50": {
       "id": 50,
-      "name": "grass_medium_01_mid_a_lod1 048",
+      "name": "grass_medium_01_mid_b_lod0 048",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3286,9 +3289,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.94635,
+              114.346344,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -3345,7 +3348,7 @@
     },
     "51": {
       "id": 51,
-      "name": "grass_medium_01_mid_b_lod0 049",
+      "name": "grass_medium_01_mid_b_lod1 049",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3356,7 +3359,7 @@
             "translation": [
               114.346344,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3413,7 +3416,7 @@
     },
     "52": {
       "id": 52,
-      "name": "grass_medium_01_mid_b_lod1 050",
+      "name": "grass_medium_01_mid_c_lod0 050",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3422,9 +3425,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.346344,
+              114.746346,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -3481,7 +3484,7 @@
     },
     "53": {
       "id": 53,
-      "name": "grass_medium_01_mid_c_lod0 051",
+      "name": "grass_medium_01_mid_c_lod1 051",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3492,7 +3495,7 @@
             "translation": [
               114.746346,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3549,7 +3552,7 @@
     },
     "54": {
       "id": 54,
-      "name": "grass_medium_01_mid_c_lod1 052",
+      "name": "grass_medium_01_small_a_lod0 052",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3558,9 +3561,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.746346,
+              115.146347,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -3617,7 +3620,7 @@
     },
     "55": {
       "id": 55,
-      "name": "grass_medium_01_small_a_lod0 053",
+      "name": "grass_medium_01_small_a_lod1 053",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3628,7 +3631,7 @@
             "translation": [
               115.146347,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3685,7 +3688,7 @@
     },
     "56": {
       "id": 56,
-      "name": "grass_medium_01_small_a_lod1 054",
+      "name": "grass_medium_01_small_b_lod0 054",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3694,9 +3697,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.146347,
+              115.546349,
               0.0,
-              105.454521
+              104.454521
             ],
             "rotation": [
               0.0,
@@ -3753,7 +3756,7 @@
     },
     "57": {
       "id": 57,
-      "name": "grass_medium_01_small_b_lod0 055",
+      "name": "grass_medium_01_small_b_lod1 055",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3764,7 +3767,7 @@
             "translation": [
               115.546349,
               0.0,
-              104.454521
+              105.454521
             ],
             "rotation": [
               0.0,
@@ -3821,7 +3824,7 @@
     },
     "58": {
       "id": 58,
-      "name": "grass_medium_01_small_b_lod1 056",
+      "name": "grass_proxy 056",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3830,9 +3833,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.546349,
+              112.737495,
               0.0,
-              105.454521
+              97.457977
             ],
             "rotation": [
               0.0,
@@ -3860,13 +3863,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              1.0,
-              1.0,
+              0.8,
+              0.8,
+              0.8,
               1.0
             ],
             "metallic": 0,
-            "roughness": 1.0,
+            "roughness": 0.5,
             "emissive": [
               0.0,
               0.0,
@@ -3879,17 +3882,14 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/grass_medium_01_diff-grass_medium_01_alpha.png",
-            "normalTexture": "assets/grass_medium_01_nor_gl.png",
-            "metallicRoughnessTexture": "assets/grass_medium_01_rough.png"
+            "alphaThreshold": 0.5
           }
         }
       }
     },
     "59": {
       "id": 59,
-      "name": "grass_proxy 057",
+      "name": "grass_proxy_lod1 057",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -3954,72 +3954,7 @@
     },
     "60": {
       "id": 60,
-      "name": "grass_proxy_lod1 058",
-      "parent": 1,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              112.737495,
-              0.0,
-              97.457977
-            ],
-            "rotation": [
-              0.0,
-              0.0,
-              0.0,
-              1.0
-            ],
-            "scale": [
-              1.0,
-              1.0,
-              1.0
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": "assets/pine_forest.gltf#58",
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": true
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.8,
-              0.8,
-              0.8,
-              1.0
-            ],
-            "metallic": 0,
-            "roughness": 0.5,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.5
-          }
-        }
-      }
-    },
-    "61": {
-      "id": 61,
-      "name": "montaigle_ruins_01 059",
+      "name": "montaigle_ruins_01 058",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4042,6 +3977,74 @@
               1.201952,
               1.316929,
               1.201958
+            ]
+          }
+        },
+        "mesh": {
+          "type": "mesh",
+          "properties": {
+            "asset": "assets/pine_forest.gltf#58",
+            "primitive": "cube",
+            "visible": true,
+            "castShadow": true
+          }
+        },
+        "material": {
+          "type": "material",
+          "properties": {
+            "baseColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "metallic": 0,
+            "roughness": 1.0,
+            "emissive": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "emissiveFactor": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "water": false,
+            "alphaCutout": false,
+            "alphaThreshold": 0.5,
+            "baseColorTexture": "assets/montaigle_ruins_01_diff.jpg",
+            "normalTexture": "assets/montaigle_ruins_01_nor_gl.jpg",
+            "metallicRoughnessTexture": "assets/montaigle_ruins_01_rough.png"
+          }
+        }
+      }
+    },
+    "61": {
+      "id": 61,
+      "name": "montaigle_ruins_01.001 059",
+      "parent": 1,
+      "visible": true,
+      "locked": false,
+      "components": {
+        "transform": {
+          "type": "transform",
+          "properties": {
+            "translation": [
+              -53.813648,
+              3.614344,
+              36.742378
+            ],
+            "rotation": [
+              -0.004658,
+              0.905558,
+              -0.013929,
+              0.423968
+            ],
+            "scale": [
+              0.859263,
+              0.941458,
+              0.859266
             ]
           }
         },
@@ -4087,7 +4090,7 @@
     },
     "62": {
       "id": 62,
-      "name": "montaigle_ruins_01.001 060",
+      "name": "montaigle_ruins_02 060",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4096,20 +4099,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -53.813648,
-              3.614344,
-              36.742378
+              -56.615406,
+              5.959053,
+              27.522366
             ],
             "rotation": [
-              -0.004658,
-              0.905558,
-              -0.013929,
-              0.423968
+              0.0,
+              0.969157,
+              0.0,
+              0.246444
             ],
             "scale": [
-              0.859263,
-              0.941458,
-              0.859266
+              1.201903,
+              1.317024,
+              1.201903
             ]
           }
         },
@@ -4146,16 +4149,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/montaigle_ruins_01_diff.jpg",
-            "normalTexture": "assets/montaigle_ruins_01_nor_gl.jpg",
-            "metallicRoughnessTexture": "assets/montaigle_ruins_01_rough.png"
+            "baseColorTexture": "assets/montaigle_ruins_02_diff.jpg",
+            "normalTexture": "assets/montaigle_ruins_02_nor_gl.jpg",
+            "metallicRoughnessTexture": "assets/montaigle_ruins_02_rough.png"
           }
         }
       }
     },
     "63": {
       "id": 63,
-      "name": "montaigle_ruins_02 061",
+      "name": "montaigle_ruins_03 061",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4164,20 +4167,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -56.615406,
-              5.959053,
-              27.522366
+              -47.471958,
+              8.416201,
+              23.541489
             ],
             "rotation": [
-              0.0,
-              0.969157,
-              0.0,
-              0.246444
+              0.000485,
+              0.987362,
+              -0.003024,
+              0.158451
             ],
             "scale": [
-              1.201903,
-              1.317024,
-              1.201903
+              0.926323,
+              1.015045,
+              0.926326
             ]
           }
         },
@@ -4214,16 +4217,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/montaigle_ruins_02_diff.jpg",
-            "normalTexture": "assets/montaigle_ruins_02_nor_gl.jpg",
-            "metallicRoughnessTexture": "assets/montaigle_ruins_02_rough.png"
+            "baseColorTexture": "assets/montaigle_ruins_03_diff.jpg",
+            "normalTexture": "assets/montaigle_ruins_03_nor_gl.jpg",
+            "metallicRoughnessTexture": "assets/montaigle_ruins_03_rough.png"
           }
         }
       }
     },
     "64": {
       "id": 64,
-      "name": "montaigle_ruins_03 062",
+      "name": "moss_patch_01_lod0 062",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4232,20 +4235,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              -47.471958,
-              8.416201,
-              23.541489
+              112.536102,
+              0.0,
+              101.127518
             ],
             "rotation": [
-              0.000485,
-              0.987362,
-              -0.003024,
-              0.158451
+              0.0,
+              0.0,
+              0.0,
+              1.0
             ],
             "scale": [
-              0.926323,
-              1.015045,
-              0.926326
+              1.0,
+              1.0,
+              1.0
             ]
           }
         },
@@ -4282,16 +4285,15 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/montaigle_ruins_03_diff.jpg",
-            "normalTexture": "assets/montaigle_ruins_03_nor_gl.jpg",
-            "metallicRoughnessTexture": "assets/montaigle_ruins_03_rough.png"
+            "baseColorTexture": "assets/moss_diff.png",
+            "metallicRoughnessTexture": "assets/moss_rough.png"
           }
         }
       }
     },
     "65": {
       "id": 65,
-      "name": "moss_patch_01_lod0 063",
+      "name": "moss_patch_01_lod1 063",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4358,7 +4360,7 @@
     },
     "66": {
       "id": 66,
-      "name": "moss_patch_01_lod1 064",
+      "name": "moss_patch_02_lod0 064",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4367,7 +4369,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.536102,
+              113.053528,
               0.0,
               101.127518
             ],
@@ -4425,7 +4427,7 @@
     },
     "67": {
       "id": 67,
-      "name": "moss_patch_02_lod0 065",
+      "name": "moss_patch_02_lod1 065",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4492,7 +4494,7 @@
     },
     "68": {
       "id": 68,
-      "name": "moss_patch_02_lod1 066",
+      "name": "moss_patch_03_lod0 066",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4501,7 +4503,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.053528,
+              113.497032,
               0.0,
               101.127518
             ],
@@ -4559,7 +4561,7 @@
     },
     "69": {
       "id": 69,
-      "name": "moss_patch_03_lod0 067",
+      "name": "moss_patch_03_lod1 067",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4626,7 +4628,7 @@
     },
     "70": {
       "id": 70,
-      "name": "moss_patch_03_lod1 068",
+      "name": "moss_patch_04_lod0 068",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4635,9 +4637,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.497032,
+              112.626526,
               0.0,
-              101.127518
+              103.312408
             ],
             "rotation": [
               0.0,
@@ -4693,7 +4695,7 @@
     },
     "71": {
       "id": 71,
-      "name": "moss_patch_04_lod0 069",
+      "name": "moss_patch_04_lod1 069",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4702,9 +4704,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.626526,
+              112.627441,
               0.0,
-              103.312408
+              103.627327
             ],
             "rotation": [
               0.0,
@@ -4760,7 +4762,7 @@
     },
     "72": {
       "id": 72,
-      "name": "moss_patch_04_lod1 070",
+      "name": "moss_patch_05_lod0 070",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4769,9 +4771,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.627441,
+              112.942741,
               0.0,
-              103.627327
+              103.312408
             ],
             "rotation": [
               0.0,
@@ -4827,7 +4829,7 @@
     },
     "73": {
       "id": 73,
-      "name": "moss_patch_05_lod0 071",
+      "name": "moss_patch_05_lod1 071",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4836,9 +4838,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.942741,
+              112.943657,
               0.0,
-              103.312408
+              103.627327
             ],
             "rotation": [
               0.0,
@@ -4894,7 +4896,7 @@
     },
     "74": {
       "id": 74,
-      "name": "moss_patch_05_lod1 072",
+      "name": "moss_patch_06_lod0 072",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4903,9 +4905,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.943657,
+              113.213783,
               0.0,
-              103.627327
+              103.312408
             ],
             "rotation": [
               0.0,
@@ -4961,7 +4963,7 @@
     },
     "75": {
       "id": 75,
-      "name": "moss_patch_06_lod0 073",
+      "name": "moss_patch_06_lod1 073",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -4970,9 +4972,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.213783,
+              113.214699,
               0.0,
-              103.312408
+              103.627327
             ],
             "rotation": [
               0.0,
@@ -5028,7 +5030,7 @@
     },
     "76": {
       "id": 76,
-      "name": "moss_patch_06_lod1 074",
+      "name": "moss_proxy 074",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5037,9 +5039,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.214699,
-              0.0,
-              103.627327
+              112.515495,
+              0.045434,
+              101.152374
             ],
             "rotation": [
               0.0,
@@ -5067,13 +5069,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              1.0,
-              1.0,
+              0.8,
+              0.8,
+              0.8,
               1.0
             ],
             "metallic": 0,
-            "roughness": 1.0,
+            "roughness": 0.5,
             "emissive": [
               0.0,
               0.0,
@@ -5086,16 +5088,14 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/moss_diff.png",
-            "metallicRoughnessTexture": "assets/moss_rough.png"
+            "alphaThreshold": 0.5
           }
         }
       }
     },
     "77": {
       "id": 77,
-      "name": "moss_proxy 075",
+      "name": "moss_proxy_lod1 075",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5160,7 +5160,7 @@
     },
     "78": {
       "id": 78,
-      "name": "moss_proxy_lod1 076",
+      "name": "moss_strand_a 076",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5169,9 +5169,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.515495,
-              0.045434,
-              101.152374
+              117.071686,
+              0.049099,
+              100.047722
             ],
             "rotation": [
               0.0,
@@ -5199,13 +5199,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              0.8,
-              0.8,
-              0.8,
+              1.0,
+              1.0,
+              1.0,
               1.0
             ],
             "metallic": 0,
-            "roughness": 0.5,
+            "roughness": 1.0,
             "emissive": [
               0.0,
               0.0,
@@ -5218,14 +5218,16 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5
+            "alphaThreshold": 0.5,
+            "baseColorTexture": "assets/moss_diff.png",
+            "metallicRoughnessTexture": "assets/moss_rough.png"
           }
         }
       }
     },
     "79": {
       "id": 79,
-      "name": "moss_strand_a 077",
+      "name": "moss_strand_b 077",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5234,8 +5236,8 @@
           "type": "transform",
           "properties": {
             "translation": [
-              117.071686,
-              0.049099,
+              117.160187,
+              0.048616,
               100.047722
             ],
             "rotation": [
@@ -5292,7 +5294,7 @@
     },
     "80": {
       "id": 80,
-      "name": "moss_strand_b 078",
+      "name": "moss_strand_c 078",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5301,8 +5303,8 @@
           "type": "transform",
           "properties": {
             "translation": [
-              117.160187,
-              0.048616,
+              117.233215,
+              0.047165,
               100.047722
             ],
             "rotation": [
@@ -5359,7 +5361,7 @@
     },
     "81": {
       "id": 81,
-      "name": "moss_strand_c 079",
+      "name": "moss_strand_d 079",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5368,8 +5370,8 @@
           "type": "transform",
           "properties": {
             "translation": [
-              117.233215,
-              0.047165,
+              117.328979,
+              0.050066,
               100.047722
             ],
             "rotation": [
@@ -5426,7 +5428,7 @@
     },
     "82": {
       "id": 82,
-      "name": "moss_strand_d 080",
+      "name": "moss_strand_e 080",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5435,8 +5437,8 @@
           "type": "transform",
           "properties": {
             "translation": [
-              117.328979,
-              0.050066,
+              117.413612,
+              0.038943,
               100.047722
             ],
             "rotation": [
@@ -5493,7 +5495,7 @@
     },
     "83": {
       "id": 83,
-      "name": "moss_strand_e 081",
+      "name": "pine_cover_01 081",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5502,9 +5504,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              117.413612,
-              0.038943,
-              100.047722
+              112.790451,
+              0.0,
+              101.687065
             ],
             "rotation": [
               0.0,
@@ -5552,15 +5554,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/moss_diff.png",
-            "metallicRoughnessTexture": "assets/moss_rough.png"
+            "baseColorTexture": "assets/pine_cover_01_diffuse.png",
+            "normalTexture": "assets/pine_cover_01_diffuse_normal.png",
+            "metallicRoughnessTexture": "assets/pine_cover_01_rough.png"
           }
         }
       }
     },
     "84": {
       "id": 84,
-      "name": "pine_cover_01 082",
+      "name": "pine_cover_02 082",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5569,7 +5572,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              112.790451,
+              113.190453,
               0.0,
               101.687065
             ],
@@ -5628,7 +5631,7 @@
     },
     "85": {
       "id": 85,
-      "name": "pine_cover_02 083",
+      "name": "rock_moss_hand_placed_01 083",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5637,20 +5640,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.190453,
-              0.0,
-              101.687065
+              16.953222,
+              -0.235085,
+              43.367031
             ],
             "rotation": [
-              0.0,
-              0.0,
-              0.0,
-              1.0
+              -0.086991,
+              -0.24641,
+              -0.056191,
+              0.963617
             ],
             "scale": [
-              1.0,
-              1.0,
-              1.0
+              3.031009,
+              3.031008,
+              3.031008
             ]
           }
         },
@@ -5687,16 +5690,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/pine_cover_01_diffuse.png",
-            "normalTexture": "assets/pine_cover_01_diffuse_normal.png",
-            "metallicRoughnessTexture": "assets/pine_cover_01_rough.png"
+            "baseColorTexture": "assets/rock_moss_set_01_diff.png",
+            "normalTexture": "assets/rock_moss_set_01_nor_gl.png",
+            "metallicRoughnessTexture": "assets/rock_moss_set_01_rough.png"
           }
         }
       }
     },
     "86": {
       "id": 86,
-      "name": "rock_moss_hand_placed_01 084",
+      "name": "rock_moss_hand_placed_02 084",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5705,20 +5708,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              16.953222,
-              -0.235085,
-              43.367031
+              16.838739,
+              -0.611914,
+              46.074463
             ],
             "rotation": [
-              -0.086991,
-              -0.24641,
-              -0.056191,
-              0.963617
+              -0.548758,
+              0.436082,
+              0.159786,
+              0.695101
             ],
             "scale": [
-              3.031009,
-              3.031008,
-              3.031008
+              4.156632,
+              4.156633,
+              4.156632
             ]
           }
         },
@@ -5764,7 +5767,7 @@
     },
     "87": {
       "id": 87,
-      "name": "rock_moss_hand_placed_02 085",
+      "name": "rock_moss_hand_placed_03 085",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5773,20 +5776,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              16.838739,
-              -0.611914,
-              46.074463
+              16.681719,
+              -0.352211,
+              43.71339
             ],
             "rotation": [
-              -0.548758,
-              0.436082,
-              0.159786,
-              0.695101
+              0.092074,
+              -0.022407,
+              -0.448631,
+              0.888679
             ],
             "scale": [
-              4.156632,
-              4.156633,
-              4.156632
+              0.797938,
+              0.797938,
+              0.797938
             ]
           }
         },
@@ -5823,16 +5826,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/rock_moss_set_01_diff.png",
-            "normalTexture": "assets/rock_moss_set_01_nor_gl.png",
-            "metallicRoughnessTexture": "assets/rock_moss_set_01_rough.png"
+            "baseColorTexture": "assets/rock_moss_set_02_diff.png",
+            "normalTexture": "assets/rock_moss_set_02_nor_gl.png",
+            "metallicRoughnessTexture": "assets/rock_moss_set_02_rough.png"
           }
         }
       }
     },
     "88": {
       "id": 88,
-      "name": "rock_moss_hand_placed_03 086",
+      "name": "rock_moss_hand_placed_03.001 086",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5841,20 +5844,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              16.681719,
-              -0.352211,
-              43.71339
+              16.398651,
+              -0.311984,
+              43.706902
             ],
             "rotation": [
-              0.092074,
-              -0.022407,
-              -0.448631,
-              0.888679
+              0.090723,
+              0.113243,
+              0.165799,
+              0.975426
             ],
             "scale": [
-              0.797938,
-              0.797938,
-              0.797938
+              1.045712,
+              1.045712,
+              1.045712
             ]
           }
         },
@@ -5900,7 +5903,7 @@
     },
     "89": {
       "id": 89,
-      "name": "rock_moss_hand_placed_03.001 087",
+      "name": "rock_moss_hand_placed_04 087",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5909,20 +5912,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              16.398651,
-              -0.311984,
-              43.706902
+              16.555317,
+              -0.448682,
+              44.230339
             ],
             "rotation": [
-              0.090723,
-              0.113243,
-              0.165799,
-              0.975426
+              0.0,
+              0.0,
+              0.0,
+              1.0
             ],
             "scale": [
-              1.045712,
-              1.045712,
-              1.045712
+              2.436103,
+              2.436103,
+              2.436103
             ]
           }
         },
@@ -5968,7 +5971,7 @@
     },
     "90": {
       "id": 90,
-      "name": "rock_moss_hand_placed_04 088",
+      "name": "rock_moss_hand_placed_05 088",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -5977,20 +5980,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              16.555317,
-              -0.448682,
-              44.230339
+              16.039999,
+              -0.423324,
+              43.570652
             ],
             "rotation": [
-              0.0,
-              0.0,
-              0.0,
-              1.0
+              -0.013226,
+              0.142989,
+              0.034218,
+              0.989044
             ],
             "scale": [
-              2.436103,
-              2.436103,
-              2.436103
+              2.585944,
+              2.585944,
+              2.585944
             ]
           }
         },
@@ -6036,7 +6039,7 @@
     },
     "91": {
       "id": 91,
-      "name": "rock_moss_hand_placed_05 089",
+      "name": "rock_moss_set_01_a_lod0 089",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6045,20 +6048,20 @@
           "type": "transform",
           "properties": {
             "translation": [
-              16.039999,
-              -0.423324,
-              43.570652
+              113.878105,
+              0.0,
+              101.279953
             ],
             "rotation": [
-              -0.013226,
-              0.142989,
-              0.034218,
-              0.989044
+              0.0,
+              0.0,
+              0.0,
+              1.0
             ],
             "scale": [
-              2.585944,
-              2.585944,
-              2.585944
+              1.0,
+              1.0,
+              1.0
             ]
           }
         },
@@ -6095,16 +6098,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/rock_moss_set_02_diff.png",
-            "normalTexture": "assets/rock_moss_set_02_nor_gl.png",
-            "metallicRoughnessTexture": "assets/rock_moss_set_02_rough.png"
+            "baseColorTexture": "assets/rock_moss_set_01_diff.png",
+            "normalTexture": "assets/rock_moss_set_01_nor_gl.png",
+            "metallicRoughnessTexture": "assets/rock_moss_set_01_rough.png"
           }
         }
       }
     },
     "92": {
       "id": 92,
-      "name": "rock_moss_set_01_a_lod0 090",
+      "name": "rock_moss_set_01_a_lod1 090",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6172,7 +6175,7 @@
     },
     "93": {
       "id": 93,
-      "name": "rock_moss_set_01_a_lod1 091",
+      "name": "rock_moss_set_01_b_lod0 091",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6181,7 +6184,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.878105,
+              114.232094,
               0.0,
               101.279953
             ],
@@ -6240,7 +6243,7 @@
     },
     "94": {
       "id": 94,
-      "name": "rock_moss_set_01_b_lod0 092",
+      "name": "rock_moss_set_01_b_lod1 092",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6308,7 +6311,7 @@
     },
     "95": {
       "id": 95,
-      "name": "rock_moss_set_01_b_lod1 093",
+      "name": "rock_moss_set_01_c_lod0 093",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6317,7 +6320,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.232094,
+              114.611366,
               0.0,
               101.279953
             ],
@@ -6376,7 +6379,7 @@
     },
     "96": {
       "id": 96,
-      "name": "rock_moss_set_01_c_lod0 094",
+      "name": "rock_moss_set_01_c_lod1 094",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6444,7 +6447,7 @@
     },
     "97": {
       "id": 97,
-      "name": "rock_moss_set_01_c_lod1 095",
+      "name": "rock_moss_set_01_d_lod0 095",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6453,9 +6456,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.611366,
+              113.890747,
               0.0,
-              101.279953
+              101.747726
             ],
             "rotation": [
               0.0,
@@ -6512,7 +6515,7 @@
     },
     "98": {
       "id": 98,
-      "name": "rock_moss_set_01_d_lod0 096",
+      "name": "rock_moss_set_01_d_lod1 096",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6580,7 +6583,7 @@
     },
     "99": {
       "id": 99,
-      "name": "rock_moss_set_01_d_lod1 097",
+      "name": "rock_moss_set_01_e_lod0 097",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6589,9 +6592,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.890747,
+              114.25106,
               0.0,
-              101.747726
+              101.735085
             ],
             "rotation": [
               0.0,
@@ -6648,7 +6651,7 @@
     },
     "100": {
       "id": 100,
-      "name": "rock_moss_set_01_e_lod0 098",
+      "name": "rock_moss_set_01_e_lod1 098",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6716,7 +6719,7 @@
     },
     "101": {
       "id": 101,
-      "name": "rock_moss_set_01_e_lod1 099",
+      "name": "rock_moss_set_01_f_lod0 099",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6725,9 +6728,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.25106,
+              114.586082,
               0.0,
-              101.735085
+              101.747726
             ],
             "rotation": [
               0.0,
@@ -6784,7 +6787,7 @@
     },
     "102": {
       "id": 102,
-      "name": "rock_moss_set_01_f_lod0 100",
+      "name": "rock_moss_set_01_f_lod1 100",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6852,7 +6855,7 @@
     },
     "103": {
       "id": 103,
-      "name": "rock_moss_set_01_f_lod1 101",
+      "name": "rock_moss_set_01_rock01_lod0 101",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6861,9 +6864,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.586082,
+              113.903351,
               0.0,
-              101.747726
+              102.572639
             ],
             "rotation": [
               0.0,
@@ -6920,7 +6923,7 @@
     },
     "104": {
       "id": 104,
-      "name": "rock_moss_set_01_rock01_lod0 102",
+      "name": "rock_moss_set_01_rock01_lod1 102",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6929,7 +6932,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.903351,
+              114.743538,
               0.0,
               102.572639
             ],
@@ -6988,7 +6991,7 @@
     },
     "105": {
       "id": 105,
-      "name": "rock_moss_set_01_rock01_lod1 103",
+      "name": "rock_moss_set_01_rock02_lod0 103",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -6997,7 +7000,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.743538,
+              114.115791,
               0.0,
               102.572639
             ],
@@ -7056,7 +7059,7 @@
     },
     "106": {
       "id": 106,
-      "name": "rock_moss_set_01_rock02_lod0 104",
+      "name": "rock_moss_set_01_rock02_lod1 104",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7065,7 +7068,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.115791,
+              114.955978,
               0.0,
               102.572639
             ],
@@ -7124,7 +7127,7 @@
     },
     "107": {
       "id": 107,
-      "name": "rock_moss_set_01_rock02_lod1 105",
+      "name": "rock_moss_set_01_rock03_lod0 105",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7133,7 +7136,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.955978,
+              114.343407,
               0.0,
               102.572639
             ],
@@ -7192,7 +7195,7 @@
     },
     "108": {
       "id": 108,
-      "name": "rock_moss_set_01_rock03_lod0 106",
+      "name": "rock_moss_set_01_rock03_lod1 106",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7201,7 +7204,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.343407,
+              115.183594,
               0.0,
               102.572639
             ],
@@ -7260,7 +7263,7 @@
     },
     "109": {
       "id": 109,
-      "name": "rock_moss_set_01_rock03_lod1 107",
+      "name": "rock_moss_set_01_rock04_lod0 107",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7269,9 +7272,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.183594,
+              113.910934,
               0.0,
-              102.572639
+              102.853363
             ],
             "rotation": [
               0.0,
@@ -7328,7 +7331,7 @@
     },
     "110": {
       "id": 110,
-      "name": "rock_moss_set_01_rock04_lod0 108",
+      "name": "rock_moss_set_01_rock04_lod1 108",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7337,7 +7340,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.910934,
+              114.751122,
               0.0,
               102.853363
             ],
@@ -7396,7 +7399,7 @@
     },
     "111": {
       "id": 111,
-      "name": "rock_moss_set_01_rock04_lod1 109",
+      "name": "rock_moss_set_01_rock05_lod0 109",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7405,9 +7408,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.751122,
+              114.127174,
               0.0,
-              102.853363
+              102.845779
             ],
             "rotation": [
               0.0,
@@ -7464,7 +7467,7 @@
     },
     "112": {
       "id": 112,
-      "name": "rock_moss_set_01_rock05_lod0 110",
+      "name": "rock_moss_set_01_rock05_lod1 110",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7473,7 +7476,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.127174,
+              114.967361,
               0.0,
               102.845779
             ],
@@ -7532,7 +7535,7 @@
     },
     "113": {
       "id": 113,
-      "name": "rock_moss_set_01_rock05_lod1 111",
+      "name": "rock_moss_set_01_rock06_lod0 111",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7541,9 +7544,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.967361,
+              114.328232,
               0.0,
-              102.845779
+              102.853363
             ],
             "rotation": [
               0.0,
@@ -7600,7 +7603,7 @@
     },
     "114": {
       "id": 114,
-      "name": "rock_moss_set_01_rock06_lod0 112",
+      "name": "rock_moss_set_01_rock06_lod1 112",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7609,7 +7612,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.328232,
+              115.168419,
               0.0,
               102.853363
             ],
@@ -7668,7 +7671,7 @@
     },
     "115": {
       "id": 115,
-      "name": "rock_moss_set_01_rock06_lod1 113",
+      "name": "rock_moss_set_02_rock07_lod0 113",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7677,9 +7680,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.168419,
-              0.0,
-              102.853363
+              113.980873,
+              0.113676,
+              100.569
             ],
             "rotation": [
               0.0,
@@ -7727,16 +7730,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/rock_moss_set_01_diff.png",
-            "normalTexture": "assets/rock_moss_set_01_nor_gl.png",
-            "metallicRoughnessTexture": "assets/rock_moss_set_01_rough.png"
+            "baseColorTexture": "assets/rock_moss_set_02_diff.png",
+            "normalTexture": "assets/rock_moss_set_02_nor_gl.png",
+            "metallicRoughnessTexture": "assets/rock_moss_set_02_rough.png"
           }
         }
       }
     },
     "116": {
       "id": 116,
-      "name": "rock_moss_set_02_rock07_lod0 114",
+      "name": "rock_moss_set_02_rock07_lod1 114",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7804,7 +7807,7 @@
     },
     "117": {
       "id": 117,
-      "name": "rock_moss_set_02_rock07_lod1 115",
+      "name": "rock_moss_set_02_rock08_lod0 115",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7813,8 +7816,8 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.980873,
-              0.113676,
+              114.414345,
+              0.063341,
               100.569
             ],
             "rotation": [
@@ -7872,7 +7875,7 @@
     },
     "118": {
       "id": 118,
-      "name": "rock_moss_set_02_rock08_lod0 116",
+      "name": "rock_moss_set_02_rock08_lod1 116",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7940,7 +7943,7 @@
     },
     "119": {
       "id": 119,
-      "name": "rock_moss_set_02_rock08_lod1 117",
+      "name": "rock_moss_set_02_rock09_lod0 117",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -7949,7 +7952,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.414345,
+              114.819397,
               0.063341,
               100.569
             ],
@@ -8008,7 +8011,7 @@
     },
     "120": {
       "id": 120,
-      "name": "rock_moss_set_02_rock09_lod0 118",
+      "name": "rock_moss_set_02_rock09_lod1 118",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8076,7 +8079,7 @@
     },
     "121": {
       "id": 121,
-      "name": "rock_moss_set_02_rock09_lod1 119",
+      "name": "rock_moss_set_02_rock10_lod0 119",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8085,7 +8088,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.819397,
+              115.370117,
               0.063341,
               100.569
             ],
@@ -8144,7 +8147,7 @@
     },
     "122": {
       "id": 122,
-      "name": "rock_moss_set_02_rock10_lod0 120",
+      "name": "rock_moss_set_02_rock10_lod1 120",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8212,7 +8215,7 @@
     },
     "123": {
       "id": 123,
-      "name": "rock_moss_set_02_rock10_lod1 121",
+      "name": "rock_moss_set_02_rock11_lod0 121",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8221,9 +8224,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.370117,
+              114.156952,
               0.063341,
-              100.569
+              100.193245
             ],
             "rotation": [
               0.0,
@@ -8280,7 +8283,7 @@
     },
     "124": {
       "id": 124,
-      "name": "rock_moss_set_02_rock11_lod0 122",
+      "name": "rock_moss_set_02_rock11_lod1 122",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8348,7 +8351,7 @@
     },
     "125": {
       "id": 125,
-      "name": "rock_moss_set_02_rock11_lod1 123",
+      "name": "rock_moss_set_02_rock12_lod0 123",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8357,7 +8360,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.156952,
+              114.665031,
               0.063341,
               100.193245
             ],
@@ -8416,7 +8419,7 @@
     },
     "126": {
       "id": 126,
-      "name": "rock_moss_set_02_rock12_lod0 124",
+      "name": "rock_moss_set_02_rock12_lod1 124",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8484,7 +8487,7 @@
     },
     "127": {
       "id": 127,
-      "name": "rock_moss_set_02_rock12_lod1 125",
+      "name": "rock_moss_set_02_rock13_lod0 125",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8493,9 +8496,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              114.665031,
-              0.063341,
-              100.193245
+              115.222176,
+              0.139809,
+              100.282784
             ],
             "rotation": [
               0.0,
@@ -8552,7 +8555,7 @@
     },
     "128": {
       "id": 128,
-      "name": "rock_moss_set_02_rock13_lod0 126",
+      "name": "rock_moss_set_02_rock13_lod1 126",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8620,7 +8623,7 @@
     },
     "129": {
       "id": 129,
-      "name": "rock_moss_set_02_rock13_lod1 127",
+      "name": "rock_proxy 127",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8629,9 +8632,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              115.222176,
-              0.139809,
-              100.282784
+              113.89856,
+              0.0,
+              101.750153
             ],
             "rotation": [
               0.0,
@@ -8659,13 +8662,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              1.0,
-              1.0,
+              0.8,
+              0.8,
+              0.8,
               1.0
             ],
             "metallic": 0,
-            "roughness": 1.0,
+            "roughness": 0.5,
             "emissive": [
               0.0,
               0.0,
@@ -8678,17 +8681,14 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/rock_moss_set_02_diff.png",
-            "normalTexture": "assets/rock_moss_set_02_nor_gl.png",
-            "metallicRoughnessTexture": "assets/rock_moss_set_02_rough.png"
+            "alphaThreshold": 0.5
           }
         }
       }
     },
     "130": {
       "id": 130,
-      "name": "rock_proxy 128",
+      "name": "rock_proxy_lod1 128",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8753,7 +8753,7 @@
     },
     "131": {
       "id": 131,
-      "name": "rock_proxy_lod1 129",
+      "name": "terrain_main 129",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8762,9 +8762,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              113.89856,
               0.0,
-              101.750153
+              0.0,
+              0.0
             ],
             "rotation": [
               0.0,
@@ -8792,13 +8792,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              0.8,
-              0.8,
-              0.8,
+              1.0,
+              1.0,
+              1.0,
               1.0
             ],
             "metallic": 0,
-            "roughness": 0.5,
+            "roughness": 1.0,
             "emissive": [
               0.0,
               0.0,
@@ -8811,14 +8811,17 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5
+            "alphaThreshold": 0.5,
+            "baseColorTexture": "assets/rocky_trail_diff.png",
+            "normalTexture": "assets/rocky_trail_nor_gl.png",
+            "metallicRoughnessTexture": "assets/rocky_trail_rough.png"
           }
         }
       }
     },
     "132": {
       "id": 132,
-      "name": "terrain_main 130",
+      "name": "tree_roots_a_lod0 130",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8827,9 +8830,9 @@
           "type": "transform",
           "properties": {
             "translation": [
+              118.266991,
               0.0,
-              0.0,
-              0.0
+              101.330994
             ],
             "rotation": [
               0.0,
@@ -8877,16 +8880,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/rocky_trail_diff.png",
-            "normalTexture": "assets/rocky_trail_nor_gl.png",
-            "metallicRoughnessTexture": "assets/rocky_trail_rough.png"
+            "baseColorTexture": "assets/tree_roots_01_diff.png",
+            "normalTexture": "assets/tree_roots_01_nor_gl.png",
+            "metallicRoughnessTexture": "assets/tree_roots_01_rough.png"
           }
         }
       }
     },
     "133": {
       "id": 133,
-      "name": "tree_roots_a_lod0 131",
+      "name": "tree_roots_a_lod1 131",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8895,7 +8898,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              118.266991,
+              119.566994,
               0.0,
               101.330994
             ],
@@ -8954,7 +8957,7 @@
     },
     "134": {
       "id": 134,
-      "name": "tree_roots_a_lod1 132",
+      "name": "tree_roots_b_lod0 132",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -8963,9 +8966,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              119.566994,
+              118.193382,
               0.0,
-              101.330994
+              102.59166
             ],
             "rotation": [
               0.0,
@@ -9013,16 +9016,16 @@
             "water": false,
             "alphaCutout": false,
             "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/tree_roots_01_diff.png",
-            "normalTexture": "assets/tree_roots_01_nor_gl.png",
-            "metallicRoughnessTexture": "assets/tree_roots_01_rough.png"
+            "baseColorTexture": "assets/tree_roots_02_diff.png",
+            "normalTexture": "assets/tree_roots_02_nor_gl.png",
+            "metallicRoughnessTexture": "assets/tree_roots_02_rough.png"
           }
         }
       }
     },
     "135": {
       "id": 135,
-      "name": "tree_roots_b_lod0 133",
+      "name": "tree_roots_b_lod1 133",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9031,7 +9034,7 @@
           "type": "transform",
           "properties": {
             "translation": [
-              118.193382,
+              119.493385,
               0.0,
               102.59166
             ],
@@ -9090,7 +9093,7 @@
     },
     "136": {
       "id": 136,
-      "name": "tree_roots_b_lod1 134",
+      "name": "tree_roots_proxy_lod0 134",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9099,9 +9102,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              119.493385,
-              0.0,
-              102.59166
+              118.127678,
+              -0.00871,
+              101.305336
             ],
             "rotation": [
               0.0,
@@ -9129,13 +9132,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              1.0,
-              1.0,
+              0.8,
+              0.8,
+              0.8,
               1.0
             ],
             "metallic": 0,
-            "roughness": 1.0,
+            "roughness": 0.5,
             "emissive": [
               0.0,
               0.0,
@@ -9148,17 +9151,14 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/tree_roots_02_diff.png",
-            "normalTexture": "assets/tree_roots_02_nor_gl.png",
-            "metallicRoughnessTexture": "assets/tree_roots_02_rough.png"
+            "alphaThreshold": 0.5
           }
         }
       }
     },
     "137": {
       "id": 137,
-      "name": "tree_roots_proxy_lod0 135",
+      "name": "tree_roots_proxy_lod1 135",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9223,7 +9223,7 @@
     },
     "138": {
       "id": 138,
-      "name": "tree_roots_proxy_lod1 136",
+      "name": "tree_trunk_lod0 136",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9232,9 +9232,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              118.127678,
-              -0.00871,
-              101.305336
+              118.453461,
+              0.006833,
+              100.072701
             ],
             "rotation": [
               0.0,
@@ -9262,13 +9262,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              0.8,
-              0.8,
-              0.8,
+              1.0,
+              1.0,
+              1.0,
               1.0
             ],
             "metallic": 0,
-            "roughness": 0.5,
+            "roughness": 1.0,
             "emissive": [
               0.0,
               0.0,
@@ -9281,14 +9281,17 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5
+            "alphaThreshold": 0.5,
+            "baseColorTexture": "assets/tree_trunk_diff.png",
+            "normalTexture": "assets/tree_trunk_disp.png",
+            "metallicRoughnessTexture": "assets/tree_trunk_rough.png"
           }
         }
       }
     },
     "139": {
       "id": 139,
-      "name": "tree_trunk_lod0 137",
+      "name": "tree_trunk_lod1 137",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9356,7 +9359,7 @@
     },
     "140": {
       "id": 140,
-      "name": "tree_trunk_lod1 138",
+      "name": "tree_trunk_proxy 138",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9365,9 +9368,9 @@
           "type": "transform",
           "properties": {
             "translation": [
-              118.453461,
-              0.006833,
-              100.072701
+              118.498138,
+              -0.057167,
+              100.05114
             ],
             "rotation": [
               0.0,
@@ -9395,13 +9398,13 @@
           "type": "material",
           "properties": {
             "baseColor": [
-              1.0,
-              1.0,
-              1.0,
+              0.8,
+              0.8,
+              0.8,
               1.0
             ],
             "metallic": 0,
-            "roughness": 1.0,
+            "roughness": 0.5,
             "emissive": [
               0.0,
               0.0,
@@ -9414,17 +9417,14 @@
             ],
             "water": false,
             "alphaCutout": false,
-            "alphaThreshold": 0.5,
-            "baseColorTexture": "assets/tree_trunk_diff.png",
-            "normalTexture": "assets/tree_trunk_disp.png",
-            "metallicRoughnessTexture": "assets/tree_trunk_rough.png"
+            "alphaThreshold": 0.5
           }
         }
       }
     },
     "141": {
       "id": 141,
-      "name": "tree_trunk_proxy 139",
+      "name": "tree_trunk_proxy_lod1 139",
       "parent": 1,
       "visible": true,
       "locked": false,
@@ -9489,71 +9489,6 @@
     },
     "142": {
       "id": 142,
-      "name": "tree_trunk_proxy_lod1 140",
-      "parent": 1,
-      "visible": true,
-      "locked": false,
-      "components": {
-        "transform": {
-          "type": "transform",
-          "properties": {
-            "translation": [
-              118.498138,
-              -0.057167,
-              100.05114
-            ],
-            "rotation": [
-              0.0,
-              0.0,
-              0.0,
-              1.0
-            ],
-            "scale": [
-              1.0,
-              1.0,
-              1.0
-            ]
-          }
-        },
-        "mesh": {
-          "type": "mesh",
-          "properties": {
-            "asset": "assets/pine_forest.gltf#140",
-            "primitive": "cube",
-            "visible": true,
-            "castShadow": true
-          }
-        },
-        "material": {
-          "type": "material",
-          "properties": {
-            "baseColor": [
-              0.8,
-              0.8,
-              0.8,
-              1.0
-            ],
-            "metallic": 0,
-            "roughness": 0.5,
-            "emissive": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "emissiveFactor": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "water": false,
-            "alphaCutout": false,
-            "alphaThreshold": 0.5
-          }
-        }
-      }
-    },
-    "143": {
-      "id": 143,
       "name": "Main Camera",
       "parent": null,
       "visible": true,
@@ -9563,15 +9498,15 @@
           "type": "transform",
           "properties": {
             "translation": [
-              8.52983,
-              53.367163,
-              229.855107
+              115.7,
+              1.9,
+              119.5
             ],
             "rotation": [
-              -0.097507,
+              -0.033278,
               0.0,
               0.0,
-              0.995235
+              0.999446
             ],
             "scale": [
               1.0,
@@ -9584,7 +9519,7 @@
           "type": "camera",
           "properties": {
             "projection": "perspective",
-            "verticalFovDegrees": 66.0,
+            "verticalFovDegrees": 60.0,
             "near": 0.1,
             "far": 3600.0,
             "clearColor": [
@@ -9598,8 +9533,8 @@
         }
       }
     },
-    "144": {
-      "id": 144,
+    "143": {
+      "id": 143,
       "name": "Sun",
       "parent": null,
       "visible": true,
@@ -9635,7 +9570,7 @@
               0.94,
               0.82
             ],
-            "intensity": 5.0,
+            "intensity": 8.0,
             "range": 20.0,
             "castShadow": true
           }
@@ -9643,10 +9578,10 @@
       }
     }
   },
-  "nextEntityId": 145,
+  "nextEntityId": 144,
   "environment": {
     "sky": {
-      "mode": "atmosphere",
+      "mode": "hdri",
       "solidColor": [
         0.3,
         0.46,
@@ -9679,7 +9614,7 @@
       0.64,
       0.7
     ],
-    "ambientIntensity": 0.7,
+    "ambientIntensity": 1.0,
     "exposure": 1.05,
     "toneMapping": "aces",
     "fogColor": [
@@ -9691,5 +9626,6 @@
     "fogSkyBlend": 0.5,
     "fogHeightFalloff": 0.04,
     "fogBaseHeight": 0.0
-  }
+  },
+  "skyHdri": "assets/textures/evening_road_sky.png"
 }
