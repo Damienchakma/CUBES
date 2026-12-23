@@ -81,6 +81,17 @@ reference:
 | 8 lights, intensity 8 | (29.3, 25.6, 16.6) | 23.4 | 42.6 |
 | 8 lights, intensity 40 | (43.9, 40.0, 26.4) | 28.5 | 83.6 |
 | 12 lights, intensity 120 | (72.1, 68.6, 50.1) | 29.7 | 168.7 |
+| 12 lights, exposure 2.5, preset custom | (103.2, 99.9, 79.7) | 57.0 | 217.8 |
+
+The last row is the closest match yet. Two findings behind it: raising the
+lights into the canopy REGRESSED the p90 (86.3 vs 168.7) because the falloff
+cost light at the camera, so the low rig was restored; and every earlier
+exposure change had been a silent no-op because the project's `balanced`
+preset overrides the authored fields in `effective_values()` - with
+`preset: custom` the exposure finally applied. The remaining difference is
+in distribution, not level: the reference has more mid-tones (median 88 vs
+57) while ours has hotter highlights (p90 218 vs 193), i.e. a contrast
+difference that is art direction, best judged in the interactive viewport.
 
 The mean and p90 are now in the reference's range; the median stays low
 because most of the frame is still shadowed canopy. Further parity is

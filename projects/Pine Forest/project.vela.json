@@ -6,7 +6,7 @@
   "target": "windows-x86_64",
   "render": {
     "backend": "auto",
-    "preset": "balanced",
+    "preset": "custom",
     "width": 1920,
     "height": 1080,
     "windowWidth": 1280,
@@ -22,7 +22,7 @@
     "viewDistance": 2000.0,
     "foliageDistance": 420.0,
     "dynamicResolutionScale": 1.0,
-    "exposure": 1.8,
+    "exposure": 2.5,
     "bloom": false,
     "bloomThreshold": 1.15,
     "bloomIntensity": 0.55,
