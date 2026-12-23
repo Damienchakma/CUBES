@@ -89,6 +89,13 @@ reference:
 | warm fill 80, exposure 2.0 | (106.6, 100.9, 83.1) | 82.6 | 204.7 |
 | Reinhard curve, exposure 2.0 | (89.7, 85.5, 71.7) | 76.0 | 155.3 |
 | Reinhard curve, exposure 2.6 | (97.9, 93.8, 79.1) | 84.8 | 167.5 |
+| warm HDRI, exposure 2.0 | (108.5, 100.9, 78.0) | 83.1 | 204.5 |
+
+The last row is the best mean match: red within 3.7, green exact and blue
+within 1.1 of the reference (the sky was warmed by scaling its red up 8% and
+blue down 12% into a derived asset, `evening_road_sky_warm.png`; the original
+conversion is kept). The median is 4.9 low and the p90 11.3 high - the
+remaining contrast difference that needs the viewport.
 
 The last row is the best balance: every metric within ~12 of the reference
 and the green mean exact. The IBL 0.7 row is instructive and was reverted:
