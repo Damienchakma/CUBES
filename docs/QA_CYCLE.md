@@ -41,6 +41,18 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
+- All nine projects GPU-captured and inspected (hidden-window runtime screenshots):
+  Alpine (coherent landscape with cottages and pond), AO Test (white test
+  boxes - as designed), Canyon (dunes, stone path, adobe blocks), Coastal
+  Island (dock, palms, reflective water), Dark Fantasy Village (correct),
+  Emerald Horizons (sunlit forest - the best-looking project),
+  IBL Test (spheres and cube - as designed), Pine Forest (imported; the
+  material-approximation limit applies), Tropical Jungle (dense interior).
+- Defect seen: heavy cutout moiré/hatching on the Tropical Jungle foliage
+  (alpha-tested cards at 1x MSAA) and light white speckling on Emerald's
+  foliage edges. Alpha-to-coverage or MSAA would reduce it - recorded, not
+  yet fixed.
+
 - Shadow-pass experiment (High preset, 240 frames): with terrain-only shadow
   casters the shadow pass fell from **3.98 to 0.02 ms** and the frame from
   ~130 to **180 FPS average** (5.56 ms; shadow draw calls 20 -> 3). It was
