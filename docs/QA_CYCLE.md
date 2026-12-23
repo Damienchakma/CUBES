@@ -41,6 +41,12 @@ user to build the runtime instead of shipping a broken bundle.
 
 ## GPU session findings (authorised GPU access)
 
+- Editor capture mode hung: `vela-editor --capture ... --capture-frames 12`
+  ran for 1,337 s of CPU without writing its PNG (the interactive editor had
+  also been idle for 4,275 s of CPU). Both were stopped at the user's
+  request. Captures of editor workspaces are therefore unverified until the
+  hang is investigated.
+
 - All nine projects GPU-captured and inspected (hidden-window runtime screenshots):
   Alpine (coherent landscape with cottages and pond), AO Test (white test
   boxes - as designed), Canyon (dunes, stone path, adobe blocks), Coastal
