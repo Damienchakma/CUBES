@@ -143,10 +143,13 @@ def material_components(document, material_index, assets_prefix):
 
 
 def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
-              camera_override=None, fov: float = 66.0, skip=(), sky_hdri=None) -> dict:
+              camera_override=None, fov: float = 66.0, skip=(), sky_hdri=None,
+              fill_lights: int = 0) -> dict:
     """skip: node-name prefixes to leave out (e.g. a transparent fog volume
     that a cutout-only renderer would draw as an opaque wall).
-    sky_hdri: project-relative equirect image to light the scene with."""
+    sky_hdri: project-relative equirect image to light the scene with.
+    fill_lights: point lights placed around the camera to fill the canopy's
+    occlusion (a dense stand blocks the sun and sky from every side)."""
     document = json.loads(gltf_path.read_text(encoding="utf-8"))
     nodes = document.get("nodes", [])
     scene_nodes = document.get("scenes", [{}])[document.get("scene", 0)].get("nodes", [])
@@ -257,6 +260,20 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         6.0, 0.3, 14.0, 0.6, 1.0, 1.0,
         [0.58, 0.64, 0.70], 1.00, 1.05, [0.66, 0.72, 0.76], 0.0012, 0.5, 0.04,
     )
+    # An art-directed fill rig: point lights around the camera so the stand's
+    # occlusion does not leave the interior black. Deterministic placement
+    # (golden angle), no shadows (they would just be occluded again).
+    for index in range(max(0, fill_lights)):
+        angle = index * 2.399963
+        radius = 6.0 + (index % 3) * 4.0
+        x = camera_position[0] + math.cos(angle) * radius
+        z = camera_position[2] + math.sin(angle) * radius
+        y = camera_position[1] + 3.0 + (index % 2) * 2.0
+        builder.add(f"Fill Light {index + 1:02d}", {
+            "transform": wt.transform([x, y, z]),
+            "light": wt.light_comp([0.85, 1.0, 0.8], 120.0, light_type="point",
+                                   range_m=30.0, cast_shadow=False),
+        })
     if sky_hdri:
         # The equirect image lights the scene and fills its sky; the
         # atmosphere colours above stay as the fallback while it loads.
@@ -296,6 +313,12 @@ def main(argv=None) -> int:
         default=None,
         help="project-relative equirect image to light the scene with",
     )
+    parser.add_argument(
+        "--fill-lights",
+        type=int,
+        default=0,
+        help="point lights around the camera to fill the canopy's occlusion",
+    )
     args = parser.parse_args(argv)
 
     def xyz(text):
@@ -313,7 +336,7 @@ def main(argv=None) -> int:
     scene = translate(args.gltf, args.project, args.name, args.assets_prefix,
                       camera_override, args.fov,
                       tuple(part for part in args.skip.split(",") if part),
-                      args.sky_hdri)
+                      args.sky_hdri, args.fill_lights)
     scene = {key: value for key, value in scene.items() if value is not None}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(scene, indent=2) + "\n", encoding="utf-8")

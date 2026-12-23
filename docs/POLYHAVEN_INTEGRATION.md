@@ -70,6 +70,22 @@ and sky from every direction. The fix is correct (a leaf is lit from either
 side) but occlusion is the physical limit; a believable bright jungle needs
 the demo's own multi-effect lighting or an art-directed light rig.
 
+That rig followed (`--fill-lights N` in the translator: deterministic point
+lights around the camera, no shadows). Measured progression against the
+reference:
+
+| Rig | mean RGB | median | p90 |
+|---|---|---|---|
+| Poly Haven reference | (112.2, 100.7, 79.1) | 88.0 | 193.2 |
+| no fill | (24.5, 20.8, 13.2) | 17.7 | 36.6 |
+| 8 lights, intensity 8 | (29.3, 25.6, 16.6) | 23.4 | 42.6 |
+| 8 lights, intensity 40 | (43.9, 40.0, 26.4) | 28.5 | 83.6 |
+| 12 lights, intensity 120 | (72.1, 68.6, 50.1) | 29.7 | 168.7 |
+
+The mean and p90 are now in the reference's range; the median stays low
+because most of the frame is still shadowed canopy. Further parity is
+art-direction work, best done in the interactive viewport.
+
 ## Known limits
 - Modifiers are not applied on export (memory safety).
 - Morph targets and animations are not carried by the scene translation.
