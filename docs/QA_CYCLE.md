@@ -16,7 +16,7 @@ cargo test --workspace                     30 test binaries, all green
 | Test | Result |
 |---|---|
 | Every project opens: `vela inspect-project` for all 9 projects | 9/9 exit 0, 0 warnings, all imports current |
-| Every small project renders: release, 64x36, 1 spp | 6/6 exit 0 in 0.1-0.2 s, real PNGs written |
+| Every project renders: release, 64x36, 1 spp | 8/8 exit 0, 0 warnings, real PNGs written - 0.1-0.2 s for the six small ones, 26.3 s (Emerald Horizons) and 15.8 s (Tropical Jungle) for the two large |
 | Package a project: `vela export` (release) | Works: project files + `vela-runtime.exe` + `export-report.json` |
 | Pine Forest scene loads (155 entities) | Pass |
 | Pine Forest capture in release | 14.6 s (debug: ~160 s) |
