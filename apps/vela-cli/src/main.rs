@@ -1131,11 +1131,19 @@ struct ConvergenceRow {
 ///
 /// This is the runtime's pipeline (accumulate, denoise, compare) on the
 /// project's own scene, so the numbers are the engine's, not a mock's.
+/// What one convergence measurement produced: the rows and where the time
+/// went (an accumulation pays one BVH build, then the traced passes).
+struct ConvergenceReport {
+    rows: Vec<ConvergenceRow>,
+    bvh_build_seconds: f64,
+    trace_seconds: f64,
+}
+
 fn convergence_rows(
     prepared: &PreparedSceneRender,
     passes: u32,
     reference_samples: u32,
-) -> Result<Vec<ConvergenceRow>> {
+) -> Result<ConvergenceReport> {
     let reference_settings = vela_scene::SceneRenderSettings {
         samples_per_pixel: reference_samples.clamp(1, 64),
         shadow_samples: reference_samples.clamp(1, 4),
@@ -1144,7 +1152,10 @@ fn convergence_rows(
     };
     // One acceleration structure for every pass: an accumulation is the same
     // scene rendered many times.
+    let build_started = std::time::Instant::now();
     let bvh = vela_scene::Bvh::build(&prepared.snapshot.triangles);
+    let bvh_build_seconds = build_started.elapsed().as_secs_f64();
+    let trace_started = std::time::Instant::now();
     let reference = render_prepared_hdr(prepared, &reference_settings, Some(&bvh))?;
     let passes = passes.max(1);
     let mut plan = vela_scene::PathTracePlan::new(passes);
@@ -1175,7 +1186,11 @@ fn convergence_rows(
             denoised_db,
         });
     }
-    Ok(rows)
+    Ok(ConvergenceReport {
+        rows,
+        bvh_build_seconds,
+        trace_seconds: trace_started.elapsed().as_secs_f64(),
+    })
 }
 
 /// Prints the convergence table of `path-trace-report`.
@@ -1194,7 +1209,7 @@ fn pathtrace_report(
         None,
         &RenderSceneOverrides::default(),
     )?;
-    let rows = convergence_rows(&prepared, passes, reference_samples)?;
+    let report = convergence_rows(&prepared, passes, reference_samples)?;
     println!(
         "Path-trace convergence at {}x{} ({} triangles), reference {} spp:",
         prepared.settings.width,
@@ -1202,8 +1217,12 @@ fn pathtrace_report(
         prepared.snapshot.stats.triangles,
         reference_samples.clamp(1, 64)
     );
+    println!(
+        "  timing: BVH build {:.3} s, traced passes {:.3} s",
+        report.bvh_build_seconds, report.trace_seconds
+    );
     println!("  samples  raw PSNR dB  denoised PSNR dB");
-    for row in rows {
+    for row in report.rows {
         println!(
             "  {:7}  {:11.2}  {:16.2}",
             row.samples, row.raw_db, row.denoised_db
@@ -1614,7 +1633,10 @@ mod tests {
             &RenderSceneOverrides::default(),
         )
         .unwrap();
-        let rows = convergence_rows(&prepared, 3, 8).unwrap();
+        let report = convergence_rows(&prepared, 3, 8).unwrap();
+        // The timing split is reported, never asserted (it is machine noise).
+        assert!(report.bvh_build_seconds >= 0.0 && report.trace_seconds >= 0.0);
+        let rows = report.rows;
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].samples, 1);
         assert!(
