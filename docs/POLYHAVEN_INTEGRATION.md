@@ -87,6 +87,8 @@ reference:
 | warm fill 80, exposure 2.4 | (113.4, 108.3, 90.3) | 93.4 | 213.1 |
 | ... with IBL 0.7 | (119.6, 114.7, 97.3) | 110.3 | 218.3 |
 | warm fill 80, exposure 2.0 | (106.6, 100.9, 83.1) | 82.6 | 204.7 |
+| Reinhard curve, exposure 2.0 | (89.7, 85.5, 71.7) | 76.0 | 155.3 |
+| Reinhard curve, exposure 2.6 | (97.9, 93.8, 79.1) | 84.8 | 167.5 |
 
 The last row is the best balance: every metric within ~12 of the reference
 and the green mean exact. The IBL 0.7 row is instructive and was reverted:
