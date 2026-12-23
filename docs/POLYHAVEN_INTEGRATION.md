@@ -90,6 +90,15 @@ reference:
 | Reinhard curve, exposure 2.0 | (89.7, 85.5, 71.7) | 76.0 | 155.3 |
 | Reinhard curve, exposure 2.6 | (97.9, 93.8, 79.1) | 84.8 | 167.5 |
 | warm HDRI, exposure 2.0 | (108.5, 100.9, 78.0) | 83.1 | 204.5 |
+| warm HDRI, fill 25, exposure 2.2 | (99.7, 91.2, 65.4) | 86.9 | 174.2 |
+
+A spatial check of the bright pixels explains the stubborn p90: the
+reference's highlights are at the TOP of the frame (sky through the canopy,
+mean row 15 of 90) while ours are at the BOTTOM (mean row 76) - the fill-lit
+ground. Cutting the fill brings the median within 1.1 of the reference but
+drops the p90 to -19 and the mean low: the triad trades against itself, which
+says the difference is the composition (more sky and tall trunks in the
+reference), not a tone knob. The scene keeps the closest mean row.
 
 The last row is the best mean match: red within 3.7, green exact and blue
 within 1.1 of the reference (the sky was warmed by scaling its red up 8% and
