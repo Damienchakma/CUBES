@@ -20,6 +20,34 @@ use vela_scene::{
     SnapshotMeshProvider, SnapshotTextureSet,
 };
 
+/// The largest texture the CPU snapshot keeps: a 320x180 frame cannot show
+/// 4K texels, and the pool holds every image of the scene in memory, so a
+/// 4096-square map would cost 16x the memory of this cap for nothing.
+const MAX_SNAPSHOT_TEXTURE_DIMENSION: u32 = 1024;
+
+/// Downscales a decoded texture to [`MAX_SNAPSHOT_TEXTURE_DIMENSION`],
+/// keeping the aspect ratio; anything already within the cap is returned
+/// untouched.
+fn bounded_texture(width: u32, height: u32, rgba: Vec<u8>) -> (u32, u32, Vec<u8>) {
+    let largest = width.max(height);
+    if largest <= MAX_SNAPSHOT_TEXTURE_DIMENSION || width == 0 || height == 0 {
+        return (width, height, rgba);
+    }
+    let scale = MAX_SNAPSHOT_TEXTURE_DIMENSION as f32 / largest as f32;
+    let target_width = ((width as f32 * scale).round() as u32).max(1);
+    let target_height = ((height as f32 * scale).round() as u32).max(1);
+    let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
+        return (width, height, Vec::new());
+    };
+    let resized = image::imageops::resize(
+        &image,
+        target_width,
+        target_height,
+        image::imageops::FilterType::Triangle,
+    );
+    (target_width, target_height, resized.into_raw())
+}
+
 /// Resolves and caches snapshot geometry for one project.
 pub struct ProjectMeshProvider {
     paths: ProjectPaths,
@@ -202,7 +230,10 @@ impl SnapshotMeshProvider for ProjectMeshProvider {
             }
         };
         match crate::ktx2::decode_texture_file(&resolved) {
-            Ok((width, height, rgba)) => SnapshotImage::new(width, height, rgba, srgb),
+            Ok((width, height, rgba)) => {
+                let (width, height, rgba) = bounded_texture(width, height, rgba);
+                SnapshotImage::new(width, height, rgba, srgb)
+            }
             Err(error) => {
                 eprintln!("snapshot: texture '{path}' could not be decoded: {error}");
                 None
@@ -267,4 +298,27 @@ fn snapshot_image(texture: &Option<super::ImportedTexture>, srgb: bool) -> Optio
     texture.as_ref().and_then(|texture| {
         SnapshotImage::new(texture.width, texture.height, texture.rgba.clone(), srgb)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_textures_are_bounded_and_small_ones_kept() {
+        // A 4K square comes down to the cap, with its pixel data intact.
+        let (width, height, rgba) = bounded_texture(4096, 4096, vec![128; 4096 * 4096 * 4]);
+        assert_eq!((width, height), (1024, 1024));
+        assert_eq!(rgba.len(), 1024 * 1024 * 4);
+        // The aspect ratio is kept.
+        let (width, height, _) = bounded_texture(2048, 1024, vec![0; 2048 * 1024 * 4]);
+        assert_eq!((width, height), (1024, 512));
+        // Within the cap nothing changes.
+        let original = vec![7; 512 * 256 * 4];
+        let (width, height, rgba) = bounded_texture(512, 256, original.clone());
+        assert_eq!((width, height), (512, 256));
+        assert_eq!(rgba, original);
+        // Degenerate sizes are passed through, not panicked on.
+        assert_eq!(bounded_texture(0, 0, Vec::new()), (0, 0, Vec::new()));
+    }
 }
