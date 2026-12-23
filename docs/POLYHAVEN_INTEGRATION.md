@@ -84,11 +84,20 @@ reference:
 | 12 lights, exposure 2.5, preset custom | (103.2, 99.9, 79.7) | 57.0 | 217.8 |
 | leaf transmission, exposure 2.5 | (117.4, 115.4, 96.7) | 96.2 | 225.7 |
 | leaf transmission, exposure 2.2 | (112.9, 110.6, 91.9) | 88.4 | 221.2 |
+| warm fill 80, exposure 2.4 | (113.4, 108.3, 90.3) | 93.4 | 213.1 |
 
-The last row is the closest match: the mean and the median essentially
-equal the reference (88.4 against 88.0). The p90 stays hot (221 against
-193) - bright highlights from the sky and the fill lights - which is a
-contrast/art-direction difference for the interactive viewport.
+The last two rows trade places: the first matches the median almost exactly
+(88.4 against 88.0) while the second brings the p90 down (213 against 193)
+at the cost of a slightly high median. Neither dominates; the blue mean stays
+about 11 above the reference because the converted evening sky feeds blue
+through the IBL. The remaining difference is highlight contrast and colour
+balance - fine judgements for the interactive viewport, not for 160x90
+single captures.
+
+The closest match: the mean and the median essentially equal the reference
+(88.4 against 88.0 in the best-median row). The p90 stays hot (213-221
+against 193) - bright highlights from the sky and the fill lights - which is
+a contrast/art-direction difference for the interactive viewport.
 
 Leaf transmission is an engine change: ambient rays that hit a thin sheet
 (cutout, double-sided or swaying) now receive `LEAF_TRANSMITTANCE` (0.3) of

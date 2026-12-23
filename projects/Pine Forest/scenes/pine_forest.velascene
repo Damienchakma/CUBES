@@ -9750,11 +9750,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9794,11 +9794,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9838,11 +9838,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9882,11 +9882,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9926,11 +9926,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -9970,11 +9970,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10014,11 +10014,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10058,11 +10058,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10102,11 +10102,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10146,11 +10146,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10190,11 +10190,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
@@ -10234,11 +10234,11 @@
           "properties": {
             "lightType": "point",
             "color": [
-              0.85,
               1.0,
-              0.8
+              0.95,
+              0.86
             ],
-            "intensity": 120.0,
+            "intensity": 80.0,
             "range": 30.0,
             "castShadow": false
           }
