@@ -53,6 +53,12 @@ the one parse plus the snapshot, not the pixel count.
 (an equivalence test pins it). The saving scales with scene size, since
 the BVH build dominates a small pass on a large scene.
 
+**Build profile** (the same village report, `vela path-trace-report`):
+debug **2.2 s**, release **0.49 s** - a 4.5x difference, and the reason
+every figure above must be read as a debug-build number. The PSNR table is
+identical to the last digit modulo float ordering. Release is the profile
+to quote for the product; debug stays the iteration profile.
+
 ## Priority list (each to be measured before and after)
 
 1. **Texture memory**: add a maximum texture dimension for the CPU renderer
