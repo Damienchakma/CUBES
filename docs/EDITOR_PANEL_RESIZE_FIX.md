@@ -55,11 +55,15 @@ records nothing; a real drag differs from the driven width and persists.
 ## Known remaining gaps
 
 - The bottom panel (`assets_console`) still records its response rect every
-  frame - the pre-fix pattern. An attempt to move it to the same
-  separator-gated record was reverted: removing the per-frame pin lets the
-  panel height shift between frames, and the viewport picking test
-  (`a_click_in_the_viewport_selects_the_entity_under_it`) then misses its
-  target. This needs a settled-layout-aware fix, not a swap of the record
-  line.
+  frame - the pre-fix pattern. Two attempts to move it to the
+  separator-gated record were reverted because they fail the viewport
+  picking test: with the panel honoring its stored height (instead of being
+  pinned to its content), the viewport grows and
+  `a_click_in_the_viewport_selects_the_entity_under_it` selects the Ground
+  instead of the Player Cube. The debug run showed the viewport at
+  [349,133]-[1045,610] and the cube projecting to (697, 371.5), so the
+  projected point and the picker's ray disagree once the aspect changes -
+  an aspect-sensitivity between projection and picking worth a separate
+  investigation. Until then the bottom panel keeps the old record.
 - Interactive confirmation (drag, click, switch workspaces, restart) needs the
   editor running, which needs GPU permission.
