@@ -39,6 +39,23 @@ user to build the runtime instead of shipping a broken bundle.
 | Canopy interiors black | Leaf sky transmission (tested) |
 | `create-world` left the camera buried | Camera framed above the terrain (tested) |
 
+## GPU session findings (authorised GPU access)
+
+- The first realtime GPU capture of the Pine Forest (`vela-runtime --benchmark-hidden
+  --screenshot`, release) came out blown out white: the exposure 2.0 and twelve
+  120-intensity fill lights tuned for the CPU path tracer are far too bright for
+  the realtime renderer, which has real lighting. The CPU-tuned art direction
+  does not transfer between the two renderers; each needs its own settings.
+- Re-capture started with exposure 1.1 and no fill rig (the realtime
+  renderer has proper sun/sky/shadows), same camera - result pending.
+- First GPU benchmark (1280x720, Custom preset, release runtime):
+  average **7.68 ms (130.1 FPS)**, 1% low 7.86 ms (127.2), worst 8.01 ms;
+  CPU per frame 7.58 ms (cull 0.02, scene submit 0.25, post 0.01); GPU scene
+  pass 3.56 ms, **GPU shadow pass 6.19 ms**; 14 draw calls (20 shadow), 1.89 M
+  triangles, 192 unique textures, 311.7 MiB VRAM. The measured bottleneck is
+  the shadow pass, not the scene - and the 60 FPS target is already exceeded
+  by 2x at 720p.
+
 ## BLOCKED (needs GPU permission)
 
 - Launching the editor and exploring the Pine Forest interactively
