@@ -25,7 +25,7 @@ use crate::terrain::{TerrainParams, effective_heightfield};
 /// come from `scale`, exactly like the entity transform in the real-time path.
 /// How much of the sky a leaf lets through: the diffuse transmittance of a
 /// thin leaf is roughly a fifth to a third.
-const LEAF_TRANSMITTANCE: f32 = 0.3;
+const LEAF_TRANSMITTANCE: f32 = 0.38;
 
 /// What blocks the sky in one direction, as classified by
 /// [`SceneRenderer::sky_blocker`].

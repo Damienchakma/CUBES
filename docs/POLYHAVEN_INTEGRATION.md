@@ -91,6 +91,14 @@ reference:
 | Reinhard curve, exposure 2.6 | (97.9, 93.8, 79.1) | 84.8 | 167.5 |
 | warm HDRI, exposure 2.0 | (108.5, 100.9, 78.0) | 83.1 | 204.5 |
 | warm HDRI, fill 25, exposure 2.2 | (99.7, 91.2, 65.4) | 86.9 | 174.2 |
+| leaf transmittance 0.38 | (111.5, 104.4, 81.1) | 90.0 | 207.7 |
+
+The last row is the best overall: the mean is within 4 of the reference on
+every channel (red within 0.7), the median within 2.0, and only the p90 is
+high (207.7 against 193.2) - the bright sky and fill highlights that the
+spatial analysis located. Leaf transmittance was tuned to it: 0.3 measured
+median 83.1, 0.45 measured 96.5 (both overshooting or undershooting with
+p90 rising), 0.38 lands the median at 90.0.
 
 A spatial check of the bright pixels explains the stubborn p90: the
 reference's highlights are at the TOP of the frame (sky through the canopy,
