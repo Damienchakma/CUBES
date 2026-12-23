@@ -111,6 +111,16 @@ place (fog excluded, sun, fills, warm HDRI): it renders nearly black (mean
 4.7) because in the exported scene it sits inside a plant - so it is not a
 usable viewpoint in CUBES, and the scene keeps the measured-best vantage.
 
+Two upward-aimed shots were tried against the spatial finding (the
+reference's highlights are sky at the top): looking up matched the p90
+(186.8 against 193.2) and the bright fraction (8.1% against 10%) but the
+median collapsed to 39.9, and raising the fills into the canopy made it
+worse (p90 162.5, bright 2.5%). No configuration reaches the reference's
+combination of a high median AND a high p90 - its distribution is broad
+because the shot is a sunlit path with sky above, which is a composition
+question for the interactive viewport, not a parameter. The scene keeps
+the closest-mean configuration.
+
 The last row is the best balance: every metric within ~12 of the reference
 and the green mean exact. The IBL 0.7 row is instructive and was reverted:
 lowering IBL made the image *brighter*, because the ambient mixes toward the
