@@ -1588,7 +1588,9 @@ fn is_panel_resize(outer_width: f32, driven_width: f32) -> bool {
 fn record_dragged_panel_size(
     root: &Ui,
     id_salt: &str,
-    driven_width: f32,
+    axis: usize,
+    align_end: bool,
+    driven_size: f32,
     record: impl FnOnce(&mut EditorState, f32),
     state: &mut EditorState,
 ) {
@@ -1596,9 +1598,30 @@ fn record_dragged_panel_size(
     let Some(panel_state) = egui::PanelState::load(root.ctx(), id) else {
         return;
     };
-    let width = panel_state.outer_rect.width();
-    if is_panel_resize(width, driven_width) {
-        record(state, width);
+    let rect = panel_state.outer_rect;
+    // Only a release on the panel's own separator is a resize gesture: any
+    // other click also releases the pointer.
+    const GRAB_PT: f32 = 6.0;
+    let Some(pointer) = root.input(|input| input.pointer.latest_pos()) else {
+        return;
+    };
+    let on_separator = if axis == 0 {
+        let edge = if align_end { rect.min.x } else { rect.max.x };
+        (pointer.x - edge).abs() <= GRAB_PT && rect.y_range().contains(pointer.y)
+    } else {
+        let edge = if align_end { rect.min.y } else { rect.max.y };
+        (pointer.y - edge).abs() <= GRAB_PT && rect.x_range().contains(pointer.x)
+    };
+    if !on_separator {
+        return;
+    }
+    let size = if axis == 0 {
+        rect.width()
+    } else {
+        rect.height()
+    };
+    if is_panel_resize(size, driven_size) {
+        record(state, size);
     }
 }
 
@@ -1656,6 +1679,8 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         record_dragged_panel_size(
             root,
             "hierarchy",
+            0,
+            false,
             effective.hierarchy_width,
             |state, width| state.record_hierarchy_width(width),
             state,
@@ -2298,6 +2323,8 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
         record_dragged_panel_size(
             root,
             "inspector",
+            0,
+            true,
             effective.inspector_width,
             |state, width| state.record_inspector_width(width),
             state,
@@ -5698,17 +5725,27 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
         return;
     }
     drive_panel_size(root, "assets_console", 1, true, effective.bottom_height);
-    let response = egui::Panel::bottom("assets_console")
+    egui::Panel::bottom("assets_console")
         .resizable(true)
         .default_size(effective.bottom_height)
         .min_size(FixedDockLayout::MIN_BOTTOM_HEIGHT)
         .max_size(FixedDockLayout::MAX_BOTTOM_HEIGHT)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| bottom_content(ui, state));
-    let height = response.response.rect.height();
-    // Persisted-layout safety (§2.2): never record a clamped height.
-    if !effective.bottom_clamped && height >= FixedDockLayout::MIN_BOTTOM_HEIGHT {
-        state.record_bottom_height(height);
+    // The per-frame drive above keeps the layout settled; only a release on
+    // the dock's separator records a dragged height (§2.2, the same rule as
+    // the side panels: a plain click must never bake a clamped height in).
+    let pointer_released = root.input(|input| input.pointer.any_released());
+    if pointer_released {
+        record_dragged_panel_size(
+            root,
+            "assets_console",
+            1,
+            true,
+            effective.bottom_height,
+            |state, height| state.record_bottom_height(height),
+            state,
+        );
     }
 }
 
@@ -11843,7 +11880,7 @@ mod tests {
         let cube = starter_cube(&state);
         assert!(state.selected.is_none());
         let viewport = state.viewport_rect;
-        let pointer = project_world_point(&state, Vec3::ZERO, viewport);
+        let pointer = project_world_point(&state, Vec3::new(0.0, 0.5, 0.0), viewport);
         assert!(viewport.contains(pointer), "the cube projects into view");
         editor_frame(
             &context,

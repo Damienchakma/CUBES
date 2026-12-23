@@ -7342,6 +7342,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_pointer_ray_is_the_inverse_of_the_projection() {
+        // Project a point to the screen exactly as the editor's test helper
+        // does, then shoot the picker's ray through that pixel: it must pass
+        // through the point, at any viewport aspect.
+        let camera = Camera {
+            position: Vec3::new(3.0, 2.0, 5.0),
+            target: Vec3::new(0.5, 0.5, -1.0),
+            ..Camera::default()
+        };
+        for (width, height) in [(696.0, 477.0), (696.0, 300.0), (800.0, 800.0)] {
+            let viewport =
+                egui::Rect::from_min_size(egui::Pos2::new(10.0, 20.0), egui::vec2(width, height));
+            let point = Vec3::new(0.3, 0.6, -0.2);
+            let clip =
+                camera.view_projection(viewport.width() / viewport.height()) * point.extend(1.0);
+            let ndc = clip.truncate() / clip.w;
+            let pointer = egui::Pos2::new(
+                viewport.min.x + (ndc.x + 1.0) * 0.5 * viewport.width(),
+                viewport.min.y + (1.0 - ndc.y) * 0.5 * viewport.height(),
+            );
+            let (origin, direction) = pointer_ray(&camera, pointer, viewport).expect("a ray");
+            let to_point = point - origin;
+            let closest = origin + direction * to_point.dot(direction);
+            assert!(
+                (closest - point).length() < 0.01,
+                "{width}x{height}: {closest} vs {point}"
+            );
+        }
+    }
+
+    #[test]
     fn play_mode_binds_and_syncs_audio_voices_then_drops_them() {
         // A silent WAV: the test proves registration and voice lifetime
         // without making a sound on the developer's speakers.

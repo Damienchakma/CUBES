@@ -52,18 +52,33 @@ records nothing; a real drag differs from the driven width and persists.
   reload) still pass.
 - `cargo test -p vela-editor`: 226 passed; clippy and fmt clean.
 
+## The bottom panel (same fix, landed)
+
+The bottom dock recorded its response rect every frame. It now uses the same
+separator-gated release record as the side panels (axis-aware in
+`record_dragged_panel_size`), with the per-frame drive kept so the layout
+stays settled.
+
+The move first broke `a_click_in_the_viewport_selects_the_entity_under_it`,
+which then selected the Ground. The debugged cause was not an aspect
+mismatch in the math - a new round-trip test
+(`the_pointer_ray_is_the_inverse_of_the_projection`, three aspect ratios)
+proves `pointer_ray` inverts `project_world_point` exactly. The test clicked
+the cube's **origin**, which lies on the ground plane: a degenerate boundary
+point that the taller viewport tips onto the ground. Clicking an interior
+point of the cube (`(0, 0.5, 0)`) is robust at any layout, and the picking
+test is green with the bottom-panel change in place.
+
+## Tests
+
+- `only_a_real_resize_is_recorded`: equal widths (a click), 1 pt jitter, both
+  drag directions, NaN/infinity and a too-small width.
+- `the_pointer_ray_is_the_inverse_of_the_projection`: projection and picking
+  agree at three viewport aspects.
+- The picking test uses an interior click point now.
+- `cargo test -p vela-editor`: 227 passed; clippy and fmt clean.
+
 ## Known remaining gaps
 
-- The bottom panel (`assets_console`) still records its response rect every
-  frame - the pre-fix pattern. Two attempts to move it to the
-  separator-gated record were reverted because they fail the viewport
-  picking test: with the panel honoring its stored height (instead of being
-  pinned to its content), the viewport grows and
-  `a_click_in_the_viewport_selects_the_entity_under_it` selects the Ground
-  instead of the Player Cube. The debug run showed the viewport at
-  [349,133]-[1045,610] and the cube projecting to (697, 371.5), so the
-  projected point and the picker's ray disagree once the aspect changes -
-  an aspect-sensitivity between projection and picking worth a separate
-  investigation. Until then the bottom panel keeps the old record.
 - Interactive confirmation (drag, click, switch workspaces, restart) needs the
   editor running, which needs GPU permission.
