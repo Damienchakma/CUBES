@@ -213,8 +213,13 @@ Verified so far:
 - The original scene rendered by Blender itself as the visual reference:
   `docs/reference/blender_reference.png` (Cycles CPU, 480x270, 16 samples) -
   a sunlit clearing with a stream, rocks, ferns and tall pines.
-- The bake stage proven end to end on two materials, then run for all
-  materials; `--baked-dir` maps the results into the translated materials.
+- The bake stage is proven end to end on two materials; a full attempt
+  produced partial maps before its two-hour limit. The current resumable pass
+  uses one sample and hides non-target geometry while baking (restoring every
+  object's prior render visibility afterward). A missing-map retry wrote
+  `tree_roots_01-normal.png` successfully in 56 seconds. Completion of all
+  materials is still pending; `--baked-dir` support exists but has not yet
+  been applied to a completed scene.
 - Hierarchy preserved: 286 entities, 285 parented, three roots.
 
 Still to do: the world sky and original lighting reproduced in CUBES, a
@@ -226,9 +231,9 @@ is the scene's `evening_road_01_puresky_8k.exr` (already converted to
 `assets/textures/evening_road_sky.png`), and the camera converted by hand
 (position (23.155, 0.922, 47.56), target (13.3, 2.2, 46.2), 44.1 degree
 vertical FOV) renders a nearby rock face instead of the reference clearing -
-the hand conversion is the suspect. The robust route is to export the camera
-in the glTF (`export_cameras=True`) and let the translator read that node,
-so Blender does the axis conversion.
+the hand conversion is the suspect. The exporter now requests the camera (`export_cameras=True`) and the
+translator reads that node so Blender does the axis conversion; a new export
+and camera-view verification are still pending.
 
 ## Known limits
 - Modifiers are not applied on export (memory safety).
