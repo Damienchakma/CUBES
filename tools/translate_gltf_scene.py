@@ -266,18 +266,17 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         index, world = camera_nodes[0]
         node = nodes[index]
         position = [world[row][3] for row in range(3)]
-        # A glTF camera looks along its node's local -Z.
-        forward = [-world[row][2] for row in range(3)]
-        length = math.sqrt(sum(value * value for value in forward)) or 1.0
-        forward = [value / length for value in forward]
-        target = [position[axis] + forward[axis] * 10.0 for axis in range(3)]
+        # Keep the exported camera's full world rotation, not just its
+        # forward direction: a look-at reconstruction drops any roll and
+        # changes the composition Blender authored.
+        _, rotation, _ = decompose(world)
         camera_fov = fov
         cameras = document.get("cameras", [])
         if node.get("camera") is not None and node["camera"] < len(cameras):
             yfov = cameras[node["camera"]].get("perspective", {}).get("yfov")
             if yfov:
                 camera_fov = math.degrees(yfov)
-        gltf_camera = (position, target, camera_fov)
+        gltf_camera = (position, rotation, camera_fov)
     centre = [(minimum[axis] + maximum[axis]) * 0.5 for axis in range(3)]
     span = max(maximum[axis] - minimum[axis] for axis in range(3))
     camera_position = (
@@ -286,14 +285,18 @@ def translate(gltf_path: Path, project: Path, name: str, assets_prefix: str,
         maximum[2] + span * 0.55,
     )
     camera_target = (centre[0], minimum[1] + span * 0.1, centre[2])
+    camera_rotation = None
     if gltf_camera:
-        camera_position, camera_target, fov = gltf_camera
+        camera_position, camera_rotation, fov = gltf_camera
     if camera_override:
         camera_position, camera_target = camera_override
+        camera_rotation = None
+    if camera_rotation is None:
+        camera_rotation = wt.look_at_quat(camera_position, camera_target)
     builder.add("Main Camera", {
         "transform": wt.transform(
             camera_position,
-            rotation=wt.look_at_quat(camera_position, camera_target),
+            rotation=camera_rotation,
         ),
         "camera": wt.camera_comp(fov=fov, far=3600.0),
     })
