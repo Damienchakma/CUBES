@@ -42,7 +42,9 @@ def main() -> None:
     # CPU only: this script never touches the GPU.
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 16
+    # The baked passes (diffuse colour, roughness, normal) are noise-free:
+    # one sample is enough and sixteen made the bake hours long.
+    scene.cycles.samples = 1
     scene.render.bake.margin = 4
     scene.render.image_settings.file_format = "PNG"
 
@@ -80,26 +82,39 @@ def main() -> None:
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
+        # Baking does not need the rest of the forest in the render depsgraph:
+        # hiding it avoids rebuilding/traversing millions of unrelated faces
+        # for every material. Restore each object's prior state after this
+        # material; the source .blend is never saved or changed on disk.
+        hidden_states = [(other, other.hide_render) for other in scene.objects if other != obj]
+        for other, _ in hidden_states:
+            other.hide_render = True
         tree = material.node_tree
         image_node = tree.nodes.new("ShaderNodeTexImage")
-        for pass_name, (bake_type, options) in passes.items():
-            target = targets[pass_name]
-            if os.path.exists(target):
-                continue
-            image = bpy.data.images.new(f"bake-{material_name}-{pass_name}", size, size, alpha=False)
-            image.colorspace_settings.name = "sRGB" if pass_name == "base" else "Non-Color"
-            image_node.image = image
-            for node in tree.nodes:
-                node.select = False
-            image_node.select = True
-            tree.nodes.active = image_node
-            bpy.ops.object.bake(type=bake_type, **options)
-            image.filepath_raw = target
-            image.file_format = "PNG"
-            image.save()
-            bpy.data.images.remove(image)
-            print(f"BAKE wrote {target}")
-        tree.nodes.remove(image_node)
+        try:
+            for pass_name, (bake_type, options) in passes.items():
+                target = targets[pass_name]
+                if os.path.exists(target):
+                    continue
+                image = bpy.data.images.new(f"bake-{material_name}-{pass_name}", size, size, alpha=False)
+                image.colorspace_settings.name = "sRGB" if pass_name == "base" else "Non-Color"
+                image_node.image = image
+                for node in tree.nodes:
+                    node.select = False
+                image_node.select = True
+                tree.nodes.active = image_node
+                try:
+                    bpy.ops.object.bake(type=bake_type, **options)
+                    image.filepath_raw = target
+                    image.file_format = "PNG"
+                    image.save()
+                    print(f"BAKE wrote {target}")
+                finally:
+                    bpy.data.images.remove(image)
+        finally:
+            tree.nodes.remove(image_node)
+            for other, was_hidden in hidden_states:
+                other.hide_render = was_hidden
     print("BAKE done")
 
 

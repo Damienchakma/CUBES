@@ -64,7 +64,7 @@ def export(target: str) -> None:
         # could explode the geometry and the machine's memory.
         export_apply=False,
         export_yup=True,
-        export_cameras=False,
+        export_cameras=True,
         export_lights=False,
     )
     print(f"BLENDER-EXPORT wrote {target}")
