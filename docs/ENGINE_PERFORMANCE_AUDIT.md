@@ -93,3 +93,27 @@ the village report). The Pine Forest remains the scene that matters, and it
 still has no completed capture - the bottleneck is traversal/shading, not
 texture memory or BVH rebuilds, so the next lead is per-hit work and
 overdraw.
+
+## Instance batches and bounded rendering (Pine Forest, RTX 3060 Ti, 1280x720)
+
+Measured with `vela-runtime --benchmark-hidden --benchmark-frames N --screenshot`:
+
+| Mode | Instances | Triangles | GPU scene | GPU shadows | Frame |
+|---|---|---|---|---|---|
+| Unbounded full fidelity (`instanceDistance = 0`) | 300,731 | 7.29 B | 2,391 ms | 6,771 ms | 1,595 ms avg over 2 frames |
+| Bounded (`instanceDistance = 40 m`) | 75,276 | 523.8 M | 212 ms | 514 ms | 892 ms avg (1 frame) |
+| Statics only (no batches) | 12 | 4.48 M | — | — | 5.6 ms (179 FPS) |
+
+- Full-fidelity submissions of the complete 6.7 B-triangle frame repeatedly
+  ended in `VK_ERROR_DEVICE_LOST` on the development machine, so verification
+  and interactive inspection use the documented configurable
+  `render.instanceDistance` bound. Scene data is never modified.
+- Per-frame CPU cost of batch expansion: the grid-pruned frustum walk plus the
+  distance-bounded shadow walk; `prepare()` was 410 ms CPU on the full
+  unbounded scene (300k submitted instances) and is well below 100 ms bounded.
+- Shadow pass dominates at full fidelity (504 shadow draw calls, 6.77 s).
+  Follow-up optimisations (not yet implemented): per-cascade primitive LOD,
+  tighter cascade culling against the 90 m shadow distance, and optional
+  GPU-driven culling.
+- Offline CPU snapshot/flatten path skips instance batches and reports
+  `skipped_instance_batches` in `SnapshotStats`.
