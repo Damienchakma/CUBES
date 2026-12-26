@@ -1,4 +1,5 @@
 use crate::camera::Camera;
+use crate::instance_batch::{frustum_planes, sphere_reaches_ortho_cascade};
 use crate::mesh::{Mesh, MeshData, Vertex};
 use crate::post::HDR_FORMAT;
 use crate::scene_adapter::{
@@ -9,7 +10,7 @@ use crate::shadow::{
     CASCADE_COUNT, Cascade, SceneBounds, cascade_projection, cascade_reaches, cascade_splits,
     frustum_corners,
 };
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use vela_scene::{PrimitiveKind, SkyMode, ToneMappingMode};
 use wgpu::util::DeviceExt;
@@ -392,6 +393,14 @@ pub struct RenderInstance {
     /// The skinning palette of this instance (world * inverse bind per
     /// joint). `None` draws the mesh rigid, as its vertices were authored.
     pub joints: Option<std::sync::Arc<[Mat4]>>,
+    /// Pre-posed instances of this same entity, expanded at draw time.
+    ///
+    /// Set for entities whose mesh is the prototype of a large scatter
+    /// (a whole forest): the renderer then draws `instances` copies of the
+    /// mesh with per-instance frustum culling instead of the entity's own
+    /// single transform. The entity's own `model` still applies on top,
+    /// which is what allows a batch to be moved as one object.
+    pub instances: Option<std::sync::Arc<crate::instance_batch::InstanceBatch>>,
 }
 
 impl Default for RenderInstance {
@@ -422,6 +431,7 @@ impl Default for RenderInstance {
             billboard: false,
             lod: 0,
             joints: None,
+            instances: None,
         }
     }
 }
@@ -441,7 +451,9 @@ struct BatchKey {
 pub struct RenderMetrics {
     pub draw_calls: u32,
     pub shadow_draw_calls: u32,
-    pub triangles: u32,
+    /// Triangles submitted this frame, including every instance of a batch.
+    /// A full forest easily exceeds `u32::MAX` triangles per frame.
+    pub triangles: u64,
     pub instances: u32,
 }
 
@@ -3244,6 +3256,17 @@ impl SceneRenderer {
                 if !instance.cast_shadow {
                     continue;
                 }
+                if let Some(batch) = &instance.instances {
+                    let (batch_min, batch_max) = batch.bounds();
+                    for x in [batch_min.x, batch_max.x] {
+                        for y in [batch_min.y, batch_max.y] {
+                            for z in [batch_min.z, batch_max.z] {
+                                bounds.expand_point(instance.model.transform_point3(Vec3::new(x, y, z)));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let mesh = self.instance_mesh_key(device, instance);
                 self.expand_instance_bounds(&mesh, instance.model, &mut bounds);
             }
@@ -3287,6 +3310,19 @@ impl SceneRenderer {
         // One list for every point shadow face: a caster may be outside every
         // cascade but still inside a lantern's cube.
         let mut point_shadow_grouped: HashMap<BatchKey, Vec<InstanceVertex>> = HashMap::new();
+        // The frustum the batched instances are culled against, and the XZ
+        // projection of it: the batch grid only scans cells inside that box.
+        let batch_planes = frustum_planes(view_projection);
+        let batch_xz = {
+            let corners = frustum_corners(camera, aspect_ratio, camera.near, camera.far);
+            let mut min = Vec3::splat(f32::INFINITY);
+            let mut max = Vec3::splat(f32::NEG_INFINITY);
+            for corner in corners {
+                min = min.min(corner);
+                max = max.max(corner);
+            }
+            (Vec2::new(min.x, min.z), Vec2::new(max.x, max.z))
+        };
         // The materials of the frame, interned: the instances share a handful
         // of materials, and a batch key carrying an id instead of nine texture
         // paths stays cheap to clone and hash for every shadow cascade.
@@ -3314,8 +3350,8 @@ impl SceneRenderer {
                 double_sided: instance.alpha_cutout,
                 water: instance.water,
             };
-            let vertex = InstanceVertex {
-                model: instance.model.to_cols_array_2d(),
+            let make_vertex = |model: Mat4| InstanceVertex {
+                model: model.to_cols_array_2d(),
                 base_color: instance.base_color,
                 material: [
                     instance.metallic,
@@ -3352,27 +3388,118 @@ impl SceneRenderer {
                 morph_weights: instance.morph_weights,
                 billboard: f32::from(instance.billboard),
             };
-            if shadows_requested
-                && instance.cast_shadow
-                && let Some((minimum, maximum)) =
-                    self.instance_world_bounds(&key.mesh, instance.model)
-            {
-                for (index, cascade) in cascades.iter().enumerate() {
-                    if cascade.valid && cascade_reaches(&cascade.matrix, minimum, maximum) {
-                        shadow_grouped[index]
+            match &instance.instances {
+                Some(batch) => {
+                    let model_scale = {
+                        let x = instance.model.x_axis.length();
+                        let y = instance.model.y_axis.length();
+                        let z = instance.model.z_axis.length();
+                        x.max(y).max(z)
+                    };
+                    let in_view = |center: Vec3, radius: f32| {
+                        batch_planes
+                            .iter()
+                            .all(|plane| plane.truncate().dot(center) + plane.w >= -radius)
+                    };
+                    // View pass: the grid prunes cells outside the frustum.
+                    // Casts for the shadow maps happen in the same walk.
+                    batch.for_each_visible(&batch_planes, batch_xz, camera.position, context.instance_distance, |_index, batch_matrix, local_center, local_radius| {
+                        let centre = instance.model.transform_point3(local_center);
+                        let radius = local_radius * model_scale;
+                        let model = instance.model * batch_matrix;
+                        let vertex = make_vertex(model);
+                        if shadows_requested && instance.cast_shadow {
+                            for (index, cascade) in cascades.iter().enumerate() {
+                                if cascade.valid
+                                    && sphere_reaches_ortho_cascade(&cascade.matrix, centre, radius)
+                                {
+                                    shadow_grouped[index]
+                                        .entry(key.clone())
+                                        .or_default()
+                                        .push(vertex);
+                                }
+                            }
+                        }
+                        if !point_shadows.is_empty() && instance.cast_shadow {
+                            for shadow in &point_shadows {
+                                if (centre - shadow.position).length_squared()
+                                    <= (shadow.far + radius).powi(2)
+                                {
+                                    point_shadow_grouped
+                                        .entry(key.clone())
+                                        .or_default()
+                                        .push(vertex);
+                                    break;
+                                }
+                            }
+                        }
+                        grouped.entry(key.clone()).or_default().push(vertex);
+                    });
+                    // Casts for instances the view pass rejected: a tree
+                    // behind the camera can still throw a shadow onto the
+                    // ground in front of it. Cheap cascade-only walk.
+                    if shadows_requested && instance.cast_shadow {
+                        batch.for_each(camera.position, context.instance_distance, |_index, batch_matrix, local_center, local_radius| {
+                            let centre = instance.model.transform_point3(local_center);
+                            let radius = local_radius * model_scale;
+                            if in_view(centre, radius) {
+                                return;
+                            }
+                            let model = instance.model * batch_matrix;
+                            let mut cast = false;
+                            for (index, cascade) in cascades.iter().enumerate() {
+                                if cascade.valid
+                                    && sphere_reaches_ortho_cascade(&cascade.matrix, centre, radius)
+                                {
+                                    shadow_grouped[index]
+                                        .entry(key.clone())
+                                        .or_default()
+                                        .push(make_vertex(model));
+                                    cast = true;
+                                }
+                            }
+                            if !point_shadows.is_empty() {
+                                let _ = cast;
+                                for shadow in &point_shadows {
+                                    if (centre - shadow.position).length_squared()
+                                        <= (shadow.far + radius).powi(2)
+                                    {
+                                        point_shadow_grouped
+                                            .entry(key.clone())
+                                            .or_default()
+                                            .push(make_vertex(model));
+                                        break;
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
+                None => {
+                    let vertex = make_vertex(instance.model);
+                    if shadows_requested
+                        && instance.cast_shadow
+                        && let Some((minimum, maximum)) =
+                            self.instance_world_bounds(&key.mesh, instance.model)
+                    {
+                        for (index, cascade) in cascades.iter().enumerate() {
+                            if cascade.valid && cascade_reaches(&cascade.matrix, minimum, maximum) {
+                                shadow_grouped[index]
+                                    .entry(key.clone())
+                                    .or_default()
+                                    .push(vertex);
+                            }
+                        }
+                    }
+                    if !point_shadows.is_empty() && instance.cast_shadow {
+                        point_shadow_grouped
                             .entry(key.clone())
                             .or_default()
                             .push(vertex);
                     }
+                    grouped.entry(key).or_default().push(vertex);
                 }
             }
-            if !point_shadows.is_empty() && instance.cast_shadow {
-                point_shadow_grouped
-                    .entry(key.clone())
-                    .or_default()
-                    .push(vertex);
-            }
-            grouped.entry(key).or_default().push(vertex);
         }
         let shadows_enabled =
             shadows_requested && shadow_grouped.iter().any(|cascade| !cascade.is_empty());
@@ -4139,7 +4266,7 @@ impl SceneRenderer {
                 *first_instance..*first_instance + *count,
             );
             metrics.draw_calls += 1;
-            metrics.triangles += mesh.index_count / 3 * count;
+            metrics.triangles += (mesh.index_count / 3) as u64 * *count as u64;
             metrics.instances += count;
         }
 

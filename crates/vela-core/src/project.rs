@@ -153,6 +153,13 @@ pub struct RenderSettings {
     /// `view_distance` instead.
     #[serde(default = "default_foliage_distance")]
     pub foliage_distance: f32,
+    /// How far instances inside an `Instances` batch are drawn from the camera,
+    /// in metres. `0` (the default) draws every instance — the full-fidelity
+    /// mode of imported scatter scenes. A positive value bounds the per-frame
+    /// instance and triangle workload of scenes with millions of instances;
+    /// the original scene data is untouched, only the draw range is limited.
+    #[serde(default)]
+    pub instance_distance: f32,
     /// Reserved dynamic resolution factor; not applied by the current editor or runtime.
     pub dynamic_resolution_scale: f32,
     /// HDR exposure multiplier used by the post-processing pass.
@@ -234,6 +241,7 @@ impl Default for RenderSettings {
             shadow_distance: default_shadow_distance(),
             view_distance: default_view_distance(),
             foliage_distance: default_foliage_distance(),
+            instance_distance: 0.0,
             dynamic_resolution_scale: 1.0,
             exposure: default_exposure(),
             bloom: false,
@@ -372,6 +380,11 @@ impl RenderSettings {
             finite_scale(self.view_distance, default_view_distance()).clamp(100.0, 10_000.0);
         self.foliage_distance =
             finite_scale(self.foliage_distance, default_foliage_distance()).clamp(50.0, 5000.0);
+        self.instance_distance = if self.instance_distance.is_finite() {
+            self.instance_distance.clamp(0.0, 10_000.0)
+        } else {
+            0.0
+        };
         self.ambient_occlusion_radius =
             finite_scale(self.ambient_occlusion_radius, 1.0).clamp(0.05, 100.0);
         self.dynamic_resolution_scale =

@@ -451,7 +451,7 @@ pub struct PerformanceStats {
     pub overlay_time_milliseconds: f32,
     pub draw_calls: u32,
     pub shadow_draw_calls: u32,
-    pub triangles: u32,
+    pub triangles: u64,
     pub instances: u32,
 }
 
@@ -6654,6 +6654,9 @@ impl EditorState {
                 ComponentKind::Spline => Component::Spline(vela_scene::SplineComponent::default()),
                 ComponentKind::MorphWeights => {
                     Component::MorphWeights(vela_scene::MorphWeightsComponent::default())
+                }
+                ComponentKind::Instances => {
+                    Component::Instances(vela_scene::InstancesComponent::default())
                 }
                 ComponentKind::Transform => unreachable!(),
             };

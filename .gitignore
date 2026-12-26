@@ -18,3 +18,8 @@ projects/Emerald Horizons/.vela/
 
 # Submission packaging output (tools/package_submission.py).
 /dist/
+
+# Imported heavy geometry (reproducible from the original .blend via tools/blender_export_forest.py)
+projects/Pine Forest/assets/forest/
+projects/Pine Forest/scenes/*.bak
+projects/Pine Forest/assets/textures/evening_road_sky_rotated.png

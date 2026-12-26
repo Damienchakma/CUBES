@@ -207,6 +207,11 @@ pub struct SceneRenderContext {
     pub legacy_background: bool,
     /// The ambient occlusion that darkens the sky light where the sky is hidden.
     pub ambient_occlusion: crate::ao::AoSettings,
+    /// Maximum camera distance of instances inside an `Instances` batch, in
+    /// world metres. `0` (the default) draws every instance (full fidelity);
+    /// a positive value bounds the per-frame instance workload of massive
+    /// scatter scenes without changing the scene data.
+    pub instance_distance: f32,
 }
 
 impl Default for SceneRenderContext {
@@ -220,6 +225,7 @@ impl Default for SceneRenderContext {
             shadows_enabled: true,
             legacy_background: false,
             ambient_occlusion: crate::ao::AoSettings::default(),
+            instance_distance: 0.0,
         }
     }
 }
@@ -235,6 +241,7 @@ impl SceneRenderContext {
             shadows_enabled: true,
             legacy_background: scene.environment.is_none(),
             ambient_occlusion: crate::ao::AoSettings::default(),
+            instance_distance: 0.0,
         }
     }
 }

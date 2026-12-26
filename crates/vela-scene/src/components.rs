@@ -22,6 +22,7 @@ pub enum ComponentKind {
     Joint,
     Spline,
     MorphWeights,
+    Instances,
 }
 
 impl ComponentKind {
@@ -44,6 +45,7 @@ impl ComponentKind {
             Self::Joint => "Joint",
             Self::Spline => "Spline",
             Self::MorphWeights => "MorphWeights",
+            Self::Instances => "Instances",
         }
     }
 }
@@ -70,6 +72,7 @@ impl FromStr for ComponentKind {
             "Joint" => Ok(Self::Joint),
             "Spline" => Ok(Self::Spline),
             "MorphWeights" => Ok(Self::MorphWeights),
+            "Instances" => Ok(Self::Instances),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -98,6 +101,7 @@ pub enum Component {
     Joint(JointComponent),
     Spline(crate::spline::SplineComponent),
     MorphWeights(MorphWeightsComponent),
+    Instances(InstancesComponent),
 }
 
 impl Component {
@@ -120,6 +124,7 @@ impl Component {
             Self::Joint(_) => ComponentKind::Joint,
             Self::Spline(_) => ComponentKind::Spline,
             Self::MorphWeights(_) => ComponentKind::MorphWeights,
+            Self::Instances(_) => ComponentKind::Instances,
         }
     }
 }
@@ -456,6 +461,21 @@ impl Default for JointComponent {
             target_anchor: [0.0; 3],
         }
     }
+}
+
+/// A batch of static instances of the same mesh, loaded from a binary sidecar.
+///
+/// Scenes authored by external tools (a Blender scene with geometry nodes
+/// scattering thousands of trees) carry one entity per unique prototype plus
+/// this component pointing at the `.veinst` file with the instance transforms.
+/// The renderer expands the batch at draw time with per-instance frustum
+/// culling; the scene file stays small and the instances can number in the
+/// millions without any per-entity cost.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstancesComponent {
+    /// Project-relative path of the sidecar (`.veinst`).
+    pub source: String,
 }
 
 /// The blend-shape weights of an entity's mesh: one weight per morph target

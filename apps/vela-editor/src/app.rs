@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 use vela_core::RenderSettings;
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, Camera, GpuContext, HDR_FORMAT, ImportedTexture, MaterialTextures, OverlayLine,
-    PointLight, PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext,
-    SceneRenderer, SpotLight, TerrainChunkStreamer, camera_from_entity,
+    BackendPolicy, Camera, CameraProjection, GpuContext, HDR_FORMAT, ImportedTexture, InstanceBatch,
+    MaterialTextures,
+    OverlayLine, PointLight, PostProcessor, PostTarget, RenderInstance, RenderMetrics,
+    SceneRenderContext, SceneRenderer, SpotLight, TerrainChunkStreamer, camera_from_entity,
     directional_light_from_entity, load_model_primitive, point_light_from_entity, split_asset_key,
     spot_light_from_entity, terrain_render_instance, write_rgba_png,
 };
@@ -44,6 +45,9 @@ pub struct EditorOptions {
     pub fullscreen: bool,
     /// Overrides the editor's UI scale (DPI testing).
     pub ui_scale: Option<f32>,
+    /// Aim the editor viewport from the scene's first authored Camera entity,
+    /// so imported scenes can be inspected from their original composition.
+    pub use_scene_camera: bool,
 }
 
 pub struct EditorApplication {
@@ -231,6 +235,10 @@ pub struct EditorApp {
     last_frame: Instant,
     metrics: RenderMetrics,
     loaded_assets: HashSet<String>,
+    /// Sidecars of instance batches, keyed by the project-relative source
+    /// path in the scene file. `None` entries remember failed loads so a
+    /// missing file is not re-read every frame.
+    instance_batches: HashMap<String, Option<Arc<InstanceBatch>>>,
     loaded_project_root: Option<PathBuf>,
     /// Static project assets are uploaded once per project, not every frame.
     scene_assets_loaded: bool,
@@ -309,6 +317,7 @@ impl EditorApp {
             inspector_tab,
             fullscreen,
             ui_scale,
+            use_scene_camera,
             ..
         } = options;
         let mut state = EditorState::default();
@@ -320,6 +329,37 @@ impl EditorApp {
             state.open_project(&path).with_context(|| {
                 format!("requested project could not be opened: {}", path.display())
             })?;
+        }
+        if use_scene_camera {
+            let camera_id = state.scene.entities.values().find_map(|entity| {
+                entity
+                    .components
+                    .contains_key(&ComponentKind::Camera)
+                    .then_some(entity.id)
+            });
+            if let Some(authored) = camera_id.and_then(|id| camera_from_entity(&state.scene, id)) {
+                let distance = 20.0_f32;
+                let forward = (authored.target - authored.position).normalize_or_zero();
+                let offset = -forward * distance;
+                state.camera_target = authored.position + forward * distance;
+                state.camera = crate::state::EditorCamera::Orbit {
+                    yaw: offset.z.atan2(offset.x),
+                    pitch: (offset.y / distance).clamp(-0.999, 0.999).asin(),
+                    distance,
+                };
+                if let CameraProjection::Perspective {
+                    vertical_fov_degrees,
+                } = authored.projection
+                {
+                    state.camera_vertical_fov_degrees = vertical_fov_degrees;
+                }
+                log::info!(
+                    "viewport from scene camera: position {:?}, forward {:?}, fov {:.1}",
+                    authored.position,
+                    forward,
+                    state.camera_vertical_fov_degrees
+                );
+            }
         }
         if let Some(workspace) = workspace {
             state.apply_workspace(workspace);
@@ -543,6 +583,7 @@ impl EditorApp {
             last_frame: Instant::now(),
             metrics: RenderMetrics::default(),
             loaded_assets: HashSet::new(),
+            instance_batches: HashMap::new(),
             loaded_project_root: None,
             scene_assets_loaded: false,
             last_autosave: Instant::now(),
@@ -797,6 +838,7 @@ impl EditorApp {
             self.msaa_color_view = Some(view);
         }
         self.loaded_assets.clear();
+        self.instance_batches.clear();
         self.loaded_project_root = None;
         self.scene_assets_loaded = false;
     }
@@ -1056,6 +1098,7 @@ impl EditorApp {
                     radius: render_settings.ambient_occlusion_radius,
                     intensity: 1.0,
                 },
+                instance_distance: render_settings.instance_distance,
             };
             self.load_asset_meshes();
             let overlay_start = Instant::now();
@@ -1373,6 +1416,37 @@ impl EditorApp {
         Ok(())
     }
 
+    /// Loads the sidecar of an instance batch, once per project, and returns
+    /// it. A missing or invalid sidecar is logged and remembered as `None`
+    /// so the frame does not retry the read.
+    fn instance_batch(&mut self, source: &str) -> Option<Arc<InstanceBatch>> {
+        if let Some(cached) = self.instance_batches.get(source) {
+            return cached.clone();
+        }
+        let Some(project) = self.state.project.as_ref() else {
+            return None;
+        };
+        let path = project.paths().root().join(source);
+        let loaded = match InstanceBatch::load(&path) {
+            Ok(batch) => {
+                self.state.log(
+                    crate::state::LogLevel::Info,
+                    format!("Instance batch '{source}': {} instances", batch.len()),
+                );
+                Some(Arc::new(batch))
+            }
+            Err(error) => {
+                self.state.log(
+                    crate::state::LogLevel::Error,
+                    format!("Instance batch '{source}' could not be loaded: {error}"),
+                );
+                None
+            }
+        };
+        self.instance_batches.insert(source.to_owned(), loaded.clone());
+        loaded
+    }
+
     fn load_asset_meshes(&mut self) {
         let Some(root) = self
             .state
@@ -1383,11 +1457,12 @@ impl EditorApp {
             return;
         };
         if self.loaded_project_root.as_ref() != Some(&root) {
-            self.loaded_assets.clear();
             // The previous project's meshes and textures can never be drawn
             // again: drop them instead of holding their VRAM.
             self.scene_renderer.clear_asset_resources();
             self.loaded_project_root = Some(root.clone());
+            self.loaded_assets.clear();
+            self.instance_batches.clear();
             self.scene_assets_loaded = false;
         }
         if self.scene_assets_loaded {
@@ -1407,6 +1482,22 @@ impl EditorApp {
                 continue;
             }
             users.entry(asset.clone()).or_default().push(entity.id);
+        }
+        // Pre-load the instance sidecars so culling can see their extents.
+        let batch_sources: Vec<String> = self
+            .state
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| match entity.components.get(&ComponentKind::Instances) {
+                Some(Component::Instances(instances)) if !instances.source.is_empty() => {
+                    Some(instances.source.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for source in batch_sources {
+            let _ = self.instance_batch(&source);
         }
         for (asset, entity_ids) in users {
             self.loaded_assets.insert(asset.clone());
@@ -1451,6 +1542,18 @@ impl EditorApp {
             bounds_max = bounds_max.max(Vec3::from_array(vertex.position));
         }
         self.state.set_asset_bounds(asset, bounds_min, bounds_max);
+        // Batch prototype meshes draw at full detail by design; a LOD or an
+        // impostor would discard exactly the geometry the importer worked to
+        // keep.
+        let is_batch_asset = entity_ids.iter().any(|id| {
+            self.state
+                .scene
+                .entity(*id)
+                .is_ok_and(|entity| entity.components.contains_key(&ComponentKind::Instances))
+        });
+        if is_batch_asset {
+            return self.import_asset_material(imported, entity_ids, root);
+        }
         // A front-on baked image of the asset for its far LOD.
         self.scene_renderer
             .bake_impostor(&self.gpu.device, &self.gpu.queue, asset, &imported.data);
@@ -1468,6 +1571,18 @@ impl EditorApp {
                     .load_asset_mesh(&self.gpu.device, key, &lod);
             }
         }
+        self.import_asset_material(imported, entity_ids, root)
+    }
+
+    /// Applies the imported skin, animation, morph targets and material to
+    /// every entity using the asset. Shared by the regular import path and
+    /// the instance-batch path.
+    fn import_asset_material(
+        &mut self,
+        imported: vela_renderer::ImportedPrimitive,
+        entity_ids: &[vela_core::EntityId],
+        root: &Path,
+    ) -> Result<()> {
         if let Some(skin) = imported.skin {
             for id in entity_ids {
                 self.state
@@ -1842,21 +1957,42 @@ impl EditorApp {
             return None;
         }
         let model = self.state.scene.world_transform(entity.id).ok()?;
-        let (center, radius) = mesh
-            .asset
-            .as_deref()
-            .and_then(|asset| self.scene_renderer.mesh_bounds_sphere(asset))
-            .map(|(center, radius)| {
-                (
-                    model.transform_point3(center),
-                    radius * model.x_axis.length(),
-                )
-            })
-            .unwrap_or((model.w_axis.truncate(), 1.5));
-        let is_grass = mesh
-            .asset
-            .as_deref()
-            .is_some_and(|asset| asset.contains("grass"));
+        let batch = match entity.components.get(&ComponentKind::Instances) {
+            Some(Component::Instances(component)) => {
+                self.instance_batches.get(&component.source).cloned().flatten()
+            }
+            _ => None,
+        };
+        let (center, radius, is_grass) = if let Some(batch) = &batch {
+            // The batch's bounds cover every instance; the per-instance
+            // frustum test happens in the renderer.
+            let (min, max) = batch.bounds();
+            let center = (min + max) * 0.5;
+            let radius = (max - min).length() * 0.5;
+            let scale = model
+                .x_axis
+                .length()
+                .max(model.y_axis.length())
+                .max(model.z_axis.length());
+            (model.transform_point3(center), radius * scale, false)
+        } else {
+            let (center, radius) = mesh
+                .asset
+                .as_deref()
+                .and_then(|asset| self.scene_renderer.mesh_bounds_sphere(asset))
+                .map(|(center, radius)| {
+                    (
+                        model.transform_point3(center),
+                        radius * model.x_axis.length(),
+                    )
+                })
+                .unwrap_or((model.w_axis.truncate(), 1.5));
+            let is_grass = mesh
+                .asset
+                .as_deref()
+                .is_some_and(|asset| asset.contains("grass"));
+            (center, radius, is_grass)
+        };
         Some(CullCandidate {
             id: entity.id,
             center,
@@ -1867,6 +2003,25 @@ impl EditorApp {
 
     fn render_instances(&mut self, camera: &Camera) -> Vec<RenderInstance> {
         self.refresh_cull_cache();
+        // Entities created after the project loaded may carry new batch
+        // references; make sure they are resident before culling looks at
+        // their bounds.
+        let missing: Vec<String> = self
+            .state
+            .scene
+            .entities
+            .values()
+            .filter_map(|entity| match entity.components.get(&ComponentKind::Instances) {
+                Some(Component::Instances(instances)) if !instances.source.is_empty() => {
+                    Some(instances.source.clone())
+                }
+                _ => None,
+            })
+            .filter(|source| !self.instance_batches.contains_key(source))
+            .collect();
+        for source in missing {
+            let _ = self.instance_batch(&source);
+        }
         let mut instances = Vec::new();
         // The direction the camera looks at. It has to be a unit vector: the cone test
         // below compares it with a distance, so a longer vector would cull less and
@@ -2008,6 +2163,14 @@ impl EditorApp {
             Some(Component::Material(material)) => material.clone(),
             _ => MaterialComponent::default(),
         };
+        let instance_batch = match entity.components.get(&ComponentKind::Instances) {
+            Some(Component::Instances(component)) => self
+                .instance_batches
+                .get(&component.source)
+                .cloned()
+                .flatten(),
+            _ => None,
+        };
         // The vegetation moves with the wind, in the editor as well as in the
         // runtime, so the viewport shows what the game will show.
         let wind_strength = self
@@ -2040,6 +2203,11 @@ impl EditorApp {
                 .then(|| std::sync::Arc::from(mesh.terrain_deltas.as_slice())),
             // Distant meshes swap to a coarser LOD when one is uploaded.
             asset: mesh.asset.as_ref().map(|asset| {
+                if instance_batch.is_some() {
+                    // A batch draws its prototype at full detail, on
+                    // purpose; LOD swaps would defeat the import.
+                    return asset.clone();
+                }
                 let level = vela_renderer::lod_level_for_distance(
                     (candidate.center - context.camera_position)
                         .length()
@@ -2120,10 +2288,14 @@ impl EditorApp {
                 ],
                 _ => [0.0; 4],
             },
+            instances: instance_batch,
         };
         // Past the last LOD, the baked impostor faces the camera as a single
-        // cutout quad.
+        // cutout quad. Instance batches stay on their prototype instead.
         if let Some(asset) = &mesh.asset {
+            if instance.instances.is_some() {
+                return Some(instance);
+            }
             let level = vela_renderer::lod_level_for_distance(
                 (candidate.center - context.camera_position)
                     .length()

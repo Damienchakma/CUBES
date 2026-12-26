@@ -628,6 +628,7 @@ fn component_kind_name(kind: ComponentKind) -> String {
         ComponentKind::Joint => "joint",
         ComponentKind::Spline => "spline",
         ComponentKind::MorphWeights => "morphWeights",
+        ComponentKind::Instances => "instances",
     }
     .to_owned()
 }

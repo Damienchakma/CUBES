@@ -48,6 +48,7 @@ fn run() -> Result<()> {
         inspector_tab: parse_inspector_tab_argument(&arguments),
         fullscreen: arguments.iter().any(|value| value == "--fullscreen"),
         ui_scale: parse_ui_scale_argument(&arguments),
+        use_scene_camera: arguments.iter().any(|value| value == "--use-scene-camera"),
     };
     let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;

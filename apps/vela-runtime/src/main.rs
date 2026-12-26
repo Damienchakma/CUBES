@@ -14,11 +14,12 @@ use vela_input::{
 };
 use vela_physics::{EventKind, ScenePhysics};
 use vela_renderer::{
-    BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, MaterialTextures,
-    PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer,
-    TerrainChunkStreamer, camera_from_entity, directional_light_from_entity, load_model_primitive,
-    point_light_from_entity, split_asset_key, spot_light_from_entity, terrain_paint_from_material,
-    terrain_render_instance, wind_from_material, wind_height_for, write_rgba_png,
+    BackendPolicy, Camera, CameraProjection, GpuContext, ImportedTexture, InstanceBatch,
+    MaterialTextures, PostProcessor, PostTarget, RenderInstance, RenderMetrics, SceneRenderContext,
+    SceneRenderer, TerrainChunkStreamer, camera_from_entity, directional_light_from_entity,
+    load_model_primitive, point_light_from_entity, split_asset_key, spot_light_from_entity,
+    terrain_paint_from_material, terrain_render_instance, wind_from_material, wind_height_for,
+    write_rgba_png,
 };
 use vela_scene::{
     CameraControllerMode, CharacterInput, CharacterState, CharacterTuning, Component,
@@ -457,6 +458,9 @@ struct RuntimeSession {
     /// Whether the benchmark warm-up has finished.
     benchmark_warm: bool,
     loaded_assets: HashSet<String>,
+    /// Instance batch sidecars, keyed by the project-relative source path.
+    /// `None` entries remember failed loads so a missing file is not re-read.
+    instance_batches: HashMap<String, Option<std::sync::Arc<InstanceBatch>>>,
     /// Camera-driven chunk LOD meshes of the `Terrain` components.
     terrain_streamer: TerrainChunkStreamer,
     /// Decoded HUD image element textures, by project-relative path.
@@ -535,6 +539,8 @@ struct CachedInstance {
     /// Paint this surface as terrain in the scene shader; threaded from
     /// the material's `terrain_paint` flag when the cache is built.
     terrain_paint: bool,
+    /// The instance batch sidecar of the entity, when it has one.
+    instances: Option<std::sync::Arc<InstanceBatch>>,
 }
 
 impl CachedInstance {
@@ -562,6 +568,7 @@ impl CachedInstance {
             wind: self.wind,
             wind_height: self.wind_height,
             terrain_paint: self.terrain_paint,
+            instances: self.instances.clone(),
             ..RenderInstance::default()
         }
     }
@@ -775,6 +782,7 @@ impl RuntimeSession {
             benchmark_frames: 0,
             benchmark_warm: false,
             loaded_assets: HashSet::new(),
+            instance_batches: HashMap::new(),
             terrain_streamer: TerrainChunkStreamer::new(),
             hud_textures: HashMap::new(),
             hud_focus: None,
@@ -826,6 +834,7 @@ impl RuntimeSession {
         self.last_file_poll = Instant::now();
         self.mesh_assets_loaded = false;
         self.loaded_assets.clear();
+        self.instance_batches.clear();
         // The cache is indexed directly by entity id: a hash lookup per candidate was a
         // measurable cost when tens of thousands of candidates are tested every frame.
         self.build_instance_cache();
@@ -1403,6 +1412,7 @@ impl RuntimeSession {
                 radius: self.render.ambient_occlusion_radius,
                 intensity: 1.0,
             },
+            instance_distance: self.render.instance_distance,
         };
         let scene_start = Instant::now();
         // The uniforms, the shadow maps and the buffer of the instances are made
@@ -2935,13 +2945,58 @@ impl RuntimeSession {
                 _ => Default::default(),
             };
             let asset_key = mesh.asset.clone();
+            // An instance batch: the entity's bounds are the whole batch's,
+            // not the prototype mesh's, and the batch is never a grass card.
+            let batch = match entity.components.get(&ComponentKind::Instances) {
+                Some(Component::Instances(instances)) if !instances.source.is_empty() => {
+                    let source = instances.source.clone();
+                    match self.instance_batches.get(&source) {
+                        Some(cached) => cached.clone(),
+                        None => {
+                            let path = self.project.paths().root().join(&source);
+                            let loaded = match InstanceBatch::load(&path) {
+                                Ok(batch) => {
+                                    log::info!(
+                                        "instance batch '{source}': {} instances",
+                                        batch.len()
+                                    );
+                                    Some(std::sync::Arc::new(batch))
+                                }
+                                Err(error) => {
+                                    log::warn!(
+                                        "instance batch '{source}' could not be loaded: {error}"
+                                    );
+                                    None
+                                }
+                            };
+                            self.instance_batches.insert(source, loaded.clone());
+                            loaded
+                        }
+                    }
+                }
+                _ => None,
+            };
             let is_terrain = asset_key
                 .as_deref()
                 .is_some_and(|asset| asset.contains("terrain"));
-            let is_grass = asset_key
-                .as_deref()
-                .is_some_and(|asset| asset.contains("grass"));
-            let (local_center, center, radius) = asset_key
+            let is_grass = batch.is_none()
+                && asset_key
+                    .as_deref()
+                    .is_some_and(|asset| asset.contains("grass"));
+            let batch_bounds = batch.as_ref().map(|batch| batch.bounds());
+            let (local_center, center, radius) = batch_bounds
+                .map(|(min, max)| {
+                    let scale = world
+                        .x_axis
+                        .length()
+                        .max(world.y_axis.length())
+                        .max(world.z_axis.length());
+                    let center = (min + max) * 0.5;
+                    let radius = (max - min).length() * 0.5 * scale;
+                    (center, world.transform_point3(center), radius)
+                })
+                .or_else(|| {
+                    asset_key
                 .as_deref()
                 .and_then(|asset| self.renderer.mesh_bounds_sphere(asset))
                 .map(|(center, radius)| {
@@ -2950,6 +3005,7 @@ impl RuntimeSession {
                         world.transform_point3(center),
                         radius * world.x_axis.length(),
                     )
+                })
                 })
                 .unwrap_or_else(|| {
                     // Primitives have no uploaded bounds to ask: approximate
@@ -3058,6 +3114,7 @@ impl RuntimeSession {
                 // The material's terrain_paint flag decides whether the
                 // scene shader bands this surface by slope and height.
                 terrain_paint: terrain_paint_from_material(&material),
+                instances: batch,
             });
         }
         // Flatten the build-time hash map into a dense row-major array. The
@@ -3157,17 +3214,27 @@ impl RuntimeSession {
                         "mesh '{asset}' was not uploaded because a GPU safety limit was reached"
                     );
                 }
+                // Batch prototype meshes draw at full detail by design; a LOD
+                // or an impostor would throw away the geometry the import worked
+                // to preserve.
+                let is_batch_asset = entity_ids.iter().any(|id| {
+                    self.scene
+                        .entity(*id)
+                        .is_ok_and(|entity| entity.components.contains_key(&ComponentKind::Instances))
+                });
                 // A front-on baked image of the asset for its far LOD.
-                self.renderer.bake_impostor(
-                    &self.gpu.device,
-                    &self.gpu.queue,
-                    &asset,
-                    &imported.data,
-                );
+                if !is_batch_asset {
+                    self.renderer.bake_impostor(
+                        &self.gpu.device,
+                        &self.gpu.queue,
+                        &asset,
+                        &imported.data,
+                    );
+                }
                 // Coarser LODs for the distance selection. Skinned meshes
                 // keep their base (their influences are not decimated) and
                 // tiny meshes are not worth it.
-                if imported.skin.is_none() && imported.data.indices.len() >= 96 {
+                if !is_batch_asset && imported.skin.is_none() && imported.data.indices.len() >= 96 {
                     for level in 1..=2 {
                         let lod = vela_renderer::lod_mesh(&imported.data, level);
                         if lod.indices.is_empty()
@@ -3597,9 +3664,15 @@ impl RuntimeSession {
                     }
                     let mut instance = cached.to_render_instance();
                     // Distant meshes swap to a coarser LOD when one is uploaded.
-                    let level =
-                        vela_renderer::lod_level_for_distance(distance.max(1.0), cached.radius);
-                    if let Some(asset) = &cached.asset {
+                    // Instance batches draw their prototype at full detail and
+                    // skip the impostor path.
+                    let is_batch = cached.instances.is_some();
+                    let level = if is_batch {
+                        0
+                    } else {
+                        vela_renderer::lod_level_for_distance(distance.max(1.0), cached.radius)
+                    };
+                    if !is_batch && let Some(asset) = &cached.asset {
                         for candidate in (1..=level).rev() {
                             let key = vela_renderer::lod_asset_key(asset, candidate);
                             if self.renderer.has_asset_mesh(&key) {

@@ -437,6 +437,10 @@ pub struct SnapshotStats {
     pub skipped_invisible_meshes: usize,
     /// Meshes the provider could not supply (missing/failed asset, …).
     pub skipped_no_mesh: usize,
+    /// Entities whose mesh is an instance batch ([`ComponentKind::Instances`]).
+    /// The flattening path cannot represent a million-instance forest, so they
+    /// are skipped as a unit and counted here instead of silently dropped.
+    pub skipped_instance_batches: usize,
     /// Indexed triangles dropped for a non-finite vertex or bad index.
     pub skipped_degenerate: usize,
     /// Spot light entities that could not be collected: non-finite or
@@ -963,6 +967,13 @@ pub fn snapshot_from_scene<P: SnapshotMeshProvider>(
         let Some(Component::Mesh(mesh)) = entity.components.get(&ComponentKind::Mesh) else {
             continue;
         };
+        if entity.components.contains_key(&ComponentKind::Instances) {
+            // The realtime batch renderer draws these; flattening a
+            // million-instance forest into one triangle soup would exhaust
+            // memory for no useful artifact. Skip the whole batch.
+            stats.skipped_instance_batches += 1;
+            continue;
+        }
         if !mesh.visible {
             stats.skipped_invisible_meshes += 1;
             continue;
