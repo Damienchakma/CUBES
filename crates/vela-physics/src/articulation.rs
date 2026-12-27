@@ -504,9 +504,38 @@ impl ArticulatedRagdoll {
         } else {
             None
         };
+        // Whole-body centre-of-mass balance (ankle / hip strategy): accelerate
+        // the system horizontally toward the support-polygon centre and damp
+        // its horizontal velocity. Applied equally to every body, so it adds
+        // net linear momentum without net angular momentum.
+        let mut balance_accel = Vec3::ZERO;
+        if self.mode == RagdollMode::Active
+            && self.active_config.balance_enabled
+            && self.active.balance.grounded
+            && !self.active.balance.support_polygon.is_empty()
+        {
+            let info = &self.active.balance;
+            let gain = self.active_config.balance_gain * 0.22;
+            let damping = self.active_config.balance_damping * 0.55;
+            let offset = Vec3::new(
+                info.com.x - info.support_center.x,
+                0.0,
+                info.com.z - info.support_center.y,
+            );
+            let velocity = Vec3::new(info.com_velocity.x, 0.0, info.com_velocity.z);
+            let urgency = 1.0 + (-info.support_margin * 6.0).clamp(0.0, 2.0);
+            let accel = -(offset * (gain * urgency)) - velocity * damping;
+            let max_accel = 9.0;
+            let length = accel.length();
+            balance_accel = if length > max_accel {
+                accel * (max_accel / length)
+            } else {
+                accel
+            };
+        }
         for index in 0..self.bodies.len() {
             let body = &mut self.bodies[index];
-            body.linear_velocity += gravity * dt;
+            body.linear_velocity += (gravity + balance_accel) * dt;
             body.linear_velocity *= linear_damping;
             body.angular_velocity *= angular_damping;
             if let Some(torques) = torques {
@@ -1007,6 +1036,15 @@ mod tests {
             active.bodies()[0].position.y,
             passive.bodies()[0].position.y
         );
+        // Left alone, the active controller recovers to a standing state while
+        // the passive ragdoll stays on the floor.
+        settle(&mut active, 5.0);
+        assert!(
+            active.bodies()[0].position.y > 0.7,
+            "active ragdoll recovers to standing (pelvis y {})",
+            active.bodies()[0].position.y
+        );
+        assert!(active.center_of_mass().y > 0.7);
         assert!(max_speed(&active) < 20.0, "active simulation stays bounded");
         assert!(active.bodies().iter().all(|b| b.position.is_finite() && b.rotation.is_finite()));
         assert!(active.balance().com.is_finite());

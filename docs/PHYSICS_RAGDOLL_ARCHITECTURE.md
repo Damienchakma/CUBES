@@ -117,3 +117,16 @@ crowd), authored camera, sun and gradient sky. The stations mark where
   topples after ~1-4 s with limbs oscillating); a proper ankle strategy and
   foot-placement controller remain follow-up work. No GPU verification was
   possible while the GPU was lost.
+
+### Balance follow-up (CPU-only)
+- Added a whole-body centre-of-mass balance acceleration (ankle/hip strategy)
+  in `ArticulatedRagdoll::integrate`: while active and grounded, every body
+  receives the same horizontal acceleration toward the support-polygon centre
+  with velocity damping (clamped at 9 m/s²), so the system gains net linear
+  momentum without net angular momentum.
+- Verified: without an impulse the active ragdoll now stays upright (pelvis
+  ~0.65–0.95 m) and recovers to `BalanceState::Standing` by 6 s
+  (`active_drives_support_the_body_better_than_passive` asserts pelvis > 0.7 m
+  and CoM > 0.7 m); `cargo test -p vela-physics`: 57 passed;
+  clippy `-D warnings` clean. A strong chest impulse still knocks it down and
+  the automatic get-up still does not complete reliably.
