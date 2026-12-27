@@ -147,7 +147,7 @@ impl FixedDockLayout {
         );
         self.bottom_height = clamp_finite(
             self.bottom_height,
-            190.0,
+            270.0,
             Self::MIN_BOTTOM_HEIGHT,
             Self::MAX_BOTTOM_HEIGHT,
         );
@@ -160,7 +160,11 @@ impl Default for FixedDockLayout {
             schema_version: FIXED_DOCK_SCHEMA_VERSION,
             hierarchy_width: 270.0,
             inspector_width: 320.0,
-            bottom_height: 190.0,
+            // 270pt: the bottom dock opens tall enough for the asset browser
+            // (tabs, toolbar, breadcrumbs, one row of cards and the import
+            // bar) while the 40% viewport-share cap keeps the centre viewport
+            // the largest surface at 720p (capped to 260pt there).
+            bottom_height: 270.0,
             bottom_tab: BottomDockTab::Assets,
             inspector_tab: InspectorDockTab::Object,
         }

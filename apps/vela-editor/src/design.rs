@@ -38,11 +38,6 @@ pub const SELECTION_ALPHA_REDUCED: u8 = 70;
 pub const WINDOW_FILL_ALPHA_DARK: u8 = 242;
 pub const WINDOW_FILL_ALPHA_LIGHT: u8 = 245;
 
-/// Aero edge-light alpha: one 1px white line on the top edge of raised
-/// surfaces, stronger on the pale light theme (tokens.json glass).
-const EDGE_LIGHT_ALPHA_DARK: u8 = 90;
-const EDGE_LIGHT_ALPHA_LIGHT: u8 = 170;
-
 /// Type sizes outside the TextStyle roles, named once instead of literals
 /// (tokens.json type scale: caption 11 / small 12 / body 14 / button 14 /
 /// section 13 / panel title 15 / dialog title 19 / wordmark 16). Sizes are
@@ -61,6 +56,176 @@ pub const FONT_APP_TITLE: f32 = 16.0;
 /// The CUBES wordmark role (tokens.json `wordmark`); same size as the
 /// historic app-title constant kept for existing call sites.
 pub const FONT_WORDMARK: f32 = FONT_APP_TITLE;
+
+/// Design tokens of the 2026-12 "Aero Glass" editor chrome.
+///
+/// One place for the colours, radii, spacing steps, glass fills/strokes and
+/// type sizes the chrome uses. `design::apply` consumes the same palette, so
+/// the egui widgets, the dock cards, the top bar and the asset browser always
+/// agree. The direction is a restrained Frutiger Aero: deep teal glass
+/// surfaces on a cool backdrop, soft top highlights, rounded corners and a
+/// single aqua accent — never a rainbow of gradients.
+pub mod tokens {
+    use egui::Color32;
+
+    // 4pt spacing grid (the steps the chrome uses).
+    pub const SPACE_3: f32 = 6.0;
+    pub const SPACE_4: f32 = 8.0;
+
+    // Corner radii (points).
+    pub const RADIUS_XS: u8 = 4;
+    pub const RADIUS_SM: u8 = 6;
+    pub const RADIUS_MD: u8 = 8;
+    pub const RADIUS_LG: u8 = 11;
+    pub const RADIUS_PILL: u8 = 10;
+
+    // Hairlines.
+    pub const STROKE_HAIRLINE: f32 = 1.0;
+    pub const STROKE_ACCENT: f32 = 1.5;
+
+    // Chrome metrics.
+    pub const TOP_BAR_HEIGHT: f32 = 46.0;
+    pub const STATUS_BAR_HEIGHT: f32 = 24.0;
+    pub const DOCK_TAB_HEIGHT: f32 = 30.0;
+    pub const PANEL_OUTER_MARGIN: i8 = 4;
+    pub const PANEL_INNER_MARGIN: i8 = 10;
+
+    /// Asset browser card metrics.
+    pub const ASSET_CELL_WIDTH: f32 = 104.0;
+    pub const ASSET_CELL_HEIGHT: f32 = 98.0;
+    pub const ASSET_GAP: f32 = 8.0;
+    pub const ASSET_LIST_ROW_HEIGHT: f32 = 24.0;
+
+    /// The complete chrome palette for one theme.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Tokens {
+        pub dark: bool,
+        /// Root canvas behind the floating glass panels.
+        pub backdrop: Color32,
+        /// Top application bar gradient ends.
+        pub chrome_top: Color32,
+        pub chrome_bottom: Color32,
+        /// Soft 1px light line along the top edge of the chrome / panels.
+        pub highlight: Color32,
+        /// Glass fill of a dock panel (slightly translucent over the backdrop).
+        pub panel: Color32,
+        /// Solidity of the glass fill when painted over content (0..=255).
+        pub panel_alpha: u8,
+        /// Raised control fill, hover fill, pressed fill.
+        pub raised: Color32,
+        pub hover: Color32,
+        pub pressed: Color32,
+        /// Inner card fill (asset cells, summary cards) and its hover tint.
+        pub card: Color32,
+        pub card_hover: Color32,
+        /// Recessed input / well fill.
+        pub input: Color32,
+        pub border: Color32,
+        pub border_strong: Color32,
+        pub text: Color32,
+        pub text_muted: Color32,
+        pub text_faint: Color32,
+        pub on_accent: Color32,
+        pub accent: Color32,
+        pub accent_hover: Color32,
+        pub accent_muted: Color32,
+        pub accent_text: Color32,
+        pub accent_soft: Color32,
+        pub disabled_fill: Color32,
+        pub disabled_text: Color32,
+        pub shadow: Color32,
+    }
+
+    impl Tokens {
+        /// A translucent drop shadow (painted under floating cards).
+        pub fn shadow_color(&self, alpha: u8) -> Color32 {
+            Color32::from_rgba_unmultiplied(0, 0, 0, alpha)
+        }
+
+        /// A pill chip fill of the accent at `alpha`.
+        pub fn accent_alpha(&self, alpha: u8) -> Color32 {
+            Color32::from_rgba_unmultiplied(
+                self.accent.r(),
+                self.accent.g(),
+                self.accent.b(),
+                alpha,
+            )
+        }
+    }
+
+    /// Deep-sea glass: blue-black backdrop, slate-teal translucent panels,
+    /// soft aqua hairlines, one bright aqua accent.
+    pub fn dark() -> Tokens {
+        Tokens {
+            dark: true,
+            backdrop: Color32::from_rgb(8, 15, 20),
+            chrome_top: Color32::from_rgb(26, 46, 59),
+            chrome_bottom: Color32::from_rgb(15, 28, 38),
+            highlight: Color32::from_rgba_unmultiplied(170, 226, 246, 34),
+            panel: Color32::from_rgb(19, 32, 41),
+            panel_alpha: 244,
+            raised: Color32::from_rgb(30, 48, 60),
+            hover: Color32::from_rgb(42, 66, 82),
+            pressed: Color32::from_rgb(28, 86, 112),
+            card: Color32::from_rgba_unmultiplied(255, 255, 255, 12),
+            card_hover: Color32::from_rgba_unmultiplied(140, 214, 240, 30),
+            input: Color32::from_rgb(10, 20, 27),
+            border: Color32::from_rgba_unmultiplied(150, 214, 236, 30),
+            border_strong: Color32::from_rgba_unmultiplied(150, 214, 236, 72),
+            text: Color32::from_rgb(232, 242, 246),
+            text_muted: Color32::from_rgb(150, 172, 184),
+            text_faint: Color32::from_rgb(104, 128, 142),
+            on_accent: Color32::from_rgb(6, 22, 30),
+            accent: Color32::from_rgb(56, 168, 216),
+            accent_hover: Color32::from_rgb(92, 196, 238),
+            accent_muted: Color32::from_rgb(30, 104, 142),
+            accent_text: Color32::from_rgb(128, 208, 242),
+            accent_soft: Color32::from_rgba_unmultiplied(56, 168, 216, 44),
+            disabled_fill: Color32::from_rgb(24, 38, 48),
+            disabled_text: Color32::from_rgb(96, 116, 128),
+            shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 96),
+        }
+    }
+
+    /// Pale sky glass: misty blue backdrop, frosted white panels, deep-teal
+    /// text and the same aqua accent.
+    pub fn light() -> Tokens {
+        Tokens {
+            dark: false,
+            backdrop: Color32::from_rgb(190, 208, 219),
+            chrome_top: Color32::from_rgb(246, 251, 253),
+            chrome_bottom: Color32::from_rgb(213, 230, 239),
+            highlight: Color32::from_rgba_unmultiplied(255, 255, 255, 200),
+            panel: Color32::from_rgb(240, 246, 249),
+            panel_alpha: 248,
+            raised: Color32::from_rgb(250, 253, 255),
+            hover: Color32::from_rgb(220, 236, 244),
+            pressed: Color32::from_rgb(196, 226, 240),
+            card: Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+            card_hover: Color32::from_rgba_unmultiplied(186, 226, 244, 150),
+            input: Color32::from_rgb(255, 255, 255),
+            border: Color32::from_rgba_unmultiplied(40, 92, 116, 42),
+            border_strong: Color32::from_rgba_unmultiplied(30, 104, 140, 110),
+            text: Color32::from_rgb(18, 36, 47),
+            text_muted: Color32::from_rgb(82, 106, 120),
+            text_faint: Color32::from_rgb(120, 140, 152),
+            on_accent: Color32::from_rgb(255, 255, 255),
+            accent: Color32::from_rgb(16, 128, 178),
+            accent_hover: Color32::from_rgb(30, 148, 200),
+            accent_muted: Color32::from_rgb(20, 104, 142),
+            accent_text: Color32::from_rgb(12, 108, 152),
+            accent_soft: Color32::from_rgba_unmultiplied(16, 128, 178, 36),
+            disabled_fill: Color32::from_rgb(226, 234, 239),
+            disabled_text: Color32::from_rgb(142, 156, 166),
+            shadow: Color32::from_rgba_unmultiplied(20, 48, 64, 44),
+        }
+    }
+
+    /// The palette for the current theme.
+    pub fn of(is_dark: bool) -> Tokens {
+        if is_dark { dark() } else { light() }
+    }
+}
 
 /// Static Fira faces embedded from `assets/fonts/` (ART_DIRECTION §3).
 /// The SIL Open Font License 1.1 texts ship beside the TTFs in that
@@ -209,122 +374,77 @@ pub fn modal_backdrop_color() -> Color32 {
     Color32::from_rgba_unmultiplied(3, 18, 26, 120)
 }
 
-/// The viewport toolbar chip: dark translucent surface in both themes.
+/// The viewport toolbar chip: deep translucent glass in both themes so the
+/// controls stay readable over any render.
 pub fn chip_fill() -> Color32 {
-    Color32::from_rgba_unmultiplied(24, 27, 32, 220)
+    Color32::from_rgba_unmultiplied(12, 24, 32, 224)
 }
 
-/// The Aero gloss band: one translucent white line along the top edge of a
-/// raised surface. Painted last in a panel so it sits over the fill. The
-/// light theme needs a stronger line over its pale fill (tokens.json).
+/// The Aero gloss band: one translucent light line along the top edge of a
+/// raised surface. Painted last in a panel so it sits over the fill.
 pub fn gloss_top_line(ui: &Ui) {
+    let theme = tokens::of(ui.visuals().dark_mode);
     let rect = ui.clip_rect();
-    let alpha = if ui.visuals().dark_mode {
-        EDGE_LIGHT_ALPHA_DARK
-    } else {
-        EDGE_LIGHT_ALPHA_LIGHT
-    };
     ui.painter().hline(
-        rect.x_range(),
-        rect.top() + 1.0,
-        Stroke::new(
-            HAIRLINE_PT,
-            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
-        ),
+        rect.x_range().shrink(6.0),
+        rect.top() + 0.5,
+        Stroke::new(HAIRLINE_PT, theme.highlight),
     );
 }
 
-/// Paints the application chrome: one flat surface with a hairline under it.
-/// The professional direction keeps decoration minimal - no gradient, gloss
-/// or glow.
+/// Paints the application chrome: a soft vertical glass gradient with a light
+/// top edge, an aqua-tinted hairline and a faint accent glow under it.
 pub fn paint_chrome(painter: &Painter, rect: Rect, dark: bool) {
-    painter.rect_filled(rect, 0.0, if dark { DARK_APP_BAR } else { LIGHT_APP_BAR });
+    let theme = tokens::of(dark);
+    let mut mesh = egui::Mesh::default();
+    let top = theme.chrome_top;
+    let bottom = theme.chrome_bottom;
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    painter.add(Shape::mesh(mesh));
+    // Light gloss line over the gradient, then the hairline that separates
+    // the bar from the workspace, with a soft accent wash just below it.
+    painter.hline(
+        rect.x_range().shrink(1.0),
+        rect.top() + 0.5,
+        Stroke::new(HAIRLINE_PT, theme.highlight),
+    );
+    let glow = Color32::from_rgba_unmultiplied(
+        theme.accent.r(),
+        theme.accent.g(),
+        theme.accent.b(),
+        if dark { 46 } else { 34 },
+    );
     painter.hline(
         rect.x_range(),
         rect.bottom() - 0.5,
-        Stroke::new(HAIRLINE_PT, if dark { DARK_BORDER } else { LIGHT_BORDER }),
+        Stroke::new(HAIRLINE_PT, glow),
+    );
+    painter.hline(
+        rect.x_range(),
+        rect.bottom() - 1.5,
+        Stroke::new(HAIRLINE_PT, theme.border),
     );
 }
-/// The accent colour of the editor: one restrained, distinctive blue - the
-/// professional tool accent of the 2026-12-20 direction, not a glossy cyan.
-pub const ACCENT: Color32 = Color32::from_rgb(64, 128, 208);
-/// The accent colour used for selected rows and active tabs.
-pub const ACCENT_MUTED: Color32 = Color32::from_rgb(44, 92, 156);
-/// Small accent text/links on dark panels: the accent lifted for legibility.
-pub const ACCENT_TEXT_ON_DARK: Color32 = Color32::from_rgb(122, 170, 232);
-pub const WARNING: Color32 = Color32::from_rgb(226, 168, 64);
-pub const ERROR: Color32 = Color32::from_rgb(226, 96, 110);
-pub const SUCCESS: Color32 = Color32::from_rgb(72, 182, 118);
-
-// The dark theme of the 2026-12-20 direction: graphite and blue-gray
-// surfaces, a single blue accent, near-white text. No gradients, glass or
-// glow - depth comes from one-step surface elevation and hairlines.
-/// The background of the panels and docks.
-const DARK_PANEL: Color32 = Color32::from_rgb(33, 36, 41);
-/// The background of the buttons and the raised surfaces.
-const DARK_RAISED: Color32 = Color32::from_rgb(45, 49, 57);
-/// The background of a hovered button.
-const DARK_HOVER: Color32 = Color32::from_rgb(55, 60, 70);
-/// The border between the panels.
-const DARK_BORDER: Color32 = Color32::from_rgb(58, 63, 72);
-/// Hovered/focused field stroke companion.
-const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(82, 90, 104);
-/// The background of the text fields and the tree.
-const DARK_INPUT: Color32 = Color32::from_rgb(25, 27, 31);
-const DARK_TEXT: Color32 = Color32::from_rgb(228, 230, 234);
-const DARK_MUTED: Color32 = Color32::from_rgb(154, 160, 170);
-/// Disabled control fill and labels, dark.
-const DARK_DISABLED_FILL: Color32 = Color32::from_rgb(40, 43, 49);
-const DARK_DISABLED_TEXT: Color32 = Color32::from_rgb(116, 121, 130);
-/// Application-bar fill, dark.
-const DARK_APP_BAR: Color32 = Color32::from_rgb(27, 29, 34);
-
-const LIGHT_PANEL: Color32 = Color32::from_rgb(242, 243, 245);
-const LIGHT_RAISED: Color32 = Color32::from_rgb(255, 255, 255);
-const LIGHT_HOVER: Color32 = Color32::from_rgb(228, 231, 236);
-const LIGHT_BORDER: Color32 = Color32::from_rgb(201, 206, 214);
-/// Hovered/focused field stroke companion, light.
-const LIGHT_BORDER_STRONG: Color32 = Color32::from_rgb(160, 168, 180);
-const LIGHT_INPUT: Color32 = Color32::from_rgb(255, 255, 255);
-const LIGHT_TEXT: Color32 = Color32::from_rgb(30, 33, 38);
-const LIGHT_MUTED: Color32 = Color32::from_rgb(110, 116, 126);
-/// Disabled control fill and labels, light.
-const LIGHT_DISABLED_FILL: Color32 = Color32::from_rgb(232, 234, 238);
-const LIGHT_DISABLED_TEXT: Color32 = Color32::from_rgb(150, 155, 165);
-/// Application-bar fill, light.
-const LIGHT_APP_BAR: Color32 = Color32::from_rgb(232, 234, 238);
+/// The accent colour of the editor: one restrained aqua-blue, the single
+/// colour that marks selection, focus and primary actions.
+pub const ACCENT: Color32 = Color32::from_rgb(56, 168, 216);
+pub const WARNING: Color32 = Color32::from_rgb(232, 176, 78);
+pub const ERROR: Color32 = Color32::from_rgb(236, 106, 118);
+pub const SUCCESS: Color32 = Color32::from_rgb(80, 190, 132);
 
 pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     let theme = if dark { Theme::Dark } else { Theme::Light };
     let mut style = (*context.style_of(theme)).clone();
+    let t = tokens::of(dark);
 
-    let (panel, raised, hover, border, border_strong, input, text, muted, accent_fill) = if dark {
-        (
-            DARK_PANEL,
-            DARK_RAISED,
-            DARK_HOVER,
-            DARK_BORDER,
-            DARK_BORDER_STRONG,
-            DARK_INPUT,
-            DARK_TEXT,
-            DARK_MUTED,
-            ACCENT_MUTED,
-        )
-    } else {
-        (
-            LIGHT_PANEL,
-            LIGHT_RAISED,
-            LIGHT_HOVER,
-            LIGHT_BORDER,
-            LIGHT_BORDER_STRONG,
-            LIGHT_INPUT,
-            LIGHT_TEXT,
-            LIGHT_MUTED,
-            ACCENT,
-        )
-    };
-
-    style.visuals.panel_fill = panel;
+    // The root canvas is the cool backdrop; dock panels float on it as
+    // slightly translucent glass cards (design::panel_frame).
+    style.visuals.panel_fill = t.backdrop;
     // Tier-2 glass: floating windows get the panel colour at token alpha
     // (fully opaque in reduced-effects mode, tokens.json).
     let window_alpha = if reduced_effects {
@@ -335,52 +455,72 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
         WINDOW_FILL_ALPHA_LIGHT
     };
     style.visuals.window_fill =
-        Color32::from_rgba_unmultiplied(panel.r(), panel.g(), panel.b(), window_alpha);
-    style.visuals.extreme_bg_color = input;
-    style.visuals.faint_bg_color = raised;
-    style.visuals.override_text_color = Some(text);
-    style.visuals.weak_text_color = Some(muted);
-    style.visuals.hyperlink_color = if dark { ACCENT_TEXT_ON_DARK } else { ACCENT };
+        Color32::from_rgba_unmultiplied(t.panel.r(), t.panel.g(), t.panel.b(), window_alpha);
+    style.visuals.window_stroke = Stroke::new(HAIRLINE_PT, t.border_strong);
+    style.visuals.window_corner_radius = CornerRadius::same(if reduced_effects {
+        RADIUS_INSET
+    } else {
+        tokens::RADIUS_LG
+    });
+    style.visuals.menu_corner_radius = CornerRadius::same(if reduced_effects {
+        RADIUS_INSET
+    } else {
+        tokens::RADIUS_MD
+    });
+    style.visuals.popup_shadow.color = t.shadow;
+    style.visuals.window_shadow.color = t.shadow;
+    style.visuals.extreme_bg_color = t.input;
+    style.visuals.faint_bg_color = t.card;
+    style.visuals.code_bg_color = t.input;
+    style.visuals.override_text_color = Some(t.text);
+    style.visuals.weak_text_color = Some(t.text_muted);
+    style.visuals.hyperlink_color = t.accent_text;
     style.visuals.error_fg_color = ERROR;
     style.visuals.warn_fg_color = WARNING;
 
-    style.visuals.widgets.noninteractive.bg_fill = raised;
-    style.visuals.widgets.noninteractive.fg_stroke.color = muted;
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(HAIRLINE_PT, border);
-    style.visuals.widgets.inactive.bg_fill = raised;
-    style.visuals.widgets.inactive.fg_stroke.color = text;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(HAIRLINE_PT, border);
-    style.visuals.widgets.hovered.bg_fill = hover;
-    style.visuals.widgets.hovered.fg_stroke.color = text;
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(HAIRLINE_PT, border_strong);
-    style.visuals.widgets.active.bg_fill = accent_fill;
-    style.visuals.widgets.active.fg_stroke.color = text;
-    style.visuals.widgets.active.bg_stroke = Stroke::new(HAIRLINE_PT, ACCENT);
-    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(
-        ACCENT.r(),
-        ACCENT.g(),
-        ACCENT.b(),
-        if reduced_effects {
-            SELECTION_ALPHA_REDUCED
-        } else {
-            SELECTION_ALPHA
-        },
-    );
-    style.visuals.selection.stroke = Stroke::new(HAIRLINE_PT, ACCENT);
+    style.visuals.widgets.noninteractive.bg_fill = t.raised;
+    style.visuals.widgets.noninteractive.weak_bg_fill = t.card;
+    style.visuals.widgets.noninteractive.fg_stroke.color = t.text_muted;
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(HAIRLINE_PT, t.border);
+    style.visuals.widgets.inactive.bg_fill = t.raised;
+    style.visuals.widgets.inactive.weak_bg_fill = t.raised;
+    style.visuals.widgets.inactive.fg_stroke.color = t.text;
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(HAIRLINE_PT, t.border);
+    style.visuals.widgets.hovered.bg_fill = t.hover;
+    style.visuals.widgets.hovered.weak_bg_fill = t.hover;
+    style.visuals.widgets.hovered.fg_stroke.color = t.text;
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(HAIRLINE_PT, t.border_strong);
+    style.visuals.widgets.active.bg_fill = t.pressed;
+    style.visuals.widgets.active.weak_bg_fill = t.pressed;
+    style.visuals.widgets.active.fg_stroke.color = t.text;
+    style.visuals.widgets.active.bg_stroke = Stroke::new(HAIRLINE_PT, t.accent);
+    style.visuals.widgets.open.bg_fill = t.hover;
+    style.visuals.widgets.open.weak_bg_fill = t.hover;
+    style.visuals.widgets.open.fg_stroke.color = t.text;
+    style.visuals.widgets.open.bg_stroke = Stroke::new(HAIRLINE_PT, t.border_strong);
+    style.visuals.selection.bg_fill = t.accent_alpha(if reduced_effects {
+        SELECTION_ALPHA_REDUCED
+    } else {
+        SELECTION_ALPHA
+    });
+    style.visuals.selection.stroke = Stroke::new(HAIRLINE_PT, t.accent);
+    // Input fields read as recessed glass wells, not raised buttons.
+    style.visuals.extreme_bg_color = t.input;
 
-    // Frutiger Aero controls are glossy and round-cornered, not sharp
-    // developer-tool rectangles. Reduced-effects mode keeps the identity
-    // colours but flattens the corners and tightens spacing for weak GPUs.
+    // Frutiger Aero controls are round-cornered, not sharp developer-tool
+    // rectangles. Reduced-effects mode keeps the identity colours but
+    // flattens the corners and tightens spacing for weak GPUs.
     let corner = if reduced_effects {
         RADIUS_INSET
     } else {
-        CONTROL_RADIUS
+        tokens::RADIUS_MD
     };
     for widgets in [
         &mut style.visuals.widgets.noninteractive,
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
+        &mut style.visuals.widgets.open,
     ] {
         widgets.corner_radius = CornerRadius::same(corner);
     }
@@ -388,12 +528,13 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     style.spacing.item_spacing = if reduced_effects {
         vec2(6.0, 5.0)
     } else {
-        vec2(7.0, 7.0)
+        vec2(7.0, 6.0)
     };
-    style.spacing.button_padding = vec2(10.0, 6.0);
+    style.spacing.button_padding = vec2(9.0, 4.0);
     style.spacing.menu_margin = egui::Margin::same(8);
-    style.spacing.window_margin = egui::Margin::same(10);
-    style.spacing.interact_size.y = 24.0;
+    style.spacing.window_margin = egui::Margin::same(12);
+    style.spacing.interact_size.y = 22.0;
+    style.spacing.combo_height = 300.0;
 
     style
         .text_styles
@@ -417,29 +558,77 @@ pub fn apply(context: &Context, dark: bool, reduced_effects: bool) {
     context.set_theme(theme);
 }
 
-/// The dock panel surface of the professional direction: a flat graphite card
-/// with a hairline edge and a small outer gap. No glass, gloss or glow.
+/// The glass dock panel: a translucent deep-teal card with a rounded corner,
+/// a soft aqua hairline and a small outer gap that lets the backdrop show
+/// between panels. `reduced_effects` flattens the corner and fills it solid.
 pub fn panel_frame(dark: bool) -> Frame {
-    let (fill, stroke) = if dark {
-        (DARK_PANEL, DARK_BORDER)
-    } else {
-        (LIGHT_PANEL, LIGHT_BORDER)
-    };
+    let t = tokens::of(dark);
     Frame::new()
-        .outer_margin(egui::Margin::same(3))
-        .inner_margin(egui::Margin::same(SPACING_MD as i8))
-        .corner_radius(RADIUS_INSET as f32)
-        .fill(fill)
-        .stroke(Stroke::new(HAIRLINE_PT, stroke))
+        .outer_margin(egui::Margin::same(tokens::PANEL_OUTER_MARGIN))
+        .inner_margin(egui::Margin::same(tokens::PANEL_INNER_MARGIN))
+        .corner_radius(tokens::RADIUS_LG as f32)
+        .fill(t.panel)
+        .stroke(Stroke::new(HAIRLINE_PT, t.border))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 10,
+            spread: 0,
+            color: t.shadow_color(if dark { 70 } else { 28 }),
+        })
 }
 
-/// The glossy application bar across the top: a deep aqua strip in the dark
-/// theme and a pale glass strip in the light theme, so the identity colour
-/// survives the reduced-effects look as well.
-pub fn menu_frame(dark: bool) -> Frame {
-    Frame::new()
-        .inner_margin(egui::Margin::symmetric(10, 4))
-        .fill(if dark { DARK_APP_BAR } else { LIGHT_APP_BAR })
+/// Host frame of the bottom dock: zero margins and the bare backdrop fill.
+///
+/// egui 0.37 places a bottom panel's content at the edge of the available
+/// rect and then wraps it in the frame, so a frame with margins would push
+/// the panel's bottom below the status bar and hide its last row. The glass
+/// card is therefore painted inside the panel by `paint_bottom_glass_card`.
+pub fn dock_host_frame(dark: bool) -> Frame {
+    Frame::new().fill(tokens::of(dark).backdrop)
+}
+
+/// Paints the bottom dock's glass card (rounded top corners, flush bottom)
+/// inside `panel` and returns the content rect inside the card's padding.
+pub fn paint_bottom_glass_card(panel: Rect, painter: &Painter, dark: bool) -> Rect {
+    let t = tokens::of(dark);
+    let card = Rect::from_min_max(
+        egui::pos2(panel.left() + 4.0, panel.top() + 4.0),
+        egui::pos2(panel.right() - 4.0, panel.bottom()),
+    );
+    let corners = CornerRadius {
+        nw: tokens::RADIUS_LG,
+        ne: tokens::RADIUS_LG,
+        sw: 0,
+        se: 0,
+    };
+    painter.rect_filled(card, corners, t.panel);
+    painter.rect_stroke(
+        card,
+        corners,
+        Stroke::new(HAIRLINE_PT, t.border),
+        egui::StrokeKind::Inside,
+    );
+    painter.hline(
+        (card.left() + 12.0)..=(card.right() - 12.0),
+        card.top() + 1.0,
+        Stroke::new(HAIRLINE_PT, t.highlight),
+    );
+    // Soft accent wash under the top edge, echoing the top bar.
+    painter.hline(
+        (card.left() + 16.0)..=(card.right() - 16.0),
+        card.top() + 2.0,
+        Stroke::new(
+            1.0,
+            Color32::from_rgba_unmultiplied(t.accent.r(), t.accent.g(), t.accent.b(), 26),
+        ),
+    );
+    card.shrink2(vec2(10.0, 6.0))
+}
+
+/// The application bar frame: the gradient itself is painted over this fill
+/// by `paint_chrome`, so the frame only carries the compact padding.
+pub fn menu_frame(_dark: bool) -> Frame {
+    Frame::new().inner_margin(egui::Margin::symmetric(10, 0))
 }
 
 // NOTE: the old boxed `surface_frame` helper was removed with the Settings
@@ -457,24 +646,35 @@ pub fn panel_heading_with_icon(
     title: &str,
     subtitle: Option<&str>,
 ) {
-    // A plain header: icon, bold title, weak subtitle, separator. The
-    // professional direction keeps the chrome quiet.
+    // The unified panel header: glyph in a soft aqua tile, bold title, quiet
+    // descriptor, and a hairline that carries through to the panel edge.
+    let t = tokens::of(ui.visuals().dark_mode);
     ui.horizontal(|ui| {
         if let Some(icon) = icon {
-            draw_svg_icon(ui, icon, 16.0, ACCENT_TEXT_ON_DARK);
+            let (tile, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+            ui.painter()
+                .rect_filled(tile, CornerRadius::same(tokens::RADIUS_SM), t.accent_soft);
+            let glyph = Rect::from_center_size(tile.center(), vec2(14.0, 14.0));
+            paint_svg_icon_at(ui, glyph, icon, t.accent_text);
         }
+        ui.add_space(2.0);
         ui.label(
             RichText::new(title)
-                .strong()
-                .font(fira_bold(FONT_PANEL_TITLE)),
+                .font(fira_bold(FONT_PANEL_TITLE))
+                .color(t.text),
         );
         if let Some(subtitle) = subtitle {
-            ui.label(RichText::new(subtitle).weak().small());
+            ui.label(RichText::new(subtitle).small().color(t.text_faint));
         }
     });
-    ui.add_space(SPACING_XS);
-    separator(ui);
-    ui.add_space(SPACING_SM);
+    ui.add_space(tokens::SPACE_3);
+    let color = t.border;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().add(Shape::line_segment(
+        [rect.left_center(), rect.right_center()],
+        Stroke::new(HAIRLINE_PT, color),
+    ));
+    ui.add_space(tokens::SPACE_4);
 }
 
 pub fn section(ui: &mut Ui, id: &str, title: &str, content: impl FnOnce(&mut Ui)) {
@@ -540,40 +740,207 @@ pub fn toolbar_button(
 /// painter in ART_DIRECTION §2.3 is a later slice (egui `Button` fills are
 /// flat, and the gradient needs a custom painter per button).
 pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let dark = ui.visuals().dark_mode;
+    let t = tokens::of(ui.visuals().dark_mode);
     let (fill, text_color) = if enabled {
-        (ACCENT, Color32::WHITE)
-    } else if dark {
-        (DARK_DISABLED_FILL, DARK_DISABLED_TEXT)
+        (t.accent, t.on_accent)
     } else {
-        // tokens.json primary disabled (light): border fill, muted text.
-        (LIGHT_DISABLED_FILL, LIGHT_DISABLED_TEXT)
+        (t.disabled_fill, t.disabled_text)
     };
     ui.add_enabled(
         enabled,
         Button::new(RichText::new(label).strong().color(text_color))
             .fill(fill)
-            .min_size(vec2(72.0, 28.0)),
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(tokens::RADIUS_MD))
+            .min_size(vec2(76.0, 26.0)),
     )
     .clicked()
+}
+
+/// Horizontal padding of a full-size dock tab chip.
+const DOCK_TAB_PADDING: f32 = 6.0;
+/// Horizontal padding of a compact (text-only) dock tab chip.
+const DOCK_TAB_SMALL_PADDING: f32 = 4.5;
+/// Width reserved for the glyph + gap of a dock tab.
+const DOCK_TAB_ICON_ADVANCE: f32 = 15.0;
+/// Glyph box of a dock tab.
+const DOCK_TAB_ICON_SIZE: f32 = 12.0;
+/// Type size of a compact dock tab chip.
+const DOCK_TAB_SMALL_FONT: f32 = 10.5;
+
+fn dock_tab_font(selected: bool, small: bool) -> FontId {
+    match (selected, small) {
+        (true, false) => fira_bold(FONT_SMALL),
+        (false, false) => FontId::proportional(FONT_SMALL),
+        (true, true) => fira_bold(DOCK_TAB_SMALL_FONT),
+        (false, true) => FontId::proportional(DOCK_TAB_SMALL_FONT),
+    }
+}
+
+fn dock_tab_width_impl(ui: &Ui, icon: Option<&'static str>, label: &str, small: bool) -> f32 {
+    let t = tokens::of(ui.visuals().dark_mode);
+    let font = dock_tab_font(true, small);
+    let text_width = ui
+        .ctx()
+        .fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(label.to_owned(), font, t.text)
+                .rect
+                .width()
+        })
+        .ceil();
+    let padding = if small {
+        DOCK_TAB_SMALL_PADDING
+    } else {
+        DOCK_TAB_PADDING
+    };
+    let icon_width = if icon.is_some() {
+        DOCK_TAB_ICON_ADVANCE
+    } else {
+        0.0
+    };
+    (2.0 * padding + icon_width + text_width).ceil()
+}
+
+/// Measured width of a full-size dock tab chip (icon optional), matching
+/// exactly the width `dock_tab_button` allocates so a tab strip can decide
+/// in advance whether all tabs fit on one row.
+pub fn dock_tab_width(ui: &Ui, icon: Option<&'static str>, label: &str) -> f32 {
+    dock_tab_width_impl(ui, icon, label, false)
+}
+
+/// Measured width of a compact 11pt dock tab chip.
+pub fn dock_tab_width_small(ui: &Ui, icon: Option<&'static str>, label: &str) -> f32 {
+    dock_tab_width_impl(ui, icon, label, true)
+}
+
+fn dock_tab_button_impl(
+    ui: &mut Ui,
+    icon: Option<&'static str>,
+    label: &str,
+    selected: bool,
+    small: bool,
+) -> bool {
+    let t = tokens::of(ui.visuals().dark_mode);
+    let font = dock_tab_font(selected, small);
+    let padding = if small {
+        DOCK_TAB_SMALL_PADDING
+    } else {
+        DOCK_TAB_PADDING
+    };
+    let width = dock_tab_width_impl(ui, icon, label, small);
+    let height = if small {
+        tokens::DOCK_TAB_HEIGHT - 2.0
+    } else {
+        tokens::DOCK_TAB_HEIGHT
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let hovered = response.hovered();
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter_at(rect);
+        let radius = CornerRadius::same(tokens::RADIUS_SM);
+        if selected {
+            painter.rect_filled(rect.shrink2(vec2(1.0, 2.0)), radius, t.accent_soft);
+            painter.rect_stroke(
+                rect.shrink2(vec2(1.0, 2.0)),
+                radius,
+                Stroke::new(HAIRLINE_PT, t.accent_alpha(120)),
+                egui::StrokeKind::Inside,
+            );
+            painter.hline(
+                (rect.left() + 7.0)..=(rect.right() - 7.0),
+                rect.bottom() - 2.5,
+                Stroke::new(2.0, t.accent_hover),
+            );
+        } else if hovered {
+            painter.rect_filled(rect.shrink2(vec2(1.0, 2.0)), radius, t.card_hover);
+        }
+        let text_color = if selected || hovered {
+            t.text
+        } else {
+            t.text_muted
+        };
+        let mut x = rect.left() + padding;
+        if let Some(icon) = icon {
+            let icon_rect = Rect::from_center_size(
+                Pos2::new(x + DOCK_TAB_ICON_SIZE * 0.5, rect.center().y),
+                vec2(DOCK_TAB_ICON_SIZE, DOCK_TAB_ICON_SIZE),
+            );
+            paint_svg_icon_at(
+                ui,
+                icon_rect,
+                icon,
+                if selected { t.accent_text } else { text_color },
+            );
+            x += DOCK_TAB_ICON_ADVANCE;
+        }
+        painter.text(
+            Pos2::new(x, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            font,
+            text_color,
+        );
+    }
+    response.on_hover_text(label).clicked()
+}
+
+/// A dock tab as an Aero glass chip: optional SVG glyph + label in one
+/// compact pill; the active tab gets a soft accent fill and an aqua
+/// underline. Used for the bottom-dock tabs and the inspector tab strip.
+pub fn dock_tab_button(
+    ui: &mut Ui,
+    icon: Option<&'static str>,
+    label: &str,
+    selected: bool,
+) -> bool {
+    dock_tab_button_impl(ui, icon, label, selected, false)
+}
+
+/// Compact 11pt variant of [`dock_tab_button`] for narrow tab strips where
+/// the full-size chips do not fit on one row.
+pub fn dock_tab_button_small(
+    ui: &mut Ui,
+    icon: Option<&'static str>,
+    label: &str,
+    selected: bool,
+) -> bool {
+    dock_tab_button_impl(ui, icon, label, selected, true)
 }
 
 /// A tab of a dock, in the professional direction: quiet text with a single
 /// accent underline for the active one (no filled chip).
 pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
-    let color = if selected {
-        ui.visuals().strong_text_color()
+    let t = tokens::of(ui.visuals().dark_mode);
+    let color = if selected { t.text } else { t.text_muted };
+    let text = if selected {
+        RichText::new(label)
+            .font(fira_bold(FONT_SECTION))
+            .color(color)
     } else {
-        ui.visuals().text_color()
+        RichText::new(label).color(color)
     };
     let response = ui
-        .selectable_label(false, RichText::new(label).strong().color(color))
+        .add(
+            Button::new(text)
+                .fill(if selected {
+                    t.accent_soft
+                } else {
+                    Color32::TRANSPARENT
+                })
+                .stroke(Stroke::NONE)
+                .corner_radius(CornerRadius::same(tokens::RADIUS_SM))
+                .min_size(vec2(0.0, 26.0)),
+        )
         .on_hover_text(label);
     if selected {
         let rect = response.rect;
         ui.painter_at(rect).line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(2.0, ACCENT),
+            [
+                rect.left_bottom() + vec2(6.0, -1.0),
+                rect.right_bottom() + vec2(-6.0, -1.0),
+            ],
+            Stroke::new(2.0, t.accent_hover),
         );
     }
     response.clicked()
@@ -582,15 +949,13 @@ pub fn tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 /// A full-width sideways-nav row (settings sidebar): filled when active,
 /// never an underline.
 pub fn nav_row_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
-    let text_color = if selected {
-        Color32::WHITE
-    } else {
-        ui.visuals().text_color()
-    };
+    let t = tokens::of(ui.visuals().dark_mode);
+    let text_color = if selected { t.on_accent } else { t.text };
     let button = Button::new(RichText::new(label).strong().color(text_color))
-        .min_size(vec2(ui.available_width(), 28.0));
+        .min_size(vec2(ui.available_width(), 28.0))
+        .corner_radius(CornerRadius::same(tokens::RADIUS_MD));
     let button = if selected {
-        button.fill(ACCENT)
+        button.fill(t.accent)
     } else {
         button.fill(Color32::TRANSPARENT)
     };
@@ -598,18 +963,23 @@ pub fn nav_row_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 }
 
 pub fn status_pill(ui: &mut Ui, label: &str, color: Color32) {
-    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 46);
+    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 40);
     let response = ui.add(
         Button::new(RichText::new(label).small().strong().color(color))
             .fill(fill)
-            .stroke(Stroke::new(HAIRLINE_PT, color))
-            .min_size(vec2(0.0, 20.0)),
+            .stroke(Stroke::new(
+                HAIRLINE_PT,
+                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 150),
+            ))
+            .corner_radius(CornerRadius::same(tokens::RADIUS_SM))
+            .min_size(vec2(0.0, 18.0)),
     );
     response.on_hover_text(label);
 }
 
-/// A workspace tab: a filled pill when active, quiet text when not. Used
-/// only for the top-level workspace selector; dock tabs keep `tab_button`.
+/// A workspace tab: a glass pill when active, quiet text when not. Used
+/// only for the top-level workspace selector; dock tabs use
+/// `dock_tab_button`.
 pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     pill_tab_button_tooltipped(ui, label, selected, label)
 }
@@ -617,35 +987,82 @@ pub fn pill_tab_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 /// [`pill_tab_button`] with an explicit hover tooltip (the `Custom`
 /// workspace pill explains why it shows instead of repeating its label).
 pub fn pill_tab_button_tooltipped(ui: &mut Ui, label: &str, selected: bool, tooltip: &str) -> bool {
-    // The reference's workspace tabs are flat boxes with an accent underline
-    // on the active one, not filled pills.
-    let text_color = if selected {
-        ui.visuals().strong_text_color()
+    let t = tokens::of(ui.visuals().dark_mode);
+    let text_color = if selected || ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
+        t.text
     } else {
-        ui.visuals().text_color()
+        t.text_muted
+    };
+    let text = if selected {
+        RichText::new(label)
+            .font(fira_bold(FONT_SMALL))
+            .color(text_color)
+    } else {
+        RichText::new(label)
+            .font(FontId::proportional(FONT_SMALL))
+            .color(text_color)
+    };
+    let fill = if selected {
+        t.accent_alpha(52)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let stroke = if selected {
+        Stroke::new(HAIRLINE_PT, t.accent_alpha(150))
+    } else {
+        Stroke::NONE
     };
     let response = ui
         .add(
-            Button::new(RichText::new(label).strong().color(text_color)).min_size(vec2(76.0, 26.0)),
+            Button::new(text)
+                .fill(fill)
+                .stroke(stroke)
+                .corner_radius(CornerRadius::same(tokens::RADIUS_MD))
+                .min_size(vec2(70.0, 26.0)),
         )
         .on_hover_text(tooltip);
-    if selected {
-        let rect = response.rect;
-        ui.painter_at(rect).line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(2.0, ACCENT),
-        );
-    }
     response.clicked()
 }
 
+/// A framed empty / loading / error state: a quiet glass card with a glyph,
+/// a bold title and one line of help. `tint` colours the glyph (muted by
+/// default; WARNING or ERROR for problem states).
+pub fn state_card(ui: &mut Ui, icon: &'static str, title: &str, help: &str, tint: Option<Color32>) {
+    let t = tokens::of(ui.visuals().dark_mode);
+    let width = ui.available_width().min(520.0);
+    ui.allocate_ui_with_layout(
+        vec2(width, 0.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            Frame::new()
+                .fill(t.card)
+                .stroke(Stroke::new(HAIRLINE_PT, t.border))
+                .corner_radius(CornerRadius::same(tokens::RADIUS_LG))
+                .inner_margin(egui::Margin::symmetric(16, 12))
+                .show(ui, |ui| {
+                    ui.set_width((width - 34.0).max(80.0));
+                    ui.vertical_centered(|ui| {
+                        draw_svg_icon(ui, icon, 24.0, tint.unwrap_or(t.accent_text));
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(title)
+                                .font(fira_bold(FONT_BODY))
+                                .color(t.text),
+                        );
+                        ui.add(
+                            egui::Label::new(RichText::new(help).small().color(t.text_muted))
+                                .wrap(),
+                        );
+                    });
+                });
+        },
+    );
+}
+
 pub fn empty_state(ui: &mut Ui, title: &str, help: &str) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(SPACING_LG);
-        ui.label(RichText::new(title).strong().font(fira_bold(FONT_BODY)));
-        ui.label(RichText::new(help).weak().small());
-        ui.add_space(SPACING_LG);
-    });
+    ui.add_space(SPACING_LG);
+    state_card(ui, "entity-empty", title, help, None);
+    ui.add_space(SPACING_LG);
 }
 
 pub fn separator(ui: &mut Ui) {
@@ -673,14 +1090,14 @@ pub fn property_section_with_default(
     force_open: Option<bool>,
     content: impl FnOnce(&mut Ui),
 ) {
-    // The reference's component cards: one raised surface per component,
-    // its header name colour-coded with its glyph.
-    let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    // Component glass cards: one rounded card per component, its header
+    // name colour-coded with its glyph.
+    let t = tokens::of(ui.visuals().dark_mode);
     Frame::new()
-        .fill(ui.visuals().faint_bg_color)
-        .stroke(Stroke::new(HAIRLINE_PT, border))
-        .corner_radius(RADIUS_INSET as f32)
-        .inner_margin(egui::Margin::same(6))
+        .fill(t.card)
+        .stroke(Stroke::new(HAIRLINE_PT, t.border))
+        .corner_radius(CornerRadius::same(tokens::RADIUS_MD))
+        .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
             let accent = component_accent(ui, title);
             let mut collapsing =
@@ -696,11 +1113,15 @@ pub fn property_section_with_default(
                 if let Some(icon) = component_icon(title) {
                     draw_svg_icon(ui, icon, 14.0, accent);
                 }
-                ui.label(RichText::new(title).strong().color(accent));
+                ui.label(
+                    RichText::new(title)
+                        .font(fira_bold(FONT_SECTION))
+                        .color(accent),
+                );
             });
             header.body(content);
         });
-    ui.add_space(SPACING_XS);
+    ui.add_space(tokens::SPACE_3);
 }
 
 /// The glyph of a component card, where a matching icon exists (`None` keeps
@@ -1523,6 +1944,22 @@ const ICON_BUTTON_GLYPH_PT: f32 = 20.0;
 /// hover = raised ground, disabled = weak tint and no click. Falls back to
 /// the painter glyph for the same ID when the texture is unavailable, so a
 /// broken raster can never make a command unreachable.
+/// Paints the SVG icon `id` centred in an already-allocated `rect` WITHOUT
+/// touching the `Ui`'s layout cursor. `draw_svg_icon_at` uses `Ui::put`,
+/// which moves the cursor after the icon; inside a custom-painted chip or
+/// card (whose own allocation already advanced the cursor) that would place
+/// the next sibling on top of the current one. Same fallback glyphs as
+/// `draw_svg_icon_at`.
+pub fn paint_svg_icon_at(ui: &Ui, rect: Rect, id: &'static str, color: Color32) {
+    let glyph = rect.width().min(rect.height());
+    if let Some(image) = icon_image(ui.ctx(), id, glyph, color) {
+        let glyph_rect = Rect::from_center_size(rect.center(), vec2(glyph, glyph));
+        image.paint_at(ui, glyph_rect);
+    } else if let Some(fallback) = fallback_icon(id) {
+        paint_icon_shape(&ui.painter_at(rect), rect, fallback, color);
+    }
+}
+
 pub fn svg_icon_button(
     ui: &mut Ui,
     id: &'static str,
@@ -1585,13 +2022,11 @@ fn svg_icon_button_inner(
 /// Falls back to the text-only primary button when the icon texture is
 /// unavailable; enabled semantics and fills match `primary_button` exactly.
 pub fn primary_icon_button(ui: &mut Ui, id: &'static str, label: &str, enabled: bool) -> bool {
-    let dark = ui.visuals().dark_mode;
+    let t = tokens::of(ui.visuals().dark_mode);
     let (fill, text_color) = if enabled {
-        (ACCENT, Color32::WHITE)
-    } else if dark {
-        (DARK_DISABLED_FILL, DARK_DISABLED_TEXT)
+        (t.accent, t.on_accent)
     } else {
-        (LIGHT_DISABLED_FILL, LIGHT_DISABLED_TEXT)
+        (t.disabled_fill, t.disabled_text)
     };
     let Some(image) = icon_image(ui.ctx(), id, 16.0, text_color) else {
         return primary_button(ui, label, enabled);
@@ -1600,7 +2035,9 @@ pub fn primary_icon_button(ui: &mut Ui, id: &'static str, label: &str, enabled: 
         enabled,
         Button::image_and_text(image, RichText::new(label).strong().color(text_color))
             .fill(fill)
-            .min_size(vec2(72.0, 28.0)),
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(tokens::RADIUS_MD))
+            .min_size(vec2(76.0, 26.0)),
     )
     .clicked()
 }
@@ -1881,13 +2318,54 @@ mod tests {
 
     #[test]
     fn glass_and_selection_tokens_match_tokens_json() {
-        assert_eq!(ACCENT_TEXT_ON_DARK, Color32::from_rgb(122, 170, 232));
+        let dark = tokens::dark();
+        let light = tokens::light();
+        assert_eq!(dark.accent_text, Color32::from_rgb(128, 208, 242));
+        assert_eq!(light.accent, Color32::from_rgb(16, 128, 178));
+        assert_eq!(ACCENT, dark.accent);
         assert_eq!(WINDOW_FILL_ALPHA_DARK, 242);
         assert_eq!(WINDOW_FILL_ALPHA_LIGHT, 245);
         assert_eq!(SELECTION_ALPHA, 120);
         assert_eq!(SELECTION_ALPHA_REDUCED, 70);
         assert_eq!(SETTINGS_DEFAULT_SIZE, [880.0, 600.0]);
         assert_eq!(SETTINGS_MIN_SIZE, [640.0, 420.0]);
+        // The two themes are distinct surfaces with distinct text.
+        assert_ne!(dark.panel, light.panel);
+        assert_ne!(dark.text, light.text);
+        assert_ne!(dark.backdrop, dark.panel);
+        // The backdrop is darker than the glass panel in both themes, so
+        // the gaps between dock cards read as depth.
+        assert!(dark.backdrop.r() < dark.panel.r());
+        assert!(light.backdrop.r() < light.panel.r());
+    }
+
+    #[test]
+    fn token_scales_are_ordered_and_consistent() {
+        let radii = [
+            tokens::RADIUS_XS,
+            tokens::RADIUS_SM,
+            tokens::RADIUS_MD,
+            tokens::RADIUS_LG,
+        ];
+        assert!(radii.windows(2).all(|pair| pair[0] < pair[1]));
+        let metrics = [
+            tokens::ASSET_CELL_WIDTH,
+            tokens::ASSET_CELL_HEIGHT,
+            tokens::ASSET_GAP,
+            tokens::TOP_BAR_HEIGHT,
+            tokens::STATUS_BAR_HEIGHT,
+            tokens::DOCK_TAB_HEIGHT,
+        ];
+        assert!(metrics.iter().all(|value| *value > 0.0));
+        assert!((40.0..=56.0).contains(&tokens::TOP_BAR_HEIGHT));
+        assert!(metrics[0] > metrics[2], "a card is wider than the gap");
+        let dark = tokens::dark();
+        // The accent alpha helper keeps the accent's alpha channel while
+        // premultiplying its colour components.
+        let soft = dark.accent_alpha(40);
+        assert_eq!(soft.a(), 40);
+        assert_ne!(soft, dark.accent);
+        assert_eq!(dark.accent_alpha(255).a(), 255);
     }
 
     /// The registered icon set: the full ART_DIRECTION §4.2 authored SVG

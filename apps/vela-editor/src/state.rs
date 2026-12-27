@@ -1211,6 +1211,167 @@ pub struct TerrainStroke {
     pub weights: Vec<(i64, i64, [u8; 4], [u8; 4])>,
 }
 
+/// Ordering of the asset browser entries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssetSort {
+    #[default]
+    NameAsc,
+    NameDesc,
+    SizeDesc,
+    SizeAsc,
+    Kind,
+}
+
+impl AssetSort {
+    pub const ALL: [AssetSort; 5] = [
+        AssetSort::NameAsc,
+        AssetSort::NameDesc,
+        AssetSort::SizeDesc,
+        AssetSort::SizeAsc,
+        AssetSort::Kind,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AssetSort::NameAsc => "Name (A–Z)",
+            AssetSort::NameDesc => "Name (Z–A)",
+            AssetSort::SizeDesc => "Size (largest first)",
+            AssetSort::SizeAsc => "Size (smallest first)",
+            AssetSort::Kind => "Type",
+        }
+    }
+}
+
+/// Type filter of the asset browser: buttons that narrow the grid to one
+/// asset kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssetKindFilter {
+    #[default]
+    All,
+    Textures,
+    Models,
+    Audio,
+    Scenes,
+    Scripts,
+}
+
+impl AssetKindFilter {
+    pub const ALL: [AssetKindFilter; 6] = [
+        AssetKindFilter::All,
+        AssetKindFilter::Textures,
+        AssetKindFilter::Models,
+        AssetKindFilter::Audio,
+        AssetKindFilter::Scenes,
+        AssetKindFilter::Scripts,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AssetKindFilter::All => "All",
+            AssetKindFilter::Textures => "Textures",
+            AssetKindFilter::Models => "Models",
+            AssetKindFilter::Audio => "Audio",
+            AssetKindFilter::Scenes => "Scenes",
+            AssetKindFilter::Scripts => "Scripts",
+        }
+    }
+
+    pub fn matches(self, kind: vela_assets::AssetKind) -> bool {
+        use vela_assets::AssetKind;
+        match self {
+            AssetKindFilter::All => true,
+            AssetKindFilter::Textures => kind == AssetKind::Texture,
+            AssetKindFilter::Models => kind == AssetKind::Model,
+            AssetKindFilter::Audio => kind == AssetKind::Audio,
+            AssetKindFilter::Scenes => kind == AssetKind::Scene,
+            AssetKindFilter::Scripts => kind == AssetKind::Script,
+        }
+    }
+}
+
+/// Presentation of the asset browser body.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssetViewMode {
+    #[default]
+    Grid,
+    List,
+}
+
+/// Maximum number of decoded image thumbnails kept alive by the asset browser
+/// (the LRU evicts the oldest texture handles beyond this).
+pub const ASSET_THUMBNAIL_CACHE_ENTRIES: usize = 96;
+/// Edge length in pixels of a decoded asset thumbnail.
+pub const ASSET_THUMBNAIL_PX: u32 = 72;
+/// Pixel budget of the thumbnail LRU (entries × 72 × 72 × RGBA8).
+pub const ASSET_THUMBNAIL_CACHE_BYTES: usize = ASSET_THUMBNAIL_CACHE_ENTRIES
+    * (ASSET_THUMBNAIL_PX as usize)
+    * (ASSET_THUMBNAIL_PX as usize)
+    * 4;
+/// Source files larger than this are never decoded for a thumbnail.
+pub const ASSET_THUMBNAIL_SOURCE_MAX_BYTES: u64 = 12 * 1024 * 1024;
+/// Source images with an edge longer than this are never decoded.
+pub const ASSET_THUMBNAIL_SOURCE_MAX_SIDE: u32 = 8192;
+/// Decoded thumbnails requested per frame (keeps scrolling smooth on large
+/// folders: the rest appear over the following frames).
+pub const ASSET_THUMBNAIL_DECODES_PER_FRAME: usize = 3;
+
+/// Whether a file extension has a raster thumbnail decoder in the editor's
+/// `image` feature set (png, jpeg, webp). Other textures (ktx2, bmp, tga)
+/// and the HDR probe previews keep their generic glyph.
+pub fn asset_thumbnail_supported(extension: &str) -> bool {
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "png" | "jpg" | "jpeg" | "webp"
+    )
+}
+
+/// Decodes a bounded, downscaled RGBA thumbnail of an image file.
+///
+/// Hard limits: only PNG/JPEG/WebP, files above
+/// [`ASSET_THUMBNAIL_SOURCE_MAX_BYTES`] are refused before any decoding,
+/// headers with an edge above [`ASSET_THUMBNAIL_SOURCE_MAX_SIDE`] are
+/// refused, and the decoder's allocation limit is capped. Returns
+/// `(width, height, rgba)` of the thumbnail, at most 72 px on its long edge.
+pub fn decode_asset_thumbnail(path: &Path) -> Option<(usize, usize, Vec<u8>)> {
+    let extension = path.extension().and_then(|value| value.to_str())?;
+    if !asset_thumbnail_supported(extension) {
+        return None;
+    }
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > ASSET_THUMBNAIL_SOURCE_MAX_BYTES {
+        return None;
+    }
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    if width > ASSET_THUMBNAIL_SOURCE_MAX_SIDE || height > ASSET_THUMBNAIL_SOURCE_MAX_SIDE {
+        return None;
+    }
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(ASSET_THUMBNAIL_SOURCE_MAX_SIDE);
+    limits.max_image_height = Some(ASSET_THUMBNAIL_SOURCE_MAX_SIDE);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let decoded = reader.decode().ok()?;
+    let thumbnail = decoded
+        .thumbnail(ASSET_THUMBNAIL_PX, ASSET_THUMBNAIL_PX)
+        .to_rgba8();
+    Some((
+        thumbnail.width() as usize,
+        thumbnail.height() as usize,
+        thumbnail.into_raw(),
+    ))
+}
+
 pub struct EditorState {
     pub scene: Scene,
     /// The index of the hierarchy of the scene.
@@ -1296,6 +1457,21 @@ pub struct EditorState {
     pub expanded_asset_dirs: BTreeSet<String>,
     /// The folder the asset grid shows (project-relative; empty = root).
     pub asset_grid_dir: String,
+    /// Ordering chosen in the asset browser toolbar.
+    pub asset_sort: AssetSort,
+    /// Type filter chosen in the asset browser toolbar.
+    pub asset_kind_filter: AssetKindFilter,
+    /// Grid or list presentation of the asset browser.
+    pub asset_view_mode: AssetViewMode,
+    /// Every selected asset path (multi-select). `selected_asset` stays the
+    /// primary selection so single-selection commands keep working.
+    pub asset_selection: BTreeSet<String>,
+    /// Anchor of a Shift-click range in the asset browser.
+    asset_selection_anchor: Option<String>,
+    /// Last asset-scan error, shown as an error state in the browser.
+    pub asset_scan_error: Option<String>,
+    /// LRU bookkeeping for `asset_thumbnails`.
+    pub asset_thumbnail_cache: crate::design::ThumbnailCache,
     pub logs: Vec<LogEntry>,
     pub dirty: bool,
     pub dark_theme: bool,
@@ -1636,6 +1812,16 @@ impl Default for EditorState {
             asset_bounds: HashMap::new(),
             gallery_textures: HashMap::new(),
             asset_thumbnails: HashMap::new(),
+            asset_sort: AssetSort::default(),
+            asset_kind_filter: AssetKindFilter::default(),
+            asset_view_mode: AssetViewMode::default(),
+            asset_selection: BTreeSet::new(),
+            asset_selection_anchor: None,
+            asset_scan_error: None,
+            asset_thumbnail_cache: crate::design::ThumbnailCache::new(
+                ASSET_THUMBNAIL_CACHE_ENTRIES,
+                ASSET_THUMBNAIL_CACHE_BYTES,
+            ),
             gallery_thumbnail_cache: crate::design::ThumbnailCache::default(),
             render_queue: RenderQueue::new(),
             render_width: RENDER_PROOF_DEFAULT_WIDTH,
@@ -3712,6 +3898,14 @@ impl EditorState {
         self.last_file_poll = Instant::now();
         // Thumbnail textures belong to the previous project's files.
         self.asset_thumbnails.clear();
+        self.asset_thumbnail_cache = crate::design::ThumbnailCache::new(
+            ASSET_THUMBNAIL_CACHE_ENTRIES,
+            ASSET_THUMBNAIL_CACHE_BYTES,
+        );
+        self.asset_selection.clear();
+        self.asset_selection_anchor = None;
+        self.asset_grid_dir.clear();
+        self.asset_scan_error = None;
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -3760,6 +3954,14 @@ impl EditorState {
         self.last_file_poll = Instant::now();
         // Thumbnail textures belong to the previous project's files.
         self.asset_thumbnails.clear();
+        self.asset_thumbnail_cache = crate::design::ThumbnailCache::new(
+            ASSET_THUMBNAIL_CACHE_ENTRIES,
+            ASSET_THUMBNAIL_CACHE_BYTES,
+        );
+        self.asset_selection.clear();
+        self.asset_selection_anchor = None;
+        self.asset_grid_dir.clear();
+        self.asset_scan_error = None;
         self.asset_bounds.clear();
         self.viewport_press_origin = None;
         self.viewport_last_pointer = None;
@@ -6920,8 +7122,14 @@ impl EditorState {
         let root = project.paths().root().to_path_buf();
         let cache_path = project.paths().cache_dir().join("filesystem_cache.json");
         let previous = vela_assets::FileSystemCache::load_from(&cache_path);
-        let cache = vela_assets::FileSystemCache::scan(&root, previous.as_ref())
-            .map_err(|error| error.to_string())?;
+        let cache = match vela_assets::FileSystemCache::scan(&root, previous.as_ref()) {
+            Ok(cache) => cache,
+            Err(error) => {
+                self.asset_scan_error = Some(error.to_string());
+                return Err(error.to_string());
+            }
+        };
+        self.asset_scan_error = None;
         let changes = previous
             .as_ref()
             .map(|previous| cache.diff(previous))
@@ -6969,9 +7177,105 @@ impl EditorState {
             .collect()
     }
 
-    /// Selects an asset in the FileSystem dock.
+    /// Selects an asset in the FileSystem dock as the only selection.
     pub fn select_asset(&mut self, path: &str) {
         self.selected_asset = Some(path.to_owned());
+        self.asset_selection.clear();
+        self.asset_selection.insert(path.to_owned());
+        self.asset_selection_anchor = Some(path.to_owned());
+    }
+
+    /// Applies a click on an asset entry with standard file-browser
+    /// modifiers: plain click replaces the selection, Ctrl/Cmd toggles the
+    /// entry, Shift extends from the anchor through `path` in the current
+    /// display order `ordered`. `selected_asset` always follows the primary
+    /// (last clicked) entry so single-selection commands keep working.
+    pub fn click_asset(&mut self, path: &str, modifiers: egui::Modifiers, ordered: &[String]) {
+        if modifiers.shift && !ordered.is_empty() {
+            let anchor = self
+                .asset_selection_anchor
+                .clone()
+                .unwrap_or_else(|| path.to_owned());
+            let anchor_index = ordered.iter().position(|entry| entry == &anchor);
+            let target_index = ordered.iter().position(|entry| entry == path);
+            match (anchor_index, target_index) {
+                (Some(a), Some(b)) => {
+                    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+                    self.asset_selection = ordered[lo..=hi].iter().cloned().collect();
+                    self.selected_asset = Some(path.to_owned());
+                    if !self.asset_selection.contains(path) {
+                        self.asset_selection.insert(path.to_owned());
+                    }
+                }
+                _ => self.select_asset(path),
+            }
+        } else if modifiers.ctrl || modifiers.command {
+            if self.asset_selection.remove(path) {
+                if self.selected_asset.as_deref() == Some(path) {
+                    self.selected_asset = self.asset_selection.iter().next().cloned();
+                }
+            } else {
+                self.asset_selection.insert(path.to_owned());
+                self.selected_asset = Some(path.to_owned());
+            }
+            self.asset_selection_anchor = Some(path.to_owned());
+        } else {
+            self.select_asset(path);
+        }
+    }
+
+    /// Clears the asset selection (click on empty browser space, Esc).
+    pub fn clear_asset_selection(&mut self) {
+        self.selected_asset = None;
+        self.asset_selection.clear();
+        self.asset_selection_anchor = None;
+    }
+
+    /// Whether `path` is part of the asset browser's selection.
+    pub fn asset_is_selected(&self, path: &str) -> bool {
+        self.asset_selection.contains(path)
+    }
+
+    /// Returns the cached thumbnail texture of an image asset, decoding and
+    /// caching it on first use. Non-images, oversized files/sources and
+    /// undecodable images return `None` (the card then shows its glyph).
+    /// Texture handles are bounded by the thumbnail LRU.
+    pub fn asset_thumbnail(
+        &mut self,
+        ctx: &egui::Context,
+        relative: &str,
+    ) -> Option<egui::TextureHandle> {
+        let key = PathBuf::from(relative);
+        if let Some(cached) = self.asset_thumbnails.get(relative) {
+            if cached.is_some() {
+                self.asset_thumbnail_cache.touch(&key);
+            }
+            return cached.clone();
+        }
+        let root = self
+            .project
+            .as_ref()
+            .map(|project| project.paths().root().to_path_buf());
+        let loaded = root.and_then(|root| {
+            let (width, height, rgba) = decode_asset_thumbnail(&root.join(relative))?;
+            let color = egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
+            Some(ctx.load_texture(
+                format!("asset-thumb/{relative}"),
+                color,
+                egui::TextureOptions::LINEAR,
+            ))
+        });
+        let decoded = loaded.is_some();
+        self.asset_thumbnails
+            .insert(relative.to_owned(), loaded.clone());
+        if decoded {
+            let bytes = (ASSET_THUMBNAIL_PX * ASSET_THUMBNAIL_PX * 4) as usize;
+            for evicted in self.asset_thumbnail_cache.insert(key, bytes) {
+                self.asset_thumbnails
+                    .remove(evicted.to_string_lossy().as_ref());
+            }
+        }
+        loaded
     }
 
     /// Toggles a directory in the FileSystem dock.
@@ -11029,6 +11333,99 @@ mod tests {
         state.save_preferences_if_dirty();
         let loaded = EditorPreferences::load_from(&preferences_path).unwrap();
         assert!(loaded.tour_completed);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn asset_selection_supports_plain_ctrl_and_shift_clicks() {
+        let mut state = EditorState::default();
+        let ordered: Vec<String> = [
+            "assets/a.png",
+            "assets/b.png",
+            "assets/c.png",
+            "assets/d.png",
+        ]
+        .iter()
+        .map(|path| (*path).to_owned())
+        .collect();
+        // Plain click selects one entry and makes it primary.
+        state.click_asset("assets/b.png", egui::Modifiers::NONE, &ordered);
+        assert_eq!(state.selected_asset.as_deref(), Some("assets/b.png"));
+        assert_eq!(state.asset_selection.len(), 1);
+        assert!(state.asset_is_selected("assets/b.png"));
+        // Ctrl-click adds to the selection; the primary follows the click.
+        let ctrl = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        state.click_asset("assets/d.png", ctrl, &ordered);
+        assert_eq!(state.asset_selection.len(), 2);
+        assert!(state.asset_is_selected("assets/b.png") && state.asset_is_selected("assets/d.png"));
+        assert_eq!(state.selected_asset.as_deref(), Some("assets/d.png"));
+        // Ctrl-clicking a selected entry removes it again.
+        state.click_asset("assets/d.png", ctrl, &ordered);
+        assert!(!state.asset_is_selected("assets/d.png"));
+        assert_eq!(state.asset_selection.len(), 1);
+        // Shift-click selects the range from the anchor (b) through c.
+        state.click_asset("assets/b.png", egui::Modifiers::NONE, &ordered);
+        let shift = egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        state.click_asset("assets/c.png", shift, &ordered);
+        assert_eq!(
+            state.asset_selection.iter().cloned().collect::<Vec<_>>(),
+            ["assets/b.png", "assets/c.png"]
+        );
+        assert_eq!(state.selected_asset.as_deref(), Some("assets/c.png"));
+        // Shift-clicking backwards spans the same range.
+        state.click_asset("assets/a.png", shift, &ordered);
+        assert_eq!(state.asset_selection.len(), 2);
+        assert!(state.asset_is_selected("assets/a.png") && state.asset_is_selected("assets/b.png"));
+        // Clearing empties both the set and the primary selection.
+        state.clear_asset_selection();
+        assert!(state.selected_asset.is_none() && state.asset_selection.is_empty());
+        // The single-selection API stays in sync with the set.
+        state.select_asset("assets/c.png");
+        assert_eq!(state.asset_selection.len(), 1);
+        assert!(state.asset_is_selected("assets/c.png"));
+    }
+
+    #[test]
+    fn asset_thumbnail_decode_is_bounded_and_rejects_non_images() {
+        let root = drop_test_root("asset-thumb");
+        std::fs::create_dir_all(&root).unwrap();
+        // A real 160x80 PNG decodes to a 72x36 thumbnail (aspect preserved).
+        let image = image::RgbaImage::from_fn(160, 80, |x, y| {
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, 120, 255])
+        });
+        let png = root.join("small.png");
+        image.save(&png).unwrap();
+        let (width, height, rgba) = decode_asset_thumbnail(&png).expect("PNG thumbnail");
+        assert_eq!((width, height), (72, 36));
+        assert_eq!(rgba.len(), width * height * 4);
+        // Text files are refused by extension before any decoding.
+        let lua = root.join("script.lua");
+        std::fs::write(&lua, b"print('hi')").unwrap();
+        assert!(decode_asset_thumbnail(&lua).is_none());
+        // A file whose extension lies fails gracefully (None, no panic).
+        let fake = root.join("fake.png");
+        std::fs::write(&fake, b"not a png").unwrap();
+        assert!(decode_asset_thumbnail(&fake).is_none());
+        // Source files above the byte limit are refused before decoding.
+        let huge = root.join("huge.png");
+        std::fs::write(
+            &huge,
+            vec![0u8; ASSET_THUMBNAIL_SOURCE_MAX_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(decode_asset_thumbnail(&huge).is_none());
+        // Only the formats the image feature set decodes get thumbnails.
+        assert!(asset_thumbnail_supported("PNG"));
+        assert!(asset_thumbnail_supported("jpeg"));
+        assert!(!asset_thumbnail_supported("ktx2"));
+        assert!(!asset_thumbnail_supported("hdr"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

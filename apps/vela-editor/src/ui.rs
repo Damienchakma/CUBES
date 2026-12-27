@@ -3,13 +3,13 @@ use crate::design::{self, ACCENT, ERROR, SUCCESS, WARNING};
 use crate::hierarchy::HierarchyIndex;
 use crate::properties;
 use crate::state::{
-    EditorModal, EditorState, EntityKindPriority, GizmoAxis, GizmoDrag, GroupingRule, LogEntry,
-    LogLevel, PlayMode, RenderJobState, SceneSummary, SettingsTab, TransformSnapshot,
-    TransformTool, Workspace, entity_is_group_like,
+    AssetKindFilter, AssetSort, AssetViewMode, EditorModal, EditorState, EntityKindPriority,
+    GizmoAxis, GizmoDrag, GroupingRule, LogEntry, LogLevel, PlayMode, RenderJobState, SceneSummary,
+    SettingsTab, TransformSnapshot, TransformTool, Workspace, entity_is_group_like,
 };
 use egui::{
-    Align, Align2, Color32, Context, Frame, Id, Key, Modifiers, PointerButton, Pos2, Rect,
-    RichText, Sense, Shape, Stroke, Ui, vec2,
+    Align, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Modifiers,
+    PointerButton, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use glam::{Vec3, Vec4Swizzles};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -126,16 +126,18 @@ pub fn show(root: &mut Ui, state: &mut EditorState) {
 /// right-hand undo/redo, AI/MCP, theme and transport clusters. The former
 /// second toolbar panel was folded into this bar; `collapsed_play_bar` is
 /// its play-mode form.
+/// The compact single-row top bar (46pt): identity, project name, menus,
+/// workspace pills and the right-hand clusters share one glass strip, so
+/// the viewport gets the vertical space the old two-row bar wasted.
 fn menu_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("menu_bar")
-        .exact_size(88.0)
+        .exact_size(design::tokens::TOP_BAR_HEIGHT)
         .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
-            // The glossy chrome band of the reference, over the frame fill.
+            // The glass strip: gradient + gloss line painted under the row.
             design::paint_chrome(ui.painter(), ui.clip_rect(), state.dark_theme);
-            // Centre the 28pt-tall controls in the 52pt token height (the
-            // frame contributes 4pt top/bottom margins).
-            ui.add_space(8.0);
+            // Centre the 26pt-tall controls in the 46pt bar.
+            ui.add_space(10.0);
             let total_width = ui.available_width();
             let project_name: String = state
                 .project
@@ -155,352 +157,365 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
                 screen.height(),
                 tool_rail_width_pt(state.preferences.beginner_mode),
             );
-            let spacing_x = ui.spacing().item_spacing.x;
-            let mut toggles_labelled_pt = 0.0;
-            let mut toggles_icon_pt = 0.0;
-            if dock.hierarchy_overlay_available {
-                toggles_labelled_pt += button_width_for_text(ui, "Scene", true) + spacing_x;
-                toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
-            }
-            if dock.inspector_overlay_available {
-                toggles_labelled_pt += button_width_for_text(ui, "Inspector", true) + spacing_x;
-                toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
-            }
-            if dock.bottom_overlay_available {
-                toggles_labelled_pt += button_width_for_text(ui, "Bottom", true) + spacing_x;
-                toggles_icon_pt += APP_BAR_ICON_BUTTON_PT + spacing_x;
-            }
-            let segments = app_bar_segments(
+            let metrics = top_bar_metrics(
                 ui,
                 &project_name,
                 state.dirty,
                 state.preferences.beginner_mode,
                 active_workspace,
-                toggles_labelled_pt,
-                toggles_icon_pt,
+                dock.hierarchy_overlay_available,
+                dock.inspector_overlay_available,
+                dock.bottom_overlay_available,
             );
-            let fit = app_bar_fit(total_width, &segments);
-            ui.horizontal(|ui| {
-                // Measured fit, allocation-ahead: every segment width is
-                // measured from the live fonts (and the dock breakpoints
-                // from the screen size) BEFORE anything is drawn, so the
-                // pill/menu/truncation decision uses real numbers — the
-                // estimate-based spacer this replaced let the right
-                // cluster paint over the pills at small widths.
-                // The application identity leads the bar, so the product name
-                // is never mistaken for another tool.
-                app_identity(ui, fit.show_descriptor);
-                design::separator(ui);
-                // The project name's only occurrence in top chrome (D1);
-                // the status bar no longer repeats it. Its allocation is
-                // the measured budget, so the label truncates to exactly
-                // the room the fit reserved for it.
-                if fit.show_project_label {
-                    // The budget includes the dirty dot and the trailing
-                    // item gap; the label allocation is what remains.
-                    let project_label_width =
-                        (fit.project_width_pt - segments.dirty_extra_pt - spacing_x).max(40.0);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(project_label_width, 28.0),
-                        egui::Layout::left_to_right(Align::Center),
-                        |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(project_name.as_str()).strong())
-                                    .truncate(),
-                            );
-                        },
-                    );
-                }
-                if state.dirty {
-                    ui.label(RichText::new("●").color(WARNING).small())
-                        .on_hover_text("Unsaved changes");
-                }
-                // Menus hide only in the fit's last-resort tiers (the
-                // palette still reaches their commands); at every
-                // width down to ~900pt they render as before.
-                if fit.show_menus {
-                    ui.menu_button("File", |ui| {
-                        menu_command(ui, state, CommandId::NewProject);
-                        menu_command(ui, state, CommandId::OpenProject);
-                        menu_command(ui, state, CommandId::SaveScene);
-                        menu_command(ui, state, CommandId::NewScene);
-                        menu_command(ui, state, CommandId::SetMainScene);
-                        ui.menu_button("Open recent", |ui| {
-                            let recent = state.preferences.recent_projects.clone();
-                            if recent.is_empty() {
-                                ui.label("No recent projects");
-                            } else {
-                                for path in recent {
-                                    let source = PathBuf::from(&path);
-                                    let label = source
-                                        .file_name()
-                                        .map(|name| name.to_string_lossy().into_owned())
-                                        .unwrap_or(path.clone());
-                                    if ui.button(label).on_hover_text(&path).clicked() {
-                                        commands::execute(
-                                            CommandRequest::with_path(
-                                                CommandId::OpenRecentProject,
-                                                source,
-                                            ),
-                                            state,
-                                            ui.ctx(),
-                                        );
-                                        ui.close();
+            let plan = top_bar_plan(total_width, &metrics);
+            // Compact typography for this row only: 12pt buttons with
+            // tighter padding keep every group on one line at 1280pt.
+            ui.scope(|ui| {
+                ui.spacing_mut().button_padding = vec2(8.0, 3.0);
+                ui.style_mut().text_styles.insert(
+                    egui::TextStyle::Button,
+                    egui::FontId::proportional(design::FONT_SMALL),
+                );
+                ui.style_mut().spacing.item_spacing.x = 6.0;
+                ui.horizontal(|ui| {
+                    // Measured fit, allocation-ahead: every segment width is
+                    // measured from the live fonts (and the dock breakpoints
+                    // from the screen size) BEFORE anything is drawn, so the
+                    // pill/menu/truncation decision uses real numbers.
+                    // The application identity leads the bar, so the product name
+                    // is never mistaken for another tool.
+                    app_identity(ui, false);
+                    design::separator(ui);
+                    // The project name's only occurrence in top chrome (D1);
+                    // the status bar no longer repeats it. Its allocation is
+                    // the measured budget, so the label truncates to exactly
+                    // the room the fit reserved for it.
+                    if plan.show_project_label {
+                        // The budget includes the dirty dot and the trailing
+                        // item gap; the label allocation is what remains.
+                        let project_label_width =
+                            (plan.project_width_pt - metrics.dirty_extra_pt - metrics.spacing
+                                + 4.0)
+                                .max(40.0);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(project_label_width, 26.0),
+                            egui::Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(RichText::new(project_name.as_str()).strong())
+                                        .truncate(),
+                                );
+                            },
+                        );
+                    }
+                    if state.dirty {
+                        ui.label(RichText::new("●").color(WARNING).small())
+                            .on_hover_text("Unsaved changes");
+                    }
+                    // Menus hide only in the fit's last-resort tiers (the
+                    // palette still reaches their commands); at every
+                    // width down to ~900pt they render as before.
+                    if plan.show_menus {
+                        ui.menu_button("File", |ui| {
+                            menu_command(ui, state, CommandId::NewProject);
+                            menu_command(ui, state, CommandId::OpenProject);
+                            menu_command(ui, state, CommandId::SaveScene);
+                            menu_command(ui, state, CommandId::NewScene);
+                            menu_command(ui, state, CommandId::SetMainScene);
+                            ui.menu_button("Open recent", |ui| {
+                                let recent = state.preferences.recent_projects.clone();
+                                if recent.is_empty() {
+                                    ui.label("No recent projects");
+                                } else {
+                                    for path in recent {
+                                        let source = PathBuf::from(&path);
+                                        let label = source
+                                            .file_name()
+                                            .map(|name| name.to_string_lossy().into_owned())
+                                            .unwrap_or(path.clone());
+                                        if ui.button(label).on_hover_text(&path).clicked() {
+                                            commands::execute(
+                                                CommandRequest::with_path(
+                                                    CommandId::OpenRecentProject,
+                                                    source,
+                                                ),
+                                                state,
+                                                ui.ctx(),
+                                            );
+                                            ui.close();
+                                        }
                                     }
                                 }
-                            }
+                            });
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::OpenSettings);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::CloseEditor);
                         });
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::OpenSettings);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::CloseEditor);
-                    });
-                    ui.menu_button("Edit", |ui| {
-                        menu_command(ui, state, CommandId::CommandPalette);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::Undo);
-                        menu_command(ui, state, CommandId::Redo);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::RenameSelected);
-                        menu_command(ui, state, CommandId::DuplicateSelected);
-                        menu_command(ui, state, CommandId::DeleteSelected);
-                        menu_command(ui, state, CommandId::FocusSelected);
-                    });
-                    ui.menu_button("Project", |ui| {
-                        // Project-level actions only; file operations live in File.
-                        menu_command(ui, state, CommandId::Basic3DStarter);
-                    });
-                    // The reference's Scene menu: what lives in the scene.
-                    ui.menu_button("Scene", |ui| {
-                        menu_command(ui, state, CommandId::AddEmpty);
-                        menu_command(ui, state, CommandId::AddCube);
-                        menu_command(ui, state, CommandId::AddPlane);
-                        menu_command(ui, state, CommandId::AddCamera);
-                        menu_command(ui, state, CommandId::AddLight);
-                        menu_command(ui, state, CommandId::AddTerrain);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::MakePrefab);
-                    });
-                    ui.menu_button("View", |ui| {
-                        menu_command(ui, state, CommandId::ToggleHierarchy);
-                        menu_command(ui, state, CommandId::ToggleInspector);
-                        menu_command(ui, state, CommandId::ToggleBottomPanel);
-                        menu_command(ui, state, CommandId::ToggleStatusBar);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::SelectAssetsTab);
-                        menu_command(ui, state, CommandId::SelectConsoleTab);
-                        menu_command(ui, state, CommandId::SelectProfilerTab);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::ResetLayout);
-                    });
-                    // The reference's Tools menu: editor-wide utilities.
-                    ui.menu_button("Tools", |ui| {
-                        menu_command(ui, state, CommandId::CommandPalette);
-                        menu_command(ui, state, CommandId::OpenSettings);
-                        menu_command(ui, state, CommandId::OpenMcpSettings);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::ToggleDarkTheme);
-                    });
-                    ui.menu_button("Debug", |ui| {
-                        menu_command(ui, state, CommandId::PlayStart);
-                        menu_command(ui, state, CommandId::PlayPause);
-                        menu_command(ui, state, CommandId::PlayResume);
-                        menu_command(ui, state, CommandId::PlayStop);
-                        design::separator(ui);
-                        menu_command(ui, state, CommandId::OpenMcpSettings);
-                    });
-                    ui.menu_button("Help", |ui| {
-                        menu_command(ui, state, CommandId::Welcome);
-                        menu_command(ui, state, CommandId::QuickStart);
-                        // Tour restart (UI_SPEC §10.1, Help entry per task):
-                        // a direct state call, since the command registry in
-                        // commands.rs is outside this slice's owned files.
-                        if ui
-                            .button("First-run tour")
-                            .on_hover_text("Restart the 8-step first-run tour")
-                            .clicked()
-                        {
-                            state.start_tour();
-                            ui.close();
-                        }
-                        menu_command(ui, state, CommandId::About);
-                    });
-                }
-                // Narrow-window panel toggles (§2.2): panels the
-                // breakpoints hid dock-wise are reachable here as
-                // overlays; their widths were reserved in the fit above.
-                if dock.hierarchy_overlay_available {
-                    let clicked = if fit.toggles_icon_only {
-                        design::svg_icon_button(
-                            ui,
-                            "entity-empty",
-                            "Scene panel overlay (hidden at this width)",
-                            state.hierarchy_overlay_open,
-                            true,
-                        )
-                    } else {
-                        overlay_toggle_button(
-                            ui,
-                            "Scene",
-                            state.hierarchy_overlay_open,
-                            "Scene panel overlay (hidden at this width)",
-                        )
-                    };
-                    if clicked {
-                        state.hierarchy_overlay_open = !state.hierarchy_overlay_open;
-                    }
-                }
-                if dock.inspector_overlay_available {
-                    let clicked = if fit.toggles_icon_only {
-                        design::svg_icon_button(
-                            ui,
-                            "settings-layout",
-                            "Inspector overlay (hidden at this width)",
-                            state.inspector_overlay_open,
-                            true,
-                        )
-                    } else {
-                        overlay_toggle_button(
-                            ui,
-                            "Inspector",
-                            state.inspector_overlay_open,
-                            "Inspector overlay (hidden at this width)",
-                        )
-                    };
-                    if clicked {
-                        state.inspector_overlay_open = !state.inspector_overlay_open;
-                    }
-                }
-                if dock.bottom_overlay_available {
-                    let clicked = if fit.toggles_icon_only {
-                        design::svg_icon_button(
-                            ui,
-                            "folder",
-                            "Bottom dock overlay (hidden at this width)",
-                            state.bottom_overlay_open,
-                            true,
-                        )
-                    } else {
-                        overlay_toggle_button(
-                            ui,
-                            "Bottom",
-                            state.bottom_overlay_open,
-                            "Bottom dock overlay (hidden at this width)",
-                        )
-                    };
-                    if clicked {
-                        state.bottom_overlay_open = !state.bottom_overlay_open;
-                    }
-                }
-                // Right cluster (§3 items 6-7): right-to-left, so transport
-                // is added first (rightmost) and undo/redo last (leftmost
-                // of the cluster). Disabled states come from the registry.
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    // The theme glyph names the mode being switched to:
-                    // a sun in the dark theme, a moon in the light one.
-                    let theme_icon = if state.dark_theme {
-                        "sky-sun"
-                    } else {
-                        "sky-moon"
-                    };
-                    if design::svg_icon_button(
-                        ui,
-                        theme_icon,
-                        "Toggle editor theme",
-                        false,
-                        commands::is_enabled(CommandId::ToggleDarkTheme, state),
-                    ) {
-                        commands::execute(
-                            CommandRequest::new(CommandId::ToggleDarkTheme),
-                            state,
-                            ui.ctx(),
-                        );
-                    }
-                    let indicator =
-                        mcp_indicator(&state.preferences.mcp_servers, &state.mcp_status);
-                    let dot_color = match indicator {
-                        McpIndicator::Connected => SUCCESS,
-                        McpIndicator::Error => ERROR,
-                        McpIndicator::ConfiguredNotConnected => WARNING,
-                        McpIndicator::None => ui.visuals().weak_text_color(),
-                    };
-                    if design::svg_icon_button_with_status_dot(
-                        ui,
-                        "ai-plug",
-                        indicator.tooltip(),
-                        false,
-                        commands::is_enabled(CommandId::OpenMcpSettings, state),
-                        Some(dot_color),
-                    ) {
-                        commands::execute(
-                            CommandRequest::new(CommandId::OpenMcpSettings),
-                            state,
-                            ui.ctx(),
-                        );
-                    }
-                    design::separator(ui);
-                    let undo_hint = shortcut_hint(ui.ctx(), CommandId::Undo, "Undo");
-                    let redo_hint = shortcut_hint(ui.ctx(), CommandId::Redo, "Redo");
-                    if design::svg_icon_button(
-                        ui,
-                        "redo",
-                        &redo_hint,
-                        false,
-                        commands::is_enabled(CommandId::Redo, state),
-                    ) {
-                        commands::execute(CommandRequest::new(CommandId::Redo), state, ui.ctx());
-                    }
-                    if design::svg_icon_button(
-                        ui,
-                        "undo",
-                        &undo_hint,
-                        false,
-                        commands::is_enabled(CommandId::Undo, state),
-                    ) {
-                        commands::execute(CommandRequest::new(CommandId::Undo), state, ui.ctx());
-                    }
-                });
-            });
-            // The reference's second row: the workspaces always visible on
-            // the left, the transport on the right.
-            ui.horizontal(|ui| {
-                let ToolbarFit {
-                    pills_collapsed,
-                    play_icon_only,
-                } = toolbar_fit(ui.available_width(), &segments);
-                if pills_collapsed {
-                    let active = active_workspace;
-                    ui.menu_button("Workspace", |ui| {
-                        for workspace in [
-                            Workspace::Studio,
-                            Workspace::WorldLab,
-                            Workspace::RenderLab,
-                            Workspace::GameStudio,
-                        ] {
+                        ui.menu_button("Edit", |ui| {
+                            menu_command(ui, state, CommandId::CommandPalette);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::Undo);
+                            menu_command(ui, state, CommandId::Redo);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::RenameSelected);
+                            menu_command(ui, state, CommandId::DuplicateSelected);
+                            menu_command(ui, state, CommandId::DeleteSelected);
+                            menu_command(ui, state, CommandId::FocusSelected);
+                        });
+                        ui.menu_button("Project", |ui| {
+                            // Project-level actions only; file operations live in File.
+                            menu_command(ui, state, CommandId::Basic3DStarter);
+                        });
+                        // The reference's Scene menu: what lives in the scene.
+                        ui.menu_button("Scene", |ui| {
+                            menu_command(ui, state, CommandId::AddEmpty);
+                            menu_command(ui, state, CommandId::AddCube);
+                            menu_command(ui, state, CommandId::AddPlane);
+                            menu_command(ui, state, CommandId::AddCamera);
+                            menu_command(ui, state, CommandId::AddLight);
+                            menu_command(ui, state, CommandId::AddTerrain);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::MakePrefab);
+                        });
+                        ui.menu_button("View", |ui| {
+                            menu_command(ui, state, CommandId::ToggleHierarchy);
+                            menu_command(ui, state, CommandId::ToggleInspector);
+                            menu_command(ui, state, CommandId::ToggleBottomPanel);
+                            menu_command(ui, state, CommandId::ToggleStatusBar);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::SelectAssetsTab);
+                            menu_command(ui, state, CommandId::SelectConsoleTab);
+                            menu_command(ui, state, CommandId::SelectProfilerTab);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::ResetLayout);
+                        });
+                        // The reference's Tools menu: editor-wide utilities.
+                        ui.menu_button("Tools", |ui| {
+                            menu_command(ui, state, CommandId::CommandPalette);
+                            menu_command(ui, state, CommandId::OpenSettings);
+                            menu_command(ui, state, CommandId::OpenMcpSettings);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::ToggleDarkTheme);
+                        });
+                        ui.menu_button("Debug", |ui| {
+                            menu_command(ui, state, CommandId::PlayStart);
+                            menu_command(ui, state, CommandId::PlayPause);
+                            menu_command(ui, state, CommandId::PlayResume);
+                            menu_command(ui, state, CommandId::PlayStop);
+                            design::separator(ui);
+                            menu_command(ui, state, CommandId::OpenMcpSettings);
+                        });
+                        ui.menu_button("Help", |ui| {
+                            menu_command(ui, state, CommandId::Welcome);
+                            menu_command(ui, state, CommandId::QuickStart);
+                            // Tour restart (UI_SPEC §10.1, Help entry per task):
+                            // a direct state call, since the command registry in
+                            // commands.rs is outside this slice's owned files.
                             if ui
-                                .selectable_label(
-                                    active == Some(workspace),
-                                    workspace_label(workspace),
-                                )
+                                .button("First-run tour")
+                                .on_hover_text("Restart the 8-step first-run tour")
                                 .clicked()
                             {
-                                apply_workspace(state, workspace);
+                                state.start_tour();
                                 ui.close();
                             }
+                            menu_command(ui, state, CommandId::About);
+                        });
+                    }
+                    // Narrow-window panel toggles (§2.2): panels the
+                    // breakpoints hid dock-wise are reachable here as
+                    // overlays; their widths were reserved in the fit above.
+                    if dock.hierarchy_overlay_available {
+                        let clicked = if plan.toggles_icon_only {
+                            design::svg_icon_button(
+                                ui,
+                                "entity-empty",
+                                "Scene panel overlay (hidden at this width)",
+                                state.hierarchy_overlay_open,
+                                true,
+                            )
+                        } else {
+                            overlay_toggle_button(
+                                ui,
+                                "Scene",
+                                state.hierarchy_overlay_open,
+                                "Scene panel overlay (hidden at this width)",
+                            )
+                        };
+                        if clicked {
+                            state.hierarchy_overlay_open = !state.hierarchy_overlay_open;
                         }
-                        if active.is_none() {
-                            ui.add_enabled(false, egui::Button::new("Custom"))
-                                .on_hover_text(CUSTOM_WORKSPACE_TOOLTIP);
+                    }
+                    if dock.inspector_overlay_available {
+                        let clicked = if plan.toggles_icon_only {
+                            design::svg_icon_button(
+                                ui,
+                                "settings-layout",
+                                "Inspector overlay (hidden at this width)",
+                                state.inspector_overlay_open,
+                                true,
+                            )
+                        } else {
+                            overlay_toggle_button(
+                                ui,
+                                "Inspector",
+                                state.inspector_overlay_open,
+                                "Inspector overlay (hidden at this width)",
+                            )
+                        };
+                        if clicked {
+                            state.inspector_overlay_open = !state.inspector_overlay_open;
+                        }
+                    }
+                    if dock.bottom_overlay_available {
+                        let clicked = if plan.toggles_icon_only {
+                            design::svg_icon_button(
+                                ui,
+                                "folder",
+                                "Bottom dock overlay (hidden at this width)",
+                                state.bottom_overlay_open,
+                                true,
+                            )
+                        } else {
+                            overlay_toggle_button(
+                                ui,
+                                "Bottom",
+                                state.bottom_overlay_open,
+                                "Bottom dock overlay (hidden at this width)",
+                            )
+                        };
+                        if clicked {
+                            state.bottom_overlay_open = !state.bottom_overlay_open;
+                        }
+                    }
+                    // The workspace strip sits between the menus and the
+                    // right-hand cluster: full pills when they fit, one
+                    // `Workspace` menu when they do not, hidden at tiny widths.
+                    match plan.middle {
+                        TopBarMiddle::Pills | TopBarMiddle::Menu => {
+                            let middle_width = match plan.middle {
+                                TopBarMiddle::Pills => metrics.pills_pt,
+                                _ => metrics.workspace_menu_pt,
+                            }
+                            .min((ui.available_width() - 4.0).max(0.0));
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(middle_width, 26.0),
+                                egui::Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    if plan.middle == TopBarMiddle::Pills {
+                                        workspace_tabs(ui, state);
+                                    } else {
+                                        let active = active_workspace;
+                                        ui.menu_button("Workspace", |ui| {
+                                            for workspace in [
+                                                Workspace::Studio,
+                                                Workspace::WorldLab,
+                                                Workspace::RenderLab,
+                                                Workspace::GameStudio,
+                                            ] {
+                                                if ui
+                                                    .selectable_label(
+                                                        active == Some(workspace),
+                                                        workspace_label(workspace),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    apply_workspace(state, workspace);
+                                                    ui.close();
+                                                }
+                                            }
+                                            if active.is_none() {
+                                                ui.add_enabled(false, egui::Button::new("Custom"))
+                                                    .on_hover_text(CUSTOM_WORKSPACE_TOOLTIP);
+                                            }
+                                        });
+                                    }
+                                },
+                            );
+                        }
+                        TopBarMiddle::Hidden => {}
+                    }
+                    // Right cluster (§3 items 6-7): right-to-left, so transport
+                    // is added first (rightmost) and undo/redo last (leftmost
+                    // of the cluster). Disabled states come from the registry.
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        transport_cluster(ui, state, !plan.play_labelled);
+                        design::separator(ui);
+                        // The theme glyph names the mode being switched to:
+                        // a sun in the dark theme, a moon in the light one.
+                        let theme_icon = if state.dark_theme {
+                            "sky-sun"
+                        } else {
+                            "sky-moon"
+                        };
+                        if design::svg_icon_button(
+                            ui,
+                            theme_icon,
+                            "Toggle editor theme",
+                            false,
+                            commands::is_enabled(CommandId::ToggleDarkTheme, state),
+                        ) {
+                            commands::execute(
+                                CommandRequest::new(CommandId::ToggleDarkTheme),
+                                state,
+                                ui.ctx(),
+                            );
+                        }
+                        let indicator =
+                            mcp_indicator(&state.preferences.mcp_servers, &state.mcp_status);
+                        let dot_color = match indicator {
+                            McpIndicator::Connected => SUCCESS,
+                            McpIndicator::Error => ERROR,
+                            McpIndicator::ConfiguredNotConnected => WARNING,
+                            McpIndicator::None => ui.visuals().weak_text_color(),
+                        };
+                        if design::svg_icon_button_with_status_dot(
+                            ui,
+                            "ai-plug",
+                            indicator.tooltip(),
+                            false,
+                            commands::is_enabled(CommandId::OpenMcpSettings, state),
+                            Some(dot_color),
+                        ) {
+                            commands::execute(
+                                CommandRequest::new(CommandId::OpenMcpSettings),
+                                state,
+                                ui.ctx(),
+                            );
+                        }
+                        design::separator(ui);
+                        let undo_hint = shortcut_hint(ui.ctx(), CommandId::Undo, "Undo");
+                        let redo_hint = shortcut_hint(ui.ctx(), CommandId::Redo, "Redo");
+                        if design::svg_icon_button(
+                            ui,
+                            "redo",
+                            &redo_hint,
+                            false,
+                            commands::is_enabled(CommandId::Redo, state),
+                        ) {
+                            commands::execute(
+                                CommandRequest::new(CommandId::Redo),
+                                state,
+                                ui.ctx(),
+                            );
+                        }
+                        if design::svg_icon_button(
+                            ui,
+                            "undo",
+                            &undo_hint,
+                            false,
+                            commands::is_enabled(CommandId::Undo, state),
+                        ) {
+                            commands::execute(
+                                CommandRequest::new(CommandId::Undo),
+                                state,
+                                ui.ctx(),
+                            );
                         }
                     });
-                } else {
-                    workspace_tabs(ui, state);
-                }
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    transport_cluster(ui, state, play_icon_only);
                 });
             });
-            design::gloss_top_line(ui);
         });
 }
 
@@ -509,10 +524,11 @@ fn menu_bar(root: &mut Ui, state: &mut EditorState) {
 /// overlay keeps its own Pause/Stop controls as the secondary surface.
 fn collapsed_play_bar(root: &mut Ui, state: &mut EditorState) {
     egui::Panel::top("menu_bar")
-        .exact_size(52.0)
+        .exact_size(design::tokens::TOP_BAR_HEIGHT)
         .frame(design::menu_frame(state.dark_theme))
         .show(root, |ui| {
-            ui.add_space(8.0);
+            design::paint_chrome(ui.painter(), ui.clip_rect(), state.dark_theme);
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
                 app_identity(ui, true);
                 design::separator(ui);
@@ -638,17 +654,9 @@ fn apply_workspace(state: &mut EditorState, workspace: Workspace) {
 /// Why the `Custom` pill shows (UI_SPEC §3 item 5); Reset Workspace
 /// Layout lives in Settings → Interface today.
 const CUSTOM_WORKSPACE_TOOLTIP: &str = "Arrangement doesn't match a workspace — Reset Workspace Layout to restore (Settings → Interface)";
-/// The project segment (name + dirty dot) never truncates below this.
-const APP_BAR_MIN_PROJECT_PT: f32 = 80.0;
-/// One icon button of the right cluster (`design::svg_icon_button_inner`
-/// allocates exactly 26×26pt).
-const APP_BAR_ICON_BUTTON_PT: f32 = 26.0;
 /// `design::separator` in a horizontal row: 2pt spaces + hairline, with
 /// the item-spacing gaps counted separately at each call site.
 const APP_BAR_SEPARATOR_PT: f32 = 6.0;
-/// Strong (bold) text measured with the regular font is a few percent
-/// narrower than painted; widen measurements by this factor.
-const STRONG_TEXT_SAFETY: f32 = 1.06;
 
 /// Live-font text width (points) for one string at one font size — the
 /// measured half of the app-bar fit. Allocation-ahead: callers measure
@@ -662,147 +670,105 @@ fn measured_text_width(ui: &Ui, text: &str, font_id: egui::FontId) -> f32 {
     })
 }
 
-fn style_font_id(ui: &Ui, style: egui::TextStyle) -> egui::FontId {
-    ui.style()
-        .text_styles
-        .get(&style)
-        .cloned()
-        .unwrap_or_else(|| egui::FontId::proportional(14.0))
-}
-
-/// Width of an egui `Button` carrying `text`: measured glyphs plus the
-/// style's button padding on both sides. The fixed allowance covers
-/// stroke/rounding the glyph measurement cannot see (menu buttons
-/// measured ~7pt wider than glyphs+padding in the 800pt capture).
-fn button_width_for_text(ui: &Ui, text: &str, strong: bool) -> f32 {
-    let font_id = style_font_id(ui, egui::TextStyle::Button);
-    let mut width = measured_text_width(ui, text, font_id);
-    if strong {
-        width *= STRONG_TEXT_SAFETY;
-    }
-    width + 2.0 * ui.spacing().button_padding.x + 4.0
-}
-
-/// Measured width of the workspace pill strip (76pt min-width token per
-/// pill, `design::pill_tab_button_tooltipped`), gaps included.
-fn workspace_pills_width(ui: &Ui, active: Option<Workspace>) -> f32 {
-    let spacing = ui.spacing().item_spacing.x;
-    let mut total = 0.0;
-    for (index, pill) in workspace_pills(active).iter().enumerate() {
-        let label = match pill {
-            WorkspacePill::Named(workspace) => workspace_label(*workspace),
-            WorkspacePill::Custom => "Custom",
-        };
-        total += button_width_for_text(ui, label, true).max(76.0);
-        if index > 0 {
-            total += spacing;
-        }
-    }
-    total
-}
-
-/// Measured widths of every app-bar segment, trailing gaps included
-/// (except the right cluster, which ends its row).
+/// Measured widths of every top-bar group in its compact row typography
+/// (12pt buttons, 8pt horizontal padding, 6pt item gap), each including its
+/// trailing gap.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct AppBarSegments {
-    /// Cube + CUBES wordmark + separator, up to the project name.
-    identity_core_pt: f32,
-    /// The weak `Creative Studio` descriptor (leading gap included).
-    descriptor_pt: f32,
-    /// Project name at full length, dirty dot + trailing gap included.
+struct TopBarMetrics {
+    identity_pt: f32,
     project_full_pt: f32,
-    /// Dirty-dot width inside `project_full_pt` (0 when clean).
     dirty_extra_pt: f32,
-    /// File…Help menus only (trailing gap included).
     menus_pt: f32,
-    /// Narrow-window overlay toggles as labelled buttons (gaps included).
     toggles_labelled_pt: f32,
-    /// The same toggles as icon-only buttons (gaps included).
     toggles_icon_pt: f32,
-    /// Row 1's right cluster: undo/redo, AI/MCP and theme.
-    right_cluster_pt: f32,
-    /// Row 2's workspace pill strip.
     pills_pt: f32,
-    /// Row 2's collapsed `Workspace ▾` menu button.
     workspace_menu_pt: f32,
-    /// Row 2's transport cluster (Play labelled).
-    transport_pt: f32,
-    /// Amount the transport shrinks when Play goes icon-only.
-    play_extra_pt: f32,
+    transport_labelled_pt: f32,
+    transport_icon_pt: f32,
+    right_cluster_pt: f32,
+    spacing: f32,
 }
 
-fn app_bar_segments(
+/// Compact top-bar typography constants (mirrored by the drawing scope in
+/// `menu_bar`).
+const TOP_BAR_BUTTON_PADDING_X: f32 = 8.0;
+const TOP_BAR_ITEM_GAP: f32 = 6.0;
+const TOP_BAR_TEXT_SAFETY: f32 = 1.05;
+const TOP_BAR_MIN_PROJECT_PT: f32 = 72.0;
+const TOP_BAR_ICON_BUTTON_PT: f32 = 26.0;
+
+#[allow(clippy::too_many_arguments)]
+fn top_bar_metrics(
     ui: &Ui,
     project_name: &str,
     dirty: bool,
     beginner_mode: bool,
     active: Option<Workspace>,
-    toggles_labelled_pt: f32,
-    toggles_icon_pt: f32,
-) -> AppBarSegments {
-    let spacing = ui.spacing().item_spacing.x;
-    let padding_x = ui.spacing().button_padding.x;
-    let small_font = style_font_id(ui, egui::TextStyle::Small);
-    let body_font = style_font_id(ui, egui::TextStyle::Body);
-    let button_font = style_font_id(ui, egui::TextStyle::Button);
+    hierarchy_toggle: bool,
+    inspector_toggle: bool,
+    bottom_toggle: bool,
+) -> TopBarMetrics {
+    let gap = TOP_BAR_ITEM_GAP;
+    let padding = TOP_BAR_BUTTON_PADDING_X;
+    let small = FontId::proportional(design::FONT_SMALL);
+    let bold_small = design::fira_bold(design::FONT_SMALL);
+    let text = |value: &str, font: &FontId| {
+        measured_text_width(ui, value, font.clone()) * TOP_BAR_TEXT_SAFETY
+    };
 
-    let cubes_width = measured_text_width(ui, "CUBES", design::fira_bold(design::FONT_WORDMARK));
-    let identity_core_pt = 16.0 + spacing + cubes_width + spacing + APP_BAR_SEPARATOR_PT + spacing;
-    let descriptor_pt = spacing + measured_text_width(ui, "Creative Studio", small_font.clone());
+    // Cube glyph + gap + wordmark + group gap.
+    let identity_pt =
+        16.0 + gap + text("CUBES", &design::fira_bold(design::FONT_WORDMARK)) + gap * 2.0;
     let dirty_extra_pt = if dirty {
-        spacing + measured_text_width(ui, "●", small_font)
+        gap + measured_text_width(ui, "●", small.clone())
     } else {
         0.0
     };
-    // The trailing item gap after the project segment is part of it:
-    // the layout adds it between the allocation and the first menu.
-    let project_full_pt = measured_text_width(ui, project_name, body_font) * STRONG_TEXT_SAFETY
-        + dirty_extra_pt
-        + spacing;
-
+    let project_full_pt = text(project_name, &bold_small) + dirty_extra_pt + gap;
     let mut menus_pt = 0.0;
-    for (index, label) in [
+    for label in [
         "File", "Edit", "Project", "Scene", "View", "Tools", "Debug", "Help",
-    ]
-    .iter()
-    .enumerate()
-    {
-        menus_pt += button_width_for_text(ui, label, false);
-        if index > 0 {
-            menus_pt += spacing;
-        }
+    ] {
+        menus_pt += text(label, &small) + 2.0 * padding + gap;
     }
-    menus_pt += spacing;
-
-    let pills_pt = workspace_pills_width(ui, active) + spacing;
-    let workspace_menu_pt = button_width_for_text(ui, "Workspace", false) + 14.0 + spacing;
-
-    // Beginner Play is the labelled primary button (min 72pt,
-    // `design::primary_icon_button`); Pro Play is a plain icon button.
+    let labelled_toggle = |label: &str| text(label, &bold_small) + 2.0 * padding + 4.0 + gap;
+    let mut toggles_labelled_pt = 0.0;
+    let mut toggles_icon_pt = 0.0;
+    if hierarchy_toggle {
+        toggles_labelled_pt += labelled_toggle("Scene");
+        toggles_icon_pt += TOP_BAR_ICON_BUTTON_PT + gap;
+    }
+    if inspector_toggle {
+        toggles_labelled_pt += labelled_toggle("Inspector");
+        toggles_icon_pt += TOP_BAR_ICON_BUTTON_PT + gap;
+    }
+    if bottom_toggle {
+        toggles_labelled_pt += labelled_toggle("Bottom");
+        toggles_icon_pt += TOP_BAR_ICON_BUTTON_PT + gap;
+    }
+    let mut pills_pt = 0.0;
+    for pill in workspace_pills(active) {
+        let label = match pill {
+            WorkspacePill::Named(workspace) => workspace_label(workspace),
+            WorkspacePill::Custom => "Custom",
+        };
+        pills_pt += (text(label, &bold_small) + 2.0 * padding + 2.0).max(64.0) + gap;
+    }
+    let workspace_menu_pt = text("Workspace", &small) + 2.0 * padding + 16.0 + gap;
+    // Transport: Play (labelled in Beginner), Pause and Stop as 26pt icon
+    // buttons plus gaps; the right cluster carries undo/redo, MCP and theme
+    // around one separator.
     let play_labelled_pt = if beginner_mode {
-        (measured_text_width(ui, "Play", button_font) * STRONG_TEXT_SAFETY
-            + 16.0
-            + spacing
-            + 2.0 * padding_x)
-            .max(72.0)
+        (text("Play", &bold_small) + 16.0 + 2.0 * padding).max(72.0)
     } else {
-        APP_BAR_ICON_BUTTON_PT
+        TOP_BAR_ICON_BUTTON_PT
     };
-    // Transport (Play/Pause/Stop) is row 2's right end: Play + two icons
-    // and their item gaps.
-    let transport_pt = play_labelled_pt + 2.0 * APP_BAR_ICON_BUTTON_PT + 2.0 * spacing;
-    // Row 1's right cluster: theme + MCP + undo/redo, four icon buttons, one
-    // separator and their gaps.
-    let right_cluster_pt = 4.0 * APP_BAR_ICON_BUTTON_PT + APP_BAR_SEPARATOR_PT + 4.0 * spacing;
-    let play_extra_pt = if beginner_mode {
-        play_labelled_pt - APP_BAR_ICON_BUTTON_PT
-    } else {
-        0.0
-    };
+    let transport_labelled_pt = play_labelled_pt + 2.0 * TOP_BAR_ICON_BUTTON_PT + 2.0 * gap + gap;
+    let transport_icon_pt = 3.0 * TOP_BAR_ICON_BUTTON_PT + 2.0 * gap + gap;
+    let right_cluster_pt = 4.0 * TOP_BAR_ICON_BUTTON_PT + APP_BAR_SEPARATOR_PT + 4.0 * gap + gap;
 
-    AppBarSegments {
-        identity_core_pt,
-        descriptor_pt,
+    TopBarMetrics {
+        identity_pt,
         project_full_pt,
         dirty_extra_pt,
         menus_pt,
@@ -810,17 +776,24 @@ fn app_bar_segments(
         toggles_icon_pt,
         pills_pt,
         workspace_menu_pt,
+        transport_labelled_pt,
+        transport_icon_pt,
         right_cluster_pt,
-        transport_pt,
-        play_extra_pt,
+        spacing: gap,
     }
 }
 
-/// The measured-fit outcome for row 1 of the bar: which degradations the
-/// menu row needs so its right cluster is always fully visible.
+/// Where the workspace selector lives in the single-row top bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TopBarMiddle {
+    Pills,
+    Menu,
+    Hidden,
+}
+
+/// The measured-fit outcome for the single-row top bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct AppBarFit {
-    show_descriptor: bool,
+struct TopBarPlan {
     /// Project segment budget (name + dirty dot + trailing gap).
     project_width_pt: f32,
     /// False only in the last-resort tier: the name hides entirely and
@@ -829,140 +802,120 @@ struct AppBarFit {
     /// False only when even the collapsed bar cannot fit the menus;
     /// the command palette (Ctrl+K) still reaches every menu command.
     show_menus: bool,
+    middle: TopBarMiddle,
+    /// Whether Play keeps its Beginner label.
+    play_labelled: bool,
     toggles_icon_only: bool,
 }
 
-/// The measured-fit outcome for row 2: whether the workspace pills fit
-/// beside the transport and whether Play can keep its label.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct ToolbarFit {
-    pills_collapsed: bool,
-    play_icon_only: bool,
+#[derive(Clone, Copy)]
+struct TopBarChoice {
+    project_pt: f32,
+    show_label: bool,
+    menus: bool,
+    middle: TopBarMiddle,
+    play_labelled: bool,
+    toggles_icon: bool,
 }
 
-/// Pure measured-fit decision for the menu row: identity + project
-/// (truncating, min 80pt) -> menus -> toggles -> the right cluster ALWAYS
-/// fully visible. Degradation order: truncate project -> hide the weak
-/// descriptor -> icon-only toggles -> hide menus -> hide the project label.
-fn app_bar_fit(total_width_pt: f32, segments: &AppBarSegments) -> AppBarFit {
-    let total = if total_width_pt.is_finite() && total_width_pt > 0.0 {
-        total_width_pt
-    } else {
-        1920.0
-    };
-    let toggles_width = |icon_only: bool| {
-        if icon_only {
-            segments.toggles_icon_pt
-        } else {
-            segments.toggles_labelled_pt
-        }
-    };
-    let fits = |descriptor: bool, project_pt: f32, menus: bool, toggles_icon: bool| {
-        total
-            >= segments.identity_core_pt
-                + if descriptor {
-                    segments.descriptor_pt
-                } else {
-                    0.0
-                }
-                + project_pt
-                + if menus { segments.menus_pt } else { 0.0 }
-                + toggles_width(toggles_icon)
-                + segments.right_cluster_pt
-    };
-    let project_budget = |descriptor: bool, menus: bool, toggles_icon: bool| {
-        let others = segments.identity_core_pt
-            + if descriptor {
-                segments.descriptor_pt
-            } else {
-                0.0
+impl TopBarChoice {
+    fn width(&self, m: &TopBarMetrics) -> f32 {
+        m.identity_pt
+            + self.project_pt
+            + if self.menus { m.menus_pt } else { 0.0 }
+            + match self.middle {
+                TopBarMiddle::Pills => m.pills_pt,
+                TopBarMiddle::Menu => m.workspace_menu_pt,
+                TopBarMiddle::Hidden => 0.0,
             }
-            + if menus { segments.menus_pt } else { 0.0 }
-            + toggles_width(toggles_icon)
-            + segments.right_cluster_pt;
-        (total - others).clamp(
-            APP_BAR_MIN_PROJECT_PT,
-            segments.project_full_pt.max(APP_BAR_MIN_PROJECT_PT),
-        )
-    };
+            + if self.toggles_icon {
+                m.toggles_icon_pt
+            } else {
+                m.toggles_labelled_pt
+            }
+            + if self.play_labelled {
+                m.transport_labelled_pt
+            } else {
+                m.transport_icon_pt
+            }
+            + m.right_cluster_pt
+    }
 
-    if fits(true, segments.project_full_pt, true, false) {
-        // Comfortably wide: everything at full size.
-        AppBarFit {
-            show_descriptor: true,
-            project_width_pt: segments.project_full_pt,
-            show_project_label: true,
-            show_menus: true,
-            toggles_icon_only: false,
-        }
-    } else if fits(true, APP_BAR_MIN_PROJECT_PT, true, false) {
-        // The project name truncates toward its floor first.
-        AppBarFit {
-            show_descriptor: true,
-            project_width_pt: project_budget(true, true, false),
-            show_project_label: true,
-            show_menus: true,
-            toggles_icon_only: false,
-        }
-    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, false) {
-        // The weak descriptor goes before anything important.
-        AppBarFit {
-            show_descriptor: false,
-            project_width_pt: project_budget(false, true, false),
-            show_project_label: true,
-            show_menus: true,
-            toggles_icon_only: false,
-        }
-    } else if fits(false, APP_BAR_MIN_PROJECT_PT, true, true) {
-        // The toggles shrink to icons.
-        AppBarFit {
-            show_descriptor: false,
-            project_width_pt: project_budget(false, true, true),
-            show_project_label: true,
-            show_menus: true,
-            toggles_icon_only: true,
-        }
-    } else if fits(false, APP_BAR_MIN_PROJECT_PT, false, false) {
-        // Menus go before the project name (the palette still reaches them).
-        AppBarFit {
-            show_descriptor: false,
-            project_width_pt: project_budget(false, false, false),
-            show_project_label: true,
-            show_menus: false,
-            toggles_icon_only: false,
-        }
-    } else {
-        // Last resort: the project label hides too, only its dirty dot
-        // renders; identity + toggles + right cluster still fit.
-        AppBarFit {
-            show_descriptor: false,
-            project_width_pt: segments.dirty_extra_pt,
-            show_project_label: false,
-            show_menus: false,
-            toggles_icon_only: true,
+    fn plan(&self) -> TopBarPlan {
+        TopBarPlan {
+            project_width_pt: self.project_pt,
+            show_project_label: self.show_label,
+            show_menus: self.menus,
+            middle: self.middle,
+            play_labelled: self.play_labelled,
+            toggles_icon_only: self.toggles_icon,
         }
     }
 }
 
-/// Pure measured-fit decision for the toolbar row: the pills first, then
-/// the Workspace menu, then an icon-only Play.
-fn toolbar_fit(total_width_pt: f32, segments: &AppBarSegments) -> ToolbarFit {
+/// Pure measured-fit decision for the single-row top bar. The right cluster
+/// and transport stay fully visible; everything else degrades in order:
+/// truncate the project name -> icon-only Play -> workspace pills collapse
+/// into one `Workspace` menu -> overlay toggles shrink to icons -> hide the
+/// workspace strip -> hide the menus -> hide the project label.
+fn top_bar_plan(total_width_pt: f32, m: &TopBarMetrics) -> TopBarPlan {
     let total = if total_width_pt.is_finite() && total_width_pt > 0.0 {
         total_width_pt
     } else {
         1920.0
     };
-    let play_icon_only = total < segments.workspace_menu_pt + segments.transport_pt;
-    let transport_pt = if play_icon_only {
-        segments.transport_pt - segments.play_extra_pt
-    } else {
-        segments.transport_pt
+    let full = TopBarChoice {
+        project_pt: m.project_full_pt,
+        show_label: true,
+        menus: true,
+        middle: TopBarMiddle::Pills,
+        play_labelled: m.transport_labelled_pt > m.transport_icon_pt,
+        toggles_icon: false,
     };
-    ToolbarFit {
-        pills_collapsed: total < segments.pills_pt + transport_pt,
-        play_icon_only,
+    if total >= full.width(m) {
+        return full.plan();
     }
+    let floor = TOP_BAR_MIN_PROJECT_PT.max(m.dirty_extra_pt);
+    let truncated = TopBarChoice {
+        project_pt: floor,
+        ..full
+    };
+    if total >= truncated.width(m) {
+        // The project segment takes exactly the leftover width.
+        let others = truncated.width(m) - truncated.project_pt;
+        return TopBarChoice {
+            project_pt: (total - others).clamp(floor, m.project_full_pt),
+            ..truncated
+        }
+        .plan();
+    }
+    let mut choice = truncated;
+    for step in 0..6 {
+        match step {
+            0 => choice.play_labelled = false,
+            1 => choice.middle = TopBarMiddle::Menu,
+            2 => choice.toggles_icon = true,
+            3 => choice.middle = TopBarMiddle::Hidden,
+            4 => choice.menus = false,
+            _ => {
+                // Last resort: identity + toggles + right cluster only.
+                return TopBarPlan {
+                    project_width_pt: m.dirty_extra_pt,
+                    show_project_label: false,
+                    show_menus: false,
+                    middle: TopBarMiddle::Hidden,
+                    play_labelled: choice.play_labelled,
+                    toggles_icon_only: true,
+                };
+            }
+        }
+        if total >= choice.width(m) {
+            return choice.plan();
+        }
+    }
+    choice.plan()
 }
+
 /// A narrow-window panel toggle in the app bar (UI_SPEC §2.2): filled
 /// accent while its overlay is open, quiet button otherwise.
 fn overlay_toggle_button(ui: &mut Ui, label: &str, open: bool, tooltip: &str) -> bool {
@@ -1357,6 +1310,8 @@ struct EffectiveDockLayout {
     show_bottom: bool,
     bottom_tab_bar_only: bool,
     bottom_height: f32,
+    /// The tallest the bottom dock may be dragged here (the viewport-share cap).
+    bottom_max_height: f32,
     bottom_clamped: bool,
     minimal_mode: bool,
     hierarchy_overlay_available: bool,
@@ -1383,16 +1338,19 @@ const BOTTOM_BAND_CAP_PT: f32 = 160.0;
 /// §2.2 height rule: below 480pt of window height the bottom dock's
 /// content hides (here: collapses to its tab bar, see below).
 const BOTTOM_HIDDEN_BELOW_HEIGHT_PT: f32 = 480.0;
-/// Height of the tab-bar-only bottom dock (tabs row alone).
-const BOTTOM_TAB_BAR_HEIGHT_PT: f32 = 36.0;
+/// Height of the tab-bar-only bottom dock (tabs row + card padding).
+const BOTTOM_TAB_BAR_HEIGHT_PT: f32 = 46.0;
 /// The viewport keeps at least this fraction of the window width (§2.2
 /// priority: panels shrink to their minima before the viewport does).
 const VIEWPORT_MIN_FRACTION: f32 = 0.4;
 /// App bar + status bar heights the bottom-dock height clamp reserves.
-const APP_BAR_HEIGHT_PT: f32 = 52.0;
-const STATUS_BAR_HEIGHT_PT: f32 = 26.0;
-/// Viewport height the bottom dock must leave behind when it can.
-const VIEWPORT_MIN_HEIGHT_PT: f32 = 200.0;
+const APP_BAR_HEIGHT_PT: f32 = design::tokens::TOP_BAR_HEIGHT;
+const STATUS_BAR_HEIGHT_PT: f32 = design::tokens::STATUS_BAR_HEIGHT;
+/// The viewport keeps at least this share of the workspace height (window
+/// height minus the top bar and the status bar): the bottom dock is capped
+/// at the remaining 40% so the centre viewport always stays the largest
+/// surface, even when a stored height from a taller window is larger.
+const VIEWPORT_MIN_SHARE_OF_WORKSPACE: f32 = 0.60;
 
 /// UI_SPEC §2.2 panel-collapse breakpoints as a pure function of the
 /// stored visibility/widths and the current window size (points).
@@ -1488,8 +1446,16 @@ fn effective_dock_layout(
         FixedDockLayout::MAX_PANEL_WIDTH,
     );
 
-    // Bottom dock: §2.2 band cap, then the height rules.
+    // Bottom dock: §2.2 band cap, then the height rules. The viewport-share
+    // cap keeps the centre viewport the largest surface at every height:
+    // the bottom dock never exceeds 40% of the workspace height. The stored
+    // height is untouched, so a taller window restores it.
     let mut bottom_height = stored_bottom_height.clamp(
+        FixedDockLayout::MIN_BOTTOM_HEIGHT,
+        FixedDockLayout::MAX_BOTTOM_HEIGHT,
+    );
+    let workspace_height = (height - APP_BAR_HEIGHT_PT - STATUS_BAR_HEIGHT_PT).max(0.0);
+    let bottom_max_height = (workspace_height * (1.0 - VIEWPORT_MIN_SHARE_OF_WORKSPACE)).clamp(
         FixedDockLayout::MIN_BOTTOM_HEIGHT,
         FixedDockLayout::MAX_BOTTOM_HEIGHT,
     );
@@ -1502,17 +1468,7 @@ fn effective_dock_layout(
             if in_band_900_1280 {
                 bottom_height = bottom_height.min(BOTTOM_BAND_CAP_PT);
             }
-            let max_bottom =
-                (height - APP_BAR_HEIGHT_PT - STATUS_BAR_HEIGHT_PT - VIEWPORT_MIN_HEIGHT_PT)
-                    .max(0.0);
-            if bottom_height > max_bottom {
-                if max_bottom < FixedDockLayout::MIN_BOTTOM_HEIGHT {
-                    bottom_tab_bar_only = true;
-                    bottom_height = BOTTOM_TAB_BAR_HEIGHT_PT;
-                } else {
-                    bottom_height = max_bottom;
-                }
-            }
+            bottom_height = bottom_height.min(bottom_max_height);
         }
     }
 
@@ -1542,6 +1498,7 @@ fn effective_dock_layout(
         show_bottom: stored_show_bottom && !minimal_mode,
         bottom_tab_bar_only,
         bottom_height,
+        bottom_max_height,
         bottom_clamped: bottom_tab_bar_only || (bottom_height - stored_bottom_height).abs() > 0.5,
         minimal_mode,
         hierarchy_overlay_available: width < DOCK_MID_MIN_PT,
@@ -1583,13 +1540,16 @@ fn is_panel_resize(outer_width: f32, driven_width: f32) -> bool {
 /// This is the size `drive_panel_size` writes back, so a drag persists
 /// exactly. The panel's response rect is not used: it carries the frame's
 /// chrome (margins + separator), whose width differs between contexts.
-/// `driven_width` is what the layout drove the panel to this frame: a
-/// release that did not move the panel away from it is not a resize.
+/// `driven_size` is what the layout drove the panel to this frame: a release
+/// that did not move the panel away from it is not a resize, so a plain
+/// click records nothing (the stored preference is never overwritten by a
+/// clamped layout value). A drag that reached the panel's max size (the
+/// viewport-share cap) is clamped, so the pointer can end up far from the
+/// panel edge; the size check alone still recognises it as a real resize.
 fn record_dragged_panel_size(
     root: &Ui,
     id_salt: &str,
     axis: usize,
-    align_end: bool,
     driven_size: f32,
     record: impl FnOnce(&mut EditorState, f32),
     state: &mut EditorState,
@@ -1599,22 +1559,6 @@ fn record_dragged_panel_size(
         return;
     };
     let rect = panel_state.outer_rect;
-    // Only a release on the panel's own separator is a resize gesture: any
-    // other click also releases the pointer.
-    const GRAB_PT: f32 = 6.0;
-    let Some(pointer) = root.input(|input| input.pointer.latest_pos()) else {
-        return;
-    };
-    let on_separator = if axis == 0 {
-        let edge = if align_end { rect.min.x } else { rect.max.x };
-        (pointer.x - edge).abs() <= GRAB_PT && rect.y_range().contains(pointer.y)
-    } else {
-        let edge = if align_end { rect.min.y } else { rect.max.y };
-        (pointer.y - edge).abs() <= GRAB_PT && rect.x_range().contains(pointer.x)
-    };
-    if !on_separator {
-        return;
-    }
     let size = if axis == 0 {
         rect.width()
     } else {
@@ -1680,7 +1624,6 @@ fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
             root,
             "hierarchy",
             0,
-            false,
             effective.hierarchy_width,
             |state, width| state.record_hierarchy_width(width),
             state,
@@ -2324,7 +2267,6 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
             root,
             "inspector",
             0,
-            true,
             effective.inspector_width,
             |state, width| state.record_inspector_width(width),
             state,
@@ -2335,34 +2277,24 @@ fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &Effective
 fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
     fill_dock(ui);
     design::panel_heading_with_icon(ui, Some("settings-layout"), "Inspector", None);
+    let active_tab = state.preferences.layout.inspector_tab;
     ui.horizontal(|ui| {
-        if design::tab_button(
-            ui,
-            "Object",
-            state.preferences.layout.inspector_tab == InspectorDockTab::Object,
-        ) {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if design::dock_tab_button(ui, None, "Object", active_tab == InspectorDockTab::Object) {
             commands::execute(
                 CommandRequest::new(CommandId::InspectorObject),
                 state,
                 ui.ctx(),
             );
         }
-        if design::tab_button(
-            ui,
-            "World",
-            state.preferences.layout.inspector_tab == InspectorDockTab::World,
-        ) {
+        if design::dock_tab_button(ui, None, "World", active_tab == InspectorDockTab::World) {
             commands::execute(
                 CommandRequest::new(CommandId::InspectorWorld),
                 state,
                 ui.ctx(),
             );
         }
-        if design::tab_button(
-            ui,
-            "History",
-            state.preferences.layout.inspector_tab == InspectorDockTab::History,
-        ) {
+        if design::dock_tab_button(ui, None, "History", active_tab == InspectorDockTab::History) {
             state.set_inspector_tab(InspectorDockTab::History);
         }
         // The reference's panel close affordance: hides the dock.
@@ -5720,8 +5652,10 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
         egui::Panel::bottom("assets_console")
             .exact_size(BOTTOM_TAB_BAR_HEIGHT_PT)
             .resizable(false)
-            .frame(design::panel_frame(root.visuals().dark_mode))
-            .show(root, |ui| bottom_tabs_row(ui, state));
+            .frame(design::dock_host_frame(root.visuals().dark_mode))
+            .show(root, |ui| {
+                bottom_shell(ui, state, bottom_tabs_row);
+            });
         return;
     }
     drive_panel_size(root, "assets_console", 1, true, effective.bottom_height);
@@ -5729,8 +5663,8 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
         .resizable(true)
         .default_size(effective.bottom_height)
         .min_size(FixedDockLayout::MIN_BOTTOM_HEIGHT)
-        .max_size(FixedDockLayout::MAX_BOTTOM_HEIGHT)
-        .frame(design::panel_frame(root.visuals().dark_mode))
+        .max_size(effective.bottom_max_height)
+        .frame(design::dock_host_frame(root.visuals().dark_mode))
         .show(root, |ui| bottom_content(ui, state));
     // The per-frame drive above keeps the layout settled; only a release on
     // the dock's separator records a dragged height (§2.2, the same rule as
@@ -5741,7 +5675,6 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
             root,
             "assets_console",
             1,
-            true,
             effective.bottom_height,
             |state, height| state.record_bottom_height(height),
             state,
@@ -5852,161 +5785,146 @@ fn bottom_overlay(root: &mut Ui, state: &mut EditorState, effective: &EffectiveD
     }
 }
 
+/// How the bottom dock's tab strip fits into the available row width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BottomTabRowMode {
+    /// Glyph chips on a single row.
+    Icons,
+    /// Text-only chips on a single row.
+    TextOnly,
+    /// Wrapped text-only chips (very narrow docks).
+    Wrapped,
+}
+
+/// Pure fit decision for the bottom tab strip: icon chips if they fit, else
+/// text-only chips, else wrapping. Keeping the strip inside the row width
+/// matters because an overflowing row widens the dock's content rect and
+/// breaks the width-dependent layout of the tab bodies.
+fn bottom_tab_row_mode(available: f32, icon_row: f32, text_row: f32) -> BottomTabRowMode {
+    if !available.is_finite() {
+        return BottomTabRowMode::Icons;
+    }
+    if icon_row <= available {
+        BottomTabRowMode::Icons
+    } else if text_row <= available {
+        BottomTabRowMode::TextOnly
+    } else {
+        BottomTabRowMode::Wrapped
+    }
+}
+
 fn bottom_tabs_row(ui: &mut Ui, state: &mut EditorState) {
-    // Wraps rather than clips: at the 960pt minimum window the eleven tabs do
-    // not fit on one line, and a hidden tab is an inaccessible workspace.
-    ui.horizontal_wrapped(|ui| {
-        // Tabs carry their §4.2 glyph where one exists (Console and
-        // Debugger have no §4.2 glyph and stay text-only); the text
-        // label always remains, so the icon is never load-bearing.
-        design::draw_svg_icon(
-            ui,
-            "folder",
-            16.0,
-            if state.preferences.layout.bottom_tab == BottomDockTab::Assets {
-                ACCENT
+    let active = state.preferences.layout.bottom_tab;
+    let tabs: [(BottomDockTab, &'static str, &'static str); 8] = [
+        (BottomDockTab::Assets, "folder", "Assets"),
+        (BottomDockTab::Console, "ai-activity", "Console"),
+        (BottomDockTab::Profiler, "render-timer", "Profiler"),
+        (BottomDockTab::Animation, "transport-loop", "Animation"),
+        (BottomDockTab::Script, "entity-script", "Script"),
+        (BottomDockTab::Debugger, "ai-power", "Debugger"),
+        (BottomDockTab::Renders, "render-gallery", "Renders"),
+        (BottomDockTab::Terrain, "entity-terrain", "Terrain"),
+    ];
+    // Fit decision made up front: icon chips on one row when everything
+    // fits, then text-only chips on one row, then wrapped text-only chips in
+    // a very narrow dock. An overflowing single row used to widen the dock's
+    // content rect, which changed the width-dependent layout of the tab
+    // bodies (and hid the last tabs and the close button).
+    let close_reserve = 32.0;
+    let gap = 3.0;
+    let icon_row_width = tabs
+        .iter()
+        .map(|(_, icon, label)| design::dock_tab_width(ui, Some(icon), label))
+        .sum::<f32>()
+        + gap * (tabs.len() as f32 - 1.0);
+    let text_row_width = tabs
+        .iter()
+        .map(|(_, _, label)| design::dock_tab_width_small(ui, None, label))
+        .sum::<f32>()
+        + gap * (tabs.len() as f32 - 1.0);
+    let available = (ui.available_width() - close_reserve).max(60.0);
+    let row_mode = bottom_tab_row_mode(available, icon_row_width, text_row_width);
+    let show_icons = row_mode == BottomTabRowMode::Icons;
+    let single_row = row_mode != BottomTabRowMode::Wrapped;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        let mut selected_tab: Option<BottomDockTab> = None;
+        {
+            let mut draw_tabs = |ui: &mut Ui| {
+                for (target, icon, label) in tabs {
+                    let clicked = if show_icons {
+                        design::dock_tab_button(ui, Some(icon), label, active == target)
+                    } else {
+                        design::dock_tab_button_small(ui, None, label, active == target)
+                    };
+                    if clicked {
+                        selected_tab = Some(target);
+                    }
+                }
+            };
+            if single_row {
+                draw_tabs(ui);
             } else {
-                ui.visuals().text_color()
-            },
-        );
-        if design::tab_button(
-            ui,
-            "Assets",
-            state.preferences.layout.bottom_tab == BottomDockTab::Assets,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectAssetsTab),
-                state,
-                ui.ctx(),
-            );
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    draw_tabs(ui);
+                });
+            }
         }
-        if design::tab_button(
-            ui,
-            "Console",
-            state.preferences.layout.bottom_tab == BottomDockTab::Console,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectConsoleTab),
-                state,
-                ui.ctx(),
-            );
+        if let Some(target) = selected_tab {
+            match target {
+                BottomDockTab::Assets => {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectAssetsTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                BottomDockTab::Console => {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectConsoleTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                BottomDockTab::Profiler => {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectProfilerTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                BottomDockTab::Animation => {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectAnimationTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                BottomDockTab::Script => {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectScriptTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                BottomDockTab::Renders => {
+                    commands::execute(
+                        CommandRequest::new(CommandId::SelectRendersTab),
+                        state,
+                        ui.ctx(),
+                    );
+                }
+                BottomDockTab::Debugger => state.set_bottom_tab(BottomDockTab::Debugger),
+                BottomDockTab::Terrain => state.set_bottom_tab(BottomDockTab::Terrain),
+            }
         }
-        design::draw_svg_icon(
-            ui,
-            "ai-activity",
-            16.0,
-            if state.preferences.layout.bottom_tab == BottomDockTab::Profiler {
-                ACCENT
-            } else {
-                ui.visuals().text_color()
-            },
-        );
-        if design::tab_button(
-            ui,
-            "Profiler",
-            state.preferences.layout.bottom_tab == BottomDockTab::Profiler,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectProfilerTab),
-                state,
-                ui.ctx(),
-            );
-        }
-        design::draw_svg_icon(
-            ui,
-            "transport-loop",
-            16.0,
-            if state.preferences.layout.bottom_tab == BottomDockTab::Animation {
-                ACCENT
-            } else {
-                ui.visuals().text_color()
-            },
-        );
-        if design::tab_button(
-            ui,
-            "Animation",
-            state.preferences.layout.bottom_tab == BottomDockTab::Animation,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectAnimationTab),
-                state,
-                ui.ctx(),
-            );
-        }
-        design::draw_svg_icon(
-            ui,
-            "entity-script",
-            16.0,
-            if state.preferences.layout.bottom_tab == BottomDockTab::Script {
-                ACCENT
-            } else {
-                ui.visuals().text_color()
-            },
-        );
-        if design::tab_button(
-            ui,
-            "Script",
-            state.preferences.layout.bottom_tab == BottomDockTab::Script,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectScriptTab),
-                state,
-                ui.ctx(),
-            );
-        }
-        if design::tab_button(
-            ui,
-            "Debugger",
-            state.preferences.layout.bottom_tab == BottomDockTab::Debugger,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectDebuggerTab),
-                state,
-                ui.ctx(),
-            );
-        }
-        design::draw_svg_icon(
-            ui,
-            "render-gallery",
-            16.0,
-            if state.preferences.layout.bottom_tab == BottomDockTab::Renders {
-                ACCENT
-            } else {
-                ui.visuals().text_color()
-            },
-        );
-        if design::tab_button(
-            ui,
-            "Renders",
-            state.preferences.layout.bottom_tab == BottomDockTab::Renders,
-        ) {
-            commands::execute(
-                CommandRequest::new(CommandId::SelectRendersTab),
-                state,
-                ui.ctx(),
-            );
-        }
-        design::draw_svg_icon(
-            ui,
-            "entity-terrain",
-            16.0,
-            if state.preferences.layout.bottom_tab == BottomDockTab::Terrain {
-                ACCENT
-            } else {
-                ui.visuals().text_color()
-            },
-        );
-        if design::tab_button(
-            ui,
-            "Terrain",
-            state.preferences.layout.bottom_tab == BottomDockTab::Terrain,
-        ) {
-            state.set_bottom_tab(BottomDockTab::Terrain);
-        }
-        // The dock's own close affordance, like the reference's panels.
-        if design::svg_icon_button(ui, "close", "Close the bottom dock", false, true) {
-            state.set_bottom_panel_visible(false);
-        }
+        // The dock's own close affordance, at the far right of the tab strip.
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if design::svg_icon_button(ui, "close", "Close the bottom dock", false, true) {
+                state.set_bottom_panel_visible(false);
+            }
+        });
     });
 }
 
@@ -6023,11 +5941,30 @@ fn bottom_body(ui: &mut Ui, state: &mut EditorState) {
     }
 }
 
+/// Paints the bottom dock's glass card inside the panel and runs `content`
+/// in the card's padded content rect.
+fn bottom_shell(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    content: impl FnOnce(&mut Ui, &mut EditorState),
+) {
+    let dark = ui.visuals().dark_mode;
+    let inner = design::paint_bottom_glass_card(ui.max_rect(), ui.painter(), dark);
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::top_down(Align::Min)),
+        |ui| content(ui, state),
+    );
+}
+
 fn bottom_content(ui: &mut Ui, state: &mut EditorState) {
-    fill_dock(ui);
-    bottom_tabs_row(ui, state);
-    design::separator(ui);
-    bottom_body(ui, state);
+    bottom_shell(ui, state, |ui, state| {
+        fill_dock(ui);
+        bottom_tabs_row(ui, state);
+        design::separator(ui);
+        bottom_body(ui, state);
+    });
 }
 
 /// One rendered image found in the project's renders folder.
@@ -6644,143 +6581,1571 @@ fn terrain_maker(ui: &mut Ui, state: &mut EditorState) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Asset browser
+// ---------------------------------------------------------------------------
+
+/// Height reserved for the import / selection footer row of the browser.
+const ASSET_FOOTER_HEIGHT: f32 = 30.0;
+/// Width of the folder sidebar when the dock is wide enough to show it.
+const ASSET_SIDEBAR_WIDTH: f32 = 168.0;
+/// Below this browser width (540pt: the sidebar plus three grid columns)
+/// the sidebar is hidden and the breadcrumb is the only navigation, so the
+/// grid keeps a usable number of columns.
+const ASSET_SIDEBAR_MIN_WIDTH: f32 = 540.0;
+
+/// One entry shown by the asset browser (folder first, then files).
+#[derive(Clone, Debug)]
+enum AssetEntry {
+    Folder {
+        path: String,
+        name: String,
+        items: usize,
+    },
+    File(AssetFileEntry),
+}
+
+/// The light-weight copy of a `FileCache` the browser sorts and draws (no
+/// checksums or dependency lists cloned every frame).
+#[derive(Clone, Debug)]
+struct AssetFileEntry {
+    path: String,
+    name: String,
+    kind: vela_assets::AssetKind,
+    size: u64,
+    modified_time: u64,
+}
+
+/// Folder shortcuts at the top of the sidebar; only those that exist in the
+/// open project are shown.
+const ASSET_FAVORITES: [(&str, &str); 9] = [
+    ("res://", ""),
+    ("scenes", "scenes"),
+    ("assets", "assets"),
+    ("textures", "assets/textures"),
+    ("models", "assets/models"),
+    ("materials", "assets/materials"),
+    ("audio", "assets/audio"),
+    ("sounds", "assets/sounds"),
+    ("scripts", "scripts"),
+];
+
+/// Deferred browser actions. Rendering borrows the scanned cache out of the
+/// editor state (`state.assets.take()`), so every state mutation is collected
+/// here and applied once the cache is restored.
+#[derive(Clone, Debug)]
+enum AssetAction {
+    Select {
+        path: String,
+        modifiers: Modifiers,
+        ordered: Vec<String>,
+    },
+    ClearSelection,
+    Navigate(String),
+    Open(String),
+    Locate {
+        path: String,
+        file: bool,
+    },
+    Rescan,
+    Import,
+}
+
+/// The sorted, filtered content of one browser frame.
+struct AssetView {
+    entries: Vec<AssetEntry>,
+    /// File paths in display order (Shift-click ranges).
+    ordered_files: Vec<String>,
+    total_files: usize,
+    /// Files in the current scope that pass the type filter.
+    scoped_files: usize,
+    searching: bool,
+}
+
+fn asset_file_entry(file: &vela_assets::FileCache) -> AssetFileEntry {
+    AssetFileEntry {
+        path: file.path.clone(),
+        name: file
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(file.path.as_str())
+            .to_owned(),
+        kind: file.kind,
+        size: file.size,
+        modified_time: file.modified_time,
+    }
+}
+
+fn count_directory_items(directory: &vela_assets::DirectoryCache) -> usize {
+    directory.files.len()
+        + directory
+            .dirs
+            .values()
+            .map(|child| 1 + count_directory_items(child))
+            .sum::<usize>()
+}
+
+fn asset_kind_rank(kind: vela_assets::AssetKind) -> u8 {
+    use vela_assets::AssetKind;
+    match kind {
+        AssetKind::Texture => 0,
+        AssetKind::Model => 1,
+        AssetKind::Audio => 2,
+        AssetKind::Scene => 3,
+        AssetKind::Script => 4,
+    }
+}
+
+fn asset_kind_label(kind: vela_assets::AssetKind) -> &'static str {
+    use vela_assets::AssetKind;
+    match kind {
+        AssetKind::Texture => "Texture",
+        AssetKind::Model => "Model",
+        AssetKind::Audio => "Audio",
+        AssetKind::Scene => "Scene",
+        AssetKind::Script => "Script",
+    }
+}
+
+fn asset_kind_color(t: &design::tokens::Tokens, kind: vela_assets::AssetKind) -> Color32 {
+    use vela_assets::AssetKind;
+    if t.dark {
+        match kind {
+            AssetKind::Texture => Color32::from_rgb(126, 204, 240),
+            AssetKind::Model => Color32::from_rgb(150, 220, 176),
+            AssetKind::Audio => Color32::from_rgb(240, 190, 124),
+            AssetKind::Scene => Color32::from_rgb(196, 172, 244),
+            AssetKind::Script => Color32::from_rgb(238, 214, 132),
+        }
+    } else {
+        match kind {
+            AssetKind::Texture => Color32::from_rgb(20, 120, 170),
+            AssetKind::Model => Color32::from_rgb(34, 130, 86),
+            AssetKind::Audio => Color32::from_rgb(170, 104, 24),
+            AssetKind::Scene => Color32::from_rgb(104, 78, 180),
+            AssetKind::Script => Color32::from_rgb(140, 100, 20),
+        }
+    }
+}
+
+fn compare_asset_files(
+    a: &AssetFileEntry,
+    b: &AssetFileEntry,
+    sort: AssetSort,
+) -> std::cmp::Ordering {
+    let by_name = || {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+            .then_with(|| a.path.cmp(&b.path))
+    };
+    match sort {
+        AssetSort::NameAsc => by_name(),
+        AssetSort::NameDesc => b
+            .name
+            .to_ascii_lowercase()
+            .cmp(&a.name.to_ascii_lowercase())
+            .then_with(|| b.path.cmp(&a.path)),
+        AssetSort::SizeDesc => b.size.cmp(&a.size).then_with(by_name),
+        AssetSort::SizeAsc => a.size.cmp(&b.size).then_with(by_name),
+        AssetSort::Kind => asset_kind_rank(a.kind)
+            .cmp(&asset_kind_rank(b.kind))
+            .then_with(by_name),
+    }
+}
+
+/// Collects the entries the browser shows for the current folder, search
+/// text, type filter and sort order. A search covers the whole project; an
+/// empty search lists the current folder (sub-folders first, then files).
+fn collect_asset_entries(
+    cache: &vela_assets::FileSystemCache,
+    grid_dir: &str,
+    query: &str,
+    kind_filter: AssetKindFilter,
+    sort: AssetSort,
+) -> AssetView {
+    let root = cache.directories.get("");
+    let total_files = root.map(count_directory_items).unwrap_or(0);
+    let query = query.trim().to_ascii_lowercase();
+    let searching = !query.is_empty();
+    let mut entries = Vec::new();
+    let mut ordered_files = Vec::new();
+    let mut scoped_files = 0;
+
+    if searching {
+        if let Some(root) = root {
+            let mut files = Vec::new();
+            collect_matching_files(root, &query, kind_filter, &mut files);
+            files.sort_by(|a, b| compare_asset_files(a, b, sort));
+            ordered_files = files.iter().map(|file| file.path.clone()).collect();
+            scoped_files = files.len();
+            entries = files.into_iter().map(AssetEntry::File).collect();
+        }
+    } else if let Some(directory) = cache.directories.get(grid_dir).or(root) {
+        let mut folders: Vec<AssetEntry> = directory
+            .dirs
+            .values()
+            .map(|child| {
+                let name = child
+                    .path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(child.path.as_str())
+                    .to_owned();
+                AssetEntry::Folder {
+                    path: child.path.clone(),
+                    name,
+                    items: count_directory_items(child),
+                }
+            })
+            .collect();
+        folders.sort_by(|a, b| match (a, b) {
+            (AssetEntry::Folder { name: a, .. }, AssetEntry::Folder { name: b, .. }) => {
+                match sort {
+                    AssetSort::NameDesc => b.to_ascii_lowercase().cmp(&a.to_ascii_lowercase()),
+                    _ => a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()),
+                }
+            }
+            _ => std::cmp::Ordering::Equal,
+        });
+        let mut files: Vec<AssetFileEntry> = directory
+            .files
+            .values()
+            .filter(|file| kind_filter.matches(file.kind))
+            .map(asset_file_entry)
+            .collect();
+        scoped_files = files.len();
+        files.sort_by(|a, b| compare_asset_files(a, b, sort));
+        ordered_files = files.iter().map(|file| file.path.clone()).collect();
+        entries = folders;
+        entries.extend(files.into_iter().map(AssetEntry::File));
+    }
+    AssetView {
+        entries,
+        ordered_files,
+        total_files,
+        scoped_files,
+        searching,
+    }
+}
+
+/// The asset browser: a searchable, sortable, filterable glass browser with
+/// a responsive grid (or a compact list), breadcrumbs, a collapsible folder
+/// sidebar, lazy bounded thumbnails, multi-selection, context menus, drag
+/// payloads and explicit empty / loading / error states.
 fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
+    let mut actions: Vec<AssetAction> = Vec::new();
+
+    // ---- toolbar: search, sort, type filter, view mode, rescan ----
     ui.horizontal(|ui| {
-        design::search_field(ui, &mut state.asset_search, "Filter files...");
-        command_button(ui, state, CommandId::RescanAssetDatabase, "Rescan");
-    });
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Import").weak());
-        ui.add(
-            egui::TextEdit::singleline(&mut state.asset_import_path)
-                .hint_text("Path to file...")
-                .desired_width((ui.available_width() - 160.0).max(80.0)),
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // Reserve the measured widths of the controls that follow the
+        // search field, so the search field takes the leftover room and the
+        // row never overflows a narrow dock.
+        let small = FontId::proportional(design::FONT_SMALL);
+        let reserved = measured_text_width(ui, state.asset_sort.label(), small.clone())
+            + 40.0
+            + measured_text_width(ui, state.asset_kind_filter.label(), small)
+            + 40.0
+            + 48.0
+            + 48.0
+            + 30.0
+            + 6.0 * 6.0;
+        let clear_width = if state.asset_search.is_empty() {
+            0.0
+        } else {
+            26.0
+        };
+        let search_width = (ui.available_width() - reserved - clear_width).clamp(72.0, 360.0);
+        let search = ui.add(
+            egui::TextEdit::singleline(&mut state.asset_search)
+                .hint_text("Search project files…")
+                .desired_width(search_width),
         );
-        command_button(ui, state, CommandId::ImportAsset, "Import");
+        if search.has_focus()
+            && ui.input(|input| input.key_pressed(Key::Escape))
+            && !state.asset_search.is_empty()
+        {
+            state.asset_search.clear();
+        }
+        if !state.asset_search.is_empty()
+            && design::svg_icon_button(ui, "close", "Clear search", false, true)
+        {
+            state.asset_search.clear();
+        }
+        egui::ComboBox::from_id_salt("asset-sort")
+            .selected_text(RichText::new(state.asset_sort.label()).small())
+            .width(136.0)
+            .show_ui(ui, |ui| {
+                for sort in AssetSort::ALL {
+                    ui.selectable_value(&mut state.asset_sort, sort, sort.label());
+                }
+            });
+        egui::ComboBox::from_id_salt("asset-kind-filter")
+            .selected_text(RichText::new(state.asset_kind_filter.label()).small())
+            .width(96.0)
+            .show_ui(ui, |ui| {
+                for filter in AssetKindFilter::ALL {
+                    ui.selectable_value(&mut state.asset_kind_filter, filter, filter.label());
+                }
+            });
+        for (mode, label, tip) in [
+            (
+                AssetViewMode::Grid,
+                "Grid",
+                "Show assets as a grid of cards",
+            ),
+            (AssetViewMode::List, "List", "Show assets as a compact list"),
+        ] {
+            if design::toolbar_button(ui, label, state.asset_view_mode == mode, true, tip) {
+                state.asset_view_mode = mode;
+            }
+        }
+        if design::svg_icon_button(ui, "asset-rescan", "Rescan project files", false, true) {
+            actions.push(AssetAction::Rescan);
+        }
     });
-    design::separator(ui);
-    let Some(cache) = state.assets.clone() else {
-        design::empty_state(
-            ui,
-            "No project files",
-            "Open a project and press Rescan to list its files.",
-        );
+    ui.add_space(2.0);
+
+    // ---- no cache yet: error / indexing / no project states ----
+    let Some(cache) = state.assets.take() else {
+        ui.add_space(4.0);
+        if let Some(error) = state.asset_scan_error.clone() {
+            design::state_card(
+                ui,
+                "ai-power",
+                "Project files could not be scanned",
+                &error,
+                Some(ERROR),
+            );
+            ui.add_space(6.0);
+            ui.vertical_centered(|ui| {
+                if ui.button("Retry scan").clicked() {
+                    actions.push(AssetAction::Rescan);
+                }
+            });
+        } else if state.project.is_some() {
+            ui.vertical_centered(|ui| {
+                ui.spinner();
+            });
+            design::state_card(
+                ui,
+                "asset-rescan",
+                "Indexing project files…",
+                "The asset database is being built. This only takes a moment.",
+                None,
+            );
+            ui.ctx().request_repaint();
+        } else {
+            design::state_card(
+                ui,
+                "folder-open",
+                "No project open",
+                "Open a project to browse its scenes, textures, models and scripts here.",
+                None,
+            );
+        }
+        apply_asset_actions(state, actions, ui.ctx());
         return;
     };
-    let query = state.asset_search.to_ascii_lowercase();
-    let file_count = cache.files().len();
-    let root = cache.directories.get("").cloned().unwrap_or_default();
 
-    // The reference's two columns: the folder tree on the left, the grid of
-    // the selected folder on the right.
-    let body_height = (ui.available_height() - 28.0).max(80.0);
+    let view = collect_asset_entries(
+        &cache,
+        &state.asset_grid_dir,
+        &state.asset_search,
+        state.asset_kind_filter,
+        state.asset_sort,
+    );
+
+    // ---- body: optional folder sidebar + breadcrumb and grid/list ----
+    let body_height = (ui.available_height() - ASSET_FOOTER_HEIGHT - 4.0).max(64.0);
+    let available_width = ui.available_width();
+    let show_sidebar =
+        available_width >= ASSET_SIDEBAR_MIN_WIDTH && cache.directories.contains_key("");
+    let t = design::tokens::of(ui.visuals().dark_mode);
     ui.horizontal(|ui| {
-        let tree_width = 170.0_f32.min((ui.available_width() * 0.45).max(110.0));
+        if show_sidebar && let Some(root) = cache.directories.get("") {
+            ui.allocate_ui_with_layout(
+                vec2(ASSET_SIDEBAR_WIDTH, body_height),
+                egui::Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_min_width(ASSET_SIDEBAR_WIDTH);
+                    ui.set_max_width(ASSET_SIDEBAR_WIDTH);
+                    ui.set_min_height(body_height);
+                    asset_sidebar(ui, state, &cache, root, &mut actions);
+                },
+            );
+            let (line, _) = ui.allocate_exact_size(vec2(1.0, body_height), Sense::hover());
+            ui.painter().vline(
+                line.center().x,
+                line.y_range(),
+                Stroke::new(design::HAIRLINE_PT, t.border),
+            );
+            ui.add_space(4.0);
+        }
+        let grid_width = ui.available_width().max(96.0);
         ui.allocate_ui_with_layout(
-            egui::vec2(tree_width, body_height),
-            egui::Layout::top_down(egui::Align::Min),
+            vec2(grid_width, body_height),
+            egui::Layout::top_down(Align::Min),
             |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("asset-tree-scroll")
-                    .show(ui, |ui| {
-                        // Favorites: quick jumps to the folders a creator
-                        // opens most (they select the folder in the grid).
-                        ui.label(RichText::new("Favorites").weak().small());
-                        ui.horizontal_wrapped(|ui| {
-                            for (label, path) in [
-                                ("res://", ""),
-                                ("scenes", "scenes"),
-                                ("models", "assets/models"),
-                                ("textures", "assets/textures"),
-                                ("materials", "assets/materials"),
-                                ("sounds", "assets/sounds"),
-                                ("scripts", "scripts"),
-                            ] {
-                                let tooltip = if path.is_empty() {
-                                    "project root"
-                                } else {
-                                    path
-                                };
-                                if ui
-                                    .link(RichText::new(label).small())
-                                    .on_hover_text(tooltip)
-                                    .clicked()
-                                {
-                                    state.asset_grid_dir = path.to_owned();
-                                    state.reveal_asset_dir(path);
-                                }
-                            }
-                        });
-                        ui.separator();
-                        draw_asset_tree(ui, state, &root, 0);
-                    });
+                ui.set_min_width(grid_width);
+                ui.set_max_width(grid_width);
+                ui.set_min_height(body_height);
+                asset_breadcrumb(ui, state, &view, &mut actions);
+                ui.add_space(2.0);
+                if view.entries.is_empty() {
+                    asset_empty_view(ui, state, &view, &mut actions);
+                } else {
+                    match state.asset_view_mode {
+                        AssetViewMode::Grid => asset_grid_view(ui, state, &view, &mut actions),
+                        AssetViewMode::List => asset_list_view(ui, state, &view, &mut actions),
+                    }
+                }
             },
         );
-        ui.separator();
-        ui.vertical(|ui| {
-            asset_breadcrumb(ui, state);
-            design::separator(ui);
-            egui::ScrollArea::vertical()
-                .id_salt("asset-grid-scroll")
-                .show(ui, |ui| {
-                    if file_count == 0 {
-                        design::empty_state(
-                            ui,
-                            "No project files",
-                            "Drop a file into the editor or use Import to add one.",
-                        );
-                        return;
-                    }
-                    if query.is_empty() {
-                        let directory = cache
-                            .directories
-                            .get(&state.asset_grid_dir)
-                            .unwrap_or(&root);
-                        let mut directories = directory.dirs.values().collect::<Vec<_>>();
-                        directories.sort_by(|a, b| a.path.cmp(&b.path));
-                        let mut files = directory.files.values().collect::<Vec<_>>();
-                        files.sort_by(|a, b| a.path.cmp(&b.path));
-                        ui.horizontal_wrapped(|ui| {
-                            for child in directories {
-                                folder_card(ui, state, &child.path);
-                            }
-                            for file in files {
-                                asset_card(ui, state, file);
-                            }
-                        });
+    });
+    ui.add_space(2.0);
+    asset_footer(ui, state, &view, &mut actions);
+
+    state.assets = Some(cache);
+    apply_asset_actions(state, actions, ui.ctx());
+}
+
+/// Applies the browser actions collected during rendering, after the scanned
+/// cache has been put back into the editor state.
+fn apply_asset_actions(state: &mut EditorState, actions: Vec<AssetAction>, ctx: &egui::Context) {
+    for action in actions {
+        match action {
+            AssetAction::Select {
+                path,
+                modifiers,
+                ordered,
+            } => state.click_asset(&path, modifiers, &ordered),
+            AssetAction::ClearSelection => state.clear_asset_selection(),
+            AssetAction::Navigate(path) => {
+                state.asset_grid_dir = path.clone();
+                state.reveal_asset_dir(&path);
+                state.expanded_asset_dirs.insert(path);
+            }
+            AssetAction::Open(path) => {
+                state.select_asset(&path);
+                if let CommandOutcome::Failed(message) = commands::execute(
+                    CommandRequest::new(CommandId::OpenSelectedAsset),
+                    state,
+                    ctx,
+                ) {
+                    state.log(LogLevel::Warning, message);
+                }
+            }
+            AssetAction::Locate { path, file } => {
+                if let Some(root) = state
+                    .project
+                    .as_ref()
+                    .map(|project| project.paths().root().to_path_buf())
+                {
+                    let absolute = root.join(&path);
+                    if file {
+                        reveal_render_in_os(state, &absolute);
                     } else {
-                        // Searching looks through the whole project.
-                        let mut matches = Vec::new();
-                        collect_matching_files(&root, &query, &mut matches);
-                        matches.sort_by(|a, b| a.path.cmp(&b.path));
-                        ui.horizontal_wrapped(|ui| {
-                            for file in matches {
-                                asset_card(ui, state, file);
-                            }
-                        });
+                        open_render_in_os_viewer(state, &absolute);
                     }
-                });
+                }
+            }
+            AssetAction::Rescan => {
+                if let CommandOutcome::Failed(message) = commands::execute(
+                    CommandRequest::new(CommandId::RescanAssetDatabase),
+                    state,
+                    ctx,
+                ) {
+                    state.log(LogLevel::Warning, message);
+                }
+            }
+            AssetAction::Import => {
+                if let CommandOutcome::Failed(message) =
+                    commands::execute(CommandRequest::new(CommandId::ImportAsset), state, ctx)
+                {
+                    state.log(LogLevel::Warning, message);
+                }
+            }
+        }
+    }
+}
+
+/// A single-line text galley that truncates with `…` at `max_width`.
+fn truncated_galley(
+    ui: &Ui,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap.max_width = max_width.max(8.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+fn format_file_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// The uppercase file-type badge of a file name ("PNG", "JPG", "GLB", …).
+fn asset_extension_label(name: &str) -> String {
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    if extension.is_empty() {
+        "FILE".to_owned()
+    } else if extension == "JPEG" {
+        "JPG".to_owned()
+    } else if extension.len() > 4 {
+        extension[..4].to_owned()
+    } else {
+        extension
+    }
+}
+
+/// Formats a Unix timestamp as `YYYY-MM-DD` (UTC) without a date crate.
+fn format_modified_date(unix_seconds: u64) -> String {
+    if unix_seconds == 0 {
+        return "—".to_owned();
+    }
+    let days = (unix_seconds / 86_400) as i64;
+    // Howard Hinnant's civil-from-days algorithm.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn breadcrumb_button(ui: &mut Ui, label: &str, current: bool) -> bool {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    let text = if current {
+        RichText::new(label)
+            .font(design::fira_bold(design::FONT_SMALL))
+            .color(t.text)
+    } else {
+        RichText::new(label)
+            .font(FontId::proportional(design::FONT_SMALL))
+            .color(t.accent_text)
+    };
+    ui.add(
+        Button::new(text)
+            .fill(if current {
+                t.card
+            } else {
+                Color32::TRANSPARENT
+            })
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(design::tokens::RADIUS_SM))
+            .min_size(vec2(0.0, 22.0)),
+    )
+    .on_hover_text(label)
+    .clicked()
+}
+
+/// Breadcrumb of the shown folder (`res://` + one chip per segment), the
+/// current item count and, while searching, a hint that the search covers
+/// the whole project.
+fn asset_breadcrumb(
+    ui: &mut Ui,
+    state: &EditorState,
+    view: &AssetView,
+    actions: &mut Vec<AssetAction>,
+) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if breadcrumb_button(ui, "res://", state.asset_grid_dir.is_empty()) {
+            actions.push(AssetAction::Navigate(String::new()));
+        }
+        let parts: Vec<&str> = state
+            .asset_grid_dir
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut prefix = String::new();
+        for (index, part) in parts.iter().enumerate() {
+            prefix.push_str(part);
+            if index + 1 < parts.len() {
+                prefix.push('/');
+            }
+            ui.label(RichText::new("/").color(t.text_faint).small());
+            let target = prefix.clone();
+            if breadcrumb_button(ui, part, index + 1 == parts.len()) {
+                actions.push(AssetAction::Navigate(target));
+            }
+        }
+        if view.searching {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("· whole-project search")
+                    .color(t.text_faint)
+                    .small(),
+            );
+        }
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            let count = if view.searching {
+                format!(
+                    "{} match{}",
+                    view.entries.len(),
+                    if view.entries.len() == 1 { "" } else { "es" }
+                )
+            } else {
+                let items = view.entries.len();
+                format!("{items} item{}", if items == 1 { "" } else { "s" })
+            };
+            ui.label(RichText::new(count).color(t.text_muted).small());
         });
     });
-    ui.separator();
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{file_count} files")).weak().small());
-        if let Some(selected) = state.selected_asset.as_ref() {
-            ui.label(RichText::new(selected.clone()).weak().small());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                command_button(ui, state, CommandId::OpenSelectedAsset, "Open");
+}
+
+/// Empty / filtered-out states of the browser body with the action that
+/// resolves them.
+fn asset_empty_view(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    view: &AssetView,
+    actions: &mut Vec<AssetAction>,
+) {
+    ui.add_space((ui.available_height() * 0.18).clamp(6.0, 40.0));
+    if view.total_files == 0 {
+        design::state_card(
+            ui,
+            "folder-open",
+            "No project files yet",
+            "Drop files onto the editor or import a file from the bar below to add the first asset.",
+            None,
+        );
+    } else if view.searching {
+        design::state_card(
+            ui,
+            "search",
+            "No matching files",
+            &format!(
+                "Nothing matches “{}” with the {} filter. Try a shorter search or another type.",
+                state.asset_search.trim(),
+                state.asset_kind_filter.label().to_ascii_lowercase()
+            ),
+            None,
+        );
+        ui.add_space(6.0);
+        ui.vertical_centered(|ui| {
+            if ui.button("Clear search").clicked() {
+                state.asset_search.clear();
+            }
+            if state.asset_kind_filter != AssetKindFilter::All
+                && ui.button("Show all types").clicked()
+            {
+                state.asset_kind_filter = AssetKindFilter::All;
+            }
+        });
+    } else if state.asset_kind_filter != AssetKindFilter::All {
+        let label = state.asset_kind_filter.label().to_ascii_lowercase();
+        design::state_card(
+            ui,
+            "filter",
+            &format!(
+                "No {} assets in this folder",
+                state.asset_kind_filter.label()
+            ),
+            &format!(
+                "The folder “res://{}” has no {label} files. Show all types or pick another folder.",
+                state.asset_grid_dir
+            ),
+            None,
+        );
+        ui.add_space(6.0);
+        ui.vertical_centered(|ui| {
+            if ui.button("Show all types").clicked() {
+                state.asset_kind_filter = AssetKindFilter::All;
+            }
+        });
+    } else {
+        design::state_card(
+            ui,
+            "folder-open",
+            "This folder is empty",
+            "Pick another folder from the sidebar or breadcrumb, drop files here, or import from the bar below.",
+            None,
+        );
+        ui.add_space(6.0);
+        ui.vertical_centered(|ui| {
+            if !state.asset_grid_dir.is_empty() && ui.button("Go to project root").clicked() {
+                actions.push(AssetAction::Navigate(String::new()));
+            }
+        });
+    }
+}
+
+/// Thumbnail lookup of one card: cached hits are instant; cache misses are
+/// only decoded when the card intersects the visible clip rect and the
+/// per-frame decode budget still has room.
+fn asset_card_thumbnail(
+    state: &mut EditorState,
+    ctx: &egui::Context,
+    path: &str,
+    card_rect: Rect,
+    clip: Rect,
+    decode_budget: &mut usize,
+) -> Option<egui::TextureHandle> {
+    let extension = Path::new(path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    if !crate::state::asset_thumbnail_supported(extension) {
+        return None;
+    }
+    if let Some(cached) = state.asset_thumbnails.get(path) {
+        let cached = cached.clone();
+        if cached.is_some() && clip.intersects(card_rect) {
+            state.asset_thumbnail_cache.touch(Path::new(path));
+        }
+        return cached;
+    }
+    if *decode_budget == 0 || !clip.intersects(card_rect) {
+        return None;
+    }
+    *decode_budget -= 1;
+    state.asset_thumbnail(ctx, path)
+}
+
+/// Number of cards that fit on one grid row: `available` width, fixed cell
+/// width and gap. Never zero, so a very narrow dock still shows one column.
+fn asset_grid_columns(available: f32, cell_width: f32, gap: f32) -> usize {
+    if !available.is_finite() || !cell_width.is_finite() || !gap.is_finite() {
+        return 1;
+    }
+    let pitch = cell_width.max(1.0) + gap.max(0.0);
+    (((available.max(0.0) + gap.max(0.0)) / pitch).floor() as usize).max(1)
+}
+
+/// Responsive card grid: the column count is derived from the measured
+/// available width (`ASSET_CELL_WIDTH` + `ASSET_GAP`); every row is an
+/// explicit horizontal run of at most `cols` fixed-width cards, so entries
+/// always wrap left-to-right and never stack in a single column.
+fn asset_grid_view(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    view: &AssetView,
+    actions: &mut Vec<AssetAction>,
+) {
+    let gap = design::tokens::ASSET_GAP;
+    let available = ui.available_width().max(1.0);
+    let cell_width = design::tokens::ASSET_CELL_WIDTH.min(available);
+    let columns = asset_grid_columns(available, cell_width, gap);
+    let mut decode_budget = crate::state::ASSET_THUMBNAIL_DECODES_PER_FRAME;
+    egui::ScrollArea::vertical()
+        .id_salt("asset-grid-scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(gap, gap);
+            ui.set_min_width(available);
+            let clip = ui.clip_rect();
+            for row in view.entries.chunks(columns) {
+                ui.horizontal(|ui| {
+                    for entry in row {
+                        match entry {
+                            AssetEntry::Folder { path, name, items } => {
+                                asset_folder_card(ui, path, name, *items, cell_width, actions);
+                            }
+                            AssetEntry::File(file) => {
+                                asset_file_card(
+                                    ui,
+                                    state,
+                                    file,
+                                    cell_width,
+                                    &view.ordered_files,
+                                    &mut decode_budget,
+                                    clip,
+                                    actions,
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+            // Clicking the empty space below the cards clears the selection.
+            let rest = ui.available_size_before_wrap();
+            let (_, background) = ui.allocate_exact_size(
+                vec2(rest.x.max(1.0), rest.y.clamp(24.0, 400.0)),
+                Sense::click(),
+            );
+            if background.clicked() {
+                actions.push(AssetAction::ClearSelection);
+            }
+        });
+}
+
+/// One folder card of the grid: soft preview well, folder glyph, name and
+/// item count; double-click (or context menu) enters the folder.
+fn asset_folder_card(
+    ui: &mut Ui,
+    path: &str,
+    name: &str,
+    items: usize,
+    width: f32,
+    actions: &mut Vec<AssetAction>,
+) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(width, design::tokens::ASSET_CELL_HEIGHT),
+        Sense::click(),
+    );
+    let hovered = response.hovered();
+    let painter = ui.painter_at(rect);
+    let radius = CornerRadius::same(design::tokens::RADIUS_MD);
+    if hovered {
+        painter.rect_filled(
+            rect.translate(vec2(0.0, 1.5)).shrink2(vec2(2.0, 1.0)),
+            radius,
+            t.shadow_color(if t.dark { 80 } else { 36 }),
+        );
+    }
+    painter.rect_filled(rect, radius, if hovered { t.card_hover } else { t.card });
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(
+            design::tokens::STROKE_HAIRLINE,
+            if hovered {
+                t.accent_alpha(150)
+            } else {
+                t.border
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    painter.hline(
+        (rect.left() + 10.0)..=(rect.right() - 10.0),
+        rect.top() + 1.5,
+        Stroke::new(1.0, t.highlight),
+    );
+    let preview = Rect::from_center_size(
+        pos2(rect.center().x, rect.top() + 8.0 + 27.0),
+        vec2(62.0, 54.0),
+    );
+    painter.rect_filled(
+        preview,
+        CornerRadius::same(design::tokens::RADIUS_SM),
+        t.accent_alpha(if t.dark { 24 } else { 18 }),
+    );
+    painter.circle_filled(
+        preview.center(),
+        20.0,
+        t.accent_alpha(if t.dark { 30 } else { 26 }),
+    );
+    design::paint_svg_icon_at(
+        ui,
+        Rect::from_center_size(preview.center(), vec2(30.0, 30.0)),
+        if hovered { "folder-open" } else { "folder" },
+        t.accent_text,
+    );
+    let name_galley = truncated_galley(
+        ui,
+        name,
+        FontId::proportional(design::FONT_SMALL),
+        t.text,
+        width - 12.0,
+    );
+    painter.galley(
+        pos2(
+            rect.center().x - name_galley.size().x * 0.5,
+            rect.top() + 67.0,
+        ),
+        name_galley,
+        t.text,
+    );
+    let subtitle = format!("{items} item{}", if items == 1 { "" } else { "s" });
+    let sub_galley = truncated_galley(
+        ui,
+        &subtitle,
+        FontId::proportional(10.5),
+        t.text_faint,
+        width - 12.0,
+    );
+    painter.galley(
+        pos2(
+            rect.center().x - sub_galley.size().x * 0.5,
+            rect.top() + 82.0,
+        ),
+        sub_galley,
+        t.text_faint,
+    );
+    let tooltip = format!(
+        "res://{path}\n{items} item{} · double-click to open",
+        if items == 1 { "" } else { "s" }
+    );
+    asset_card_interactions(ui, &response, path, false, &[], actions, &tooltip);
+}
+
+/// One file card of the grid: recessed preview well with a lazily decoded
+/// thumbnail (or the kind glyph), an extension badge and the elided name.
+#[allow(clippy::too_many_arguments)]
+fn asset_file_card(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    file: &AssetFileEntry,
+    width: f32,
+    ordered_files: &[String],
+    decode_budget: &mut usize,
+    clip: Rect,
+    actions: &mut Vec<AssetAction>,
+) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    let selected = state.asset_is_selected(&file.path);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(width, design::tokens::ASSET_CELL_HEIGHT),
+        Sense::click(),
+    );
+    let hovered = response.hovered();
+    let painter = ui.painter_at(rect);
+    let radius = CornerRadius::same(design::tokens::RADIUS_MD);
+    if selected || hovered {
+        painter.rect_filled(
+            rect.translate(vec2(0.0, 1.5)).shrink2(vec2(2.0, 1.0)),
+            radius,
+            t.shadow_color(if t.dark { 90 } else { 40 }),
+        );
+    }
+    let fill = if selected {
+        t.accent_alpha(if t.dark { 54 } else { 40 })
+    } else if hovered {
+        t.card_hover
+    } else {
+        t.card
+    };
+    painter.rect_filled(rect, radius, fill);
+    let stroke = if selected {
+        Stroke::new(design::tokens::STROKE_ACCENT, t.accent)
+    } else if hovered {
+        Stroke::new(design::tokens::STROKE_HAIRLINE, t.accent_alpha(150))
+    } else {
+        Stroke::new(design::tokens::STROKE_HAIRLINE, t.border)
+    };
+    painter.rect_stroke(rect, radius, stroke, StrokeKind::Inside);
+    painter.hline(
+        (rect.left() + 10.0)..=(rect.right() - 10.0),
+        rect.top() + 1.5,
+        Stroke::new(1.0, t.highlight),
+    );
+    let preview = Rect::from_center_size(
+        pos2(rect.center().x, rect.top() + 8.0 + 27.0),
+        vec2(62.0, 54.0),
+    );
+    painter.rect_filled(
+        preview,
+        CornerRadius::same(design::tokens::RADIUS_SM),
+        if t.dark {
+            Color32::from_rgba_unmultiplied(4, 11, 16, 150)
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 160)
+        },
+    );
+    painter.rect_stroke(
+        preview,
+        CornerRadius::same(design::tokens::RADIUS_SM),
+        Stroke::new(design::tokens::STROKE_HAIRLINE, t.border),
+        StrokeKind::Inside,
+    );
+    match asset_card_thumbnail(state, ui.ctx(), &file.path, rect, clip, decode_budget) {
+        Some(texture) => {
+            let inner = preview.shrink(3.0);
+            let size = texture.size_vec2();
+            let scale = (inner.width() / size.x.max(1.0))
+                .min(inner.height() / size.y.max(1.0))
+                .min(1.0);
+            let fitted = Rect::from_center_size(inner.center(), size * scale);
+            painter.image(
+                texture.id(),
+                fitted,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        None => {
+            design::paint_svg_icon_at(
+                ui,
+                Rect::from_center_size(preview.center(), vec2(28.0, 28.0)),
+                asset_icon(&file.name),
+                asset_kind_color(&t, file.kind),
+            );
+        }
+    }
+    // File-type badge on the preview's bottom-right corner.
+    let extension = asset_extension_label(&file.name);
+    let badge_font = design::fira_bold(9.0);
+    let text_width = measured_text_width(ui, &extension, badge_font.clone());
+    let badge = Rect::from_min_size(
+        pos2(preview.right() - text_width - 11.0, preview.bottom() - 16.0),
+        vec2(text_width + 8.0, 12.5),
+    );
+    painter.rect_filled(
+        badge,
+        CornerRadius::same(design::tokens::RADIUS_XS),
+        Color32::from_rgba_unmultiplied(8, 20, 28, 220),
+    );
+    painter.text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        &extension,
+        badge_font,
+        Color32::from_rgb(206, 230, 240),
+    );
+    // Elided file name under the preview.
+    let name_galley = truncated_galley(
+        ui,
+        &file.name,
+        FontId::proportional(design::FONT_SMALL),
+        t.text,
+        width - 10.0,
+    );
+    painter.galley(
+        pos2(
+            rect.center().x - name_galley.size().x * 0.5,
+            rect.top() + 69.0,
+        ),
+        name_galley,
+        t.text,
+    );
+    let tooltip = format!(
+        "res://{}\n{} · {}\nDouble-click to open · drag to move between panels",
+        file.path,
+        asset_kind_label(file.kind),
+        format_file_size(file.size)
+    );
+    asset_card_interactions(
+        ui,
+        &response,
+        &file.path,
+        true,
+        ordered_files,
+        actions,
+        &tooltip,
+    );
+}
+
+/// Shared pointer semantics of grid cards and list rows: selection with
+/// standard modifiers, double-click open/enter, drag payload (the
+/// project-relative path) and the context menu.
+#[allow(clippy::too_many_arguments)]
+fn asset_card_interactions(
+    ui: &mut Ui,
+    response: &egui::Response,
+    path: &str,
+    is_file: bool,
+    ordered_files: &[String],
+    actions: &mut Vec<AssetAction>,
+    tooltip: &str,
+) {
+    let response = response.clone().on_hover_text(tooltip);
+    response.dnd_set_drag_payload(path.to_owned());
+    if response.clicked() {
+        if is_file {
+            let modifiers = ui.input(|input| input.modifiers);
+            actions.push(AssetAction::Select {
+                path: path.to_owned(),
+                modifiers,
+                ordered: ordered_files.to_vec(),
             });
+        } else {
+            actions.push(AssetAction::ClearSelection);
+        }
+    }
+    if response.double_clicked() {
+        if is_file {
+            actions.push(AssetAction::Open(path.to_owned()));
+        } else {
+            actions.push(AssetAction::Navigate(path.to_owned()));
+        }
+    }
+    response.context_menu(|ui| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if is_file {
+            if ui.button("Open").clicked() {
+                actions.push(AssetAction::Open(path.to_owned()));
+                ui.close();
+            }
+            if ui.button("Locate in file manager").clicked() {
+                actions.push(AssetAction::Locate {
+                    path: path.to_owned(),
+                    file: true,
+                });
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Copy res:// path").clicked() {
+                ui.ctx().copy_text(format!("res://{path}"));
+                ui.close();
+            }
+            if ui.button("Copy file name").clicked() {
+                ui.ctx().copy_text(name.to_owned());
+                ui.close();
+            }
+            let parent = path
+                .rsplit_once('/')
+                .map(|(parent, _)| parent.to_owned())
+                .unwrap_or_default();
+            if ui.button("Show in folder").clicked() {
+                actions.push(AssetAction::Navigate(parent));
+                ui.close();
+            }
+        } else {
+            if ui.button("Open folder").clicked() {
+                actions.push(AssetAction::Navigate(path.to_owned()));
+                ui.close();
+            }
+            if ui.button("Locate in file manager").clicked() {
+                actions.push(AssetAction::Locate {
+                    path: path.to_owned(),
+                    file: false,
+                });
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Copy res:// path").clicked() {
+                ui.ctx().copy_text(format!("res://{path}"));
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button("Refresh").clicked() {
+            actions.push(AssetAction::Rescan);
+            ui.close();
         }
     });
 }
 
-/// The folder tree of the Files dock: directories only, the folder the grid
-/// shows selected. The chevron expands, the name navigates.
+/// Column geometry of the compact asset list.
+struct AssetListColumns {
+    name_width: f32,
+    kind_x: Option<f32>,
+    size_right: Option<f32>,
+    modified_right: Option<f32>,
+}
+
+impl AssetListColumns {
+    fn for_width(available: f32) -> Self {
+        let mut right = available - 10.0;
+        let modified_right = if available >= 600.0 {
+            let x = right;
+            right -= 84.0;
+            Some(x)
+        } else {
+            None
+        };
+        let size_right = if available >= 430.0 {
+            let x = right;
+            right -= 72.0;
+            Some(x)
+        } else {
+            None
+        };
+        let kind_x = if available >= 330.0 {
+            let x = right - 92.0;
+            right -= 92.0;
+            Some(x)
+        } else {
+            None
+        };
+        Self {
+            name_width: (right - 28.0 - 8.0).max(48.0),
+            kind_x,
+            size_right,
+            modified_right,
+        }
+    }
+}
+
+/// Compact list presentation: one row per entry with columns that drop out
+/// as the dock narrows.
+fn asset_list_view(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    view: &AssetView,
+    actions: &mut Vec<AssetAction>,
+) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    let available = ui.available_width().max(160.0);
+    egui::ScrollArea::vertical()
+        .id_salt("asset-list-scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_min_width(available);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let columns = AssetListColumns::for_width(available);
+            let header_font = FontId::proportional(design::FONT_CAPTION);
+            let (header, _) = ui.allocate_exact_size(vec2(available, 18.0), Sense::hover());
+            let hp = ui.painter_at(header);
+            hp.text(
+                pos2(header.left() + 28.0, header.center().y),
+                Align2::LEFT_CENTER,
+                "Name",
+                header_font.clone(),
+                t.text_faint,
+            );
+            if let Some(x) = columns.kind_x {
+                hp.text(
+                    pos2(x, header.center().y),
+                    Align2::LEFT_CENTER,
+                    "Type",
+                    header_font.clone(),
+                    t.text_faint,
+                );
+            }
+            if let Some(x) = columns.size_right {
+                hp.text(
+                    pos2(x, header.center().y),
+                    Align2::RIGHT_CENTER,
+                    "Size",
+                    header_font.clone(),
+                    t.text_faint,
+                );
+            }
+            if let Some(x) = columns.modified_right {
+                hp.text(
+                    pos2(x, header.center().y),
+                    Align2::RIGHT_CENTER,
+                    "Modified",
+                    header_font.clone(),
+                    t.text_faint,
+                );
+            }
+            let small = FontId::proportional(design::FONT_SMALL);
+            for entry in &view.entries {
+                let (rect, response) = ui.allocate_exact_size(
+                    vec2(available, design::tokens::ASSET_LIST_ROW_HEIGHT),
+                    Sense::click(),
+                );
+                let hovered = response.hovered();
+                let painter = ui.painter_at(rect);
+                let row_radius = CornerRadius::same(design::tokens::RADIUS_XS);
+                match entry {
+                    AssetEntry::Folder { path, name, items } => {
+                        if hovered {
+                            painter.rect_filled(rect, row_radius, t.card_hover);
+                        }
+                        design::paint_svg_icon_at(
+                            ui,
+                            Rect::from_center_size(
+                                pos2(rect.left() + 16.0, rect.center().y),
+                                vec2(14.0, 14.0),
+                            ),
+                            if hovered { "folder-open" } else { "folder" },
+                            t.accent_text,
+                        );
+                        let galley =
+                            truncated_galley(ui, name, small.clone(), t.text, columns.name_width);
+                        painter.galley(
+                            pos2(rect.left() + 28.0, rect.center().y - galley.size().y * 0.5),
+                            galley,
+                            t.text,
+                        );
+                        if let Some(x) = columns.kind_x {
+                            painter.text(
+                                pos2(x, rect.center().y),
+                                Align2::LEFT_CENTER,
+                                format!("Folder · {items} items"),
+                                small.clone(),
+                                t.text_faint,
+                            );
+                        }
+                        let tooltip = format!("res://{path}\n{items} items · double-click to open");
+                        asset_card_interactions(ui, &response, path, false, &[], actions, &tooltip);
+                    }
+                    AssetEntry::File(file) => {
+                        let selected = state.asset_is_selected(&file.path);
+                        if selected {
+                            painter.rect_filled(
+                                rect,
+                                row_radius,
+                                t.accent_alpha(if t.dark { 52 } else { 36 }),
+                            );
+                            painter.rect_stroke(
+                                rect,
+                                row_radius,
+                                Stroke::new(design::tokens::STROKE_HAIRLINE, t.accent_alpha(160)),
+                                StrokeKind::Inside,
+                            );
+                        } else if hovered {
+                            painter.rect_filled(rect, row_radius, t.card_hover);
+                        }
+                        design::paint_svg_icon_at(
+                            ui,
+                            Rect::from_center_size(
+                                pos2(rect.left() + 16.0, rect.center().y),
+                                vec2(14.0, 14.0),
+                            ),
+                            asset_icon(&file.name),
+                            asset_kind_color(&t, file.kind),
+                        );
+                        let galley = truncated_galley(
+                            ui,
+                            &file.name,
+                            small.clone(),
+                            t.text,
+                            columns.name_width,
+                        );
+                        painter.galley(
+                            pos2(rect.left() + 28.0, rect.center().y - galley.size().y * 0.5),
+                            galley,
+                            t.text,
+                        );
+                        if let Some(x) = columns.kind_x {
+                            let extension = asset_extension_label(&file.name);
+                            painter.text(
+                                pos2(x, rect.center().y),
+                                Align2::LEFT_CENTER,
+                                format!("{} · {extension}", asset_kind_label(file.kind)),
+                                small.clone(),
+                                t.text_muted,
+                            );
+                        }
+                        if let Some(x) = columns.size_right {
+                            painter.text(
+                                pos2(x, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                format_file_size(file.size),
+                                small.clone(),
+                                t.text_muted,
+                            );
+                        }
+                        if let Some(x) = columns.modified_right {
+                            painter.text(
+                                pos2(x, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                format_modified_date(file.modified_time),
+                                small.clone(),
+                                t.text_muted,
+                            );
+                        }
+                        let tooltip = format!(
+                            "res://{}\n{} · {} · modified {}",
+                            file.path,
+                            asset_kind_label(file.kind),
+                            format_file_size(file.size),
+                            format_modified_date(file.modified_time)
+                        );
+                        asset_card_interactions(
+                            ui,
+                            &response,
+                            &file.path,
+                            true,
+                            &view.ordered_files,
+                            actions,
+                            &tooltip,
+                        );
+                    }
+                }
+            }
+            let rest = ui.available_size_before_wrap();
+            let (_, background) = ui.allocate_exact_size(
+                vec2(rest.x.max(1.0), rest.y.clamp(24.0, 400.0)),
+                Sense::click(),
+            );
+            if background.clicked() {
+                actions.push(AssetAction::ClearSelection);
+            }
+        });
+}
+
+/// A small glass chip of the sidebar (favourite folder shortcut).
+fn asset_chip(ui: &mut Ui, label: &str, selected: bool, tooltip: &str) -> bool {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    let text = if selected {
+        RichText::new(label)
+            .font(design::fira_bold(design::FONT_CAPTION))
+            .color(t.text)
+    } else {
+        RichText::new(label)
+            .font(FontId::proportional(design::FONT_CAPTION))
+            .color(t.text_muted)
+    };
+    ui.add(
+        Button::new(text)
+            .fill(if selected { t.accent_alpha(52) } else { t.card })
+            .stroke(Stroke::new(
+                design::tokens::STROKE_HAIRLINE,
+                if selected {
+                    t.accent_alpha(150)
+                } else {
+                    t.border
+                },
+            ))
+            .corner_radius(CornerRadius::same(design::tokens::RADIUS_PILL))
+            .min_size(vec2(0.0, 20.0)),
+    )
+    .on_hover_text(tooltip)
+    .clicked()
+}
+
+/// Folder sidebar: favourite chips that exist in the project, then the
+/// folder tree (chevron expands, row navigates).
+fn asset_sidebar(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    cache: &vela_assets::FileSystemCache,
+    root: &vela_assets::DirectoryCache,
+    actions: &mut Vec<AssetAction>,
+) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    ui.label(
+        RichText::new("FAVORITES")
+            .font(design::fira_bold(design::FONT_CAPTION))
+            .color(t.text_faint),
+    );
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+        for (label, path) in ASSET_FAVORITES {
+            if !path.is_empty() && !cache.directories.contains_key(path) {
+                continue;
+            }
+            let selected = state.asset_grid_dir == path;
+            let tooltip = if path.is_empty() {
+                "res:// (project root)"
+            } else {
+                path
+            };
+            if asset_chip(ui, label, selected, tooltip) {
+                actions.push(AssetAction::Navigate(path.to_owned()));
+            }
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(
+        RichText::new("FOLDERS")
+            .font(design::fira_bold(design::FONT_CAPTION))
+            .color(t.text_faint),
+    );
+    ui.add_space(2.0);
+    egui::ScrollArea::vertical()
+        .id_salt("asset-tree-scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let root_selected = state.asset_grid_dir.is_empty();
+            if asset_tree_row(ui, "res://", 0, root_selected, true, false) {
+                actions.push(AssetAction::Navigate(String::new()));
+            }
+            draw_asset_tree(ui, state, root, 1, actions);
+        });
+}
+
+/// One row of the folder tree: optional chevron (returns `None` when the row
+/// has no sub-folders), folder glyph + elided name, selected / hover glass.
+fn asset_tree_row_impl(
+    ui: &mut Ui,
+    name: &str,
+    depth: usize,
+    selected: bool,
+    has_children: bool,
+    expanded: bool,
+) -> (bool, bool) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    let mut toggle = false;
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.add_space(depth as f32 * 11.0);
+        let (chevron_rect, chevron) = ui.allocate_exact_size(vec2(12.0, 22.0), Sense::click());
+        if has_children {
+            design::paint_svg_icon_at(
+                ui,
+                Rect::from_center_size(chevron_rect.center(), vec2(10.0, 10.0)),
+                if expanded {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+                t.text_muted,
+            );
+            toggle = chevron.clicked();
+        }
+        let row_width = ui.available_width().max(40.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(row_width, 22.0), Sense::click());
+        let hovered = response.hovered();
+        let painter = ui.painter_at(rect);
+        if selected {
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(design::tokens::RADIUS_SM),
+                t.accent_alpha(if t.dark { 52 } else { 38 }),
+            );
+        } else if hovered {
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(design::tokens::RADIUS_SM),
+                t.card_hover,
+            );
+        }
+        design::paint_svg_icon_at(
+            ui,
+            Rect::from_center_size(pos2(rect.left() + 11.0, rect.center().y), vec2(13.0, 13.0)),
+            if selected { "folder-open" } else { "folder" },
+            if selected {
+                t.accent_text
+            } else {
+                t.text_muted
+            },
+        );
+        let color = if selected { t.text } else { t.text_muted };
+        let galley = truncated_galley(
+            ui,
+            name,
+            FontId::proportional(design::FONT_SMALL),
+            color,
+            (rect.width() - 26.0).max(16.0),
+        );
+        painter.galley(
+            pos2(rect.left() + 22.0, rect.center().y - galley.size().y * 0.5),
+            galley,
+            color,
+        );
+        clicked = response.clicked();
+    });
+    (toggle, clicked)
+}
+
+/// Root row of the folder tree (no chevron).
+fn asset_tree_row(
+    ui: &mut Ui,
+    name: &str,
+    depth: usize,
+    selected: bool,
+    has_children: bool,
+    expanded: bool,
+) -> bool {
+    asset_tree_row_impl(ui, name, depth, selected, has_children, expanded).1
+}
+
+/// The folder tree of the sidebar: directories only; the chevron expands
+/// (mutating `expanded_asset_dirs`), a click navigates, a double-click
+/// toggles.
 fn draw_asset_tree(
     ui: &mut Ui,
     state: &mut EditorState,
     directory: &vela_assets::DirectoryCache,
     depth: usize,
+    actions: &mut Vec<AssetAction>,
 ) {
     let mut directories = directory.dirs.values().collect::<Vec<_>>();
     directories.sort_by(|a, b| a.path.cmp(&b.path));
@@ -6788,242 +8153,119 @@ fn draw_asset_tree(
         let path = child.path.clone();
         let expanded = state.expanded_asset_dirs.contains(&path);
         let selected = state.asset_grid_dir == path;
-        ui.horizontal(|ui| {
-            ui.add_space(depth as f32 * 10.0);
-            let (rect, chevron) =
-                ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::click());
-            design::draw_svg_icon_at(
-                ui,
-                rect,
-                if expanded {
-                    "chevron-down"
-                } else {
-                    "chevron-right"
-                },
-                ui.visuals().text_color(),
-            );
-            if chevron.clicked() {
-                state.toggle_asset_dir(&path);
-            }
-            let name = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
-            if ui.selectable_label(selected, name).clicked() {
-                state.asset_grid_dir = path.clone();
-                state.expanded_asset_dirs.insert(path.clone());
-            }
-        });
-        if expanded {
-            draw_asset_tree(ui, state, child, depth + 1);
+        let has_children = !child.dirs.is_empty();
+        let name = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
+        let (toggle, clicked) =
+            asset_tree_row_impl(ui, &name, depth, selected, has_children, expanded);
+        if toggle {
+            state.toggle_asset_dir(&path);
+        } else if clicked {
+            actions.push(AssetAction::Navigate(path.clone()));
+        }
+        if expanded && has_children {
+            draw_asset_tree(ui, state, child, depth + 1, actions);
         }
     }
 }
 
-/// The breadcrumb of the grid: res:// and every parent of the shown folder.
-fn asset_breadcrumb(ui: &mut Ui, state: &mut EditorState) {
-    ui.horizontal_wrapped(|ui| {
-        if ui.link(RichText::new("res://").small()).clicked() {
-            state.asset_grid_dir.clear();
+/// Footer bar of the browser: the Import path field + button on the left,
+/// and the selection summary + Open action on the right. All existing import
+/// behaviour (typed path + ImportAsset command) is preserved.
+fn asset_footer(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    view: &AssetView,
+    actions: &mut Vec<AssetAction>,
+) {
+    let t = design::tokens::of(ui.visuals().dark_mode);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new("Import").small().color(t.text_muted));
+        // Leave room for the label, the Import button, the selection summary
+        // and the Open button; the path field takes what remains.
+        let field_width = (ui.available_width() - 300.0).clamp(96.0, 340.0);
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut state.asset_import_path)
+                .hint_text("Path to a file to import into the project…")
+                .desired_width(field_width),
+        );
+        let submitted = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+        let can_import = state.project.is_some() && !state.asset_import_path.trim().is_empty();
+        if ui
+            .add_enabled(can_import, Button::new("Import"))
+            .on_hover_text("Import the file at this path into the project's assets folder")
+            .clicked()
+            || (submitted && can_import)
+        {
+            actions.push(AssetAction::Import);
         }
-        let parts: Vec<String> = state
-            .asset_grid_dir
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let mut prefix = String::new();
-        for part in parts {
-            if !prefix.is_empty() {
-                prefix.push('/');
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            let selected = state.selected_asset.clone();
+            if selected.is_some()
+                && ui
+                    .button("Open")
+                    .on_hover_text("Open the selected asset (double-click)")
+                    .clicked()
+                && let Some(path) = selected.clone()
+            {
+                actions.push(AssetAction::Open(path));
             }
-            prefix.push_str(&part);
-            ui.label(RichText::new("/").weak().small());
-            let target = prefix.clone();
-            if ui.link(RichText::new(part).small()).clicked() {
-                state.asset_grid_dir = target;
+            let selected_count = state.asset_selection.len();
+            if selected_count > 1 {
+                ui.label(
+                    RichText::new(format!("{selected_count} selected"))
+                        .small()
+                        .color(t.accent_text),
+                );
+            } else if let Some(path) = selected {
+                let name = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
+                ui.add(
+                    egui::Label::new(RichText::new(name).small().color(t.text_muted)).truncate(),
+                )
+                .on_hover_text(path);
+            } else if view.scoped_files > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{} of {} files in view",
+                        view.scoped_files, view.total_files
+                    ))
+                    .small()
+                    .color(t.text_faint),
+                );
+            } else {
+                ui.label(
+                    RichText::new(format!("{} files in project", view.total_files))
+                        .small()
+                        .color(t.text_faint),
+                );
             }
-        }
+        });
     });
 }
 
-/// A subdirectory as a card: it navigates into the folder.
-fn folder_card(ui: &mut Ui, state: &mut EditorState, path: &str) {
-    const CARD: egui::Vec2 = egui::vec2(76.0, 86.0);
-    let (rect, response) = ui.allocate_exact_size(CARD, egui::Sense::click());
-    let painter = ui.painter_at(rect);
-    let radius = egui::CornerRadius::same(design::SURFACE_RADIUS);
-    let fill = if response.hovered() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 26)
-    } else {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
-    };
-    painter.rect_filled(rect, radius, fill);
-    painter.rect_stroke(
-        rect,
-        radius,
-        egui::Stroke::new(
-            design::HAIRLINE_PT,
-            Color32::from_rgba_unmultiplied(120, 210, 228, 60),
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let preview = egui::Rect::from_center_size(
-        egui::pos2(rect.center().x, rect.top() + 32.0),
-        egui::vec2(44.0, 44.0),
-    );
-    design::draw_svg_icon_at(ui, preview, "folder", ui.visuals().text_color());
-    let name = path.rsplit('/').next().unwrap_or(path).to_owned();
-    painter.text(
-        egui::pos2(rect.center().x, rect.bottom() - 12.0),
-        egui::Align2::CENTER_CENTER,
-        name,
-        egui::FontId::proportional(design::FONT_SMALL),
-        ui.visuals().text_color(),
-    );
-    if response.on_hover_text(path).clicked() {
-        state.asset_grid_dir = path.to_owned();
-        state.expanded_asset_dirs.insert(path.to_owned());
-    }
-}
-
-/// Every file under `directory` whose path matches the search query.
-fn collect_matching_files<'a>(
-    directory: &'a vela_assets::DirectoryCache,
+/// The folder tree of the legacy Files dock is gone; the remaining helpers
+/// below are the search collector, the kind glyph table and the console.
+fn collect_matching_files(
+    directory: &vela_assets::DirectoryCache,
     query: &str,
-    out: &mut Vec<&'a vela_assets::FileCache>,
+    kind_filter: AssetKindFilter,
+    out: &mut Vec<AssetFileEntry>,
 ) {
     for file in directory.files.values() {
-        if file.path.to_ascii_lowercase().contains(query) {
-            out.push(file);
+        if kind_filter.matches(file.kind) && file.path.to_ascii_lowercase().contains(query) {
+            out.push(asset_file_entry(file));
         }
     }
     for child in directory.dirs.values() {
-        collect_matching_files(child, query, out);
+        collect_matching_files(child, query, kind_filter, out);
     }
-}
-/// glyph) over the file name. A click selects it, a double click opens it.
-fn asset_card(ui: &mut Ui, state: &mut EditorState, file: &vela_assets::FileCache) {
-    const CARD: egui::Vec2 = egui::vec2(76.0, 86.0);
-    let selected = state.selected_asset.as_deref() == Some(file.path.as_str());
-    let (rect, response) = ui.allocate_exact_size(CARD, egui::Sense::click());
-    let painter = ui.painter_at(rect);
-    let radius = egui::CornerRadius::same(design::SURFACE_RADIUS);
-    let fill = if selected {
-        Color32::from_rgba_unmultiplied(18, 158, 190, 110)
-    } else if response.hovered() {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 26)
-    } else {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
-    };
-    painter.rect_filled(rect, radius, fill);
-    painter.rect_stroke(
-        rect,
-        radius,
-        egui::Stroke::new(
-            design::HAIRLINE_PT,
-            if selected {
-                design::ACCENT
-            } else {
-                Color32::from_rgba_unmultiplied(120, 210, 228, 60)
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
-    // The preview: the decoded image fitted, or the kind's glyph.
-    let preview = egui::Rect::from_center_size(
-        egui::pos2(rect.center().x, rect.top() + 32.0),
-        egui::vec2(54.0, 54.0),
-    );
-    let name = file
-        .path
-        .rsplit('/')
-        .next()
-        .unwrap_or(file.path.as_str())
-        .to_owned();
-    match asset_thumbnail(state, ui.ctx(), &file.path) {
-        Some(texture) => {
-            let size = texture.size_vec2();
-            let scale = (preview.width() / size.x.max(1.0)).min(preview.height() / size.y.max(1.0));
-            let fitted = egui::Rect::from_center_size(preview.center(), size * scale);
-            painter.image(
-                texture.id(),
-                fitted,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-        None => {
-            design::draw_svg_icon_at(ui, preview, asset_icon(&name), ui.visuals().text_color());
-        }
-    }
-    // The name under the preview, shortened to the card.
-    let short = if name.chars().count() > 11 {
-        format!("{}…", name.chars().take(10).collect::<String>())
-    } else {
-        name
-    };
-    painter.text(
-        egui::pos2(rect.center().x, rect.bottom() - 12.0),
-        egui::Align2::CENTER_CENTER,
-        short,
-        egui::FontId::proportional(design::FONT_SMALL),
-        ui.visuals().text_color(),
-    );
-    let response = response.on_hover_text(&file.path);
-    if response.clicked() {
-        state.select_asset(&file.path);
-    }
-    if response.double_clicked() {
-        state.select_asset(&file.path);
-        let outcome = commands::execute(
-            CommandRequest::new(CommandId::OpenSelectedAsset),
-            state,
-            ui.ctx(),
-        );
-        if let CommandOutcome::Failed(message) = outcome {
-            state.log(LogLevel::Warning, message);
-        }
-    }
-}
-
-/// The thumbnail texture of an asset, decoded and cached once. `None` for
-/// non-images and files that cannot be decoded (cached as well).
-fn asset_thumbnail(
-    state: &mut EditorState,
-    ctx: &egui::Context,
-    path: &str,
-) -> Option<egui::TextureHandle> {
-    if let Some(cached) = state.asset_thumbnails.get(path) {
-        return cached.clone();
-    }
-    let root = state
-        .project
-        .as_ref()
-        .map(|project| project.paths().root().to_path_buf());
-    let loaded = root.and_then(|root| {
-        // The shared texture decoder, so KTX2 and HDR assets preview too.
-        let (width, height, rgba) = vela_renderer::decode_texture_file(&root.join(path)).ok()?;
-        let full = image::RgbaImage::from_raw(width, height, rgba)?;
-        let thumbnail = image::imageops::thumbnail(&full, 56, 56);
-        let color = egui::ColorImage::from_rgba_unmultiplied(
-            [thumbnail.width() as usize, thumbnail.height() as usize],
-            thumbnail.as_raw(),
-        );
-        Some(ctx.load_texture(
-            format!("asset-thumb/{path}"),
-            color,
-            egui::TextureOptions::LINEAR,
-        ))
-    });
-    state
-        .asset_thumbnails
-        .insert(path.to_owned(), loaded.clone());
-    loaded
 }
 
 /// The §4.2 glyph for an asset row (ART_DIRECTION D9: images, audio,
 /// scripts and scenes each get their own glyph instead of one shape for
 /// everything).
 fn asset_icon(name: &str) -> &'static str {
-    let extension = std::path::Path::new(name)
+    let extension = Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or_default()
@@ -8103,21 +9345,35 @@ fn orientation_widget(ui: &Ui, camera: &Camera, rect: Rect) {
 
 /// The viewport's tab strip: display modes, gizmo tools and actions.
 fn viewport_toolbar(ui: &mut Ui, state: &mut EditorState) {
-    // The viewport toolbar: display-mode tabs (the reference's
-    // Perspective / Lit / Shadows / GI), the play state, the selection
-    // and the frame action.
-    egui::Frame::new()
-        .fill(design::chip_fill())
-        .stroke(Stroke::new(
-            design::HAIRLINE_PT,
-            ui.visuals().widgets.noninteractive.bg_stroke.color,
-        ))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::symmetric(10, 4))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Perspective").strong());
-                ui.separator();
+    // Two compact glass chips instead of one wide strip: view-mode toggles
+    // on the left; gizmo tools, selection and Focus on the right. The single
+    // strip overflowed a 1280x720 viewport and clipped the selection name.
+    let chip_fill = design::chip_fill();
+    let chip_stroke = Stroke::new(
+        design::HAIRLINE_PT,
+        Color32::from_rgba_unmultiplied(140, 210, 235, 50),
+    );
+    let chip_radius = CornerRadius::same(design::tokens::RADIUS_MD);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        egui::Frame::new()
+            .fill(chip_fill)
+            .stroke(chip_stroke)
+            .corner_radius(chip_radius)
+            .inner_margin(egui::Margin::symmetric(8, 3))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                ui.spacing_mut().button_padding = vec2(6.0, 2.0);
+                ui.style_mut().text_styles.insert(
+                    egui::TextStyle::Button,
+                    FontId::proportional(design::FONT_SMALL),
+                );
+                ui.label(
+                    RichText::new("Perspective")
+                        .font(design::fira_bold(design::FONT_SMALL))
+                        .color(Color32::from_rgb(210, 232, 242)),
+                );
+                ui.add_space(3.0);
                 if design::tab_button(ui, "Lit", state.viewport_lit) {
                     state.viewport_lit = !state.viewport_lit;
                 }
@@ -8127,68 +9383,28 @@ fn viewport_toolbar(ui: &mut Ui, state: &mut EditorState) {
                 if design::tab_button(ui, "GI", state.viewport_gi) {
                     state.viewport_gi = !state.viewport_gi;
                 }
-                ui.separator();
                 if design::tab_button(ui, "Snap", state.transform_snap) {
                     state.transform_snap = !state.transform_snap;
-                }
-                ui.separator();
-                // The reference's viewport tool row: the gizmo tools and
-                // the grid toggle, running the same commands as the rail.
-                for (icon, tool, command, tooltip) in [
-                    (
-                        "tool-move",
-                        TransformTool::Translate,
-                        CommandId::TransformMove,
-                        "Move tool (W)",
-                    ),
-                    (
-                        "tool-rotate",
-                        TransformTool::Rotate,
-                        CommandId::TransformRotate,
-                        "Rotate tool (E)",
-                    ),
-                    (
-                        "tool-scale",
-                        TransformTool::Scale,
-                        CommandId::TransformScale,
-                        "Scale tool (R)",
-                    ),
-                ] {
-                    if design::svg_icon_button(
-                        ui,
-                        icon,
-                        tooltip,
-                        state.transform_tool == tool,
-                        commands::is_enabled(command, state),
-                    ) {
-                        commands::execute(CommandRequest::new(command), state, ui.ctx());
-                    }
                 }
                 if design::tab_button(ui, "Grid", state.viewport_grid) {
                     state.viewport_grid = !state.viewport_grid;
                 }
-                ui.separator();
-                ui.label(
-                    RichText::new(match state.play_mode {
-                        PlayMode::Editing => "Editing",
-                        PlayMode::Playing => "Playing",
-                        PlayMode::Paused => "Paused",
-                    })
-                    .color(ACCENT),
-                );
-                ui.separator();
-                if let Some(id) = state.selected {
-                    let name = state
-                        .scene
-                        .entities
-                        .get(&id)
-                        .map(|entity| entity.name.as_str())
-                        .unwrap_or("Missing entity");
-                    ui.label(RichText::new(name).strong());
-                } else {
-                    ui.label(RichText::new("Nothing selected").weak());
-                }
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            });
+        // Right chip: right-to-left, so Focus is rightmost, then the
+        // selection name, then the gizmo tools in Move/Rotate/Scale order.
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            egui::Frame::new()
+                .fill(chip_fill)
+                .stroke(chip_stroke)
+                .corner_radius(chip_radius)
+                .inner_margin(egui::Margin::symmetric(6, 3))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().button_padding = vec2(6.0, 2.0);
+                    ui.style_mut().text_styles.insert(
+                        egui::TextStyle::Button,
+                        FontId::proportional(design::FONT_SMALL),
+                    );
                     if design::toolbar_button(
                         ui,
                         "Focus",
@@ -8202,9 +9418,66 @@ fn viewport_toolbar(ui: &mut Ui, state: &mut EditorState) {
                             ui.ctx(),
                         );
                     }
+                    if ui.available_width() > 96.0 {
+                        ui.add_space(4.0);
+                        if let Some(id) = state.selected {
+                            let name = state
+                                .scene
+                                .entities
+                                .get(&id)
+                                .map(|entity| entity.name.as_str())
+                                .unwrap_or("Missing entity");
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(name)
+                                        .font(design::fira_bold(design::FONT_SMALL))
+                                        .color(Color32::from_rgb(226, 240, 247)),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(name);
+                        } else {
+                            ui.label(
+                                RichText::new("Nothing selected")
+                                    .small()
+                                    .color(Color32::from_rgb(150, 176, 190)),
+                            );
+                        }
+                        ui.separator();
+                    }
+                    for (icon, tool, command, tooltip) in [
+                        (
+                            "tool-scale",
+                            TransformTool::Scale,
+                            CommandId::TransformScale,
+                            "Scale tool (R)",
+                        ),
+                        (
+                            "tool-rotate",
+                            TransformTool::Rotate,
+                            CommandId::TransformRotate,
+                            "Rotate tool (E)",
+                        ),
+                        (
+                            "tool-move",
+                            TransformTool::Translate,
+                            CommandId::TransformMove,
+                            "Move tool (W)",
+                        ),
+                    ] {
+                        if design::svg_icon_button(
+                            ui,
+                            icon,
+                            tooltip,
+                            state.transform_tool == tool,
+                            commands::is_enabled(command, state),
+                        ) {
+                            commands::execute(CommandRequest::new(command), state, ui.ctx());
+                        }
+                    }
                 });
-            });
         });
+    });
 }
 
 fn world_to_screen(point: Vec3, camera: &Camera, rect: Rect, aspect: f32) -> Option<Pos2> {
@@ -8390,9 +9663,14 @@ fn fps_status_color(fps: f32) -> Color32 {
 }
 
 fn status_bar(root: &mut Ui, state: &mut EditorState) {
+    let t = design::tokens::of(root.visuals().dark_mode);
     egui::Panel::bottom("status_bar")
-        .exact_size(26.0)
-        .frame(design::panel_frame(root.visuals().dark_mode))
+        .exact_size(design::tokens::STATUS_BAR_HEIGHT)
+        .frame(
+            egui::Frame::new()
+                .fill(t.chrome_bottom)
+                .inner_margin(egui::Margin::symmetric(12, 2)),
+        )
         .show(root, |ui| {
             ui.horizontal(|ui| {
                 // Left segment (UI_SPEC §3.1): mode pill → tool → selection
@@ -11787,9 +13065,12 @@ mod tests {
         state.preferences.show_bottom_panel = true;
         settled_editor(&context, &mut state);
         let before = state.preferences.layout.bottom_height;
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
-        // The splitter is the dock's top edge; drag it upwards.
-        let grab = egui::pos2(640.0, screen.height() - before);
+        // The splitter is the bottom dock's top edge, which sits directly
+        // under the centre viewport (the dock lives in the column between
+        // the hierarchy and the Inspector): derive the grab point from the
+        // viewport rect this frame instead of guessing chrome heights.
+        let viewport = state.viewport_rect;
+        let grab = egui::pos2(viewport.center().x, viewport.bottom() + 4.0);
         let target = grab - egui::vec2(0.0, 60.0);
         editor_frame(&context, &mut state, vec![egui::Event::PointerMoved(grab)]);
         editor_frame(
@@ -11818,7 +13099,16 @@ mod tests {
             }],
         );
         let after = state.preferences.layout.bottom_height;
-        assert!(after > before + 20.0, "the dock grew: {before} -> {after}");
+        // At 1280x800 the viewport-share cap leaves the default 270pt dock
+        // only ~22pt of headroom (40% of the 730pt workspace = 292pt), so a
+        // 60pt drag grows the dock up to the cap and records that growth.
+        let cap = (800.0 - APP_BAR_HEIGHT_PT - STATUS_BAR_HEIGHT_PT)
+            * (1.0 - VIEWPORT_MIN_SHARE_OF_WORKSPACE);
+        assert!(after > before + 10.0, "the dock grew: {before} -> {after}");
+        assert!(
+            after <= cap + 0.01,
+            "the recorded drag respects the cap: {after} <= {cap}"
+        );
     }
 
     #[test]
@@ -12072,73 +13362,156 @@ mod tests {
         assert_eq!(custom.last(), Some(&WorkspacePill::Custom));
     }
 
-    /// Synthetic segments sized like the split bar at 100% scale. Menu row:
-    /// core 120, descriptor 90, project 140 (min 80), menus 300, toggles 60
-    /// labelled or 34 icon-only, right cluster 160. Toolbar row: pills 340 or
-    /// collapsed menu 110, transport 120 (Play extra 46).
-    fn fit_segments() -> AppBarSegments {
-        AppBarSegments {
-            identity_core_pt: 120.0,
-            descriptor_pt: 90.0,
-            project_full_pt: 140.0,
+    /// Synthetic top-bar metrics at 100% scale: identity 110, project 130
+    /// (floor 72), menus 300, toggles 60 labelled / 34 icon-only, pills 330
+    /// or one `Workspace` menu 100, transport 126 labelled / 80 icon-only,
+    /// right cluster 160, item gap 6. Full bar = 1216pt.
+    fn bar_metrics() -> TopBarMetrics {
+        TopBarMetrics {
+            identity_pt: 110.0,
+            project_full_pt: 130.0,
             dirty_extra_pt: 0.0,
             menus_pt: 300.0,
             toggles_labelled_pt: 60.0,
             toggles_icon_pt: 34.0,
+            pills_pt: 330.0,
+            workspace_menu_pt: 100.0,
+            transport_labelled_pt: 126.0,
+            transport_icon_pt: 80.0,
             right_cluster_pt: 160.0,
-            pills_pt: 340.0,
-            workspace_menu_pt: 110.0,
-            transport_pt: 120.0,
-            play_extra_pt: 46.0,
+            spacing: 6.0,
         }
     }
 
     #[test]
-    fn the_toolbar_row_shows_the_pills_whenever_they_fit() {
-        let segments = fit_segments();
-        // Pills (340) + transport (120): 460 is the edge.
-        assert!(toolbar_fit(459.0, &segments).pills_collapsed);
-        assert!(!toolbar_fit(460.0, &segments).pills_collapsed);
-        // The window's 960pt logical minimum always keeps the pills.
-        assert!(!toolbar_fit(960.0, &segments).pills_collapsed);
-        assert!(!toolbar_fit(1920.0, &segments).pills_collapsed);
-        // Below the collapsed menu + transport width, Play goes icon-only.
-        assert!(!toolbar_fit(460.0, &segments).play_icon_only);
-        assert!(toolbar_fit(200.0, &segments).play_icon_only);
+    fn single_row_top_bar_fits_everything_when_wide() {
+        let m = bar_metrics();
+        let wide = top_bar_plan(1920.0, &m);
+        assert_eq!(wide.project_width_pt, 130.0);
+        assert!(wide.show_project_label && wide.show_menus);
+        assert_eq!(wide.middle, TopBarMiddle::Pills);
+        assert!(wide.play_labelled);
+        assert!(!wide.toggles_icon_only);
+        // Exactly the full width (1216pt) still fits everything.
+        assert_eq!(top_bar_plan(1216.0, &m), wide);
     }
 
     #[test]
-    fn app_bar_fit_degrades_in_priority_order() {
-        let segments = fit_segments();
-        // Wide: everything at full size (870pt needed).
-        let wide = app_bar_fit(1920.0, &segments);
-        assert!(wide.show_descriptor && wide.show_menus);
-        assert_eq!(wide.project_width_pt, 140.0);
-        assert!(!wide.toggles_icon_only);
-        // One point under: the project name truncates first
-        // (869 - 730 others = 139).
-        let truncated = app_bar_fit(869.0, &segments);
-        assert!(truncated.show_descriptor);
-        assert_eq!(truncated.project_width_pt, 139.0);
-        // At the 80pt floor (810) the name still shows...
-        assert_eq!(app_bar_fit(810.0, &segments).project_width_pt, 80.0);
-        // ...and one point under it the weak descriptor goes (the freed
-        // room returns the name to its full 140).
-        let no_descriptor = app_bar_fit(809.0, &segments);
-        assert!(!no_descriptor.show_descriptor);
-        assert_eq!(no_descriptor.project_width_pt, 140.0);
-        // Under the icon-toggle width (694), the toggles shrink.
-        let icon_only = app_bar_fit(694.0, &segments);
-        assert!(icon_only.toggles_icon_only);
-        assert!(icon_only.show_menus);
-        // Menus go before the project name (420 needed).
-        let no_menus = app_bar_fit(420.0, &segments);
+    fn single_row_top_bar_degrades_in_priority_order() {
+        let m = bar_metrics();
+        // One point under the full width: the project name truncates first.
+        let truncated = top_bar_plan(1215.0, &m);
+        assert_eq!(truncated.project_width_pt, 129.0);
+        assert!(truncated.show_project_label && truncated.show_menus);
+        assert_eq!(truncated.middle, TopBarMiddle::Pills);
+        assert!(truncated.play_labelled);
+        // At the 72pt floor the name still shows...
+        assert_eq!(top_bar_plan(1158.0, &m).project_width_pt, 72.0);
+        // ...and one point under it Play goes icon-only (still with Pills).
+        let icon_play = top_bar_plan(1157.0, &m);
+        assert!(!icon_play.play_labelled);
+        assert_eq!(icon_play.middle, TopBarMiddle::Pills);
+        assert!(icon_play.show_menus);
+        assert_eq!(icon_play.project_width_pt, 72.0);
+        // Under 1112pt the workspace pills collapse into one menu.
+        let menu = top_bar_plan(1000.0, &m);
+        assert_eq!(menu.middle, TopBarMiddle::Menu);
+        assert!(!menu.play_labelled && menu.show_menus);
+        // Under 882pt the overlay toggles shrink to icons.
+        let icons = top_bar_plan(860.0, &m);
+        assert!(icons.toggles_icon_only);
+        assert_eq!(icons.middle, TopBarMiddle::Menu);
+        // Under 856pt the workspace strip hides entirely.
+        let no_middle = top_bar_plan(800.0, &m);
+        assert_eq!(no_middle.middle, TopBarMiddle::Hidden);
+        assert!(no_middle.show_menus && no_middle.toggles_icon_only);
+        // Under 756pt the menus go (the palette still reaches every command).
+        let no_menus = top_bar_plan(600.0, &m);
         assert!(!no_menus.show_menus);
         assert!(no_menus.show_project_label);
-        // Last resort hides the project label too.
-        let extreme = app_bar_fit(300.0, &segments);
+        // Last resort: the project label hides too.
+        let extreme = top_bar_plan(400.0, &m);
         assert!(!extreme.show_project_label);
-        assert_eq!(extreme.project_width_pt, segments.dirty_extra_pt);
+        assert!(!extreme.show_menus);
+        assert_eq!(extreme.project_width_pt, m.dirty_extra_pt);
+        // NaN/zero widths fall back to the wide layout rather than panicking.
+        assert_eq!(top_bar_plan(f32::NAN, &m), top_bar_plan(1920.0, &m));
+    }
+
+    #[test]
+    fn bottom_tab_row_mode_prefers_icons_then_text_then_wrap() {
+        assert_eq!(
+            bottom_tab_row_mode(400.0, 380.0, 300.0),
+            BottomTabRowMode::Icons
+        );
+        assert_eq!(
+            bottom_tab_row_mode(350.0, 380.0, 300.0),
+            BottomTabRowMode::TextOnly
+        );
+        assert_eq!(
+            bottom_tab_row_mode(250.0, 380.0, 300.0),
+            BottomTabRowMode::Wrapped
+        );
+        // Exactly on the boundary the wider mode still fits.
+        assert_eq!(
+            bottom_tab_row_mode(380.0, 380.0, 300.0),
+            BottomTabRowMode::Icons
+        );
+        // Nonsense widths fall back to the richest mode.
+        assert_eq!(
+            bottom_tab_row_mode(f32::NAN, 380.0, 300.0),
+            BottomTabRowMode::Icons
+        );
+    }
+
+    #[test]
+    fn bottom_tab_strip_fits_the_1280x720_dock_width() {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0));
+        let labels: [(&str, &str); 8] = [
+            ("folder", "Assets"),
+            ("ai-activity", "Console"),
+            ("render-timer", "Profiler"),
+            ("transport-loop", "Animation"),
+            ("entity-script", "Script"),
+            ("ai-power", "Debugger"),
+            ("render-gallery", "Renders"),
+            ("entity-terrain", "Terrain"),
+        ];
+        let mut icon_row = 0.0;
+        let mut text_row = 0.0;
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                crate::design::apply(ui.ctx(), true, false);
+                icon_row = labels
+                    .iter()
+                    .map(|(icon, label)| crate::design::dock_tab_width(ui, Some(icon), label))
+                    .sum::<f32>()
+                    + 3.0 * 7.0;
+                text_row = labels
+                    .iter()
+                    .map(|(_, label)| crate::design::dock_tab_width_small(ui, None, label))
+                    .sum::<f32>()
+                    + 3.0 * 7.0;
+            });
+            output.textures_delta.clear();
+        }
+        // 1280x720: the dock sits between the 270pt hierarchy and the 320pt
+        // Inspector (611pt outer); the glass card padding leaves 583pt and
+        // the close-button reserve 32pt, so 551pt remain for the tabs.
+        let available = 551.0;
+        let mode = bottom_tab_row_mode(available, icon_row, text_row);
+        assert_ne!(
+            mode,
+            BottomTabRowMode::Wrapped,
+            "the eight tabs must fit on one row (icon row {icon_row}pt, compact text row {text_row}pt)"
+        );
+        assert_eq!(mode, BottomTabRowMode::TextOnly);
+        assert!(text_row <= available, "compact text row fits: {text_row}pt");
     }
 
     #[test]
@@ -12180,12 +13553,18 @@ mod tests {
         assert_eq!(mid.inspector_width, 320.0);
         assert!(mid.hierarchy_clamped && !mid.inspector_clamped);
         // 640–900pt: hierarchy effectively hidden (overlay available),
-        // inspector shown, bottom uncapped by the band rule.
+        // inspector shown. At 500pt height the workspace is 430pt, so the
+        // 40% viewport-share cap limits the bottom dock to 172pt.
         let narrow = at(800.0, 500.0);
         assert!(!narrow.show_hierarchy && narrow.hierarchy_overlay_available);
         assert!(narrow.show_inspector);
-        assert_eq!(narrow.bottom_height, 190.0);
-        assert!(!narrow.bottom_clamped);
+        assert!(narrow.show_bottom);
+        assert_eq!(
+            narrow.bottom_height,
+            (500.0 - APP_BAR_HEIGHT_PT - STATUS_BAR_HEIGHT_PT)
+                * (1.0 - VIEWPORT_MIN_SHARE_OF_WORKSPACE)
+        );
+        assert!(narrow.bottom_clamped);
         // Height <480pt: bottom content hides (tab-bar-only), docked
         // side panels per their width bands.
         let short = at(700.0, 400.0);
@@ -12228,6 +13607,288 @@ mod tests {
             effective_dock_layout(true, true, true, 150.0, 700.0, 190.0, 2560.0, 1440.0, 52.0);
         assert_eq!(restored.hierarchy_width, 150.0);
         assert!(!restored.hierarchy_clamped);
+    }
+
+    #[test]
+    fn bottom_dock_never_takes_more_than_forty_percent_of_the_workspace() {
+        // A stored 367pt dock from a tall window, shown at 1280x720: the
+        // viewport-share cap limits it to 40% of the 650pt workspace.
+        let at_720 =
+            effective_dock_layout(true, true, true, 270.0, 320.0, 367.0, 1280.0, 720.0, 72.0);
+        let workspace = 720.0 - APP_BAR_HEIGHT_PT - STATUS_BAR_HEIGHT_PT;
+        assert!(
+            (workspace - 650.0).abs() < 0.01,
+            "top bar 46 + status bar 24"
+        );
+        assert!((at_720.bottom_height - workspace * 0.4).abs() < 0.01);
+        assert!(at_720.bottom_clamped, "the clamp never rewrites storage");
+        assert!(at_720.bottom_height < workspace * 0.5);
+        assert!((at_720.bottom_max_height - at_720.bottom_height).abs() < 0.01);
+        // The same stored height fits under the cap on a 1080p window.
+        let at_1080 =
+            effective_dock_layout(true, true, true, 270.0, 320.0, 367.0, 1920.0, 1080.0, 72.0);
+        assert_eq!(at_1080.bottom_height, 367.0);
+        assert!(!at_1080.bottom_clamped);
+        assert!(at_1080.bottom_max_height >= 367.0);
+        // A modest stored height is untouched at 720p.
+        let small =
+            effective_dock_layout(true, true, true, 270.0, 320.0, 190.0, 1280.0, 720.0, 72.0);
+        assert_eq!(small.bottom_height, 190.0);
+        assert!(!small.bottom_clamped);
+    }
+
+    fn cached_file(path: &str, kind: vela_assets::AssetKind, size: u64) -> vela_assets::FileCache {
+        vela_assets::FileCache {
+            path: path.to_owned(),
+            uid: format!("uid:{path}"),
+            kind,
+            modified_time: 1_700_000_000,
+            size,
+            checksum: String::new(),
+            dependencies: Vec::new(),
+            import_valid: false,
+            imported_paths: Vec::new(),
+        }
+    }
+
+    fn cached_directory(
+        path: &str,
+        files: Vec<vela_assets::FileCache>,
+        dirs: Vec<vela_assets::DirectoryCache>,
+    ) -> vela_assets::DirectoryCache {
+        let mut directory = vela_assets::DirectoryCache {
+            path: path.to_owned(),
+            ..Default::default()
+        };
+        for file in files {
+            let name = file.path.rsplit('/').next().unwrap().to_owned();
+            directory.files.insert(name, file);
+        }
+        for child in dirs {
+            let name = child.path.rsplit('/').next().unwrap().to_owned();
+            directory.dirs.insert(name, child);
+        }
+        directory
+    }
+
+    /// A tiny synthetic project: root scene, `assets/` with two PNGs and a
+    /// GLB model, and `assets/audio/` with one WAV.
+    fn sample_asset_cache() -> vela_assets::FileSystemCache {
+        use vela_assets::AssetKind;
+        let audio = cached_directory(
+            "assets/audio",
+            vec![cached_file("assets/audio/bell.wav", AssetKind::Audio, 500)],
+            vec![],
+        );
+        let assets = cached_directory(
+            "assets",
+            vec![
+                cached_file("assets/logo_large.png", AssetKind::Texture, 4000),
+                cached_file("assets/icon.png", AssetKind::Texture, 120),
+                cached_file("assets/hero.glb", AssetKind::Model, 9000),
+            ],
+            vec![audio],
+        );
+        let root = cached_directory(
+            "",
+            vec![cached_file("main.velascene", AssetKind::Scene, 800)],
+            vec![assets],
+        );
+        let assets_dir = root.dirs.get("assets").unwrap().clone();
+        let audio_dir = assets_dir.dirs.get("audio").unwrap().clone();
+        let mut cache = vela_assets::FileSystemCache::default();
+        cache.directories.insert(String::new(), root);
+        cache.directories.insert("assets".to_owned(), assets_dir);
+        cache
+            .directories
+            .insert("assets/audio".to_owned(), audio_dir);
+        cache
+    }
+
+    #[test]
+    fn asset_browser_lists_folders_then_sorted_files_in_the_current_folder() {
+        use vela_assets::AssetKind;
+        let cache = sample_asset_cache();
+        let names = |view: &AssetView| -> Vec<String> {
+            view.entries
+                .iter()
+                .map(|entry| match entry {
+                    AssetEntry::Folder { name, .. } => format!("[{name}]"),
+                    AssetEntry::File(file) => file.name.clone(),
+                })
+                .collect()
+        };
+        // Root: the folder comes first, then the scene file.
+        let root = collect_asset_entries(&cache, "", "", AssetKindFilter::All, AssetSort::NameAsc);
+        assert_eq!(names(&root), ["[assets]", "main.velascene"]);
+        assert_eq!(root.total_files, 7);
+        assert_eq!(root.ordered_files, ["main.velascene"]);
+        match &root.entries[0] {
+            AssetEntry::Folder { path, items, .. } => {
+                assert_eq!(path, "assets");
+                assert_eq!(*items, 5);
+            }
+            other => panic!("expected the folder first, got {other:?}"),
+        }
+        // Inside assets: sub-folder first, then files by name.
+        let assets = collect_asset_entries(
+            &cache,
+            "assets",
+            "",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        assert_eq!(
+            names(&assets),
+            ["[audio]", "hero.glb", "icon.png", "logo_large.png"]
+        );
+        assert_eq!(
+            assets.ordered_files,
+            [
+                "assets/hero.glb",
+                "assets/icon.png",
+                "assets/logo_large.png"
+            ]
+        );
+        // Size (largest first): folders stay first, files sort by size.
+        let by_size = collect_asset_entries(
+            &cache,
+            "assets",
+            "",
+            AssetKindFilter::All,
+            AssetSort::SizeDesc,
+        );
+        assert_eq!(
+            names(&by_size),
+            ["[audio]", "hero.glb", "logo_large.png", "icon.png"]
+        );
+        // Name (Z–A) reverses both folders and files.
+        let reversed = collect_asset_entries(
+            &cache,
+            "assets",
+            "",
+            AssetKindFilter::All,
+            AssetSort::NameDesc,
+        );
+        assert_eq!(
+            names(&reversed),
+            ["[audio]", "logo_large.png", "icon.png", "hero.glb"]
+        );
+        // Type filter keeps folders and only files of that kind.
+        let textures = collect_asset_entries(
+            &cache,
+            "assets",
+            "",
+            AssetKindFilter::Textures,
+            AssetSort::SizeDesc,
+        );
+        assert_eq!(names(&textures), ["[audio]", "logo_large.png", "icon.png"]);
+        assert_eq!(textures.scoped_files, 2);
+        assert!(textures.entries.iter().all(|entry| match entry {
+            AssetEntry::Folder { .. } => true,
+            AssetEntry::File(file) => file.kind == AssetKind::Texture,
+        }));
+        // An unknown folder falls back to the root listing.
+        let missing = collect_asset_entries(
+            &cache,
+            "does/not/exist",
+            "",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        assert_eq!(names(&missing), ["[assets]", "main.velascene"]);
+    }
+
+    #[test]
+    fn asset_browser_search_spans_the_whole_project_and_respects_the_type_filter() {
+        let cache = sample_asset_cache();
+        let pngs = collect_asset_entries(
+            &cache,
+            "assets/audio",
+            "png",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        assert!(pngs.searching);
+        let names: Vec<&str> = pngs
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                AssetEntry::File(file) => file.name.as_str(),
+                AssetEntry::Folder { name, .. } => name.as_str(),
+            })
+            .collect();
+        assert_eq!(names, ["icon.png", "logo_large.png"]);
+        assert_eq!(
+            pngs.ordered_files,
+            ["assets/icon.png", "assets/logo_large.png"]
+        );
+        // Searching is case-insensitive and matches folder names in the path.
+        let audio = collect_asset_entries(
+            &cache,
+            "",
+            "AUDIO",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        assert_eq!(audio.entries.len(), 1);
+        // The type filter narrows search results too.
+        let models = collect_asset_entries(
+            &cache,
+            "",
+            "assets/",
+            AssetKindFilter::Models,
+            AssetSort::NameAsc,
+        );
+        let names: Vec<&str> = models
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                AssetEntry::File(file) => file.name.as_str(),
+                AssetEntry::Folder { name, .. } => name.as_str(),
+            })
+            .collect();
+        assert_eq!(names, ["hero.glb"]);
+        // A query without matches yields no entries (the empty state case).
+        let none = collect_asset_entries(
+            &cache,
+            "",
+            "zzz-nothing",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        assert!(none.entries.is_empty());
+        assert!(none.searching);
+    }
+
+    #[test]
+    fn asset_grid_columns_wrap_horizontally_by_measured_width() {
+        // 1280x720 dock: ~1220pt of browser body -> at least ten cards per row.
+        assert_eq!(asset_grid_columns(1172.0, 104.0, 8.0), 10);
+        assert!(asset_grid_columns(1210.0, 104.0, 8.0) >= 10);
+        // A 360pt dock: three cards per row, never one.
+        assert_eq!(asset_grid_columns(360.0, 104.0, 8.0), 3);
+        assert_eq!(asset_grid_columns(300.0, 104.0, 8.0), 2);
+        // Exactly one cell fits, and an under-sized dock still gets one column.
+        assert_eq!(asset_grid_columns(104.0, 104.0, 8.0), 1);
+        assert_eq!(asset_grid_columns(40.0, 40.0, 8.0), 1);
+        // Degenerate input never panics or returns zero columns.
+        assert_eq!(asset_grid_columns(f32::NAN, 104.0, 8.0), 1);
+        assert!(asset_grid_columns(500.0, 0.0, 8.0) >= 1);
+    }
+
+    #[test]
+    fn asset_labels_format_sizes_dates_and_extensions() {
+        assert_eq!(format_file_size(512), "512 B");
+        assert_eq!(format_file_size(2048), "2.0 KB");
+        assert_eq!(format_file_size(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(asset_extension_label("texture.PNG"), "PNG");
+        assert_eq!(asset_extension_label("photo.jpeg"), "JPG");
+        assert_eq!(asset_extension_label("main.velascene"), "VELA");
+        assert_eq!(asset_extension_label("no_extension"), "FILE");
+        assert_eq!(format_modified_date(0), "—");
+        assert_eq!(format_modified_date(86_400), "1970-01-02");
+        assert_eq!(format_modified_date(1_700_000_000), "2023-11-14");
     }
 
     #[test]
