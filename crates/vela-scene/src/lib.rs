@@ -35,8 +35,9 @@ pub use components::{
     AudioSourceComponent, BodyType, CameraComponent, CameraControllerMode, ColliderShape,
     Component, ComponentKind, InstancesComponent, JointComponent, JointType, LightComponent,
     LightType, MaterialComponent, MeshComponent, MorphWeightsComponent, ParticleEmitterComponent,
-    PhysicsComponent, PrimitiveKind, Projection, SPOT_INNER_COS_DEFAULT, SPOT_OUTER_COS_DEFAULT,
-    ScriptComponent, TerrainComponent, Transform, WaterVolumeComponent,
+    PhysicsComponent, PrimitiveKind, Projection, RagdollComponent, RagdollComponentMode,
+    SPOT_INNER_COS_DEFAULT, SPOT_OUTER_COS_DEFAULT, ScriptComponent, TerrainComponent, Transform,
+    WaterVolumeComponent,
 };
 pub use environment::{
     SkyMode, SkySettings, ToneMappingMode, WorldEnvironment, artistic_preset, artistic_presets,

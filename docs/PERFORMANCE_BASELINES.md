@@ -29,12 +29,14 @@ hence the documented bounded mode; original data is untouched.
 
 | Configuration | 1 substep | 2 substeps | 4 substeps |
 |---|---|---|---|
-| 1 passive ragdoll | 0.026 ms/frame | 0.045 ms/frame | 0.089 ms/frame |
-| 1 active ragdoll | 0.026 ms/frame | 0.049 ms/frame | 0.093 ms/frame |
-| 4 active ragdolls | 0.104 ms/frame | 0.197 ms/frame | 0.375 ms/frame |
-| 4 passive ragdolls | 0.098 ms/frame | 0.185 ms/frame | 0.353 ms/frame |
+| 1 passive ragdoll | 0.030 ms/frame | 0.053 ms/frame | 0.098 ms/frame |
+| 1 active ragdoll | 0.040 ms/frame | 0.072 ms/frame | 0.137 ms/frame |
+| 4 active ragdolls | 0.156 ms/frame | 0.290 ms/frame | 0.547 ms/frame |
+| 4 passive ragdolls | 0.114 ms/frame | 0.212 ms/frame | 0.400 ms/frame |
 
-Each humanoid has 14 capsule bodies (~69 kg). All runs finite.
+Each humanoid has 14 capsule bodies (~69 kg). All runs finite. Re-measured 2026-12-27 after the
+per-corner foot contact solve and world-inertia drive scaling (previously 0.026–0.38 ms/frame;
+the extra cost is the 3-pass rigid corner contact and 2×2-substep solver work).
 
 ## Editor UI (hardware-GPU captures, `IBL Test`)
 - 1280×720: 57 FPS (`docs/screenshots/ui_final_1280x720.png`)

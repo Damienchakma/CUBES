@@ -186,4 +186,121 @@ crowd), authored camera, sun and gradient sky. The stations mark where
 - Verified capture `ragdoll_lab_fixed2.png`: all 8 coloured station plinths
   visible flush on the 40x40 m floor with soft shadows, **1,004.6 FPS
   (1.00 ms/frame)**, 2 draw calls / 3 shadow draw calls / 108 triangles.
-- Wiring `ArticulatedRagdoll` into the runtime/Lua loop remains open work.
+- Wiring `ArticulatedRagdoll` into the runtime/Lua loop remains open work
+  (superseded by the runtime integration below, which adds the `Ragdoll`
+  scene component and live bone rendering; a dedicated Lua impulse API for
+  live articulated ragdolls is still open).
+
+### Runtime integration and active-stance root-cause fixes (2026-12-27)
+
+**Runtime wiring.** `Component::Ragdoll` (`RagdollComponent { mode, height,
+groundY, color, initialImpulse, initialImpulseDelay }`, Rust type
+`vela_scene::RagdollComponent`) is a scene component available in the editor
+("Add Component") and the scripting bridge (`"ragdoll"`). The runtime spawns
+`ArticulatedRagdoll::humanoid(height, groundY)` at each entity's world XZ
+position, steps it with the frame delta (accumulated into the 120 Hz fixed
+step), fires the optional one-shot impulse on the chest bone after its delay,
+and renders every bone capsule in its live simulated pose (head sphere, body
+cylinders). When a benchmark/capture completes the runtime logs each
+ragdoll's mode, balance state, pelvis/CoM/lowest height, solver steps and
+finiteness (`RuntimeSession::log_articulated_ragdolls`).
+`projects/Ragdoll Physics Lab/scenes/main.velascene` attaches `ragdoll`
+components to all eight stations: station 3 passive, station 4 active,
+station 5 active + 1.2 N·s chest impulse at 0.25 s, station 6 active +
+10 N·s at 0.2 s, station 7 active, station 8 active + 0.5 N·s at 0.3 s,
+station 9 active + -0.5 N·s at 0.35 s, station 10 active + 0.5 N·s on Z at
+0.4 s. The camera was pulled back to `(0.6, 2.2, 8.8)` (-10° pitch) so all
+eight 1.8 m humanoids fit in frame.
+
+**Defect 1 — box-foot sole sign.** `solve_ground_foot` placed the sole
+corners at foot-local `-radius`, but the foot's rest rotation (+90° about X)
+maps local +Z to world down. All four corners hovered `2*radius` = 11 cm
+above the floor, `foot_contacts` stayed empty, the support polygon stayed
+empty and the whole balance controller never ran (`grounded=false`
+forever). The standing ragdoll was silently supported by the bottom cap of
+the shin capsule, and a 2.5° foot pitch lifted the toes off the ground in
+the first step. Fix: sole at local `+radius`.
+
+**Defect 2 — foot contact reaction at the body centre.** Pushing the foot
+out of the floor at its centre while the ankle joint sits at the heel
+formed a toe-up couple, so the foot rested on its heel corners only and the
+support polygon collapsed to a sliver behind the centre of mass (z ≈ 7 mm).
+Fix: each sole corner is solved as a rigid positional contact
+(`Δx += λ n / m`, `Δθ = I⁻¹ (r × λ n)`, 3 passes), and the sole extends a
+heel behind the ankle (`0.375 × half_length` = 6 cm at 1.8 m). Verified:
+after one fixed step at rest, `grounded=true`, the support polygon is
+populated from all sole corners, and the CoM margin is +0.067 m
+(+0.106 m after 2 s, pelvis 0.978 m, `Standing`).
+
+**Defect 3 — drive strength.** With the balance controller finally active,
+the authored humanoid drives at `ActiveConfig::muscle_strength = 1.0` still
+sagged. Measured sweep over 7 s at all 8 lab stations using 5.5 ms frames
+(120 Hz fixed steps), pelvis height relative to ground (standing 0.98 m):
+
+| `muscle_strength` | pelvis range | end state |
+|---|---|---|
+| 1.0 | 0.73–0.88 m | Stumbling / Standing mix, drift up to 0.26 m |
+| 1.5 | 0.82–0.88 m | Standing / Stumbling mix |
+| 2.0 | 0.96–0.97 m | Standing, drift 0.01–0.02 m |
+| 2.5 | 0.979 m | Standing, drift 0.01–0.03 m |
+| 3.0 | 0.978–0.979 m | Standing, drift 0.01–0.03 m |
+
+Disabling balance at 1.0–1.5 collapses (GettingUp on the floor), confirming
+the balance reflex now acts. Default `ActiveConfig::muscle_strength` is 2.5.
+
+**Defect 4 — anisotropic drive torque.** Stable-PD torques were scaled by
+the scalar mean inertia and then integrated with the inverse inertia
+tensor. A shin capsule's axial inertia is ~7× smaller than its bending
+inertia, so twist about the bone axis was over-driven into persistent
+~8.9 rad/s shin chatter against the twist limit. Fix:
+`torque = I_world · [kp·strength·(error − dt·ω) − kd·strength·ω]`
+(`RagdollBody::world_inertia`). The always-false `support_accel` branch in
+`integrate()` was removed.
+
+**Tests and measurements.** `cargo test -p vela-physics`: 61 passed
+(previously 57). New/strengthened tests:
+- `foot_soles_rest_on_the_floor_and_fill_the_support_polygon` — every sole
+  corner on the floor at rest, `grounded` after one step, support polygon
+  from the soles, CoM inside.
+- `active_stance_is_stable_at_every_lab_station` — 8 lab stations, 6 s of
+  5.5 ms frames, asserts grounded, CoM inside support, pelvis > 0.9 m,
+  drift < 0.1 m, max body speed < 0.5 and `BalanceState::Standing`.
+- `active_stance_absorbs_shoves_and_returns_to_standing` — 20, 80 and
+  160 N·s chest impulses; recovers to pelvis > 0.88 m, `Standing`, CoM
+  inside support.
+- `active_stance_survives_small_perturbations` — now requires 6/6 jolts
+  with pelvis > 0.9 m (was ≥ 3/6 with pelvis > 0.72 m).
+
+Workspace gates: `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` clean and
+`cargo test --workspace` all green (vela-physics 61).
+
+`ragdoll_bench` re-measured (release, 240 frames at 60 Hz): 1 passive
+0.030 / 0.053 / 0.098 ms/frame, 1 active 0.040 / 0.072 / 0.137 ms/frame,
+4 active 0.156 / 0.290 / 0.547 ms/frame, 4 passive 0.114 / 0.212 /
+0.400 ms/frame for 1 / 2 / 4 substeps.
+
+**RTX 3060 Ti capture (bounded, hidden benchmark, 1280x720).**
+`vela-runtime.exe "projects\Ragdoll Physics Lab" --use-scene-camera
+--benchmark-hidden --benchmark-warmup 600 --benchmark-frames 5 --screenshot
+ragdoll_lab_live2_w600.png`:
+- Telemetry at 3.36 s elapsed (403 fixed steps): 8 live ragdolls, 5
+  impulses fired, all finite. Station 3 (passive) pelvis_y 0.225 m,
+  com_y 0.183 m (collapsed). Stations 4–10 all `Standing`, pelvis_y
+  1.037–1.038 m (rest 1.040 m = 0.98 + 0.06 ground), lowest bone 0.115 m.
+- Frame: 121 instances, 4 draw calls, 9 shadow draw calls, 9,324 triangles,
+  5.52 ms/frame (181.1 FPS) in hidden benchmark mode; GPU 50.8 → 52.8 °C,
+  746 MiB VRAM at capture, no errors.
+- Screenshot silhouette check: at 3 frames all 8 stations span 87–98 % of
+  standing height; at 3.36 s stations 4–10 remain upright (86–97 %) while
+  station 3's silhouette collapses (74 % coverage, masked pixels 5351 →
+  3228).
+
+**Remaining limitations (honest).** Active ragdolls absorb 160 N·s chest
+shoves without toppling and a 640 N·s shove only dips the pelvis to 0.45 m
+before recovering (`Standing` by 8 s), so the fall/get-up state machine is
+rarely triggered from standing. Switching a ragdoll lying on the floor from
+Passive to Active stands it up by the drives (pelvis 0.156 m → above 0.9 m in
+0.23 s, 0.965 m after 8 s) without using the get-up trajectory. There is no
+foot-placement stepping, ankle-torque strategy, skinned-character rendering
+or Lua API for impulses on live articulated ragdolls yet.

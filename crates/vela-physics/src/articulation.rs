@@ -431,6 +431,17 @@ impl RagdollBody {
         r * d * r.transpose()
     }
 
+    /// World-space inertia tensor (the inverse of [`Self::world_inv_inertia`]).
+    pub(crate) fn world_inertia(&self) -> Mat3 {
+        let inertia = Vec3::new(
+            1.0 / self.inv_inertia.x.max(1e-9),
+            1.0 / self.inv_inertia.y.max(1e-9),
+            1.0 / self.inv_inertia.z.max(1e-9),
+        );
+        let r = Mat3::from_quat(self.rotation);
+        r * Mat3::from_diagonal(inertia) * r.transpose()
+    }
+
     fn apply_impulse(&mut self, impulse: Vec3, point: Vec3) {
         if self.inv_mass <= 0.0 {
             return;
@@ -718,31 +729,9 @@ impl ArticulatedRagdoll {
                 accel
             };
         }
-        // Powered leg extension: while the feet are grounded, the muscles
-        // resist sag of the pelvis below its standing height by pushing
-        // against the ground reaction force (distributed equally so joint
-        // constraints receive no artificial torque).
-        // NOTE: `foot_contacts` is cleared before `integrate` and populated by
-        // `solve_ground` afterwards, so this branch is currently inert. Using
-        // the previous step's grounded telemetry instead was measured across
-        // several gain/damping settings and made small-jolt stance stability
-        // worse (pelvis 0.50-0.89 vs 0.67-0.92 inert); it remains disabled
-        // until a proper leg/ankle controller replaces the whole-body accel.
-        let mut support_accel = Vec3::ZERO;
-        if self.mode == RagdollMode::Active
-            && self.active_config.balance_enabled
-            && self.active.balance.grounded
-            && !self.foot_contacts.is_empty()
-        {
-            let pelvis_y = self.joint_head(0).y;
-            let height_error = self.stand_height - pelvis_y;
-            let com_vy = self.active.balance.com_velocity.y;
-            let accel = (height_error * 30.0 - com_vy * 8.0).clamp(0.0, 14.0);
-            support_accel = Vec3::Y * accel;
-        }
         for index in 0..self.bodies.len() {
             let body = &mut self.bodies[index];
-            body.linear_velocity += (gravity + balance_accel + support_accel) * dt;
+            body.linear_velocity += (gravity + balance_accel) * dt;
             body.linear_velocity *= linear_damping;
             body.angular_velocity *= angular_damping;
             if let Some(torques) = torques {
@@ -942,48 +931,99 @@ impl ArticulatedRagdoll {
         }
     }
 
-    /// Flat box-foot contact: four sole corners (`±width`, `±length`, `-radius`
-    /// in the foot frame) push the foot flat onto the ground with an angular
-    /// lever arm, so a standing foot does not roll like a capsule.
+    /// Local-space corners of a foot's flat box sole.
+    ///
+    /// The bone joint (ankle) sits at the back end of the foot capsule, so the
+    /// sole extends `heel` behind the joint (a real foot reaches behind the
+    /// ankle) and `half_length` ahead of the capsule centre. The sole lies at
+    /// local `+radius`: the foot's rest rotation (`+90°` about X) maps local
+    /// `+Y` to forward (`+Z`) and local `+Z` to world down (`-Y`).
+    fn foot_sole_local_corners(&self, index: usize) -> [Vec3; 4] {
+        let body = &self.bodies[index];
+        let half_length = body.half_length;
+        let half_width = (body.radius * 1.15).max(0.05);
+        let heel = half_length * 0.375;
+        let sole = body.radius;
+        let heel_y = -half_length - heel;
+        let toe_y = half_length;
+        [
+            Vec3::new(half_width, toe_y, sole),
+            Vec3::new(-half_width, toe_y, sole),
+            Vec3::new(half_width, heel_y, sole),
+            Vec3::new(-half_width, heel_y, sole),
+        ]
+    }
+
+    /// World-space corners of a foot's flat box sole.
+    fn foot_sole_corners(&self, index: usize) -> [Vec3; 4] {
+        let body = &self.bodies[index];
+        let local = self.foot_sole_local_corners(index);
+        [
+            body.position + body.rotation * local[0],
+            body.position + body.rotation * local[1],
+            body.position + body.rotation * local[2],
+            body.position + body.rotation * local[3],
+        ]
+    }
+
+    /// Flat box-foot contact: each sole corner is solved as a rigid contact
+    /// with its own angular lever arm (`Δx += λ n / m`, `Δθ = I⁻¹ (r × λ n)`).
+    ///
+    /// Applying the whole support force at the foot centre instead created a
+    /// spurious toe-up couple with the ankle joint at the heel: the foot
+    /// settled pitched up ~2.5° resting on its heel corners only, so the
+    /// support polygon collapsed to a thin sliver at the back of the foot.
     fn solve_ground_foot(&mut self, index: usize) {
         let ground = self.spec.ground_y;
-        let half_length = self.bodies[index].half_length;
-        let half_width = (self.bodies[index].radius * 1.15).max(0.05);
-        let sole = -self.bodies[index].radius;
-        let corners = [
-            Vec3::new(half_width, half_length, sole),
-            Vec3::new(-half_width, half_length, sole),
-            Vec3::new(half_width, -half_length, sole),
-            Vec3::new(-half_width, -half_length, sole),
-        ];
-        let body = &self.bodies[index];
-        let mut deepest = 0.0_f32;
-        let mut contacts: [Vec3; 4] = [Vec3::ZERO; 4];
-        let mut count = 0usize;
-        for corner in corners {
-            let world = body.position + body.rotation * corner;
-            let penetration = ground - world.y;
-            if penetration > -0.002 {
-                contacts[count] = Vec3::new(world.x, ground, world.z);
-                count += 1;
+        let friction = self.config.ground_friction.clamp(0.0, 1.0);
+        let local = self.foot_sole_local_corners(index);
+        let mut touching = false;
+        for _pass in 0..3 {
+            let mut corrected = false;
+            for corner in local {
+                let body = &self.bodies[index];
+                let arm = body.rotation * corner;
+                let separation = body.position.y + arm.y - ground;
+                if separation >= 0.0 {
+                    continue;
+                }
+                let normal = Vec3::Y;
+                let inv_mass = body.inv_mass;
+                let inv_inertia = body.world_inv_inertia();
+                let angular_arm = arm.cross(normal);
+                let w = inv_mass + angular_arm.dot(inv_inertia * angular_arm);
+                if w <= 1e-9 {
+                    continue;
+                }
+                let impulse = normal * (-separation / w);
+                let angular = inv_inertia * arm.cross(impulse);
+                let body = &mut self.bodies[index];
+                body.position += impulse * inv_mass;
+                if angular.is_finite() {
+                    body.rotation = (Quat::from_scaled_axis(angular) * body.rotation).normalize();
+                }
+                corrected = true;
+                touching = true;
             }
-            if penetration > deepest {
-                deepest = penetration;
+            if !corrected {
+                break;
             }
         }
-        if count == 0 {
-            return;
+        // Register the corners that ended the solve on (or within 2 mm of)
+        // the floor: these form the support polygon of the balance controller.
+        for world in self.foot_sole_corners(index) {
+            if world.y - ground < 0.002 {
+                let contact = Vec3::new(world.x, ground, world.z);
+                self.ground_contacts.push(contact);
+                self.foot_contacts.push(contact);
+                touching = true;
+            }
         }
-        for contact in &contacts[..count] {
-            self.ground_contacts.push(*contact);
-            self.foot_contacts.push(*contact);
-        }
-        self.contact_bodies.push(index);
-        if deepest > 0.0 {
+        if touching {
+            self.contact_bodies.push(index);
             let body = &mut self.bodies[index];
-            body.position.y += deepest;
             let delta = body.position - body.previous_position;
-            let damp = 1.0 - 0.4 * self.config.ground_friction.clamp(0.0, 1.0);
+            let damp = 1.0 - 0.4 * friction;
             body.position.x = body.previous_position.x + delta.x * damp;
             body.position.z = body.previous_position.z + delta.z * damp;
         }
@@ -1305,6 +1345,46 @@ mod tests {
     }
 
     #[test]
+    fn foot_soles_rest_on_the_floor_and_fill_the_support_polygon() {
+        let mut ragdoll = ArticulatedRagdoll::humanoid(1.8, 0.0);
+        // Every foot's box sole corners must sit on the floor at rest (the
+        // foot's rest rotation maps local +Z to world down). With the
+        // opposite sign the corners hovered 2*radius above the floor, the
+        // support polygon stayed empty and the balance controller silently
+        // never ran while the shin capsule held the body up.
+        for (index, bone) in ragdoll.spec().bones.iter().enumerate() {
+            if !bone.foot {
+                continue;
+            }
+            for world in ragdoll.foot_sole_corners(index) {
+                assert!(
+                    world.y.abs() < 1e-3,
+                    "foot {} corner rests at y {} instead of the floor",
+                    bone.name,
+                    world.y
+                );
+            }
+        }
+        ragdoll.set_mode(RagdollMode::Active);
+        ragdoll.step_fixed();
+        let balance = ragdoll.balance();
+        assert!(
+            balance.grounded,
+            "the soles must register ground contact on the first step"
+        );
+        assert!(
+            balance.support_polygon.len() >= 4,
+            "both soles contribute their corners to the support polygon: {:?}",
+            balance.support_polygon
+        );
+        assert!(
+            balance.com_in_support(),
+            "centre of mass starts over the feet (margin {})",
+            balance.support_margin
+        );
+    }
+
+    #[test]
     fn active_stance_survives_small_perturbations() {
         // Small deterministic jitters emulate the tiny floating-point
         // differences between x86_64 Windows/Linux/macOS builds. A credible
@@ -1327,19 +1407,104 @@ mod tests {
             let pelvis = active.bodies()[0].position.y;
             assert!(pelvis.is_finite(), "non-finite pelvis on seed {seed}");
             assert!(max_speed(&active) < 20.0, "unbounded speed on seed {seed}");
-            if pelvis > 0.72 {
+            if pelvis > 0.9 {
                 upright += 1;
             }
         }
-        // Active balance is still platform-sensitive under tiny jolts because
-        // constraint projection amplifies floating-point differences between
-        // x86_64 Windows/Linux/macOS builds. The verified cross-platform
-        // guarantee is boundedness plus survival of at least half the jolts;
-        // a stronger balance controller is tracked as follow-up work.
-        assert!(
-            upright >= 3,
-            "active stance survived only {upright}/6 small perturbations"
+        assert_eq!(
+            upright, 6,
+            "active stance must absorb all 6 small perturbations (pelvis > 0.9 m)"
         );
+    }
+
+    #[test]
+    fn active_stance_is_stable_at_every_lab_station() {
+        // The eight Ragdoll Physics Lab spawn points, fed the variable frame
+        // cadence the runtime uses (5.5 ms frames accumulated into 120 Hz
+        // fixed steps) at the lab's 0.06 m ground height.
+        let stations = [
+            (-3.0, 0.0),
+            (-0.6, 0.0),
+            (1.8, 0.0),
+            (4.2, 0.0),
+            (-3.0, 3.0),
+            (-1.5, 3.0),
+            (0.0, 3.0),
+            (1.5, 3.0),
+        ];
+        for (x, z) in stations {
+            let mut ragdoll = ArticulatedRagdoll::humanoid(1.8, 0.06);
+            ragdoll.translate(Vec3::new(x, 0.0, z));
+            ragdoll.set_mode(RagdollMode::Active);
+            for _ in 0..(6.0_f32 / 0.0055) as usize {
+                ragdoll.step(0.0055);
+            }
+            let balance = ragdoll.balance();
+            let pelvis = ragdoll.bodies()[0].position.y - 0.06;
+            let drift = ((balance.com.x - x).powi(2) + (balance.com.z - z).powi(2)).sqrt();
+            assert!(
+                ragdoll
+                    .bodies()
+                    .iter()
+                    .all(|b| b.position.is_finite() && b.rotation.is_finite()),
+                "station ({x}, {z}) produced non-finite bodies"
+            );
+            assert!(balance.grounded, "station ({x}, {z}) must be grounded");
+            assert!(
+                balance.com_in_support(),
+                "station ({x}, {z}) centre of mass left the support polygon (margin {})",
+                balance.support_margin
+            );
+            assert!(
+                pelvis > 0.9,
+                "station ({x}, {z}) sagged to pelvis {pelvis:.3} m"
+            );
+            assert!(drift < 0.1, "station ({x}, {z}) drifted {drift:.3} m");
+            assert!(
+                max_speed(&ragdoll) < 0.5,
+                "station ({x}, {z}) still jittering at speed {}",
+                max_speed(&ragdoll)
+            );
+            assert_eq!(
+                ragdoll.balance_state(),
+                crate::active::BalanceState::Standing,
+                "station ({x}, {z})"
+            );
+        }
+    }
+
+    #[test]
+    fn active_stance_absorbs_shoves_and_returns_to_standing() {
+        for impulse in [20.0_f32, 80.0, 160.0] {
+            let mut ragdoll = ArticulatedRagdoll::humanoid(1.8, 0.06);
+            ragdoll.set_mode(RagdollMode::Active);
+            let mut min_pelvis = f32::MAX;
+            for step in 0..(8.0_f32 / (1.0 / 120.0)) as usize {
+                if step == 60 {
+                    ragdoll.apply_impulse(2, Vec3::new(impulse, 0.0, 0.0));
+                }
+                ragdoll.step_fixed();
+                min_pelvis = min_pelvis.min(ragdoll.bodies()[0].position.y - 0.06);
+            }
+            let pelvis = ragdoll.bodies()[0].position.y - 0.06;
+            assert!(
+                min_pelvis.is_finite() && min_pelvis > 0.3,
+                "impulse {impulse}: dipped to pelvis {min_pelvis:.3} m"
+            );
+            assert!(
+                pelvis > 0.88,
+                "impulse {impulse}: recovered pelvis {pelvis:.3} m"
+            );
+            assert_eq!(
+                ragdoll.balance_state(),
+                crate::active::BalanceState::Standing,
+                "impulse {impulse}"
+            );
+            assert!(
+                ragdoll.balance().com_in_support(),
+                "impulse {impulse}: centre of mass left the support polygon"
+            );
+        }
     }
 
     #[test]

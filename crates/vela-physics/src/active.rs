@@ -129,6 +129,13 @@ impl Default for DriveSpec {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActiveConfig {
     /// Global muscle scale (1.0 = the bone drives as authored, 0 = limp).
+    ///
+    /// The humanoid's authored drives hold an unloaded limb but sag under the
+    /// full body weight: measured over 7 s at the eight lab stations, 1.0
+    /// leaves the pelvis at 0.73-0.88 m and stumbling, 1.5 at 0.82-0.88 m,
+    /// while 2.0 and above hold 0.96-0.98 m of the 0.98 m standing height
+    /// with `BalanceState::Standing`. 2.5 is the default: upright with ~1 cm
+    /// sag and still compliant under shoves.
     pub muscle_strength: f32,
     /// How strongly the animated / target pose is tracked (0..=1). At 0 the
     /// ragdoll behaves like a passive ragdoll even in active mode.
@@ -181,7 +188,7 @@ pub struct ActiveConfig {
 impl Default for ActiveConfig {
     fn default() -> Self {
         Self {
-            muscle_strength: 1.0,
+            muscle_strength: 2.5,
             animation_weight: 1.0,
             balance_enabled: true,
             balance_gain: 10.0,
@@ -540,15 +547,19 @@ impl ArticulatedRagdoll {
                 }
             }
             let error = shortest_rotvec((target * body.rotation.inverse()).normalize());
-            let inertia = body.inertia_mean;
             let strength_bone = drive.strength.max(0.0);
             let kp = drive.stiffness.max(0.0) * strength_bone * gain_scale;
             let kd = drive.damping.max(0.0) * strength_bone * (0.5 + 0.5 * gain_scale);
             let omega = body.angular_velocity;
             // Stable PD: the spring term is evaluated at the predicted
-            // orientation (error - dt * omega).
-            let torque = (error - omega * dt) * (inertia * kp * strength)
-                - omega * (inertia * kd * strength);
+            // orientation (error - dt * omega). The desired angular
+            // acceleration is multiplied by the full world inertia tensor
+            // rather than the scalar mean inertia: a limb capsule's axial
+            // inertia is ~7x smaller than its bending inertia, and scaling
+            // the torque by the mean over-drove twist about the bone axis
+            // into ~9 rad/s shin chatter against the twist limit.
+            let angular_accel = (error - omega * dt) * (kp * strength) - omega * (kd * strength);
+            let torque = body.world_inertia() * angular_accel;
             let limit = drive.max_torque.max(0.0) * strength_bone * strength;
             self.scratch_torques[index] = clamp_length(torque, limit);
         }

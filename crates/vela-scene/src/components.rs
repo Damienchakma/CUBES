@@ -23,6 +23,7 @@ pub enum ComponentKind {
     Spline,
     MorphWeights,
     Instances,
+    Ragdoll,
 }
 
 impl ComponentKind {
@@ -46,6 +47,7 @@ impl ComponentKind {
             Self::Spline => "Spline",
             Self::MorphWeights => "MorphWeights",
             Self::Instances => "Instances",
+            Self::Ragdoll => "Ragdoll",
         }
     }
 }
@@ -73,6 +75,7 @@ impl FromStr for ComponentKind {
             "Spline" => Ok(Self::Spline),
             "MorphWeights" => Ok(Self::MorphWeights),
             "Instances" => Ok(Self::Instances),
+            "Ragdoll" => Ok(Self::Ragdoll),
             _ => Err(format!("unknown component type: {value}")),
         }
     }
@@ -102,6 +105,7 @@ pub enum Component {
     Spline(crate::spline::SplineComponent),
     MorphWeights(MorphWeightsComponent),
     Instances(InstancesComponent),
+    Ragdoll(RagdollComponent),
 }
 
 impl Component {
@@ -125,6 +129,7 @@ impl Component {
             Self::Spline(_) => ComponentKind::Spline,
             Self::MorphWeights(_) => ComponentKind::MorphWeights,
             Self::Instances(_) => ComponentKind::Instances,
+            Self::Ragdoll(_) => ComponentKind::Ragdoll,
         }
     }
 }
@@ -459,6 +464,50 @@ impl Default for JointComponent {
             length: 1.0,
             anchor: [0.0; 3],
             target_anchor: [0.0; 3],
+        }
+    }
+}
+
+/// Simulation mode of an articulated [`RagdollComponent`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RagdollComponentMode {
+    Off,
+    Passive,
+    #[default]
+    Active,
+}
+
+/// An articulated XPBD ragdoll spawned at this entity's world XZ position.
+///
+/// The runtime constructs a [`vela_physics::ArticulatedRagdoll`] humanoid on
+/// load/scene-switch, steps it each fixed physics frame, and renders each bone
+/// capsule in its live simulated pose.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RagdollComponent {
+    pub mode: RagdollComponentMode,
+    /// Standing humanoid height in metres.
+    pub height: f32,
+    /// World Y height of the supporting floor plane.
+    pub ground_y: f32,
+    /// RGBA tint used when rendering the ragdoll's bone capsules.
+    pub color: [f32; 4],
+    /// Optional one-shot world-space impulse applied to the chest bone (N·s).
+    pub initial_impulse: [f32; 3],
+    /// Seconds to wait before applying `initial_impulse`.
+    pub initial_impulse_delay: f32,
+}
+
+impl Default for RagdollComponent {
+    fn default() -> Self {
+        Self {
+            mode: RagdollComponentMode::Active,
+            height: 1.8,
+            ground_y: 0.0,
+            color: [0.35, 0.72, 0.52, 1.0],
+            initial_impulse: [0.0, 0.0, 0.0],
+            initial_impulse_delay: 0.35,
         }
     }
 }

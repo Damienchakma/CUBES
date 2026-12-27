@@ -487,6 +487,96 @@ struct RuntimeSession {
     paused: bool,
     /// Ragdolls driven by the physics world, by entity.
     ragdolls: HashMap<EntityId, vela_physics::Ragdoll>,
+    /// Standalone articulated XPBD ragdolls declared via `Component::Ragdoll`.
+    articulated_ragdolls: Vec<ArticulatedRagdollInstance>,
+}
+
+/// One live articulated ragdoll instance bound to a scene entity.
+struct ArticulatedRagdollInstance {
+    entity: EntityId,
+    ragdoll: vela_physics::ArticulatedRagdoll,
+    color: [f32; 4],
+    initial_impulse: Vec3,
+    initial_impulse_delay: f32,
+    impulse_fired: bool,
+    elapsed: f32,
+}
+
+impl ArticulatedRagdollInstance {
+    fn from_component(
+        entity: EntityId,
+        spec: &vela_scene::RagdollComponent,
+        world: glam::Mat4,
+    ) -> Self {
+        let height = spec.height.clamp(0.4, 4.0);
+        let mut ragdoll = vela_physics::ArticulatedRagdoll::humanoid(height, spec.ground_y);
+        let pos = world.w_axis.truncate();
+        ragdoll.translate(Vec3::new(pos.x, 0.0, pos.z));
+        let mode = match spec.mode {
+            vela_scene::RagdollComponentMode::Off => vela_physics::RagdollMode::Off,
+            vela_scene::RagdollComponentMode::Passive => vela_physics::RagdollMode::Passive,
+            vela_scene::RagdollComponentMode::Active => vela_physics::RagdollMode::Active,
+        };
+        ragdoll.set_mode(mode);
+        Self {
+            entity,
+            ragdoll,
+            color: spec.color,
+            initial_impulse: Vec3::from_array(spec.initial_impulse),
+            initial_impulse_delay: spec.initial_impulse_delay.max(0.0),
+            impulse_fired: false,
+            elapsed: 0.0,
+        }
+    }
+
+    fn step(&mut self, delta: f32) {
+        if delta <= 0.0 || self.ragdoll.mode() == vela_physics::RagdollMode::Off {
+            return;
+        }
+        self.elapsed += delta;
+        if !self.impulse_fired
+            && self.elapsed >= self.initial_impulse_delay
+            && self.initial_impulse.length_squared() > 1e-6
+        {
+            self.impulse_fired = true;
+            let chest = 2.min(self.ragdoll.bodies().len().saturating_sub(1));
+            self.ragdoll.apply_impulse(chest, self.initial_impulse);
+        }
+        self.ragdoll.step(delta);
+    }
+
+    fn push_render_instances(&self, out: &mut Vec<RenderInstance>) {
+        for (index, body) in self.ragdoll.bodies().iter().enumerate() {
+            let bone = &self.ragdoll.spec().bones[index];
+            let is_head = bone.name == "head";
+            let (primitive, scale) = if is_head {
+                let r = bone.radius.max(0.06) * 1.15;
+                (PrimitiveKind::Sphere, Vec3::splat(r))
+            } else {
+                (
+                    PrimitiveKind::Cylinder,
+                    Vec3::new(
+                        bone.radius.max(0.02),
+                        bone.half_length.max(0.02),
+                        bone.radius.max(0.02),
+                    ),
+                )
+            };
+            out.push(RenderInstance {
+                primitive,
+                model: glam::Mat4::from_scale_rotation_translation(
+                    scale,
+                    body.rotation,
+                    body.position,
+                ),
+                base_color: self.color,
+                roughness: 0.55,
+                metallic: 0.05,
+                cast_shadow: true,
+                ..RenderInstance::default()
+            });
+        }
+    }
 }
 
 /// One `AudioSource` entity with its clip already decoded and registered.
@@ -795,6 +885,7 @@ impl RuntimeSession {
             pending_scene: None,
             paused: false,
             ragdolls: HashMap::new(),
+            articulated_ragdolls: Vec::new(),
         };
         // The scripts start once the scene is in the session, so a script that
         // changes its entity changes the entity the game runs with. Their
@@ -1656,6 +1747,7 @@ impl RuntimeSession {
         if self.frame_times_ms.len() < options.frames as usize {
             return;
         }
+        self.log_articulated_ragdolls();
         let report = self.benchmark_report(metrics);
         log::info!("benchmark result:\n{report}");
         if let Some(path) = self.benchmark_output_path() {
@@ -2427,6 +2519,11 @@ impl RuntimeSession {
         }
         // The ragdoll poses follow the bodies (frozen while paused).
         self.update_ragdolls();
+        if !self.paused {
+            for instance in &mut self.articulated_ragdolls {
+                instance.step(delta);
+            }
+        }
         self.refresh_changed_instances();
         self.input.advance_frame();
     }
@@ -2733,6 +2830,48 @@ impl RuntimeSession {
         }
     }
 
+    /// Logs the live state of every runtime-hosted articulated ragdoll (mode,
+    /// pelvis/centre-of-mass height, balance state, solver steps and whether
+    /// every body is finite). Called when a benchmark/capture completes, so a
+    /// screenshot can be tied to the simulated pose instead of only to pixels.
+    fn log_articulated_ragdolls(&self) {
+        if self.articulated_ragdolls.is_empty() {
+            return;
+        }
+        let fired = self
+            .articulated_ragdolls
+            .iter()
+            .filter(|instance| instance.impulse_fired)
+            .count();
+        log::info!(
+            "articulated ragdolls: {} live, {fired} impulse(s) fired",
+            self.articulated_ragdolls.len()
+        );
+        for instance in &self.articulated_ragdolls {
+            let bodies = instance.ragdoll.bodies();
+            let finite = bodies
+                .iter()
+                .all(|body| body.position.is_finite() && body.rotation.is_finite());
+            let lowest_y = bodies
+                .iter()
+                .map(|body| body.position.y)
+                .fold(f32::INFINITY, f32::min);
+            let pelvis_y = bodies.first().map(|body| body.position.y).unwrap_or(0.0);
+            log::info!(
+                "  ragdoll {}: mode={:?} balance={:?} pelvis_y={:.3} com_y={:.3} lowest_y={:.3} steps={} elapsed={:.2}s finite={}",
+                instance.entity,
+                instance.ragdoll.mode(),
+                instance.ragdoll.balance_state(),
+                pelvis_y,
+                instance.ragdoll.center_of_mass().y,
+                lowest_y,
+                instance.ragdoll.steps,
+                instance.elapsed,
+                finite
+            );
+        }
+    }
+
     /// Advances the keyframe animations and moves the entities they drive.
     fn update_animations(&mut self, delta: f32) {
         // Skeletons play on their own clock; crossed clip events become
@@ -2859,6 +2998,7 @@ impl RuntimeSession {
         self.audio_voices.clear();
         self.particle_emitters.clear();
         self.particle_world.clear();
+        self.articulated_ragdolls.clear();
         self.children_index.clear();
         let entities: Vec<EntityId> = self.scene.entities.keys().copied().collect();
         for id in entities {
@@ -2924,6 +3064,16 @@ impl RuntimeSession {
                         looping: source.looping,
                     });
                 }
+            }
+            if entity.visible
+                && let Some(Component::Ragdoll(ragdoll)) =
+                    entity.components.get(&ComponentKind::Ragdoll)
+                && let Ok(world) = self.scene.world_transform(entity.id)
+            {
+                self.articulated_ragdolls
+                    .push(ArticulatedRagdollInstance::from_component(
+                        entity.id, ragdoll, world,
+                    ));
             }
             if entity.visible
                 && let Some(Component::Particles(particles)) =
@@ -3754,6 +3904,15 @@ impl RuntimeSession {
                     cast_shadow: false,
                     ..RenderInstance::default()
                 });
+            }
+        }
+        // Articulated XPBD ragdolls render each bone capsule directly in its
+        // simulated world pose (head as a sphere for readability).
+        for ragdoll in &self.articulated_ragdolls {
+            let hidden = matches!(self.scene.entity(ragdoll.entity), Ok(record) if !record.visible)
+                || self.scene.entity(ragdoll.entity).is_err();
+            if !hidden {
+                ragdoll.push_render_instances(&mut instances);
             }
         }
         // Large terrain meshes are indexed at the origin; always include them regardless of grid
@@ -5503,6 +5662,59 @@ mod tests {
             false,
             window_visibility(&None)
         ));
+    }
+
+    #[test]
+    fn articulated_ragdoll_components_simulate_and_emit_finite_render_instances() {
+        let passive_spec = vela_scene::RagdollComponent {
+            mode: vela_scene::RagdollComponentMode::Passive,
+            height: 1.8,
+            ground_y: 0.06,
+            color: [0.35, 0.50, 0.78, 1.0],
+            initial_impulse: [0.0; 3],
+            initial_impulse_delay: 0.0,
+        };
+        let active_spec = vela_scene::RagdollComponent {
+            mode: vela_scene::RagdollComponentMode::Active,
+            initial_impulse: [4.0, 0.0, 0.0],
+            initial_impulse_delay: 0.1,
+            ..passive_spec
+        };
+        let mut passive = ArticulatedRagdollInstance::from_component(
+            EntityId(1),
+            &passive_spec,
+            glam::Mat4::from_translation(Vec3::new(-3.0, 0.03, 0.0)),
+        );
+        let mut active = ArticulatedRagdollInstance::from_component(
+            EntityId(2),
+            &active_spec,
+            glam::Mat4::from_translation(Vec3::new(0.0, 0.03, 0.0)),
+        );
+        for _ in 0..60 {
+            passive.step(1.0 / 60.0);
+            active.step(1.0 / 60.0);
+        }
+        assert!(active.impulse_fired, "delayed impulse must fire once");
+        assert!(
+            active.ragdoll.bodies()[0].position.y > passive.ragdoll.bodies()[0].position.y + 0.15,
+            "active ragdoll stays higher than passive ({:.3} vs {:.3})",
+            active.ragdoll.bodies()[0].position.y,
+            passive.ragdoll.bodies()[0].position.y
+        );
+        let mut rendered = Vec::new();
+        active.push_render_instances(&mut rendered);
+        assert_eq!(rendered.len(), active.ragdoll.bodies().len());
+        assert!(
+            rendered
+                .iter()
+                .all(|inst| { inst.cast_shadow && inst.model.is_finite() })
+        );
+        assert!(
+            rendered
+                .iter()
+                .any(|inst| inst.primitive == PrimitiveKind::Sphere),
+            "head bone should render as a sphere"
+        );
     }
 
     #[test]

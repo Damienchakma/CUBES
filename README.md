@@ -134,16 +134,26 @@ effort (sky glow, compositor fog layer and translucent needle shading are approx
 `crates/vela-physics` provides a reusable XPBD articulated ragdoll
 (`ArticulatedRagdoll`, `RagdollSpec`, `RagdollBody`, `RagdollConfig`) and an active controller
 (`RagdollMode`, `ActiveConfig`, `BalanceInfo`, `BalanceState`, `DriveSpec`). Bodies are capsules
-with box-like flat soles for feet, connected by ball joints with swing/twist limits, ground and
-filtered self-collisions, fixed-delta substeps and pose interpolation. Active mode adds Stable-PD
-joint drives towards authored or animation-sampled target poses, torso/head stabilisation,
-centre-of-mass/support-polygon balance, fall detection and a get-up trajectory.
+connected by ball joints with swing/twist limits, ground and filtered self-collisions, fixed-delta
+substeps and pose interpolation. Feet use flat four-corner box soles with a per-corner rigid
+contact solve and a heel behind the ankle, which feeds a real support polygon to the balance
+controller. Active mode adds Stable-PD joint drives (scaled by the full world inertia tensor)
+towards authored or animation-sampled target poses, torso/head stabilisation, centre-of-mass
+balance, fall detection and a get-up trajectory.
 
-`projects/Ragdoll Physics Lab` is a dedicated scene with test stations for passive, active,
-balance, fall/recovery and crowd tests. `cargo test -p vela-physics` passes 57 tests;
-`cargo run --release -p vela-physics --example ragdoll_bench` measures ~0.03–0.38 ms/frame for
-1–4 ragdolls. Active standing recovery is verified, while strong-impulse get-up and Lua runtime
-wiring remain incomplete; see [docs/PHYSICS_RAGDOLL_ARCHITECTURE.md](docs/PHYSICS_RAGDOLL_ARCHITECTURE.md).
+`projects/Ragdoll Physics Lab` is a dedicated scene with eight test stations (passive, active,
+balance, fall/recovery, four-character crowd). Each station carries a `Ragdoll` scene component
+(inspector: mode, height, ground height, colour, initial impulse + delay). The runtime spawns an
+`ArticulatedRagdoll` per entity, steps it with the frame delta, applies the optional one-shot
+chest impulse, renders every bone capsule in its live simulated pose and logs per-ragdoll
+telemetry when a benchmark or capture completes. On the RTX 3060 Ti capture
+(`ragdoll_lab_live2_w600.png`, 3.36 s elapsed) the passive station lies collapsed (pelvis 0.225 m)
+while all seven active stations remain `Standing` at 1.037–1.038 m with finite bodies.
+`cargo test -p vela-physics` passes 61 tests and `ragdoll_bench` measures 0.03–0.55 ms/frame for
+1–4 ragdolls. Active ragdolls absorb 160 N·s chest shoves without toppling, so the fall/get-up
+state machine rarely triggers from standing; there is no stepping, ankle strategy or Lua impulse
+API for live articulated ragdolls yet. See
+[docs/PHYSICS_RAGDOLL_ARCHITECTURE.md](docs/PHYSICS_RAGDOLL_ARCHITECTURE.md).
 
 ## Project files
 

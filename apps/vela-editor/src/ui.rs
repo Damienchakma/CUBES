@@ -5158,6 +5158,7 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
                     ComponentKind::UiElement,
                     ComponentKind::Joint,
                     ComponentKind::Spline,
+                    ComponentKind::Ragdoll,
                 ] {
                     if ui.selectable_label(false, kind.as_str()).clicked() {
                         state.add_component(kind);

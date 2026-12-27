@@ -6947,6 +6947,9 @@ impl EditorState {
                 ComponentKind::Instances => {
                     Component::Instances(vela_scene::InstancesComponent::default())
                 }
+                ComponentKind::Ragdoll => {
+                    Component::Ragdoll(vela_scene::RagdollComponent::default())
+                }
                 ComponentKind::Transform => unreachable!(),
             };
             if self.scene.add_component(id, component).is_ok() {

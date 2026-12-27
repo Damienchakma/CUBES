@@ -151,6 +151,26 @@
               0.0
             ]
           }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "passive",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.35,
+              0.5,
+              0.78,
+              1.0
+            ],
+            "initialImpulse": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "initialImpulseDelay": 0.0
+          }
         }
       }
     },
@@ -211,6 +231,26 @@
               0.0,
               0.0
             ]
+          }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.24,
+              0.72,
+              0.45,
+              1.0
+            ],
+            "initialImpulse": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "initialImpulseDelay": 0.0
           }
         }
       }
@@ -273,6 +313,26 @@
               0.0
             ]
           }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.85,
+              0.68,
+              0.25,
+              1.0
+            ],
+            "initialImpulse": [
+              1.2,
+              0.0,
+              0.0
+            ],
+            "initialImpulseDelay": 0.25
+          }
         }
       }
     },
@@ -333,6 +393,26 @@
               0.0,
               0.0
             ]
+          }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.82,
+              0.34,
+              0.3,
+              1.0
+            ],
+            "initialImpulse": [
+              10.0,
+              0.0,
+              3.0
+            ],
+            "initialImpulseDelay": 0.2
           }
         }
       }
@@ -395,6 +475,26 @@
               0.0
             ]
           }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.52,
+              0.52,
+              0.72,
+              1.0
+            ],
+            "initialImpulse": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "initialImpulseDelay": 0.0
+          }
         }
       }
     },
@@ -455,6 +555,26 @@
               0.0,
               0.0
             ]
+          }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.44,
+              0.6,
+              0.74,
+              1.0
+            ],
+            "initialImpulse": [
+              0.5,
+              0.0,
+              0.0
+            ],
+            "initialImpulseDelay": 0.3
           }
         }
       }
@@ -517,6 +637,26 @@
               0.0
             ]
           }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.58,
+              0.5,
+              0.72,
+              1.0
+            ],
+            "initialImpulse": [
+              -0.5,
+              0.0,
+              0.0
+            ],
+            "initialImpulseDelay": 0.35
+          }
         }
       }
     },
@@ -578,6 +718,26 @@
               0.0
             ]
           }
+        },
+        "ragdoll": {
+          "type": "ragdoll",
+          "properties": {
+            "mode": "active",
+            "height": 1.8,
+            "groundY": 0.06,
+            "color": [
+              0.64,
+              0.56,
+              0.68,
+              1.0
+            ],
+            "initialImpulse": [
+              0.0,
+              0.0,
+              0.5
+            ],
+            "initialImpulseDelay": 0.4
+          }
         }
       }
     },
@@ -593,14 +753,14 @@
           "properties": {
             "translation": [
               0.6,
-              1.7,
-              7.5
+              2.2,
+              8.8
             ],
             "rotation": [
-              -0.1305,
+              -0.0872,
               0.0,
               0.0,
-              0.9914
+              0.9962
             ],
             "scale": [
               1,
