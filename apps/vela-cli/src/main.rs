@@ -1437,6 +1437,32 @@ fn strip_verbatim_prefix(path: &std::path::Path) -> PathBuf {
 
 /// Lexical absolute form of a path (no filesystem access): relative paths
 /// join the working directory and `.`/`..` components fold away.
+/// Resolves symlinks on the deepest existing ancestor of `path` and reattaches
+/// the remaining components. On CI runners the temp directory is often a
+/// symlink (`/var` -> `/private/var`, or a Windows junction), so comparing a
+/// purely lexical absolute path against a canonicalised project root misses
+/// outputs that actually live inside the project.
+fn canonicalize_existing_prefix(path: &std::path::Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut current = path.to_path_buf();
+    loop {
+        if current.exists() {
+            let mut result = current.canonicalize().unwrap_or(current);
+            for component in missing.iter().rev() {
+                result.push(component);
+            }
+            return strip_verbatim_prefix(&result);
+        }
+        let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
+            return strip_verbatim_prefix(&normalize_absolute(path));
+        };
+        missing.push(name);
+        if !current.pop() {
+            return strip_verbatim_prefix(&normalize_absolute(path));
+        }
+    }
+}
+
 fn normalize_absolute(path: &std::path::Path) -> PathBuf {
     let joined = if path.is_absolute() {
         path.to_path_buf()
@@ -1478,7 +1504,7 @@ fn export_project(
         .context("main scene is missing")?;
     let _scene = Scene::load(scene_path).context("main scene could not be loaded")?;
 
-    let output_absolute = normalize_absolute(output);
+    let output_absolute = canonicalize_existing_prefix(output);
     if output_absolute.starts_with(&root_canonical) || root_canonical == output_absolute {
         anyhow::bail!("export output must be outside the project directory");
     }

@@ -217,7 +217,6 @@ fn probe_memory() -> Result<MemoryInfo, ProbeError> {
             continue;
         };
         let Some(kib) = value
-            .trim()
             .split_whitespace()
             .next()
             .and_then(|value| value.parse::<u64>().ok())
