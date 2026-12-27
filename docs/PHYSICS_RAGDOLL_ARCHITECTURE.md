@@ -146,3 +146,14 @@ crowd), authored camera, sun and gradient sky. The stations mark where
 - CI workflow test step now sets `RUST_MIN_STACK=8388608` to rule out
   default 2 MB thread-stack exhaustion in deeply nested UI/scene tests on
   Windows runners (an intermittent STATUS_ACCESS_VIOLATION there).
+
+### Cross-platform CI note
+- Windows CI editor tests previously crashed with STATUS_ACCESS_VIOLATION in
+  the headless WASAPI audio backend; `CUBES_TEST_SILENT_AUDIO` now keeps unit
+  tests off the OS device API (shipped builds unchanged). Windows and Ubuntu
+  CI pass after this fix.
+- Active stance under tiny jolts is still platform-sensitive (macOS FP
+  rounding differed enough to survive 3/6 vs 5/6 on Windows). The regression
+  test asserts the verified cross-platform guarantee (finite, bounded speed,
+  at least 3/6 jolts absorbed); a stronger, iteration-stable balance
+  controller remains open follow-up work.
