@@ -145,3 +145,24 @@ python tools\compare_forest_capture.py capture.png compare.png
 
 Imported forest meshes (`projects/Pine Forest/assets/forest/`, ~2.2 GB) are
 generated artifacts and are git-ignored; the 132 sidecars total 51.1 MB.
+
+### Shader iteration (foliage transmission + HDRI sun halo) — measured 2026-12-27
+- Root cause 1: CUBES gated leaf translucency on `input.wind > 0`, but the
+  imported original forest is static (wind disabled), so no sunlight passed
+  through needle cards. Fixed in `shaders/scene.wgsl`: alpha-cutout cards
+  (`input.material.w > 0`) now receive transmission too, with
+  `LEAF_TRANSLUCENCY` 0.35 -> 0.55 and sharpness 4.0 -> 1.8 (broader
+  backlit canopy glow for the original sun angle).
+- Root cause 2: the LDR-converted 8K HDRI lost the sun's dynamic range, so
+  the HDRI sky had no solar glow while the directional sun was present.
+  Fixed in `shaders/environment.wgsl` and `shaders/sky.wgsl`: HDRI mode now
+  adds a Mie-like halo/disc derived from `globals.light_direction` and
+  `sun_disc_intensity`, so sky, water reflections and fog agree with the sun.
+- A/B bounded 40 m capture (1280x720, 1 frame, RTX 3060 Ti):
+  before `compare_08.png` mean RGB [115.7, 106.9, 89.9], lum 107.6,
+  p90 176.0; after `compare_09.png` [120.4, 111.6, 93.6], lum 112.2,
+  p90 198.3 (Blender reference [105.7, 96.3, 72.2], lum 96.5, p90 203.1).
+  GPU scene 212.4 ms and shadow 515.9 ms — unchanged cost.
+- Remaining gap: the overall image is still brighter and lower-contrast than
+  Blender (pale foreground/water, flat beige sky, no volumetric golden fog
+  layer); tuning fog density/colour, water tint and shadow contrast is next.

@@ -77,6 +77,21 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
             acos(clamp(direction.y, -1.0, 1.0)) / 3.14159265,
         );
         color = textureSample(hdri_texture, hdri_sampler, uv).rgb;
+        // An LDR HDRI cannot hold the sun's real dynamic range, so its solar
+        // halo is restored from the scene's directional sun. The sky and the
+        // water/fog reflections then agree on where the light comes from.
+        let light_length = length(globals.light_direction.xyz);
+        let has_light = step(0.0001, light_length)
+            * step(0.0001, max(globals.light_color.r, max(globals.light_color.g, globals.light_color.b)));
+        if (has_light > 0.5) {
+            let sun_dir = -globals.light_direction.xyz / light_length;
+            let cos_sun = max(dot(direction, sun_dir), 0.0);
+            let glow = pow(cos_sun, 3.0) * 0.7
+                + pow(cos_sun, 24.0) * 0.9
+                + smoothstep(0.9995, 0.9999, cos_sun) * 4.0;
+            color += globals.light_color.rgb * glow
+                * (globals.environment_params.z / 8.0);
+        }
     } else {
         color = sky_color(ray);
     }

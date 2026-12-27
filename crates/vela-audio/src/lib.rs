@@ -498,6 +498,18 @@ impl AudioEngine {
     /// Opens the default output device if there is one. Never fails: a
     /// missing device yields the silent mixer and a warning in the log.
     pub fn new() -> Self {
+        // Headless CI runners have no OS audio endpoint, and querying the
+        // platform backend (notably Windows WASAPI) can crash the process.
+        // Tests set CUBES_TEST_SILENT_AUDIO to exercise mixer/voice bookkeeping
+        // without touching the device API; shipped builds are unaffected.
+        if std::env::var_os("CUBES_TEST_SILENT_AUDIO").is_some() {
+            return Self {
+                mixer: Arc::new(Mutex::new(Mixer::new(FALLBACK_SAMPLE_RATE))),
+                _stream: None,
+                sample_rate: FALLBACK_SAMPLE_RATE,
+                has_device: false,
+            };
+        }
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let host = cpal::default_host();
         let mut mixer_rate = FALLBACK_SAMPLE_RATE;

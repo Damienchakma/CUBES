@@ -44,4 +44,5 @@ jobs:
         # nested scene/serde/UI tests on CI runners (Rust's default is 2 MB).
         env:
           RUST_MIN_STACK: 8388608
+          CUBES_TEST_SILENT_AUDIO: "1"
         run: cargo test --workspace

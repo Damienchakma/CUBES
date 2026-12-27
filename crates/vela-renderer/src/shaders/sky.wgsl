@@ -206,10 +206,15 @@ fn sky_dome(direction: vec3<f32>) -> vec3<f32> {
     } else if (mode > 2.5 && mode < 3.5) {
         color = atmosphere_sky(direction, sun_direction);
     } else if (mode > 3.5) {
-        // An HDRI sky lights the scene through its imported image; this
-        // shared path (water, fog, the environment cube) keeps the authored
-        // gradient until the image is sampled there too.
+        // An HDRI sky lights the scene through its imported image; the shared
+        // path (water, fog, environment cube) uses the authored gradient plus
+        // the same solar halo the background pass adds.
         color = sky_gradient(direction);
+        if (has_light > 0.5) {
+            let glow = pow(max(dot(direction, sun_direction), 0.0), 3.0) * 0.7
+                + pow(max(dot(direction, sun_direction), 0.0), 24.0) * 0.9;
+            color += globals.light_color.rgb * glow * (globals.environment_params.z / 8.0);
+        }
     }
     return color;
 }

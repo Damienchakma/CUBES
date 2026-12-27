@@ -98,14 +98,14 @@ struct VertexOutput {
 /// A real leaf lets a part of the light through and colours it with its own
 /// pigment. The card of a tree is one surface, so without this term the back
 /// of a tree against the sun is as dark as the front.
-const LEAF_TRANSLUCENCY: f32 = 0.35;
+const LEAF_TRANSLUCENCY: f32 = 0.55;
 
 /// How tightly the light through a leaf hugs the direction of the sun.
 ///
 /// The bigger the number, the narrower the cone of the light that comes
 /// through: at four, a leaf glows while it stands against the sun and is dark
 /// a few degrees to the side.
-const LEAF_TRANSLUCENCY_SHARPNESS: f32 = 4.0;
+const LEAF_TRANSLUCENCY_SHARPNESS: f32 = 1.8;
 
 // ---------------------------------------------------------------------------
 // Terrain painting
@@ -1108,8 +1108,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
         // the sun, so the direct term above is zero there and the transmitted
         // light is added on its own. The colour of the leaf tints the light,
         // and a shadowed leaf passes nothing. Only the vegetation sways, so
-        // the sway is the mark of a leaf.
-        if (input.wind > 0.0) {
+        // the sway is the mark of a leaf; an alpha-cutout card is a thin leaf
+        // or needle sheet too, even when the scene has no wind animation.
+        if (input.wind > 0.0 || input.material.w > 0.0) {
             let through = pow(
                 max(dot(-view_direction, light_direction), 0.0),
                 LEAF_TRANSLUCENCY_SHARPNESS,
