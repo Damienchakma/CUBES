@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use vela_core::RenderSettings;
 use vela_mcp::{McpEvent, McpSession, McpStatus};
 use vela_renderer::{
-    BackendPolicy, Camera, CameraProjection, GpuContext, HDR_FORMAT, ImportedTexture, InstanceBatch,
-    MaterialTextures,
-    OverlayLine, PointLight, PostProcessor, PostTarget, RenderInstance, RenderMetrics,
-    SceneRenderContext, SceneRenderer, SpotLight, TerrainChunkStreamer, camera_from_entity,
-    directional_light_from_entity, load_model_primitive, point_light_from_entity, split_asset_key,
-    spot_light_from_entity, terrain_render_instance, write_rgba_png,
+    BackendPolicy, Camera, CameraProjection, GpuContext, HDR_FORMAT, ImportedTexture,
+    InstanceBatch, MaterialTextures, OverlayLine, PointLight, PostProcessor, PostTarget,
+    RenderInstance, RenderMetrics, SceneRenderContext, SceneRenderer, SpotLight,
+    TerrainChunkStreamer, camera_from_entity, directional_light_from_entity, load_model_primitive,
+    point_light_from_entity, split_asset_key, spot_light_from_entity, terrain_render_instance,
+    write_rgba_png,
 };
 use vela_scene::{CameraControllerMode, Component, ComponentKind, LightType, MaterialComponent};
 use winit::application::ApplicationHandler;
@@ -1423,9 +1423,7 @@ impl EditorApp {
         if let Some(cached) = self.instance_batches.get(source) {
             return cached.clone();
         }
-        let Some(project) = self.state.project.as_ref() else {
-            return None;
-        };
+        let project = self.state.project.as_ref()?;
         let path = project.paths().root().join(source);
         let loaded = match InstanceBatch::load(&path) {
             Ok(batch) => {
@@ -1443,7 +1441,8 @@ impl EditorApp {
                 None
             }
         };
-        self.instance_batches.insert(source.to_owned(), loaded.clone());
+        self.instance_batches
+            .insert(source.to_owned(), loaded.clone());
         loaded
     }
 
@@ -1489,12 +1488,14 @@ impl EditorApp {
             .scene
             .entities
             .values()
-            .filter_map(|entity| match entity.components.get(&ComponentKind::Instances) {
-                Some(Component::Instances(instances)) if !instances.source.is_empty() => {
-                    Some(instances.source.clone())
-                }
-                _ => None,
-            })
+            .filter_map(
+                |entity| match entity.components.get(&ComponentKind::Instances) {
+                    Some(Component::Instances(instances)) if !instances.source.is_empty() => {
+                        Some(instances.source.clone())
+                    }
+                    _ => None,
+                },
+            )
             .collect();
         for source in batch_sources {
             let _ = self.instance_batch(&source);
@@ -1958,9 +1959,11 @@ impl EditorApp {
         }
         let model = self.state.scene.world_transform(entity.id).ok()?;
         let batch = match entity.components.get(&ComponentKind::Instances) {
-            Some(Component::Instances(component)) => {
-                self.instance_batches.get(&component.source).cloned().flatten()
-            }
+            Some(Component::Instances(component)) => self
+                .instance_batches
+                .get(&component.source)
+                .cloned()
+                .flatten(),
             _ => None,
         };
         let (center, radius, is_grass) = if let Some(batch) = &batch {
@@ -2011,12 +2014,14 @@ impl EditorApp {
             .scene
             .entities
             .values()
-            .filter_map(|entity| match entity.components.get(&ComponentKind::Instances) {
-                Some(Component::Instances(instances)) if !instances.source.is_empty() => {
-                    Some(instances.source.clone())
-                }
-                _ => None,
-            })
+            .filter_map(
+                |entity| match entity.components.get(&ComponentKind::Instances) {
+                    Some(Component::Instances(instances)) if !instances.source.is_empty() => {
+                        Some(instances.source.clone())
+                    }
+                    _ => None,
+                },
+            )
             .filter(|source| !self.instance_batches.contains_key(source))
             .collect();
         for source in missing {
