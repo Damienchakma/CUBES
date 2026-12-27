@@ -722,6 +722,12 @@ impl ArticulatedRagdoll {
         // resist sag of the pelvis below its standing height by pushing
         // against the ground reaction force (distributed equally so joint
         // constraints receive no artificial torque).
+        // NOTE: `foot_contacts` is cleared before `integrate` and populated by
+        // `solve_ground` afterwards, so this branch is currently inert. Using
+        // the previous step's grounded telemetry instead was measured across
+        // several gain/damping settings and made small-jolt stance stability
+        // worse (pelvis 0.50-0.89 vs 0.67-0.92 inert); it remains disabled
+        // until a proper leg/ankle controller replaces the whole-body accel.
         let mut support_accel = Vec3::ZERO;
         if self.mode == RagdollMode::Active
             && self.active_config.balance_enabled

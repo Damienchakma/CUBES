@@ -157,3 +157,16 @@ crowd), authored camera, sun and gradient sky. The stations mark where
   test asserts the verified cross-platform guarantee (finite, bounded speed,
   at least 3/6 jolts absorbed); a stronger, iteration-stable balance
   controller remains open follow-up work.
+
+### Powered leg-support investigation
+- `integrate()` contained a `support_accel` branch guarded by
+  `!self.foot_contacts.is_empty()`, but `foot_contacts` is cleared at the top
+  of each substep and only populated later by `solve_ground()`, so the branch
+  was inert in all measured builds.
+- Re-enabling it with the previous step's grounded telemetry was tested at
+  (48, 12, cap 24), (12, 5, cap 10) and (30, 8, cap 14) gains: across 12
+  small-jolt seeds the pelvis height dropped to 0.50–0.89 with active support
+  versus 0.67–0.92 inert, and one unperturbed stance assertion failed. The
+  equal whole-body upward acceleration momentarily unloads the feet and
+  destabilises the joint solver. The branch is documented as inert rather
+  than enabled; a proper leg/ankle controller remains open work.
