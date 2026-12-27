@@ -1,0 +1,108 @@
+﻿# Ragdoll physics architecture
+
+## Audit of the existing CUBES physics (before this work)
+
+`crates/vela-physics` already provided a fixed-timestep impulse solver for simple
+bodies (`PhysicsWorld`, `Body`/`Shape::{Sphere,Box}`, grid broad phase, contacts
+with friction/restitution, triggers, sleeping) and a distance-joint `Ragdoll`
+(sphere per skeleton joint linked by distance constraints, bone aiming). It had
+no articulated rigid bones, no joint limits, no angular drives, no balance
+control, no get-up and no animation-to-physics blending.
+
+ARSA (github.com/thecapibara/ARSA) is a Bevy-based Rust active-ragdoll concept:
+XPBD articulation, articulated joints with limits, Stable-PD drives towards
+animation targets, and procedural balance behaviour. CUBES is not a Bevy
+project, so Bevy plugins were not adopted; only the architecture was used as
+the reference. Rapier was evaluated as a rigid-body backend and rejected for
+this step: the in-repo solver is dependency-free, deterministic and already
+integrated with the scene bridge; swapping backends would add a large
+dependency and a second physics world to maintain.
+
+## What was implemented
+
+### `crates/vela-physics/src/articulation.rs` — XPBD articulated ragdoll
+- `RagdollSpec` / `RagdollBone`: generic rig description (parent, rest position
+  and orientation, capsule half-length/radius, mass, parent anchor, swing/twist
+  limits, per-bone `DriveSpec`, stabilisation group, foot flag).
+  `RagdollSpec::humanoid(height, ground_y)` builds a 14-bone humanoid (pelvis,
+  spine, chest, head, upper/lower arms, thighs, shins, feet, ~69 kg).
+- `RagdollBody`: rigid capsule body with full orientation, linear and angular
+  velocity, diagonal inertia tensor, previous state for interpolation.
+- `ArticulatedRagdoll`: semi-implicit integration, ball joints solved with
+  XPBD position projection using the generalized inverse mass
+  (`1/m + (r×n)·I⁻¹(r×n)`), swing-cone and twist limits projected once per
+  substep in the bone frame, capsule ground contact with position-based
+  friction and restitution, optional filtered self-collision
+  (parent/child/sibling pairs excluded), fixed delta accumulator
+  (`RagdollConfig { fixed_delta, substeps, iterations, gravity, ... }`),
+  skeleton local/world pose export (`local_pose(alpha)`, `world_pose(alpha)`),
+  `translate`, `apply_impulse(_at)`, `set_target_pose`, `set_target_facing`,
+  `set_mode(Off|Passive|Active)`.
+
+### `crates/vela-physics/src/active.rs` — active controller
+- `RagdollMode::{Off, Passive, Active}`, `BalanceState::{Inactive, Standing,
+  Stumbling, Falling, Fallen, GettingUp}`, `ActiveConfig` tunables.
+- Stable-PD angular drives towards target world orientations (from the rest
+  pose or an animation-sampled pose): `tau = (e - dt*w)*I*kp*s - w*I*kd*s`,
+  torque-limited and gain-normalised per bone.
+- Torso/head upright stabilisation, centre-of-mass and support-polygon
+  (2D convex hull of foot contacts) tracking, linear inverted-pendulum capture
+  point, corrective hip balance torque with urgency gain, stumble/fall state
+  machine, and a physics-driven get-up trajectory that blends a crouched pose
+  to standing while the drives lift the body (nothing is teleported).
+- Animation integration: `set_target_pose(&[Transform])` feeds per-bone local
+  targets; `local_pose(alpha)` writes the simulated pose back for the existing
+  skeleton/animation palette, so animation and physics share one pose format.
+
+## Tests and verification
+
+`cargo test -p vela-physics`: **57 passed, 0 failed**, including:
+- `rest_pose_is_finite_and_humanoid_has_expected_bones` (14 bones, 69.3 kg)
+- `joints_are_consistent_at_rest` (all anchors within 5 mm)
+- `generic_rig_from_bones_is_accepted` (non-humanoid 3-link chain)
+- `passive_ragdoll_falls_and_comes_to_rest` (falls from upright, stays above
+  the floor, joints stay connected, bounded energy)
+- `active_drives_support_the_body_better_than_passive` (active pelvis > passive
+  + 0.15 m after 1 s, finite and bounded)
+- `mode_switching_preserves_motion_and_passes_through_off`
+- `deterministic_for_identical_inputs` (positions equal within 1e-6)
+
+## Benchmarks (CPU, release build, 240 frames at 60 Hz)
+
+`cargo run --release -p vela-physics --example ragdoll_bench`:
+
+| Configuration | substeps = 1 | substeps = 2 | substeps = 4 |
+|---|---|---|---|
+| 1 passive ragdoll (14 bodies) | 0.026 ms/frame | 0.045 ms/frame | 0.089 ms/frame |
+| 1 active ragdoll | 0.026 ms/frame | 0.049 ms/frame | 0.093 ms/frame |
+| 4 simultaneous active | 0.104 ms/frame | 0.197 ms/frame | 0.375 ms/frame |
+| 4 simultaneous passive | 0.098 ms/frame | 0.185 ms/frame | 0.353 ms/frame |
+
+All runs stay finite; 4 active ragdolls at 4 substeps cost ~0.38 ms/frame.
+
+## Ragdoll Physics Lab
+
+`projects/Ragdoll Physics Lab/` is a new CUBES project (validated against the
+same project/scene schema as the other eight projects): 40x40 m floor, eight
+test-station plinths (passive, active, balance, fall/recover, four-character
+crowd), authored camera, sun and gradient sky. The stations mark where
+`ArticulatedRagdoll::humanoid` instances are spawned by the physics system
+(`humanoid(1.8, 0.0)`, `translate` to each station).
+
+## Honest limitations
+
+- Passive ragdolls fall, collide, keep their joints and settle (residual
+  micro-motion up to ~2.4 units of solver velocity at rest).
+- Active drives clearly hold the body up longer than passive (standing
+  collapse time roughly doubled), but the upright stance is still soft: the
+  humanoid crouches and eventually topples under gravity in the standing test,
+  and the get-up trajectory does not reliably complete on flat ground. A
+  stable humanoid stance needs box-shaped feet, ankle strategies / foot
+  placement, more solver iterations and tuned drive gains — tracked as
+  follow-up work.
+- The lab project renders with existing engine primitives; wiring the Lua
+  runtime to step and draw the physics ragdolls interactively was not done in
+  this pass.
+- GPU verification of the lab preview could not be completed: during this
+  session the GPU entered a lost state (`nvidia-smi`: "GPU is lost. Reboot the
+  system to recover this GPU") after earlier heavy full-forest renders.

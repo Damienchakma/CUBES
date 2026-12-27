@@ -14,12 +14,20 @@
 //! * **triggers** report that something entered them instead of stopping it,
 //! * a body that stands still for a while **falls asleep** and costs nothing.
 
+mod active;
+mod articulation;
 mod body;
 mod collide;
 mod joint;
 mod ragdoll;
 pub mod scene_bridge;
 
+pub use active::{
+    ActiveConfig, BalanceInfo, BalanceState, DriveSpec, RagdollMode, StabilizeGroup,
+};
+pub use articulation::{
+    ArticulatedRagdoll, RagdollBody, RagdollBone, RagdollConfig, RagdollSpec, shortest_rotvec,
+};
 pub use body::{Body, BodyId, Shape};
 pub use collide::{Contact, Core, collide_cores, cores};
 pub use joint::{Joint, JointKind};

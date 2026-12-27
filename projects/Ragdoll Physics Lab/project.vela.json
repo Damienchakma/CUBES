@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "name": "Ragdoll Physics Lab",
+  "version": "0.1.0",
+  "mainScene": "scenes/main.velascene",
+  "target": "windows-x86_64",
+  "render": {
+    "backend": "auto",
+    "preset": "custom",
+    "width": 1280,
+    "height": 720,
+    "windowWidth": 1280,
+    "windowHeight": 720,
+    "internalRenderScale": 1.0,
+    "uiScale": 1.0,
+    "targetFps": 60,
+    "vsync": false,
+    "msaaSamples": 1,
+    "shadowsEnabled": true,
+    "shadowResolution": 1024,
+    "dynamicResolutionScale": 1.0,
+    "exposure": 1.0,
+    "bloom": false,
+    "bloomThreshold": 0.8,
+    "bloomIntensity": 0.6,
+    "ambientOcclusion": true,
+    "ambientOcclusionRadius": 2.0,
+    "shadowDistance": 60.0,
+    "viewDistance": 400.0
+  },
+  "inputMap": {
+    "version": 1,
+    "actions": []
+  }
+}
