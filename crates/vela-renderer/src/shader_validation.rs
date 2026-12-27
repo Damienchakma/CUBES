@@ -340,6 +340,13 @@ fn the_scene_shader_lights_the_surfaces_with_the_environment() {
         sky_ref_body.contains("prefiltered_cube"),
         "HDRI sky_reflection must sample prefiltered_cube"
     );
+    // The IBL sky cube pass must restore the broad solar glow (no sharp disc)
+    // in HDRI mode so LDR HDRIs stay consistent with environment.wgsl.
+    let ibl_sky = include_str!("shaders/ibl_sky.wgsl");
+    assert!(
+        ibl_sky.contains("pow(cos_sun, 3.0)"),
+        "ibl_sky.wgsl must include broad HDRI solar halo"
+    );
 }
 
 #[test]

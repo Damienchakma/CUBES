@@ -22,6 +22,8 @@ resized to 480×270 for side-by-side comparison
 | **`compare_14_water.png`** | **remove milky shallow-water beige tint & +0.12 unshadowed ambient floor; shadow-modulate water body; boost grazing Fresnel** | **same** | **101.7/93.8/77.4, 94.3 (water 100.9/93.8/77.5)** | **39.6/82.2/191.5** |
 | `compare_15_terrain.png` | CPU Cycles 1024×1024 `main_terrain` re-bake (16× texel density; ORM packed) | same | 101.6/93.8/77.4, 94.2 (water 100.x, VRAM 131.2 → 146.2 MiB) | 39.6/82.1/191.5 |
 | **`compare_16_water.png`** | **calm shallow-stream wave amplitude (`depth_calm`), 64-step SSR march with wider grazing angle & thickness, grazing Fresnel opacity** | **same** | **101.5/93.6/77.2, 94.1 (water 98.3/91.1/75.0)** | **39.6/82.3/191.5** |
+| `compare_17_ibl.png` | broad Mie solar halo in `ibl_sky.wgsl` (0.7 / 0.9, no sharp disc) | same | 117.6/108.1/86.7, 108.6 | 47.9/101.5/196.0 |
+| **`compare_18_ibl.png`** | **tuned HDRI IBL solar halo (0.35 / 0.45) for warmer sky/foliage without washing shadows** | **same** | **110.3/101.4/82.2, 101.9** | **44.3/92.7/193.6** |
 
 ## Root causes fixed
 1. Curve-based GN prototypes stored `UVMap` as a `FLOAT_VECTOR` corner
@@ -67,6 +69,12 @@ resized to 480×270 for side-by-side comparison
     grazing-angle confidence and `thickness = max(0.12, step * 1.15)`, and
     grazing-Fresnel opacity (`alpha`). Cross-checked `Coastal Island`
     (740.3 FPS, 1.35 ms/frame, clean dock reflection/shadow, zero regression).
+
+11. Added the broad Mie-like solar halo (no sharp disc) to
+    `crates/vela-renderer/src/shaders/ibl_sky.wgsl` for HDRI mode so
+    irradiance and prefiltered reflections match `environment.wgsl`. Tuned to
+    `0.35 / 0.45` (`compare_18_ibl.png`: mean RGB `[110.3, 101.4, 82.2]`, lum
+    `101.9` vs Blender `[105.7, 96.3, 72.2]`, lum `96.5`).
 
 ## Honest remaining gaps
 - Water still reflects bright unoccluded HDRI sky where SSR rays miss or exit

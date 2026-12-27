@@ -170,3 +170,20 @@ crowd), authored camera, sun and gradient sky. The stations mark where
   equal whole-body upward acceleration momentarily unloads the feet and
   destabilises the joint solver. The branch is documented as inert rather
   than enabled; a proper leg/ankle controller remains open work.
+
+### Hardware-GPU preview verification (Ragdoll Physics Lab)
+- First RTX 3060 Ti capture (`--use-scene-camera`) revealed three scene-authoring
+  defects in `projects/Ragdoll Physics Lab/scenes/main.velascene`:
+  1. `Lab Camera` rotation `[-0.966, 0, 0, 0.259]` pitched -150 deg (away into
+     empty sky); fixed to `[-0.1305, 0, 0, 0.9914]` (-15 deg downward).
+  2. `Floor` and all 8 `Station_*` plinths assumed a `[-0.5, +0.5]` unit cube,
+     but `vela-renderer`'s `cube()` primitive is `[-1, +1]`; `Floor` reached
+     `y = +0.25` and buried every station. Rescaled `Floor` to `[20, 0.25, 20]`
+     (top at `y = 0.00`) and stations to `[0.4, 0.03, 0.4]` (resting on
+     `y = 0.00..0.06`).
+  3. `Sun` rotation pointed upward (`+0.39` Y); fixed to travel downward
+     `[-0.321, -0.766, -0.557]`.
+- Verified capture `ragdoll_lab_fixed2.png`: all 8 coloured station plinths
+  visible flush on the 40x40 m floor with soft shadows, **1,004.6 FPS
+  (1.00 ms/frame)**, 2 draw calls / 3 shadow draw calls / 108 triangles.
+- Wiring `ArticulatedRagdoll` into the runtime/Lua loop remains open work.

@@ -47,7 +47,19 @@ fn sky_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
             atan2(direction.z, direction.x) / (2.0 * 3.14159265) + 0.5,
             acos(clamp(direction.y, -1.0, 1.0)) / 3.14159265,
         );
-        return vec4<f32>(textureSample(hdri_texture, hdri_sampler, uv).rgb, 1.0);
+        var color = textureSample(hdri_texture, hdri_sampler, uv).rgb;
+        // Restore the broad Mie-like solar glow (no sharp disc) so LDR HDRIs
+        // still give warm directional skylight and consistent sky/water IBL.
+        let light_length = length(globals.light_direction.xyz);
+        let has_light = step(0.0001, light_length)
+            * step(0.0001, max(globals.light_color.r, max(globals.light_color.g, globals.light_color.b)));
+        if (has_light > 0.5) {
+            let sun_dir = -globals.light_direction.xyz / light_length;
+            let cos_sun = max(dot(direction, sun_dir), 0.0);
+            let glow = pow(cos_sun, 3.0) * 0.35 + pow(cos_sun, 24.0) * 0.45;
+            color += globals.light_color.rgb * glow * (globals.environment_params.z / 8.0);
+        }
+        return vec4<f32>(color, 1.0);
     }
     return vec4<f32>(sky_dome(direction), 1.0);
 }
