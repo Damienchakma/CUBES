@@ -599,10 +599,13 @@ fn scene_sky(direction: vec3<f32>) -> vec3<f32> {
 /// ripples cannot be seen because there is nothing in the reflection to distort. When
 /// the scene uses the procedural sky, the water reflects its clouds as well, and when
 /// the scene uses the atmosphere, it reflects the sun.
-fn sky_reflection(direction: vec3<f32>) -> vec3<f32> {
+fn sky_reflection(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
     if (globals.environment_params.y > 3.5) {
-        // The image already holds the sun; the analytic disc would double it.
-        return scene_sky(direction);
+        // Sample the prefiltered specular environment instead of the diffuse
+        // irradiance cube so HDRI water reflections stay crisp rather than
+        // collapsing to a flat grey wash.
+        let level = clamp(roughness, 0.0, 1.0) * globals.ibl_params.y;
+        return textureSampleLevel(prefiltered_cube, ibl_sampler, direction, level).rgb;
     }
     return sky_color(direction);
 }
@@ -817,7 +820,7 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     // the sky environment is the fallback — the honest limit of SSR, which
     // cannot know about off-screen trees.
     let reflection_direction = reflect(-view_direction, surface_normal);
-    var reflected = sky_reflection(reflection_direction) * 0.85;
+    var reflected = sky_reflection(reflection_direction, roughness) * 0.85;
     let ssr = screen_space_reflection(
         input.world_position + surface_normal * 0.05,
         reflection_direction,
@@ -844,9 +847,9 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     // The body of the water: shallow water shows the ground through it, deep water
     // becomes the colour of the water itself.
     let deep_color = input.base_color.rgb;
-    // The shallow tint is the colour of the pond bed seen through the water, not the
-    // fog colour: a bright shallow colour turns the whole shore into a pale sheet.
-    let shallow_color = mix(deep_color, vec3<f32>(0.14, 0.13, 0.08), 0.55);
+    // Keep the shallow tint close to the authored water colour so clear forest
+    // streams stay dark and wet rather than turning into a milky beige sheet.
+    let shallow_color = mix(deep_color, deep_color * 1.6 + vec3<f32>(0.02, 0.022, 0.015), 0.45);
     let depth_blend = clamp(depth / 2.2, 0.0, 1.0);
     let body_color = mix(shallow_color, deep_color, depth_blend)
         * (1.0 + clamp(wave_height, -0.25, 0.25) * 0.8);
@@ -876,10 +879,14 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     // The shadow of the trees falls on the water as well.
     let shadow = shadow_visibility(input.world_position, surface_normal);
 
+    // Modulate the body tint by scene ambient without an unshadowed bright
+    // floor (+0.12 lifted dark forest streams into pale grey), and boost
+    // fresnel reflection slightly at grazing angles so silhouettes read clearly.
+    let water_ambient = max(globals.ambient_color.rgb * 1.1, vec3<f32>(0.015));
     var color = mix(
-        body_color * (globals.ambient_color.rgb * 1.2 + 0.12),
+        body_color * water_ambient * (0.55 + 0.45 * shadow),
         reflected,
-        clamp(fresnel, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.85,
+        clamp(fresnel * 1.15, vec3<f32>(0.0), vec3<f32>(0.96)),
     );
     color += specular;
 

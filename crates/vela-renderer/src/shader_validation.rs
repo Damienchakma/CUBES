@@ -330,6 +330,16 @@ fn the_scene_shader_lights_the_surfaces_with_the_environment() {
         scene.contains("globals.ibl_params.x"),
         "the strength of the environment light is not read"
     );
+    // HDRI water reflections must read the specular prefiltered cube, not the
+    // diffuse irradiance cube, or water collapses to a flat grey wash.
+    let sky_ref_start = scene
+        .find("fn sky_reflection(")
+        .expect("sky_reflection function exists");
+    let sky_ref_body = &scene[sky_ref_start..sky_ref_start + 500];
+    assert!(
+        sky_ref_body.contains("prefiltered_cube"),
+        "HDRI sky_reflection must sample prefiltered_cube"
+    );
 }
 
 #[test]

@@ -4856,6 +4856,16 @@ pub fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions>
                     index += 1;
                 }
             }
+            "--benchmark-warmup" => {
+                enabled = true;
+                let value = arguments
+                    .get(index + 1)
+                    .and_then(|value| value.parse::<u32>().ok());
+                if let Some(frames) = value {
+                    options.warmup_frames = frames.min(10_000);
+                    index += 1;
+                }
+            }
             "--screenshot" => {
                 enabled = true;
                 if let Some(path) = arguments.get(index + 1) {
@@ -5366,6 +5376,14 @@ mod tests {
         ])
         .expect("benchmark");
         assert_eq!(options.frames, 240);
+
+        let options = parse_benchmark_options(&[
+            "--benchmark".to_owned(),
+            "--benchmark-warmup".to_owned(),
+            "2".to_owned(),
+        ])
+        .expect("benchmark");
+        assert_eq!(options.warmup_frames, 2);
 
         // A nonsensical value falls back to the default instead of producing a zero-length run.
         let options = parse_benchmark_options(&[

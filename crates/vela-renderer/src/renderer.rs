@@ -3390,6 +3390,7 @@ impl SceneRenderer {
                 morph_weights: instance.morph_weights,
                 billboard: f32::from(instance.billboard),
             };
+            let casts_shadow = instance.cast_shadow && !instance.water;
             match &instance.instances {
                 Some(batch) => {
                     let model_scale = {
@@ -3415,7 +3416,7 @@ impl SceneRenderer {
                             let radius = local_radius * model_scale;
                             let model = instance.model * batch_matrix;
                             let vertex = make_vertex(model);
-                            if shadows_requested && instance.cast_shadow {
+                            if shadows_requested && casts_shadow {
                                 for (index, cascade) in cascades.iter().enumerate() {
                                     if cascade.valid
                                         && sphere_reaches_ortho_cascade(
@@ -3431,7 +3432,7 @@ impl SceneRenderer {
                                     }
                                 }
                             }
-                            if !point_shadows.is_empty() && instance.cast_shadow {
+                            if !point_shadows.is_empty() && casts_shadow {
                                 for shadow in &point_shadows {
                                     if (centre - shadow.position).length_squared()
                                         <= (shadow.far + radius).powi(2)
@@ -3450,7 +3451,7 @@ impl SceneRenderer {
                     // Casts for instances the view pass rejected: a tree
                     // behind the camera can still throw a shadow onto the
                     // ground in front of it. Cheap cascade-only walk.
-                    if shadows_requested && instance.cast_shadow {
+                    if shadows_requested && casts_shadow {
                         batch.for_each(
                             camera.position,
                             context.instance_distance,
@@ -3498,7 +3499,7 @@ impl SceneRenderer {
                 None => {
                     let vertex = make_vertex(instance.model);
                     if shadows_requested
-                        && instance.cast_shadow
+                        && casts_shadow
                         && let Some((minimum, maximum)) =
                             self.instance_world_bounds(&key.mesh, instance.model)
                     {
@@ -3511,7 +3512,7 @@ impl SceneRenderer {
                             }
                         }
                     }
-                    if !point_shadows.is_empty() && instance.cast_shadow {
+                    if !point_shadows.is_empty() && casts_shadow {
                         point_shadow_grouped
                             .entry(key.clone())
                             .or_default()
