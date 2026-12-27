@@ -119,6 +119,12 @@ pub struct FixedDockLayout {
     pub bottom_height: f32,
     pub bottom_tab: BottomDockTab,
     pub inspector_tab: InspectorDockTab,
+    /// Asset browser presentation (`grid` | `list`), persisted per user.
+    pub asset_view_mode: String,
+    /// Asset browser sort key, persisted per user.
+    pub asset_sort: String,
+    /// Asset browser kind filter, persisted per user.
+    pub asset_kind_filter: String,
 }
 
 impl FixedDockLayout {
@@ -151,6 +157,21 @@ impl FixedDockLayout {
             Self::MIN_BOTTOM_HEIGHT,
             Self::MAX_BOTTOM_HEIGHT,
         );
+        if !matches!(self.asset_view_mode.as_str(), "grid" | "list") {
+            self.asset_view_mode = "grid".to_owned();
+        }
+        if !matches!(
+            self.asset_sort.as_str(),
+            "nameAsc" | "nameDesc" | "sizeDesc" | "sizeAsc" | "kind"
+        ) {
+            self.asset_sort = "nameAsc".to_owned();
+        }
+        if !matches!(
+            self.asset_kind_filter.as_str(),
+            "all" | "textures" | "models" | "audio" | "scenes" | "scripts"
+        ) {
+            self.asset_kind_filter = "all".to_owned();
+        }
     }
 }
 
@@ -167,6 +188,9 @@ impl Default for FixedDockLayout {
             bottom_height: 270.0,
             bottom_tab: BottomDockTab::Assets,
             inspector_tab: InspectorDockTab::Object,
+            asset_view_mode: "grid".to_owned(),
+            asset_sort: "nameAsc".to_owned(),
+            asset_kind_filter: "all".to_owned(),
         }
     }
 }
@@ -673,9 +697,22 @@ mod tests {
         assert_eq!(loaded.layout.inspector_tab, InspectorDockTab::World);
 
         let mut invalid = loaded.clone();
+        invalid.layout.asset_view_mode = "list".to_owned();
+        invalid.layout.asset_sort = "sizeDesc".to_owned();
+        invalid.layout.asset_kind_filter = "textures".to_owned();
+        invalid.save_to(&path).unwrap();
+        let loaded = EditorPreferences::load_from(&path).unwrap();
+        assert_eq!(loaded.layout.asset_view_mode, "list");
+        assert_eq!(loaded.layout.asset_sort, "sizeDesc");
+        assert_eq!(loaded.layout.asset_kind_filter, "textures");
+
+        let mut invalid = loaded.clone();
         invalid.layout.hierarchy_width = f32::NAN;
         invalid.layout.inspector_width = 10_000.0;
         invalid.layout.bottom_height = -5.0;
+        invalid.layout.asset_view_mode = "unknown".to_owned();
+        invalid.layout.asset_sort = "unknown".to_owned();
+        invalid.layout.asset_kind_filter = "unknown".to_owned();
         invalid.validate();
         assert_eq!(
             invalid.layout.hierarchy_width,
@@ -689,6 +726,9 @@ mod tests {
             invalid.layout.bottom_height,
             FixedDockLayout::MIN_BOTTOM_HEIGHT
         );
+        assert_eq!(invalid.layout.asset_view_mode, "grid");
+        assert_eq!(invalid.layout.asset_sort, "nameAsc");
+        assert_eq!(invalid.layout.asset_kind_filter, "all");
         fs::remove_file(path).unwrap();
     }
 

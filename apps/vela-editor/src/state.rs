@@ -1240,6 +1240,23 @@ impl AssetSort {
             AssetSort::Kind => "Type",
         }
     }
+
+    pub fn as_preference_str(self) -> &'static str {
+        match self {
+            AssetSort::NameAsc => "nameAsc",
+            AssetSort::NameDesc => "nameDesc",
+            AssetSort::SizeDesc => "sizeDesc",
+            AssetSort::SizeAsc => "sizeAsc",
+            AssetSort::Kind => "kind",
+        }
+    }
+
+    pub fn from_preference_str(value: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|sort| sort.as_preference_str() == value)
+            .unwrap_or_default()
+    }
 }
 
 /// Type filter of the asset browser: buttons that narrow the grid to one
@@ -1287,6 +1304,24 @@ impl AssetKindFilter {
             AssetKindFilter::Scripts => kind == AssetKind::Script,
         }
     }
+
+    pub fn as_preference_str(self) -> &'static str {
+        match self {
+            AssetKindFilter::All => "all",
+            AssetKindFilter::Textures => "textures",
+            AssetKindFilter::Models => "models",
+            AssetKindFilter::Audio => "audio",
+            AssetKindFilter::Scenes => "scenes",
+            AssetKindFilter::Scripts => "scripts",
+        }
+    }
+
+    pub fn from_preference_str(value: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|filter| filter.as_preference_str() == value)
+            .unwrap_or_default()
+    }
 }
 
 /// Presentation of the asset browser body.
@@ -1295,6 +1330,22 @@ pub enum AssetViewMode {
     #[default]
     Grid,
     List,
+}
+
+impl AssetViewMode {
+    pub fn as_preference_str(self) -> &'static str {
+        match self {
+            AssetViewMode::Grid => "grid",
+            AssetViewMode::List => "list",
+        }
+    }
+
+    pub fn from_preference_str(value: &str) -> Self {
+        match value {
+            "list" => AssetViewMode::List,
+            _ => AssetViewMode::Grid,
+        }
+    }
 }
 
 /// Maximum number of decoded image thumbnails kept alive by the asset browser
@@ -1944,6 +1995,11 @@ impl EditorState {
         preferences.validate();
         self.dark_theme = preferences.dark_theme;
         self.reduced_effects = preferences.reduced_effects;
+        self.asset_view_mode =
+            AssetViewMode::from_preference_str(&preferences.layout.asset_view_mode);
+        self.asset_sort = AssetSort::from_preference_str(&preferences.layout.asset_sort);
+        self.asset_kind_filter =
+            AssetKindFilter::from_preference_str(&preferences.layout.asset_kind_filter);
         self.preferences = preferences;
         if save {
             if let Err(error) = self.preferences.save_to(&self.preferences_path) {
@@ -1957,6 +2013,37 @@ impl EditorState {
             self.layout_save_at = None;
         }
         true
+    }
+
+    /// Updates the asset browser view mode and marks preferences dirty so the
+    /// chosen presentation survives editor restarts.
+    pub fn set_asset_view_mode(&mut self, mode: AssetViewMode) {
+        if self.asset_view_mode == mode {
+            return;
+        }
+        self.asset_view_mode = mode;
+        self.preferences.layout.asset_view_mode = mode.as_preference_str().to_owned();
+        self.preferences_dirty = true;
+    }
+
+    /// Updates the asset browser sort order and persists it.
+    pub fn set_asset_sort(&mut self, sort: AssetSort) {
+        if self.asset_sort == sort {
+            return;
+        }
+        self.asset_sort = sort;
+        self.preferences.layout.asset_sort = sort.as_preference_str().to_owned();
+        self.preferences_dirty = true;
+    }
+
+    /// Updates the asset browser kind filter and persists it.
+    pub fn set_asset_kind_filter(&mut self, filter: AssetKindFilter) {
+        if self.asset_kind_filter == filter {
+            return;
+        }
+        self.asset_kind_filter = filter;
+        self.preferences.layout.asset_kind_filter = filter.as_preference_str().to_owned();
+        self.preferences_dirty = true;
     }
 
     pub fn toggle_dark_theme(&mut self) {
@@ -7413,6 +7500,31 @@ impl EditorState {
             _ => Err(format!("'{path}' cannot be opened directly")),
         }
     }
+
+    /// Handles an asset path dragged from the asset browser onto the viewport.
+    ///
+    /// Models are added to the current scene and scenes are opened; other asset
+    /// kinds produce an actionable message instead of silently doing nothing.
+    pub fn drop_asset_onto_viewport(&mut self, path: &str) -> Result<String, String> {
+        if self.play_mode != PlayMode::Editing {
+            return Err("stop play mode before placing assets".to_owned());
+        }
+        let extension = Path::new(path)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match extension.as_str() {
+            "glb" | "gltf" => {
+                self.add_dropped_model(path);
+                Ok(format!("Placed '{path}' in the scene"))
+            }
+            "velascene" | "tscn" => self.open_scene(path).map(|()| format!("Opened '{path}'")),
+            _ => Err(format!(
+                "'{path}' cannot be placed in the viewport — drop a glTF/GLB model or a scene"
+            )),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10295,6 +10407,35 @@ mod tests {
     }
 
     #[test]
+    fn dragging_a_model_asset_onto_the_viewport_places_it_in_the_scene() {
+        let (root, mut state) = open_drop_test_project("viewport-drag");
+        let model = root.join("assets/prop.glb");
+        std::fs::write(&model, b"glTF import test").unwrap();
+        let before = state.scene.entities.len();
+
+        let message = state
+            .drop_asset_onto_viewport("assets/prop.glb")
+            .expect("model drag should place the asset");
+        assert!(message.contains("assets/prop.glb"));
+        assert_eq!(state.scene.entities.len(), before + 1);
+        let id = state.selected.expect("placed model should be selected");
+        assert!(matches!(
+            state.scene.entity(id).unwrap().components.get(&ComponentKind::Mesh),
+            Some(Component::Mesh(mesh)) if mesh.asset.as_deref() == Some("assets/prop.glb")
+        ));
+        assert!(state.undo());
+        assert_eq!(state.scene.entities.len(), before);
+
+        assert!(
+            state
+                .drop_asset_onto_viewport("assets/palette.png")
+                .is_err()
+        );
+        assert_eq!(state.scene.entities.len(), before);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn dropping_files_without_a_project_is_reported() {
         let mut state = EditorState {
             project: None,
@@ -10452,6 +10593,37 @@ mod tests {
         assert_eq!(saved.layout.bottom_height, 222.0);
         assert_eq!(saved.layout.bottom_tab, BottomDockTab::Profiler);
         assert_eq!(saved.layout.inspector_tab, InspectorDockTab::World);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn asset_browser_view_sort_and_filter_are_persisted() {
+        let root = drop_test_root("asset-browser-prefs");
+        let preferences_path = root.join("editor-preferences.json");
+        let mut state = EditorState {
+            preferences_path: preferences_path.clone(),
+            ..EditorState::default()
+        };
+
+        state.set_asset_view_mode(AssetViewMode::List);
+        state.set_asset_sort(AssetSort::SizeDesc);
+        state.set_asset_kind_filter(AssetKindFilter::Textures);
+        state.save_preferences_now();
+
+        let saved = EditorPreferences::load_from(&preferences_path).unwrap();
+        assert_eq!(saved.layout.asset_view_mode, "list");
+        assert_eq!(saved.layout.asset_sort, "sizeDesc");
+        assert_eq!(saved.layout.asset_kind_filter, "textures");
+
+        // A fresh session restores the exact presentation from preferences.
+        let mut restored = EditorState {
+            preferences_path,
+            ..EditorState::default()
+        };
+        restored.load_preferences();
+        assert_eq!(restored.asset_view_mode, AssetViewMode::List);
+        assert_eq!(restored.asset_sort, AssetSort::SizeDesc);
+        assert_eq!(restored.asset_kind_filter, AssetKindFilter::Textures);
         std::fs::remove_dir_all(root).unwrap();
     }
 

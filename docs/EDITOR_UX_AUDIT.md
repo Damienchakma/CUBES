@@ -35,5 +35,12 @@
 - Not yet verified interactively on hardware: list mode toggle, light theme,
   thumbnail streaming on a large asset folder, drag payload consumption (drop
   payloads are produced but not yet consumed by the viewport), and DPI changes.
-- Highest-priority UX follow-up: consume asset drag payloads for placement and
-  persist view mode / sort / filter in preferences.
+- View mode, sort and kind filter now persist per user in
+  `EditorPreferences::layout` (validated and clamped on load; migration-safe
+  for older schema-3 files), and the viewport is a hover-only drop target that
+  consumes asset browser drag payloads to place glTF/GLB models or open scenes.
+  Both have unit tests (`asset_browser_view_sort_and_filter_are_persisted`,
+  `dragging_a_model_asset_onto_the_viewport_places_it_in_the_scene`), but the
+  egui drag gesture itself still needs an interactive hardware check.
+- Highest-priority UX follow-up: interactive hardware verification of list mode,
+  light theme, thumbnail streaming and asset drag-and-drop into the viewport.

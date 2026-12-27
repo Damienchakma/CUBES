@@ -6874,22 +6874,26 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
         {
             state.asset_search.clear();
         }
+        let mut sort = state.asset_sort;
         egui::ComboBox::from_id_salt("asset-sort")
-            .selected_text(RichText::new(state.asset_sort.label()).small())
+            .selected_text(RichText::new(sort.label()).small())
             .width(136.0)
             .show_ui(ui, |ui| {
-                for sort in AssetSort::ALL {
-                    ui.selectable_value(&mut state.asset_sort, sort, sort.label());
+                for option in AssetSort::ALL {
+                    ui.selectable_value(&mut sort, option, option.label());
                 }
             });
+        state.set_asset_sort(sort);
+        let mut kind_filter = state.asset_kind_filter;
         egui::ComboBox::from_id_salt("asset-kind-filter")
-            .selected_text(RichText::new(state.asset_kind_filter.label()).small())
+            .selected_text(RichText::new(kind_filter.label()).small())
             .width(96.0)
             .show_ui(ui, |ui| {
-                for filter in AssetKindFilter::ALL {
-                    ui.selectable_value(&mut state.asset_kind_filter, filter, filter.label());
+                for option in AssetKindFilter::ALL {
+                    ui.selectable_value(&mut kind_filter, option, option.label());
                 }
             });
+        state.set_asset_kind_filter(kind_filter);
         for (mode, label, tip) in [
             (
                 AssetViewMode::Grid,
@@ -6899,7 +6903,7 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
             (AssetViewMode::List, "List", "Show assets as a compact list"),
         ] {
             if design::toolbar_button(ui, label, state.asset_view_mode == mode, true, tip) {
-                state.asset_view_mode = mode;
+                state.set_asset_view_mode(mode);
             }
         }
         if design::svg_icon_button(ui, "asset-rescan", "Rescan project files", false, true) {
@@ -7255,7 +7259,7 @@ fn asset_empty_view(
             if state.asset_kind_filter != AssetKindFilter::All
                 && ui.button("Show all types").clicked()
             {
-                state.asset_kind_filter = AssetKindFilter::All;
+                state.set_asset_kind_filter(AssetKindFilter::All);
             }
         });
     } else if state.asset_kind_filter != AssetKindFilter::All {
@@ -7276,7 +7280,7 @@ fn asset_empty_view(
         ui.add_space(6.0);
         ui.vertical_centered(|ui| {
             if ui.button("Show all types").clicked() {
-                state.asset_kind_filter = AssetKindFilter::All;
+                state.set_asset_kind_filter(AssetKindFilter::All);
             }
         });
     } else {
@@ -9047,6 +9051,19 @@ fn viewport_panel(root: &mut Ui, state: &mut EditorState) {
         viewport_toolbar(ui, state);
         let rect = ui.available_rect_before_wrap();
         state.viewport_rect = rect;
+
+        // Hover-only drop target: consumes asset paths dragged out of the
+        // asset browser without interfering with viewport picking or orbiting.
+        let drop_zone = ui.interact(
+            rect,
+            ui.scope_id().with("viewport_asset_drop"),
+            egui::Sense::hover(),
+        );
+        if let Some(path) = drop_zone.dnd_release_payload::<String>()
+            && let Err(message) = state.drop_asset_onto_viewport(&path)
+        {
+            state.log(LogLevel::Warning, message);
+        }
 
         let context = ui.ctx().clone();
         let camera = state.editor_camera();
