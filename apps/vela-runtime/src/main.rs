@@ -2997,15 +2997,15 @@ impl RuntimeSession {
                 })
                 .or_else(|| {
                     asset_key
-                .as_deref()
-                .and_then(|asset| self.renderer.mesh_bounds_sphere(asset))
-                .map(|(center, radius)| {
-                    (
-                        center,
-                        world.transform_point3(center),
-                        radius * world.x_axis.length(),
-                    )
-                })
+                        .as_deref()
+                        .and_then(|asset| self.renderer.mesh_bounds_sphere(asset))
+                        .map(|(center, radius)| {
+                            (
+                                center,
+                                world.transform_point3(center),
+                                radius * world.x_axis.length(),
+                            )
+                        })
                 })
                 .unwrap_or_else(|| {
                     // Primitives have no uploaded bounds to ask: approximate
@@ -3218,9 +3218,9 @@ impl RuntimeSession {
                 // or an impostor would throw away the geometry the import worked
                 // to preserve.
                 let is_batch_asset = entity_ids.iter().any(|id| {
-                    self.scene
-                        .entity(*id)
-                        .is_ok_and(|entity| entity.components.contains_key(&ComponentKind::Instances))
+                    self.scene.entity(*id).is_ok_and(|entity| {
+                        entity.components.contains_key(&ComponentKind::Instances)
+                    })
                 });
                 // A front-on baked image of the asset for its far LOD.
                 if !is_batch_asset {

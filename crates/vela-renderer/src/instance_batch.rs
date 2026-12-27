@@ -89,11 +89,14 @@ impl InstanceBatch {
             bounds_max = Vec3::ZERO;
         }
 
-        let cell_of = |x: f32, z: f32, origin_x: f32, origin_z: f32, cols: u32, rows: u32| -> usize {
-            let cx = (((x - origin_x) / GRID_CELL).floor() as i64).clamp(0, cols as i64 - 1) as usize;
-            let cz = (((z - origin_z) / GRID_CELL).floor() as i64).clamp(0, rows as i64 - 1) as usize;
-            cz * cols as usize + cx
-        };
+        let cell_of =
+            |x: f32, z: f32, origin_x: f32, origin_z: f32, cols: u32, rows: u32| -> usize {
+                let cx = (((x - origin_x) / GRID_CELL).floor() as i64).clamp(0, cols as i64 - 1)
+                    as usize;
+                let cz = (((z - origin_z) / GRID_CELL).floor() as i64).clamp(0, rows as i64 - 1)
+                    as usize;
+                cz * cols as usize + cx
+            };
         let extent_x = bounds_max.x - bounds_min.x;
         let extent_z = bounds_max.z - bounds_min.z;
         let grid_cols = ((extent_x / GRID_CELL).floor() as u32 + 1).clamp(1, 4096);
@@ -256,7 +259,9 @@ impl InstanceBatch {
     ) {
         let reach = if max_distance.is_finite() && max_distance > 0.0 {
             let limit = max_distance;
-            Some(move |center: Vec3, radius: f32| center.distance_squared(camera) <= (limit + radius).powi(2))
+            Some(move |center: Vec3, radius: f32| {
+                center.distance_squared(camera) <= (limit + radius).powi(2)
+            })
         } else {
             None
         };
@@ -347,7 +352,14 @@ impl InstanceBatch {
 /// normalised so that `dot(normal, point) + constant >= 0` means "inside".
 pub fn frustum_planes(view_projection: Mat4) -> [Vec4; 6] {
     let columns = view_projection.to_cols_array_2d();
-    let row = |row: usize| Vec4::new(columns[0][row], columns[1][row], columns[2][row], columns[3][row]);
+    let row = |row: usize| {
+        Vec4::new(
+            columns[0][row],
+            columns[1][row],
+            columns[2][row],
+            columns[3][row],
+        )
+    };
     let rows = [row(0), row(1), row(2), row(3)];
     let raw = [
         rows[3] + rows[0], // left
@@ -360,7 +372,11 @@ pub fn frustum_planes(view_projection: Mat4) -> [Vec4; 6] {
     let mut planes = [Vec4::ZERO; 6];
     for (plane, raw_plane) in planes.iter_mut().zip(raw) {
         let length = raw_plane.truncate().length();
-        *plane = if length > 0.0 { raw_plane / length } else { raw_plane };
+        *plane = if length > 0.0 {
+            raw_plane / length
+        } else {
+            raw_plane
+        };
     }
     planes
 }
@@ -454,7 +470,13 @@ mod tests {
         let planes = frustum_planes(proj * view);
         let xz = (Vec2::new(-1000.0, -1000.0), Vec2::new(1000.0, 1000.0));
         let mut seen = 0usize;
-        batch.for_each_visible(&planes, xz, Vec3::new(0.0, 0.0, 100.0), 0.0, |_, _, _, _| seen += 1);
+        batch.for_each_visible(
+            &planes,
+            xz,
+            Vec3::new(0.0, 0.0, 100.0),
+            0.0,
+            |_, _, _, _| seen += 1,
+        );
         assert!(seen > 0);
         assert!(seen <= batch.len());
         // A box behind the camera yields nothing.
@@ -483,7 +505,9 @@ mod tests {
             "a bounded instance distance must cull far instances ({near_seen} vs {seen})"
         );
         let mut near_walk = 0usize;
-        batch.for_each(Vec3::new(0.0, 0.0, 100.0), 90.0, |_, _, _, _| near_walk += 1);
+        batch.for_each(Vec3::new(0.0, 0.0, 100.0), 90.0, |_, _, _, _| {
+            near_walk += 1
+        });
         assert!(
             near_walk >= near_seen && near_walk < batch.len(),
             "the shadow walk is distance-bounded but not frustum-culled ({near_walk} vs {near_seen})"

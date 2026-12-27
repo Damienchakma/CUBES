@@ -21,7 +21,7 @@
 //!   again: it tracks a crouched support pose, then blends to the standing
 //!   target while the drives lift it. Nothing is teleported.
 
-use crate::articulation::{RagdollBody, RagdollSpec, ArticulatedRagdoll};
+use crate::articulation::{ArticulatedRagdoll, RagdollBody, RagdollSpec};
 use crate::shortest_rotvec;
 use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::PI;
@@ -393,7 +393,8 @@ pub(crate) fn convex_hull_2d(points: &[Vec2]) -> Vec<Vec2> {
     let cross = |o: Vec2, a: Vec2, b: Vec2| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
     let mut lower: Vec<Vec2> = Vec::with_capacity(sorted.len());
     for &point in &sorted {
-        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], point) <= 1e-9
+        while lower.len() >= 2
+            && cross(lower[lower.len() - 2], lower[lower.len() - 1], point) <= 1e-9
         {
             lower.pop();
         }
@@ -401,7 +402,8 @@ pub(crate) fn convex_hull_2d(points: &[Vec2]) -> Vec<Vec2> {
     }
     let mut upper: Vec<Vec2> = Vec::with_capacity(sorted.len());
     for &point in sorted.iter().rev() {
-        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], point) <= 1e-9
+        while upper.len() >= 2
+            && cross(upper[upper.len() - 2], upper[upper.len() - 1], point) <= 1e-9
         {
             upper.pop();
         }
@@ -705,7 +707,9 @@ impl ArticulatedRagdoll {
                 self.active.state = BalanceState::Standing;
                 self.active.getup = None;
                 self.active.getups_completed += 1;
-                self.active.effective_pose.clone_from(&self.active.target_pose);
+                self.active
+                    .effective_pose
+                    .clone_from(&self.active.target_pose);
                 self.active.rebuild_target_world(&self.spec);
                 self.active.low_time = 0.0;
                 self.active.fallen_time = 0.0;
@@ -714,7 +718,9 @@ impl ArticulatedRagdoll {
                 self.active.state = BalanceState::Fallen;
                 self.active.getup = None;
                 self.active.fallen_time = 0.0;
-                self.active.effective_pose.clone_from(&self.active.target_pose);
+                self.active
+                    .effective_pose
+                    .clone_from(&self.active.target_pose);
                 self.active.rebuild_target_world(&self.spec);
             }
             return;
@@ -760,7 +766,9 @@ impl ArticulatedRagdoll {
                     self.active.fallen_time = 0.0;
                 } else if tilt > config.fall_tilt
                     || pelvis_height < low_threshold
-                    || (!grounded && self.active.air_time > 0.12 && pelvis_height < 0.9 * self.stand_height)
+                    || (!grounded
+                        && self.active.air_time > 0.12
+                        && pelvis_height < 0.9 * self.stand_height)
                 {
                     self.active.state = BalanceState::Falling;
                 } else if grounded
@@ -805,7 +813,9 @@ impl ArticulatedRagdoll {
     pub(crate) fn reset_active_state(&mut self, mode: RagdollMode) {
         self.active.getup = None;
         self.active.last_balance_torque = Vec3::ZERO;
-        self.active.effective_pose.clone_from(&self.active.target_pose);
+        self.active
+            .effective_pose
+            .clone_from(&self.active.target_pose);
         self.active.rebuild_target_world(&self.spec);
         self.active.air_time = 0.0;
         self.active.low_time = 0.0;
@@ -825,5 +835,9 @@ impl ArticulatedRagdoll {
 #[allow(dead_code)]
 pub(crate) fn wrap_angle(angle: f32) -> f32 {
     let wrapped = angle.rem_euclid(2.0 * PI);
-    if wrapped > PI { wrapped - 2.0 * PI } else { wrapped }
+    if wrapped > PI {
+        wrapped - 2.0 * PI
+    } else {
+        wrapped
+    }
 }

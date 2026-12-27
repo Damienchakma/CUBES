@@ -25,9 +25,11 @@ fn run(label: &str, count: usize, mode: RagdollMode, substeps: u32) {
     let per_frame_ms = elapsed * 1000.0 / frames as f64;
     let total_mass: f32 = ragdolls.iter().map(|r| r.total_mass()).sum();
     let bodies = ragdolls.iter().map(|r| r.bodies().len()).sum::<usize>();
-    let finite = ragdolls
-        .iter()
-        .all(|r| r.bodies().iter().all(|b| b.position.is_finite() && b.rotation.is_finite()));
+    let finite = ragdolls.iter().all(|r| {
+        r.bodies()
+            .iter()
+            .all(|b| b.position.is_finite() && b.rotation.is_finite())
+    });
     println!(
         "{label:28} substeps={substeps} | {per_frame_ms:7.3} ms/frame | bodies={bodies} mass={total_mass:.0} kg finite={finite}"
     );

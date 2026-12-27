@@ -3261,7 +3261,9 @@ impl SceneRenderer {
                     for x in [batch_min.x, batch_max.x] {
                         for y in [batch_min.y, batch_max.y] {
                             for z in [batch_min.z, batch_max.z] {
-                                bounds.expand_point(instance.model.transform_point3(Vec3::new(x, y, z)));
+                                bounds.expand_point(
+                                    instance.model.transform_point3(Vec3::new(x, y, z)),
+                                );
                             }
                         }
                     }
@@ -3403,63 +3405,33 @@ impl SceneRenderer {
                     };
                     // View pass: the grid prunes cells outside the frustum.
                     // Casts for the shadow maps happen in the same walk.
-                    batch.for_each_visible(&batch_planes, batch_xz, camera.position, context.instance_distance, |_index, batch_matrix, local_center, local_radius| {
-                        let centre = instance.model.transform_point3(local_center);
-                        let radius = local_radius * model_scale;
-                        let model = instance.model * batch_matrix;
-                        let vertex = make_vertex(model);
-                        if shadows_requested && instance.cast_shadow {
-                            for (index, cascade) in cascades.iter().enumerate() {
-                                if cascade.valid
-                                    && sphere_reaches_ortho_cascade(&cascade.matrix, centre, radius)
-                                {
-                                    shadow_grouped[index]
-                                        .entry(key.clone())
-                                        .or_default()
-                                        .push(vertex);
-                                }
-                            }
-                        }
-                        if !point_shadows.is_empty() && instance.cast_shadow {
-                            for shadow in &point_shadows {
-                                if (centre - shadow.position).length_squared()
-                                    <= (shadow.far + radius).powi(2)
-                                {
-                                    point_shadow_grouped
-                                        .entry(key.clone())
-                                        .or_default()
-                                        .push(vertex);
-                                    break;
-                                }
-                            }
-                        }
-                        grouped.entry(key.clone()).or_default().push(vertex);
-                    });
-                    // Casts for instances the view pass rejected: a tree
-                    // behind the camera can still throw a shadow onto the
-                    // ground in front of it. Cheap cascade-only walk.
-                    if shadows_requested && instance.cast_shadow {
-                        batch.for_each(camera.position, context.instance_distance, |_index, batch_matrix, local_center, local_radius| {
+                    batch.for_each_visible(
+                        &batch_planes,
+                        batch_xz,
+                        camera.position,
+                        context.instance_distance,
+                        |_index, batch_matrix, local_center, local_radius| {
                             let centre = instance.model.transform_point3(local_center);
                             let radius = local_radius * model_scale;
-                            if in_view(centre, radius) {
-                                return;
-                            }
                             let model = instance.model * batch_matrix;
-                            let mut cast = false;
-                            for (index, cascade) in cascades.iter().enumerate() {
-                                if cascade.valid
-                                    && sphere_reaches_ortho_cascade(&cascade.matrix, centre, radius)
-                                {
-                                    shadow_grouped[index]
-                                        .entry(key.clone())
-                                        .or_default()
-                                        .push(make_vertex(model));
-                                    cast = true;
+                            let vertex = make_vertex(model);
+                            if shadows_requested && instance.cast_shadow {
+                                for (index, cascade) in cascades.iter().enumerate() {
+                                    if cascade.valid
+                                        && sphere_reaches_ortho_cascade(
+                                            &cascade.matrix,
+                                            centre,
+                                            radius,
+                                        )
+                                    {
+                                        shadow_grouped[index]
+                                            .entry(key.clone())
+                                            .or_default()
+                                            .push(vertex);
+                                    }
                                 }
                             }
-                            if !point_shadows.is_empty() {
-                                let _ = cast;
+                            if !point_shadows.is_empty() && instance.cast_shadow {
                                 for shadow in &point_shadows {
                                     if (centre - shadow.position).length_squared()
                                         <= (shadow.far + radius).powi(2)
@@ -3467,12 +3439,60 @@ impl SceneRenderer {
                                         point_shadow_grouped
                                             .entry(key.clone())
                                             .or_default()
-                                            .push(make_vertex(model));
+                                            .push(vertex);
                                         break;
                                     }
                                 }
                             }
-                        });
+                            grouped.entry(key.clone()).or_default().push(vertex);
+                        },
+                    );
+                    // Casts for instances the view pass rejected: a tree
+                    // behind the camera can still throw a shadow onto the
+                    // ground in front of it. Cheap cascade-only walk.
+                    if shadows_requested && instance.cast_shadow {
+                        batch.for_each(
+                            camera.position,
+                            context.instance_distance,
+                            |_index, batch_matrix, local_center, local_radius| {
+                                let centre = instance.model.transform_point3(local_center);
+                                let radius = local_radius * model_scale;
+                                if in_view(centre, radius) {
+                                    return;
+                                }
+                                let model = instance.model * batch_matrix;
+                                let mut cast = false;
+                                for (index, cascade) in cascades.iter().enumerate() {
+                                    if cascade.valid
+                                        && sphere_reaches_ortho_cascade(
+                                            &cascade.matrix,
+                                            centre,
+                                            radius,
+                                        )
+                                    {
+                                        shadow_grouped[index]
+                                            .entry(key.clone())
+                                            .or_default()
+                                            .push(make_vertex(model));
+                                        cast = true;
+                                    }
+                                }
+                                if !point_shadows.is_empty() {
+                                    let _ = cast;
+                                    for shadow in &point_shadows {
+                                        if (centre - shadow.position).length_squared()
+                                            <= (shadow.far + radius).powi(2)
+                                        {
+                                            point_shadow_grouped
+                                                .entry(key.clone())
+                                                .or_default()
+                                                .push(make_vertex(model));
+                                            break;
+                                        }
+                                    }
+                                }
+                            },
+                        );
                     }
                 }
                 None => {

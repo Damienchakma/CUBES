@@ -46,8 +46,8 @@ pub use gltf::{
 pub use ibl::{
     BRDF_SIZE, IRRADIANCE_SIZE, IblCube, IblMaps, PREFILTER_MIPS, PREFILTER_SIZE, SKY_CUBE_SIZE,
 };
-pub use ktx2::{Ktx2Image, decode_ktx2, decode_texture_file, is_ktx2, tone_map_hdr};
 pub use instance_batch::{InstanceBatch, SIDECAR_MAGIC, SIDECAR_VERSION, frustum_planes};
+pub use ktx2::{Ktx2Image, decode_ktx2, decode_texture_file, is_ktx2, tone_map_hdr};
 pub use lod::{decimate, lod_asset_key, lod_level_for_distance, lod_mesh, triangle_count};
 pub use mesh::{
     MORPH_GPU_TARGETS, Mesh, MeshData, MorphTarget, Vertex, morph_delta_data, spline_ribbon,

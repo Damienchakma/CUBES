@@ -22,9 +22,7 @@ mod joint;
 mod ragdoll;
 pub mod scene_bridge;
 
-pub use active::{
-    ActiveConfig, BalanceInfo, BalanceState, DriveSpec, RagdollMode, StabilizeGroup,
-};
+pub use active::{ActiveConfig, BalanceInfo, BalanceState, DriveSpec, RagdollMode, StabilizeGroup};
 pub use articulation::{
     ArticulatedRagdoll, RagdollBody, RagdollBone, RagdollConfig, RagdollSpec, shortest_rotvec,
 };

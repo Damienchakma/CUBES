@@ -3,9 +3,7 @@
 //! interpolation. The active control layer (muscle drives, balance, get-up)
 //! lives in [`crate::active`].
 
-use crate::active::{
-    ActiveConfig, ActiveState, DriveSpec, RagdollMode, StabilizeGroup,
-};
+use crate::active::{ActiveConfig, ActiveState, DriveSpec, RagdollMode, StabilizeGroup};
 use glam::{Mat3, Quat, Vec3};
 use vela_scene::Transform;
 
@@ -129,36 +127,219 @@ impl RagdollSpec {
         // Muscle gains have to support a ~100 kg body through straight legs:
         // the knee carries ~165 Nm at a 0.1 rad bend, so the old 60 Nm cap
         // buckled immediately under gravity.
-        let strong = DriveSpec { stiffness: 900.0, damping: 60.0, max_torque: 1200.0, strength: 1.0 };
-        let limb = DriveSpec { stiffness: 700.0, damping: 45.0, max_torque: 600.0, strength: 0.85 };
-        let weak = DriveSpec { stiffness: 500.0, damping: 32.0, max_torque: 200.0, strength: 0.6 };
+        let strong = DriveSpec {
+            stiffness: 900.0,
+            damping: 60.0,
+            max_torque: 1200.0,
+            strength: 1.0,
+        };
+        let limb = DriveSpec {
+            stiffness: 700.0,
+            damping: 45.0,
+            max_torque: 600.0,
+            strength: 0.85,
+        };
+        let weak = DriveSpec {
+            stiffness: 500.0,
+            damping: 32.0,
+            max_torque: 200.0,
+            strength: 0.6,
+        };
 
         // pelvis head at 0.90, length 0.16 -> centre 0.98, tail 1.06
-        add("pelvis", None, Vec3::new(0.0, 0.98, 0.0), up, 0.08, 0.12, 10.0, Vec3::ZERO, strong, StabilizeGroup::Torso, false);
+        add(
+            "pelvis",
+            None,
+            Vec3::new(0.0, 0.98, 0.0),
+            up,
+            0.08,
+            0.12,
+            10.0,
+            Vec3::ZERO,
+            strong,
+            StabilizeGroup::Torso,
+            false,
+        );
         // spine head 1.06, len 0.22 -> centre 1.17, tail 1.28
-        add("spine", Some(0), Vec3::new(0.0, 1.17, 0.0), up, 0.11, 0.11, 8.0, Vec3::new(0.0, 0.08, 0.0), strong, StabilizeGroup::Torso, false);
+        add(
+            "spine",
+            Some(0),
+            Vec3::new(0.0, 1.17, 0.0),
+            up,
+            0.11,
+            0.11,
+            8.0,
+            Vec3::new(0.0, 0.08, 0.0),
+            strong,
+            StabilizeGroup::Torso,
+            false,
+        );
         // chest head 1.28, len 0.22 -> centre 1.39, tail 1.50
-        add("chest", Some(1), Vec3::new(0.0, 1.39, 0.0), up, 0.11, 0.13, 12.0, Vec3::new(0.0, 0.11, 0.0), strong, StabilizeGroup::Torso, false);
+        add(
+            "chest",
+            Some(1),
+            Vec3::new(0.0, 1.39, 0.0),
+            up,
+            0.11,
+            0.13,
+            12.0,
+            Vec3::new(0.0, 0.11, 0.0),
+            strong,
+            StabilizeGroup::Torso,
+            false,
+        );
         // head head 1.50, len 0.20 -> centre 1.60, tail 1.70
-        add("head", Some(2), Vec3::new(0.0, 1.60, 0.0), up, 0.10, 0.10, 5.0, Vec3::new(0.0, 0.11, 0.0), strong, StabilizeGroup::Head, false);
+        add(
+            "head",
+            Some(2),
+            Vec3::new(0.0, 1.60, 0.0),
+            up,
+            0.10,
+            0.10,
+            5.0,
+            Vec3::new(0.0, 0.11, 0.0),
+            strong,
+            StabilizeGroup::Head,
+            false,
+        );
         // left arm (points -X): shoulder at chest local (-0.22, 0.06);
         // upper arm centre = shoulder + left*0.15 = (-0.37, 1.45), tail -0.52;
         // lower arm centre = tail + left*0.13 = (-0.65, 1.45).
-        add("upper_arm_l", Some(2), Vec3::new(-0.37, 1.45, 0.0), left, 0.15, 0.055, 2.5, Vec3::new(-0.22, 0.06, 0.0), limb, StabilizeGroup::None, false);
-        add("lower_arm_l", Some(4), Vec3::new(-0.65, 1.45, 0.0), left, 0.13, 0.045, 2.0, Vec3::new(0.0, 0.15, 0.0), weak, StabilizeGroup::None, false);
+        add(
+            "upper_arm_l",
+            Some(2),
+            Vec3::new(-0.37, 1.45, 0.0),
+            left,
+            0.15,
+            0.055,
+            2.5,
+            Vec3::new(-0.22, 0.06, 0.0),
+            limb,
+            StabilizeGroup::None,
+            false,
+        );
+        add(
+            "lower_arm_l",
+            Some(4),
+            Vec3::new(-0.65, 1.45, 0.0),
+            left,
+            0.13,
+            0.045,
+            2.0,
+            Vec3::new(0.0, 0.15, 0.0),
+            weak,
+            StabilizeGroup::None,
+            false,
+        );
         // right arm (points +X)
-        add("upper_arm_r", Some(2), Vec3::new(0.37, 1.45, 0.0), right, 0.15, 0.055, 2.5, Vec3::new(0.22, 0.06, 0.0), limb, StabilizeGroup::None, false);
-        add("lower_arm_r", Some(6), Vec3::new(0.65, 1.45, 0.0), right, 0.13, 0.045, 2.0, Vec3::new(0.0, 0.15, 0.0), weak, StabilizeGroup::None, false);
+        add(
+            "upper_arm_r",
+            Some(2),
+            Vec3::new(0.37, 1.45, 0.0),
+            right,
+            0.15,
+            0.055,
+            2.5,
+            Vec3::new(0.22, 0.06, 0.0),
+            limb,
+            StabilizeGroup::None,
+            false,
+        );
+        add(
+            "lower_arm_r",
+            Some(6),
+            Vec3::new(0.65, 1.45, 0.0),
+            right,
+            0.13,
+            0.045,
+            2.0,
+            Vec3::new(0.0, 0.15, 0.0),
+            weak,
+            StabilizeGroup::None,
+            false,
+        );
         // legs point down: hip head 0.90; thigh len 0.42 -> centre 0.69, tail 0.48
         // Legs: hip head 0.90 at x = ±0.14; thigh half 0.21 -> centre 0.69,
         // tail 0.48; shin half 0.2125 -> centre 0.2675, tail 0.055; feet are
         // 0.32 m capsules resting on the ground (centre y = radius 0.055).
-        add("thigh_l", Some(0), Vec3::new(-0.14, 0.69, 0.0), down, 0.21, 0.075, 7.0, Vec3::new(-0.14, -0.08, 0.0), limb, StabilizeGroup::None, false);
-        add("shin_l", Some(8), Vec3::new(-0.14, 0.2675, 0.0), down, 0.2125, 0.055, 4.0, Vec3::new(0.0, 0.21, 0.0), limb, StabilizeGroup::None, false);
-        add("foot_l", Some(9), Vec3::new(-0.14, 0.055, 0.16), forward, 0.16, 0.055, 1.6, Vec3::new(0.0, 0.2125, 0.0), limb, StabilizeGroup::None, true);
-        add("thigh_r", Some(0), Vec3::new(0.14, 0.69, 0.0), down, 0.21, 0.075, 7.0, Vec3::new(0.14, -0.08, 0.0), limb, StabilizeGroup::None, false);
-        add("shin_r", Some(11), Vec3::new(0.14, 0.2675, 0.0), down, 0.2125, 0.055, 4.0, Vec3::new(0.0, 0.21, 0.0), limb, StabilizeGroup::None, false);
-        add("foot_r", Some(12), Vec3::new(0.14, 0.055, 0.16), forward, 0.16, 0.055, 1.6, Vec3::new(0.0, 0.2125, 0.0), limb, StabilizeGroup::None, true);
+        add(
+            "thigh_l",
+            Some(0),
+            Vec3::new(-0.14, 0.69, 0.0),
+            down,
+            0.21,
+            0.075,
+            7.0,
+            Vec3::new(-0.14, -0.08, 0.0),
+            limb,
+            StabilizeGroup::None,
+            false,
+        );
+        add(
+            "shin_l",
+            Some(8),
+            Vec3::new(-0.14, 0.2675, 0.0),
+            down,
+            0.2125,
+            0.055,
+            4.0,
+            Vec3::new(0.0, 0.21, 0.0),
+            limb,
+            StabilizeGroup::None,
+            false,
+        );
+        add(
+            "foot_l",
+            Some(9),
+            Vec3::new(-0.14, 0.055, 0.16),
+            forward,
+            0.16,
+            0.055,
+            1.6,
+            Vec3::new(0.0, 0.2125, 0.0),
+            limb,
+            StabilizeGroup::None,
+            true,
+        );
+        add(
+            "thigh_r",
+            Some(0),
+            Vec3::new(0.14, 0.69, 0.0),
+            down,
+            0.21,
+            0.075,
+            7.0,
+            Vec3::new(0.14, -0.08, 0.0),
+            limb,
+            StabilizeGroup::None,
+            false,
+        );
+        add(
+            "shin_r",
+            Some(11),
+            Vec3::new(0.14, 0.2675, 0.0),
+            down,
+            0.2125,
+            0.055,
+            4.0,
+            Vec3::new(0.0, 0.21, 0.0),
+            limb,
+            StabilizeGroup::None,
+            false,
+        );
+        add(
+            "foot_r",
+            Some(12),
+            Vec3::new(0.14, 0.055, 0.16),
+            forward,
+            0.16,
+            0.055,
+            1.6,
+            Vec3::new(0.0, 0.2125, 0.0),
+            limb,
+            StabilizeGroup::None,
+            true,
+        );
 
         Self { bones, ground_y }
     }
@@ -231,7 +412,11 @@ impl RagdollBody {
             previous_position: bone.rest_position,
             previous_rotation: bone.rest_rotation,
             inv_mass: 1.0 / mass,
-            inv_inertia: Vec3::new(1.0 / i_perp.max(1e-6), 1.0 / i_axis.max(1e-6), 1.0 / i_perp.max(1e-6)),
+            inv_inertia: Vec3::new(
+                1.0 / i_perp.max(1e-6),
+                1.0 / i_axis.max(1e-6),
+                1.0 / i_perp.max(1e-6),
+            ),
             inertia_mean: (i_perp * 2.0 + i_axis) / 3.0,
             half_length: bone.half_length,
             radius: bone.radius,
@@ -596,10 +781,7 @@ impl ArticulatedRagdoll {
             let inv_i_parent = self.bodies[parent].world_inv_inertia();
             let rc = arm_child.cross(normal);
             let rp = arm_parent.cross(normal);
-            let w = inv_child
-                + inv_parent
-                + rc.dot(inv_i_child * rc)
-                + rp.dot(inv_i_parent * rp);
+            let w = inv_child + inv_parent + rc.dot(inv_i_child * rc) + rp.dot(inv_i_parent * rp);
             if w <= 1e-9 {
                 continue;
             }
@@ -635,7 +817,8 @@ impl ArticulatedRagdoll {
             let child_rotation = self.bodies[index].rotation;
             let rest = self.rest_relative[index];
             // Deviation of the child from its rest orientation, in the parent frame.
-            let relative = (parent_rotation.inverse() * child_rotation * rest.inverse()).normalize();
+            let relative =
+                (parent_rotation.inverse() * child_rotation * rest.inverse()).normalize();
 
             // --- swing: clamp the tilt of the child's +Y axis from rest ---
             let rest_axis_world = parent_rotation * rest * Vec3::Y;
@@ -671,12 +854,8 @@ impl ArticulatedRagdoll {
                 let clamped = angle.clamp(-bone.twist_limit, bone.twist_limit);
                 let step = ((clamped - angle) * 0.5).clamp(-0.2, 0.2);
                 if step.abs() > 1e-4 && step.is_finite() {
-                    let twist_local = Quat::from_xyzw(
-                        0.0,
-                        twist_proj / twist_len,
-                        0.0,
-                        in_bone.w / twist_len,
-                    );
+                    let twist_local =
+                        Quat::from_xyzw(0.0, twist_proj / twist_len, 0.0, in_bone.w / twist_len);
                     let swing = (in_bone * twist_local.conjugate()).normalize();
                     let fixed_local =
                         (swing * Quat::from_axis_angle(Vec3::Y, angle + step)).normalize();
@@ -795,7 +974,10 @@ impl ArticulatedRagdoll {
                 // Filter: adjacent bones and direct parent/child pairs never collide.
                 let parent_a = self.bodies[a].parent;
                 let parent_b = self.bodies[b].parent;
-                if parent_a == Some(b) || parent_b == Some(a) || parent_a == parent_b && parent_a.is_some() {
+                if parent_a == Some(b)
+                    || parent_b == Some(a)
+                    || parent_a == parent_b && parent_a.is_some()
+                {
                     continue;
                 }
                 let (pa, ra) = (self.bodies[a].position, self.bodies[a].radius);
@@ -866,7 +1048,10 @@ impl ArticulatedRagdoll {
             .iter()
             .map(|body| Transform {
                 translation: body.previous_position.lerp(body.position, alpha),
-                rotation: body.previous_rotation.slerp(body.rotation, alpha).normalize(),
+                rotation: body
+                    .previous_rotation
+                    .slerp(body.rotation, alpha)
+                    .normalize(),
                 scale: Vec3::ONE,
             })
             .collect()
@@ -935,10 +1120,12 @@ mod tests {
         assert_eq!(ragdoll.bodies().len(), 14);
         assert_eq!(ragdoll.bodies().len(), ragdoll.spec().bones.len());
         assert!((ragdoll.stand_height - 0.98).abs() < 0.02);
-        assert!(ragdoll
-            .bodies()
-            .iter()
-            .all(|b| b.position.is_finite() && b.rotation.is_finite()));
+        assert!(
+            ragdoll
+                .bodies()
+                .iter()
+                .all(|b| b.position.is_finite() && b.rotation.is_finite())
+        );
         assert!(ragdoll.total_mass() > 50.0);
         assert!(ragdoll.total_mass() < 150.0);
     }
@@ -954,7 +1141,11 @@ mod tests {
                 p.position + p.rotation * bone.parent_anchor_local
             };
             let gap = (head - anchor).length();
-            assert!(gap < 0.005, "joint {index} ({}) gap at rest {gap}", bone.name);
+            assert!(
+                gap < 0.005,
+                "joint {index} ({}) gap at rest {gap}",
+                bone.name
+            );
         }
     }
 
@@ -970,7 +1161,11 @@ mod tests {
                 half_length: 0.25,
                 radius: 0.08,
                 mass: 2.0,
-                parent_anchor_local: if index > 0 { Vec3::new(0.0, 0.25, 0.0) } else { Vec3::ZERO },
+                parent_anchor_local: if index > 0 {
+                    Vec3::new(0.0, 0.25, 0.0)
+                } else {
+                    Vec3::ZERO
+                },
                 swing_limit: 0.8,
                 twist_limit: 0.5,
                 drive: DriveSpec::default(),
@@ -982,7 +1177,11 @@ mod tests {
         ragdoll.set_mode(RagdollMode::Passive);
         settle(&mut ragdoll, 2.0);
         let com = ragdoll.center_of_mass();
-        assert!(com.is_finite() && com.y < 0.9, "three-link chain falls, com y {}", com.y);
+        assert!(
+            com.is_finite() && com.y < 0.9,
+            "three-link chain falls, com y {}",
+            com.y
+        );
         assert!(ragdoll.bodies().iter().all(|b| b.position.is_finite()));
     }
 
@@ -994,8 +1193,16 @@ mod tests {
         ragdoll.apply_impulse(2, Vec3::new(4.0, 0.0, 0.0));
         settle(&mut ragdoll, 6.0);
         let com = ragdoll.center_of_mass();
-        assert!(com.y < 0.55, "the passive ragdoll must fall, com y = {}", com.y);
-        assert!(com.is_finite() && max_speed(&ragdoll) < 3.0, "should stay bounded and slow, speed {}", max_speed(&ragdoll));
+        assert!(
+            com.y < 0.55,
+            "the passive ragdoll must fall, com y = {}",
+            com.y
+        );
+        assert!(
+            com.is_finite() && max_speed(&ragdoll) < 3.0,
+            "should stay bounded and slow, speed {}",
+            max_speed(&ragdoll)
+        );
         let lowest = ragdoll
             .bodies()
             .iter()
@@ -1007,7 +1214,10 @@ mod tests {
             })
             .fold(f32::MAX, f32::min);
         assert!(lowest > -0.1, "no body sinks through the floor ({lowest})");
-        assert!(ragdoll.bodies().iter().all(|b| b.position.length() < 20.0), "nothing flies away");
+        assert!(
+            ragdoll.bodies().iter().all(|b| b.position.length() < 20.0),
+            "nothing flies away"
+        );
         for (index, bone) in ragdoll.spec().bones.iter().enumerate() {
             if let Some(parent) = bone.parent {
                 let head = ragdoll.joint_head(index);
@@ -1016,7 +1226,11 @@ mod tests {
                     p.position + p.rotation * bone.parent_anchor_local
                 };
                 let gap = (head - anchor).length();
-                assert!(gap < 0.2, "joint {index} ({}) separated by {gap}", bone.name);
+                assert!(
+                    gap < 0.2,
+                    "joint {index} ({}) separated by {gap}",
+                    bone.name
+                );
             }
         }
     }
@@ -1046,7 +1260,12 @@ mod tests {
         );
         assert!(active.center_of_mass().y > 0.7);
         assert!(max_speed(&active) < 20.0, "active simulation stays bounded");
-        assert!(active.bodies().iter().all(|b| b.position.is_finite() && b.rotation.is_finite()));
+        assert!(
+            active
+                .bodies()
+                .iter()
+                .all(|b| b.position.is_finite() && b.rotation.is_finite())
+        );
         assert!(active.balance().com.is_finite());
     }
 
@@ -1057,13 +1276,20 @@ mod tests {
         let before = ragdoll.bodies()[2].position;
         ragdoll.set_mode(RagdollMode::Off);
         settle(&mut ragdoll, 0.5);
-        assert_eq!(ragdoll.bodies()[2].position, before, "Off freezes the simulation");
+        assert_eq!(
+            ragdoll.bodies()[2].position,
+            before,
+            "Off freezes the simulation"
+        );
         ragdoll.set_mode(RagdollMode::Active);
         settle(&mut ragdoll, 0.2);
         assert!(ragdoll.bodies()[0].position.y < 2.0);
         let pose = ragdoll.local_pose(1.0);
         assert_eq!(pose.len(), ragdoll.spec().bones.len());
-        assert!(pose.iter().all(|t| t.translation.is_finite() && t.rotation.is_finite()));
+        assert!(
+            pose.iter()
+                .all(|t| t.translation.is_finite() && t.rotation.is_finite())
+        );
     }
 
     #[test]
