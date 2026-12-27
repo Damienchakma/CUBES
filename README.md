@@ -5,9 +5,13 @@ an egui editor, a standalone runtime, a reusable action-mapped input system, sce
 serialization, a Lua scripting hook, a sandboxed MCP server, and a repeatable GPU benchmark.
 
 > **Development status:** active and incomplete. The current tree is validated on Windows 11 with
-> Vulkan. The command-palette/fixed-dock slice still awaits its recorded Windows acceptance pass.
-> Linux, macOS, Raspberry Pi, and ARM64 builds of the current tree have not been revalidated. See
-> [STATUS.md](docs/STATUS.md) before relying on a feature.
+> Vulkan (RTX 3060 Ti). It includes a redesigned editor shell and responsive asset browser, a
+> reusable Blender scene adapter verified against the exact original Poly Haven Pine Forest, and a
+> reusable XPBD active-ragdoll physics system. Linux, macOS, Raspberry Pi, and ARM64 builds of the
+> current tree have not been revalidated. See [STATUS.md](docs/STATUS.md),
+> [UI_REDESIGN.md](docs/UI_REDESIGN.md), [POLYHAVEN_INTEGRATION.md](docs/POLYHAVEN_INTEGRATION.md)
+> and [PHYSICS_RAGDOLL_ARCHITECTURE.md](docs/PHYSICS_RAGDOLL_ARCHITECTURE.md) before relying on a
+> feature.
 
 The primary development environment is now Windows. Raspberry Pi support remains a target, but the
 older Pi screenshots and benchmark in this repository are historical evidence and are not results
@@ -54,9 +58,13 @@ On Windows, Cargo is normally available after opening a new terminal. If it is n
 
 The editor renders a scene-owned procedural world environment, supports Object and World
 inspectors, and separates edit mode from a minimal play view. Its global actions share a central
-command registry with a searchable Ctrl/Cmd+K palette, while fixed-dock geometry and active tabs
-persist per user. The Godot-familiar shell has a separate menu strip and toolbar, a scene tree with
+command registry with a searchable Ctrl/Cmd+K palette, while dock sizes and active tabs persist per
+user. The redesigned Frutiger Aero-inspired shell uses a single-row glass top bar, translucent dock
+cards, a bottom-dock height cap so the viewport stays dominant, and a responsive Asset Browser with
+grid and list modes, breadcrumbs, folder sidebar, search/sort/type filters, multi-select, context
+menus, lazy bounded thumbnails, and drag payloads. The Godot-familiar shell has a scene tree with
 multi-selection, F2 rename, and drag-to-reparent, plus W/E/R transform and F6/F8 play shortcuts.
+Pass `--use-scene-camera` to aim the viewport from the scene's authored Camera entity.
 The Inspector uses typed property descriptors with filtering, collapsible sections, and per-property
 revert actions. The World inspector controls sky, ambient light, exposure, tone mapping, and fog;
 the Object inspector can disable shadows on a directional light. The runtime uses the scene camera
@@ -93,12 +101,49 @@ hardware-verified.
 - `crates/vela-renderer` — wgpu adapter selection, environment/sky, directional shadows, instanced
   meshes, glTF geometry import, textures, camera, and WGSL lighting.
 - `crates/vela-assets` — asset classification, checksum, and project-directory copy.
+- \crates/vela-physics\ — fixed-timestep rigid bodies, distance-joint ragdolls, and XPBD
+  articulated active ragdolls.
 - `crates/vela-scripting` — embedded Lua 5.4 runtime.
 - `crates/vela-mcp` — rmcp stdio server with tools, resources, prompts, and project sandboxing.
+- \	ools/\ — reusable Blender bake/export/translate and capture-comparison pipeline.
 - `benchmarks/vela-bench` — deterministic offscreen GPU throughput benchmark.
 
-glTF/GLB geometry and base-colour textures are decoded by `vela-renderer`. Skins, animation tracks,
-normal/ORM maps, and advanced PBR maps are not yet used.
+glTF/GLB geometry and base-colour textures are decoded by `vela-renderer`. Normal/ORM maps are used
+by imported material components; skins and skeletal animation tracks are not yet consumed by the
+editor/runtime.
+
+## Blender scene compatibility (original Poly Haven Pine Forest)
+
+`projects/Pine Forest` integrates the **exact original** `polyhaven_pine_fir_forest.blend` from
+`pine_forest.zip` (source and ZIP remain immutable). Nothing in the forest is regenerated or
+approximated: `tools/blender_export_forest.py` exports the real render depsgraph (1,116,683
+instances / 132 prototypes + 143 static objects), `tools/blender_bake_materials.py` bakes the 46
+original shader graphs into CUBES PBR maps, and `tools/blender_translate_forest.py` writes the
+`.velascene` with `Instances` sidecars, the original camera and sun, and the rotated/tinted world
+HDRI. The renderer expands `VEINST01` sidecars with per-instance frustum and shadow-cascade culling.
+
+Because the unmodified scene submits 6.68 B triangles in the original camera frame, a configurable
+`render.instanceDistance` cull bounds the draw distance (`0` = full fidelity): at 40 m the bounded
+scene draws 524 M triangles at ~0.9 s/frame on an RTX 3060 Ti, while unbounded full-fidelity
+submissions exceeded the GPU command timeout on the development machine. Visual parity is an ongoing
+effort (sky glow, compositor fog layer and translucent needle shading are approximated); see
+[docs/POLYHAVEN_INTEGRATION.md](docs/POLYHAVEN_INTEGRATION.md) for measured captures and limitations.
+
+## Ragdoll physics
+
+`crates/vela-physics` provides a reusable XPBD articulated ragdoll
+(`ArticulatedRagdoll`, `RagdollSpec`, `RagdollBody`, `RagdollConfig`) and an active controller
+(`RagdollMode`, `ActiveConfig`, `BalanceInfo`, `BalanceState`, `DriveSpec`). Bodies are capsules
+with box-like flat soles for feet, connected by ball joints with swing/twist limits, ground and
+filtered self-collisions, fixed-delta substeps and pose interpolation. Active mode adds Stable-PD
+joint drives towards authored or animation-sampled target poses, torso/head stabilisation,
+centre-of-mass/support-polygon balance, fall detection and a get-up trajectory.
+
+`projects/Ragdoll Physics Lab` is a dedicated scene with test stations for passive, active,
+balance, fall/recovery and crowd tests. `cargo test -p vela-physics` passes 57 tests;
+`cargo run --release -p vela-physics --example ragdoll_bench` measures ~0.03–0.38 ms/frame for
+1–4 ragdolls. Active standing recovery is verified, while strong-impulse get-up and Lua runtime
+wiring remain incomplete; see [docs/PHYSICS_RAGDOLL_ARCHITECTURE.md](docs/PHYSICS_RAGDOLL_ARCHITECTURE.md).
 
 ## Project files
 
@@ -130,6 +175,11 @@ CUBES is a user-facing rename. Existing `project.vela.json`, `*.velascene`, `vel
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [UI redesign](docs/UI_REDESIGN.md)
+- [Poly Haven Pine Forest integration](docs/POLYHAVEN_INTEGRATION.md)
+- [Ragdoll physics architecture](docs/PHYSICS_RAGDOLL_ARCHITECTURE.md)
+- [QA cycle](docs/QA_CYCLE.md)
+- [Engine performance audit](docs/ENGINE_PERFORMANCE_AUDIT.md)
 - [Feature status](docs/STATUS.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Testing](docs/TESTING.md)

@@ -321,3 +321,18 @@ Verified by automated tests / headless egui frames:
 - `crates/vela-core/src/preferences.rs` — default bottom dock height 190 → 270.
 - `docs/UI_REDESIGN.md`, `docs/screenshots/ui_redesign_1280x720.png`,
   `docs/screenshots/baseline_assets_1280x720.png`.
+
+## Hardware-GPU verification (after recovery)
+
+Real editor captures on the RTX 3060 Ti (Vulkan) with the final built binary:
+
+- `docs/screenshots/ui_final_1280x720.png` (57 FPS): single-row glass top bar,
+  left scene tree, dominant centre viewport, right Inspector, bottom glass asset
+  browser with sidebar, breadcrumb, search/sort/filter and horizontal folder
+  cards (no vertical icon stacking).
+- `docs/screenshots/ui_final_1600x900.png` (52 FPS): the same layout at a
+  larger window, showing the asset browser adapting to the wider dock and the
+  viewport expanding to the largest practical share.
+
+Interactive list mode, light theme, thumbnail streaming and drag payloads remain
+compile/test-verified only; those states still need a hands-on pass.
