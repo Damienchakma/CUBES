@@ -396,7 +396,7 @@ def export_primitives(primitives, out_dir, prefix):
 def gather(render_depsgraph):
     """Splits render objects into instances and statics from the render depsgraph."""
     instances = {}
-    statics = []
+    raw_statics = []
     for inst in render_depsgraph.object_instances:
         obj = inst.object
         original = obj.original
@@ -406,12 +406,35 @@ def gather(render_depsgraph):
             ].append(np.array(inst.matrix_world, dtype=np.float64))
         else:
             if original.type in {"MESH", "CURVE"}:
-                statics.append(
+                raw_statics.append(
                     {
                         "object": original,
                         "matrix": np.array(inst.matrix_world, dtype=np.float64),
                     }
                 )
+    # Objects that are emitted as both a non-instanced entry and an identical
+    # instance (for example a single-instance modifier output or a prototype
+    # object left visible in the view layer) would otherwise be exported and
+    # drawn twice. Drop any static whose transform already appears among the
+    # instances of the same object, or whose object is a hidden-from-render
+    # prototype.
+    statics = []
+    dropped = 0
+    for item in raw_statics:
+        obj = item["object"]
+        entry = instances.get(obj.name)
+        if entry and (
+            getattr(obj, "hide_render", False)
+            or any(
+                np.allclose(item["matrix"], m, atol=1e-3, rtol=1e-4)
+                for m in entry["matrices"]
+            )
+        ):
+            dropped += 1
+            continue
+        statics.append(item)
+    if dropped:
+        log(f"dropped {dropped} static duplicate(s) already present as instances")
     return instances, statics
 
 
@@ -710,4 +733,5 @@ def main():
     log("done")
 
 
-main()
+if __name__ == "__main__":
+    main()

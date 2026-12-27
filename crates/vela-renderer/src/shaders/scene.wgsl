@@ -654,11 +654,11 @@ fn ssr_march(origin: vec3<f32>, direction: vec3<f32>, roughness: f32) -> vec2<f3
     let rough = clamp(roughness, 0.0, 1.0);
     // A rough surface reflects a blurred neighbourhood, so it needs fewer,
     // longer steps and never reaches as far. A smooth one marches fine.
-    let max_distance = mix(70.0, 28.0, rough);
-    let stride_scale = mix(0.10, 0.32, rough);
+    let max_distance = mix(75.0, 30.0, rough);
+    let stride_scale = mix(0.07, 0.24, rough);
     var distance = 0.10;
     var previous = distance;
-    for (var step_index = 0u; step_index < 44u; step_index = step_index + 1u) {
+    for (var step_index = 0u; step_index < 64u; step_index = step_index + 1u) {
         let step = max(0.05, distance * stride_scale);
         distance += step;
         if (distance > max_distance) {
@@ -685,7 +685,7 @@ fn ssr_march(origin: vec3<f32>, direction: vec3<f32>, roughness: f32) -> vec2<f3
         }
         let exact_uv = (vec2<f32>(pixel) + vec2<f32>(0.5)) * globals.screen_params.zw;
         let surface = ssr_world_from_depth(exact_uv, depth);
-        let thickness = max(0.06, step * 0.8);
+        let thickness = max(0.12, step * 1.15);
         let delta = ssr_view_distance(point) - ssr_view_distance(surface);
         if (delta >= -0.03 && delta <= thickness) {
             // Binary refinement inside the bracketing step, so the hit sits
@@ -744,7 +744,7 @@ fn screen_space_reflection(
     // picture size plus a current prepass depth at the picture size. It is
     // set independently of the ambient occlusion toggle (see prepare in
     // renderer.rs), so reflections survive occlusion being switched off.
-    if (globals.ao_ssr_params.w < 0.5 || direction.y <= 0.0) {
+    if (globals.ao_ssr_params.w < 0.5 || direction.y <= -0.02) {
         return vec4<f32>(0.0);
     }
     let hit_uv = ssr_march(origin, direction, roughness);
@@ -757,8 +757,10 @@ fn screen_space_reflection(
     );
     let edge_fade = smoothstep(0.0, 0.10, edge_distance);
     let rough = clamp(roughness, 0.0, 1.0);
-    let confidence = edge_fade * mix(0.92, 0.38, rough)
-        * smoothstep(0.0, 0.12, direction.y);
+    // Grazing rays are the strongest reflections on water; fading them out
+    // below direction.y = 0.12 dropped most forest stream canopy reflections.
+    let confidence = edge_fade * mix(0.95, 0.42, rough)
+        * smoothstep(-0.02, 0.03, direction.y);
     if (confidence <= 0.001) {
         return vec4<f32>(0.0);
     }
@@ -789,9 +791,12 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     let time = globals.time_seconds.x;
     let distance_to_camera = length(globals.camera_position.xyz - input.world_position);
     let roughness = clamp(input.material.y, 0.04, 1.0);
-    // Small ripples close to the eye, long swells further away.
+    // Small ripples close to the eye, long swells further away. Shallow
+    // streams stay calmer than open deep water so grazing canopy reflections
+    // remain coherent instead of tilting below the horizon.
     let detail = clamp(1.0 - distance_to_camera / 60.0, 0.25, 1.0);
-    let waves = wave_state(input.world_position.xz, time, 0.55 + 0.45 * detail);
+    let depth_calm = mix(0.28, 1.0, smoothstep(0.3, 2.2, depth));
+    let waves = wave_state(input.world_position.xz, time, (0.55 + 0.45 * detail) * depth_calm);
     let gradient = waves.xy;
     let wave_height = waves.z;
     // A fine ripple on top of the swells. It uses the world position, so the surface
@@ -800,7 +805,7 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     let ripple = vec2<f32>(
         sin(ripple_phase + time * 2.3) + 0.6 * sin(ripple_phase * 2.7 - time * 1.7),
         cos(ripple_phase * 0.9 - time * 1.9) + 0.6 * cos(ripple_phase * 2.3 + time * 2.9),
-    ) * (0.012 + 0.02 * detail);
+    ) * (0.012 + 0.02 * detail) * mix(0.55, 1.0, depth_calm);
     let surface_normal = normalize(vec3<f32>(
         -gradient.x - ripple.x,
         1.0,
@@ -883,10 +888,11 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     // floor (+0.12 lifted dark forest streams into pale grey), and boost
     // fresnel reflection slightly at grazing angles so silhouettes read clearly.
     let water_ambient = max(globals.ambient_color.rgb * 1.1, vec3<f32>(0.015));
+    let reflection_weight = clamp(fresnel * 1.15, vec3<f32>(0.0), vec3<f32>(0.96));
     var color = mix(
         body_color * water_ambient * (0.55 + 0.45 * shadow),
         reflected,
-        clamp(fresnel * 1.15, vec3<f32>(0.0), vec3<f32>(0.96)),
+        reflection_weight,
     );
     color += specular;
 
@@ -897,9 +903,11 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     );
     color = mix(color, vec3<f32>(0.72, 0.75, 0.72), foam * foam_noise * 0.45 * shadow);
 
-    // Depth drives the transparency: shallow water shows the bottom, deep water does not.
+    // Depth and grazing Fresnel drive opacity: shallow steep views show the
+    // bed, while grazing mirror reflections replace it instead of washing over
+    // dry rocks underneath.
     let transparency = clamp(0.36 + depth * 0.30, 0.0, 0.94);
-    var alpha = transparency;
+    var alpha = clamp(max(transparency, reflection_weight.x * 0.90), 0.0, 0.96);
 
     // The same distance fog as the rest of the scene.
     color = apply_fog(color, input.world_position);

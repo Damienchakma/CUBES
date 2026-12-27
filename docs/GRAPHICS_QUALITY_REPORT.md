@@ -20,6 +20,8 @@ resized to 480×270 for side-by-side comparison
 | `compare_12_ssr.png` | 120 warmup frames + 2 measured (SSR on) | same | 103.7/95.9/79.9, 96.4 (water 115.1/108.7/95.3) | 39.6/83.5/191.5 |
 | `compare_13_water.png` | `prefiltered_cube` water reflection + skip water shadow cast + hide duplicate `river_water` #257 | same | 102.1/94.3/78.1, 94.8 (water **102.6/96.3/81.9**) | 39.6/83.1/191.5 |
 | **`compare_14_water.png`** | **remove milky shallow-water beige tint & +0.12 unshadowed ambient floor; shadow-modulate water body; boost grazing Fresnel** | **same** | **101.7/93.8/77.4, 94.3 (water 100.9/93.8/77.5)** | **39.6/82.2/191.5** |
+| `compare_15_terrain.png` | CPU Cycles 1024×1024 `main_terrain` re-bake (16× texel density; ORM packed) | same | 101.6/93.8/77.4, 94.2 (water 100.x, VRAM 131.2 → 146.2 MiB) | 39.6/82.1/191.5 |
+| **`compare_16_water.png`** | **calm shallow-stream wave amplitude (`depth_calm`), 64-step SSR march with wider grazing angle & thickness, grazing Fresnel opacity** | **same** | **101.5/93.6/77.2, 94.1 (water 98.3/91.1/75.0)** | **39.6/82.3/191.5** |
 
 ## Root causes fixed
 1. Curve-based GN prototypes stored `UVMap` as a `FLOAT_VECTOR` corner
@@ -40,25 +42,46 @@ resized to 480×270 for side-by-side comparison
    meshes (`127` and `257`, max vertex delta 7.6e-5 m after `t.y = -0.647`).
    Fixed in `scene.wgsl`, `renderer.rs`, and `pine_forest.velascene` (duplicate
    hidden, data preserved); shadow draw calls dropped 448 → 442, water mean
-   RGB improved from `[115.1, 108.7, 95.3]` to `[100.9, 93.8, 77.5]` (Blender
+   RGB improved from `[115.1, 108.7, 95.3]` to `[98.3, 91.1, 75.0]` (Blender
    `[74.9, 70.0, 49.4]`).
 7. Added `--benchmark-warmup N` to `vela-runtime` (default 120 unchanged) so
-   bounded GPU captures finish in ~5 s (~45 °C) instead of 115 s.
-8. Inspected the baked textures directly: `main_terrain-base.png` is a 256×256
-   noisy orange-brown bake (`[127.6, 95.3, 61.5]`), and `pine_twig-base.png` /
-   `fir_twig-base.png` are texture atlases with sparse green needles and broad
-   UV-padded bark/cone regions (explaining the muted foliage and orange ridge).
+   bounded GPU captures finish in ~5 s (~45–56 °C) instead of 115 s.
+8. Root-caused the reusable adapter duplicate bug in
+   `tools/blender_export_forest.py`: `gather()` emitted both static and
+   instanced entries for the same object (`109` overlapping names in
+   `export2/manifest.json`, including `river_water`). Added transform-matching
+   and hidden-prototype deduplication plus an `if __name__ == "__main__":`
+   guard; verified with a unit test.
+9. Re-baked `main_terrain` via CPU Cycles at **1024×1024** (`baked_hd/` →
+   `projects/Pine Forest/assets/baked/`, ORM repacked; 256×256 originals backed
+   up in temp). Confirmed the colour matches Blender's source texture directly
+   (`forest_leaves_04_diff.png` mean `[127.8, 98.4, 58.3]` vs bake
+   `[127.4, 95.1, 61.3]`): the bare orange hillside behind the ruins is due to
+   the 40 m bounded instance distance omitting far ground-cover instances, not
+   a bake colour error.
+10. Diagnosed SSR on `river_water` directly (`diag_ssr_crop.png`: R=`ssr.a`,
+    G=`fresnel`, B=`dir.y*2`). Found ocean-sized wave slopes tilting grazing
+    reflection rays below the horizon (green bands where `dir.y <= 0` aborted
+    SSR), and `smoothstep(0.0, 0.12, dir.y)` suppressing grazing stream
+    reflections. Added depth-scaled calm waves, 64-step SSR march with
+    grazing-angle confidence and `thickness = max(0.12, step * 1.15)`, and
+    grazing-Fresnel opacity (`alpha`). Cross-checked `Coastal Island`
+    (740.3 FPS, 1.35 ms/frame, clean dock reflection/shadow, zero regression).
 
 ## Honest remaining gaps
-- Water still reflects bright unoccluded HDRI sky where SSR misses, and
-  submerged rocks lack wet-surface darkening; water RGB `[100.9, 93.8, 77.5]`
-  is still brighter and cooler than Blender's `[74.9, 70.0, 49.4]`.
-- `main_terrain-base.png` (256×256) needs a higher-resolution bake to match
-  Blender's mossy dark bank rather than orange-brown clay.
-- Sky still lacks Blender's bright white-gold sun glow; foliage reads greyer
-  and less lush than Cycles' multi-scattering needles; the loaded HDRI is
+- Water still reflects bright unoccluded HDRI sky where SSR rays miss or exit
+  the screen (and submerged rocks lack wet-surface darkening); water RGB
+  `[98.3, 91.1, 75.0]` is still brighter and cooler than Blender's
+  `[74.9, 70.0, 49.4]`.
+- `pine_twig-base.png` / `fir_twig-base.png` atlases have sparse green needles
+  and broad UV-padded regions, leaving the canopy greyer than Cycles'
+  multi-scattering needles.
+- Sky still lacks Blender's bright white-gold sun glow; the loaded HDRI is
   `assets/textures/evening_road_sky_rotated.png` (`[114.6, 122.3, 114.0]`).
 - The original compositor's volumetric `fog` view layer is approximated by
   uniform exponential scene fog.
-- Bounded 40 m instance distance omits far trees; full fidelity (6.68 B tris)
-  is unstable on this GPU under bounded safety rules.
+- Bounded 40 m instance distance omits far trees and the distant hillside
+  ground cover; full fidelity (6.68 B tris) is unstable on this GPU under
+  bounded safety rules.
+- Full re-export of Pine Forest through the patched `blender_export_forest.py`
+  was not rerun (existing `export2/` and project files remain intact).
