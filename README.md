@@ -101,11 +101,11 @@ hardware-verified.
 - `crates/vela-renderer` — wgpu adapter selection, environment/sky, directional shadows, instanced
   meshes, glTF geometry import, textures, camera, and WGSL lighting.
 - `crates/vela-assets` — asset classification, checksum, and project-directory copy.
-- \crates/vela-physics\ — fixed-timestep rigid bodies, distance-joint ragdolls, and XPBD
+- `crates/vela-physics` — fixed-timestep rigid bodies, distance-joint ragdolls, and XPBD
   articulated active ragdolls.
 - `crates/vela-scripting` — embedded Lua 5.4 runtime.
 - `crates/vela-mcp` — rmcp stdio server with tools, resources, prompts, and project sandboxing.
-- \	ools/\ — reusable Blender bake/export/translate and capture-comparison pipeline.
+- `tools/` — reusable Blender bake/export/translate and capture-comparison pipeline.
 - `benchmarks/vela-bench` — deterministic offscreen GPU throughput benchmark.
 
 glTF/GLB geometry and base-colour textures are decoded by `vela-renderer`. Normal/ORM maps are used
