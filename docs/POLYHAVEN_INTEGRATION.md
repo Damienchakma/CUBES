@@ -166,3 +166,23 @@ generated artifacts and are git-ignored; the 132 sidecars total 51.1 MB.
 - Remaining gap: the overall image is still brighter and lower-contrast than
   Blender (pale foreground/water, flat beige sky, no volumetric golden fog
   layer); tuning fog density/colour, water tint and shadow contrast is next.
+
+### World/lighting midpoint tune (bounded 40 m, 1280x720, RTX 3060 Ti)
+- Parameters (`tools/blender_translate_forest.py`): `--hdri-scale 0.42`,
+  `--hdri-tint 1.0,0.85,0.66`, `--sun-intensity 2.4`, `--ibl-intensity 0.85`,
+  `--ambient-intensity 0.22`, `--fog-density 0.0022`,
+  `--fog-color 0.70,0.54,0.38`, `--exposure 1.0` (`render.instanceDistance=40`).
+- `compare_10.png` (darker test: hdri 0.35, fog 0.0012) mean RGB
+  [91.9, 84.7, 69.1], lum 85.1; `compare_11.png` (midpoint) [103.3, 95.6,
+  79.6], lum 96.0, p10 39.6, p50 83.4, p90 191.5 — close to Blender
+  [105.7, 96.3, 72.2], lum 96.5, p10 35.4, p50 78.7, p90 203.1.
+- GPU cost unchanged: scene 212.8 ms, shadow 514.0 ms for 523.8 M triangles.
+- Verified with a Blender render-depsgraph probe that the diagonal leaning
+  trunks in the foreground are **genuine original instances**
+  (`silver_fir_02..06` tilted 0.5-1.03 rad, 18,574 tilted instances within
+  45 m of Camera1), not an axis-conversion defect. They stand out more in
+  the bounded 40 m view than in the full original scene.
+- Remaining visual gaps: sky still lacks the bright white-gold sun glow,
+  foliage reads greyer/less lush than Blender's Cycles translucent needles,
+  and the foreground stream/rocks are paler; the compositor's volumetric
+  golden fog layer is approximated by uniform scene fog.
