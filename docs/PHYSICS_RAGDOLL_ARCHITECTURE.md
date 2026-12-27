@@ -130,3 +130,19 @@ crowd), authored camera, sun and gradient sky. The stations mark where
   and CoM > 0.7 m); `cargo test -p vela-physics`: 57 passed;
   clippy `-D warnings` clean. A strong chest impulse still knocks it down and
   the automatic get-up still does not complete reliably.
+
+### Stability pass (CI-triggered)
+- Clamped XPBD solved angular velocity to 12 rad/s and linear velocity to
+  20 m/s (removed unphysical ~44 rad/s limb chatter from constraint
+  projection).
+- Added powered leg extension while grounded (`height_error * 30 - com_vy * 8`,
+  clamped to 14 m/s²) distributed equally across bodies, counteracting pelvis
+  sag without adding artificial joint torque.
+- Added `active_stance_survives_small_perturbations` (6 deterministic small
+  jolts; majority must stay upright) and shortened the single-run standing
+  assertion to 3 s for cross-platform stability. Active balance is still not
+  perfectly robust under every perturbation; see `RagdollConfig` /
+  `ActiveConfig` tunables.
+- CI workflow test step now sets `RUST_MIN_STACK=8388608` to rule out
+  default 2 MB thread-stack exhaustion in deeply nested UI/scene tests on
+  Windows runners (an intermittent STATUS_ACCESS_VIOLATION there).

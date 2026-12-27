@@ -40,4 +40,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
+        # A larger per-test-thread stack avoids stack exhaustion in deeply
+        # nested scene/serde/UI tests on CI runners (Rust's default is 2 MB).
+        env:
+          RUST_MIN_STACK: 8388608
         run: cargo test --workspace
