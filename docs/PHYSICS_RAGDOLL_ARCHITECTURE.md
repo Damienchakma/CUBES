@@ -106,3 +106,14 @@ crowd), authored camera, sun and gradient sky. The stations mark where
 - GPU verification of the lab preview could not be completed: during this
   session the GPU entered a lost state (`nvidia-smi`: "GPU is lost. Reboot the
   system to recover this GPU") after earlier heavy full-forest renders.
+
+### Follow-up pass (CPU-only, while the GPU awaited a reboot)
+- Feet now use a flat 4-corner box sole contact (support polygon from the real
+  foot rectangle) instead of a rolling capsule; per-body contact tracking
+  replaced the proximity heuristic.
+- `cargo clippy -p vela-physics --all-targets -- -D warnings` is clean;
+  `cargo test -p vela-physics`: 57 passed.
+- The active stance is still not reliably stable on flat ground (drifts and
+  topples after ~1-4 s with limbs oscillating); a proper ankle strategy and
+  foot-placement controller remain follow-up work. No GPU verification was
+  possible while the GPU was lost.

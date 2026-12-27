@@ -57,8 +57,7 @@ pub struct RagdollSpec {
 pub fn rest_local_pose(spec: &RagdollSpec) -> Vec<Transform> {
     spec.bones
         .iter()
-        .enumerate()
-        .map(|(_index, bone)| match bone.parent {
+        .map(|bone| match bone.parent {
             None => Transform {
                 translation: bone.rest_position,
                 rotation: bone.rest_rotation,
@@ -267,6 +266,8 @@ pub struct ArticulatedRagdoll {
     pub(crate) active_config: ActiveConfig,
     pub(crate) ground_contacts: Vec<Vec3>,
     pub(crate) foot_contacts: Vec<Vec3>,
+    /// Indices of bodies in ground contact during the current substep.
+    contact_bodies: Vec<usize>,
     pub(crate) stand_height: f32,
     pub(crate) scratch_torques: Vec<Vec3>,
     accumulator: f32,
@@ -288,8 +289,7 @@ impl ArticulatedRagdoll {
         let rest_relative = spec
             .bones
             .iter()
-            .enumerate()
-            .map(|(_index, bone)| match bone.parent {
+            .map(|bone| match bone.parent {
                 None => Quat::IDENTITY,
                 Some(parent) => {
                     (spec.bones[parent].rest_rotation.inverse() * bone.rest_rotation).normalize()
@@ -311,6 +311,7 @@ impl ArticulatedRagdoll {
             mode: RagdollMode::Off,
             ground_contacts: Vec::new(),
             foot_contacts: Vec::new(),
+            contact_bodies: Vec::new(),
             stand_height,
             scratch_torques: Vec::new(),
             accumulator: 0.0,
@@ -439,7 +440,7 @@ impl ArticulatedRagdoll {
 
     /// Advances the simulation with a fixed-delta accumulator.
     pub fn step(&mut self, delta: f32) {
-        if self.mode == RagdollMode::Off || !(delta > 0.0) {
+        if self.mode == RagdollMode::Off || delta <= 0.0 {
             return;
         }
         let h = self.config.fixed_delta.max(1e-4);
@@ -459,7 +460,7 @@ impl ArticulatedRagdoll {
             return;
         }
         let h = self.config.fixed_delta.max(1e-4);
-        let substeps = self.config.substeps.max(1) as u32;
+        let substeps = self.config.substeps.max(1);
         let sub = h / substeps as f32;
         for body in &mut self.bodies {
             body.previous_position = body.position;
@@ -468,6 +469,7 @@ impl ArticulatedRagdoll {
         for _ in 0..substeps {
             self.ground_contacts.clear();
             self.foot_contacts.clear();
+            self.contact_bodies.clear();
             if self.mode == RagdollMode::Active {
                 self.compute_active_torques(sub);
             }
@@ -569,7 +571,7 @@ impl ArticulatedRagdoll {
                 + inv_parent
                 + rc.dot(inv_i_child * rc)
                 + rp.dot(inv_i_parent * rp);
-            if !(w > 1e-9) {
+            if w <= 1e-9 {
                 continue;
             }
             // Zero-compliance rigid joint: lambda = -C / w.
@@ -677,7 +679,7 @@ impl ArticulatedRagdoll {
         let mut deepest: Option<(Vec3, f32)> = None;
         for sample in samples {
             let penetration = ground - (sample.y - radius);
-            if penetration > 0.0 && deepest.map_or(true, |(_, d)| penetration > d) {
+            if penetration > 0.0 && deepest.is_none_or(|(_, d)| penetration > d) {
                 deepest = Some((sample, penetration));
             }
         }
@@ -689,20 +691,69 @@ impl ArticulatedRagdoll {
     fn solve_ground(&mut self) {
         let ground = self.spec.ground_y;
         for index in 0..self.bodies.len() {
+            if self.bodies[index].foot {
+                self.solve_ground_foot(index);
+                continue;
+            }
             let Some((sample, penetration)) = self.deepest_ground_contact(index) else {
                 continue;
             };
             let contact = Vec3::new(sample.x, ground, sample.z);
             self.ground_contacts.push(contact);
-            if self.bodies[index].foot {
-                self.foot_contacts.push(contact);
-            }
+            self.contact_bodies.push(index);
             let body = &mut self.bodies[index];
             body.position.y += penetration;
             // Contact friction at the position level: the tangential
             // displacement accumulated this substep is damped.
             let delta = body.position - body.previous_position;
             let damp = 1.0 - 0.35 * self.config.ground_friction.clamp(0.0, 1.0);
+            body.position.x = body.previous_position.x + delta.x * damp;
+            body.position.z = body.previous_position.z + delta.z * damp;
+        }
+    }
+
+    /// Flat box-foot contact: four sole corners (`±width`, `±length`, `-radius`
+    /// in the foot frame) push the foot flat onto the ground with an angular
+    /// lever arm, so a standing foot does not roll like a capsule.
+    fn solve_ground_foot(&mut self, index: usize) {
+        let ground = self.spec.ground_y;
+        let half_length = self.bodies[index].half_length;
+        let half_width = (self.bodies[index].radius * 1.15).max(0.05);
+        let sole = -self.bodies[index].radius;
+        let corners = [
+            Vec3::new(half_width, half_length, sole),
+            Vec3::new(-half_width, half_length, sole),
+            Vec3::new(half_width, -half_length, sole),
+            Vec3::new(-half_width, -half_length, sole),
+        ];
+        let body = &self.bodies[index];
+        let mut deepest = 0.0_f32;
+        let mut contacts: [Vec3; 4] = [Vec3::ZERO; 4];
+        let mut count = 0usize;
+        for corner in corners {
+            let world = body.position + body.rotation * corner;
+            let penetration = ground - world.y;
+            if penetration > -0.002 {
+                contacts[count] = Vec3::new(world.x, ground, world.z);
+                count += 1;
+            }
+            if penetration > deepest {
+                deepest = penetration;
+            }
+        }
+        if count == 0 {
+            return;
+        }
+        for contact in &contacts[..count] {
+            self.ground_contacts.push(*contact);
+            self.foot_contacts.push(*contact);
+        }
+        self.contact_bodies.push(index);
+        if deepest > 0.0 {
+            let body = &mut self.bodies[index];
+            body.position.y += deepest;
+            let delta = body.position - body.previous_position;
+            let damp = 1.0 - 0.4 * self.config.ground_friction.clamp(0.0, 1.0);
             body.position.x = body.previous_position.x + delta.x * damp;
             body.position.z = body.previous_position.z + delta.z * damp;
         }
@@ -761,7 +812,7 @@ impl ArticulatedRagdoll {
         }
         // Ground velocity response for bodies that ended the substep in contact.
         for index in 0..self.bodies.len() {
-            if self.deepest_ground_contact(index).is_none() {
+            if !self.contact_bodies.contains(&index) {
                 continue;
             }
             let body = &mut self.bodies[index];

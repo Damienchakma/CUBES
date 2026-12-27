@@ -320,6 +320,7 @@ impl ActiveState {
 
     /// Recomputes the world target rotation of every bone from
     /// [`Self::effective_pose`] and [`Self::target_facing`].
+    #[allow(clippy::needless_range_loop)]
     pub(crate) fn rebuild_target_world(&mut self, spec: &RagdollSpec) {
         for index in 0..spec.bones.len() {
             let local = self
@@ -504,7 +505,7 @@ impl ArticulatedRagdoll {
         let config = &self.active_config;
         let global = config.muscle_strength * config.animation_weight.clamp(0.0, 1.0);
         self.active.last_balance_torque = Vec3::ZERO;
-        if global <= 1e-4 || !(dt > 0.0) {
+        if global <= 1e-4 || dt <= 0.0 {
             return;
         }
         let getup_boost = if self.active.state == BalanceState::GettingUp {
