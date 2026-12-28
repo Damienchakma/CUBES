@@ -48,6 +48,9 @@ pub struct EditorOptions {
     /// Aim the editor viewport from the scene's first authored Camera entity,
     /// so imported scenes can be inspected from their original composition.
     pub use_scene_camera: bool,
+    /// Asset folder to open in the browser (`res://` path without the scheme),
+    /// for automated captures of thumbnail streaming in a specific folder.
+    pub asset_dir: Option<String>,
 }
 
 pub struct EditorApplication {
@@ -318,6 +321,7 @@ impl EditorApp {
             fullscreen,
             ui_scale,
             use_scene_camera,
+            asset_dir,
             ..
         } = options;
         let mut state = EditorState::default();
@@ -369,6 +373,9 @@ impl EditorApp {
         }
         if let Some(tab) = inspector_tab {
             state.set_inspector_tab(tab);
+        }
+        if let Some(dir) = asset_dir {
+            state.asset_grid_dir = dir;
         }
         let project_render = state
             .project

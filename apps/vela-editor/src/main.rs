@@ -49,6 +49,7 @@ fn run() -> Result<()> {
         fullscreen: arguments.iter().any(|value| value == "--fullscreen"),
         ui_scale: parse_ui_scale_argument(&arguments),
         use_scene_camera: arguments.iter().any(|value| value == "--use-scene-camera"),
+        asset_dir: parse_asset_dir_argument(&arguments),
     };
     let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;
@@ -204,6 +205,22 @@ fn parse_window_size(arguments: &[String]) -> Option<(f32, f32)> {
     None
 }
 
+/// Parses `--asset-dir <res:// folder>`: opens the asset browser in a specific
+/// project folder (without the `res://` prefix) for automated captures.
+fn parse_asset_dir_argument(arguments: &[String]) -> Option<String> {
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--asset-dir" {
+            let path = iter.next()?.trim_start_matches("res://");
+            if !path.is_empty() {
+                return Some(path.to_owned());
+            }
+            return None;
+        }
+    }
+    None
+}
+
 /// Parses `--capture <path> [--capture-frames N]`: an offscreen capture run
 /// that renders N frames (default 3), writes the PNG and exits.
 fn parse_capture_argument(arguments: &[String]) -> Option<(PathBuf, u32)> {
@@ -238,6 +255,23 @@ mod tests {
 
     fn arguments(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn the_asset_dir_argument_parses() {
+        assert_eq!(
+            parse_asset_dir_argument(&arguments(&[
+                "--asset-dir",
+                "assets/imported/polyhaven/models"
+            ])),
+            Some("assets/imported/polyhaven/models".to_owned())
+        );
+        assert_eq!(
+            parse_asset_dir_argument(&arguments(&["--asset-dir", "res://assets"])),
+            Some("assets".to_owned())
+        );
+        assert_eq!(parse_asset_dir_argument(&arguments(&["--asset-dir"])), None);
+        assert_eq!(parse_asset_dir_argument(&arguments(&[])), None);
     }
 
     #[test]
