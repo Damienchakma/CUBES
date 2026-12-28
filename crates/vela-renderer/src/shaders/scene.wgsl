@@ -913,11 +913,21 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     // Depth and grazing Fresnel drive opacity: shallow steep views show the
     // bed, while grazing mirror reflections replace it instead of washing over
     // dry rocks underneath.
-    let transparency = clamp(0.36 + depth * 0.30, 0.0, 0.94);
-    var alpha = clamp(max(transparency, reflection_weight.x * 0.90), 0.0, 0.96);
+    let opacity = clamp(max(0.36 + depth * 0.30, reflection_weight.x * 0.90), 0.0, 0.96);
+    // Wet-surface darkening of the submerged bed: rocks and soil underneath
+    // the water fill their pores and keep ~72% of their dry albedo. With
+    // standard alpha blending the bed term is `dst * (1 - alpha)`, so scaling
+    // the remaining bed transmittance `(1 - opacity)` by `wet` attenuates only
+    // the bed while rescaling `color` by `opacity / wet_opacity` preserves the
+    // water surface radiance (body, reflection, foam and fog). The shoreline
+    // stays dry and bright.
+    let wet = mix(0.72, 1.0, 1.0 - smoothstep(0.0, 0.18, depth));
+    let wet_opacity = clamp(1.0 - (1.0 - opacity) * wet, 0.0, 0.98);
+    color *= opacity / max(wet_opacity, 0.01);
 
     // The same distance fog as the rest of the scene.
     color = apply_fog(color, input.world_position);
+    let alpha = wet_opacity;
 
     let tone_mapped = apply_tone_mapping(color);
     if (globals.render_params.x < -0.5) {

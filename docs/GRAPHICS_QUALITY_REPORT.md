@@ -25,13 +25,15 @@ resized to 480×270 for side-by-side comparison
 | `compare_17_ibl.png` | broad Mie solar halo in `ibl_sky.wgsl` (0.7 / 0.9, no sharp disc) | same | 117.6/108.1/86.7, 108.6 | 47.9/101.5/196.0 |
 | `compare_18_ibl.png` | tuned HDRI IBL solar halo (0.35 / 0.45) for warmer sky/foliage without washing shadows | same | 110.3/101.4/82.2, 101.9 | 44.3/92.7/193.6 |
 | **`compare_26_final.png`** | **canopy-occluded, calibrated water sky fallback (0.45 × mix(0.42, 1, shadow)) + broader background HDRI solar glow (0.9 / 1.2)** | **same** | **108.3/99.6/80.6, 100.1 (water 86.9/79.4/61.4)** | **44.3/87.4/197.1** |
+| **`compare_30_wetbed.png`** | **water-level wet-surface darkening of the submerged bed (`wet = 0.72` at depth ≥ 0.18 m), surface radiance preserved** | **same** | **107.7/99.0/80.2, 99.5 (water 83.9/76.6/59.4)** | **44.3/86.2/197.1** |
 
 Fixed regions (`tools/compare_forest_regions.py`, 480x270 reference coordinates,
-`rt_forest26.png` vs `pine_baseline_19.png`): water `(56,212)-(248,232)`
-Blender `[75.1,69.3,48.4]`, baseline `[102.2,94.6,75.3]`, final
-`[86.9,79.4,61.4]` (delta `+27` → `+12`); sky gap `(348,36)-(444,96)`
-Blender `[170.8,160.5,139.3]`, final `[141.0,131.4,111.7]`; canopy
-`(0,48)-(176,108)` Blender `[89.7,78.1,50.7]`, final `[77.7,70.1,55.5]`.
+`rt_forest26.png` → `rt_forest29_wet072.png` vs `pine_baseline_19.png`): water
+`(56,212)-(248,232)` Blender `[75.1,69.3,48.4]`, baseline `[102.2,94.6,75.3]`,
+sky-fallback `[86.9,79.4,61.4]`, wet-bed `[83.9,76.6,59.4]` (delta `+27` → `+12`
+→ `[+8.8,+7.3,+11.0]`); sky gap `(348,36)-(444,96)` Blender
+`[170.8,160.5,139.3]`, final `[141.0,131.4,111.7]`; canopy `(0,48)-(176,108)`
+Blender `[89.7,78.1,50.7]`, final `[77.7,70.1,55.5]`.
 
 ## Root causes fixed
 1. Curve-based GN prototypes stored `UVMap` as a `FLOAT_VECTOR` corner
@@ -101,6 +103,25 @@ Blender `[170.8,160.5,139.3]`, final `[141.0,131.4,111.7]`; canopy
     (canopy changed by < 0.2 RGB: the gap is the atlas, not the transmission
     colour). `Coastal Island` cross-check: 733.4 FPS (1.36 ms/frame), mean
     RGB `[165.4, 189.7, 189.4]` vs `[168.1, 191.9, 192.8]` before.
+13. Added water-level wet-surface darkening of the submerged bed in
+    `scene.wgsl`: rocks and soil under water keep `72%` of their dry albedo at
+    depths ≥ 18 cm, fading back to dry at the shoreline (`wet = 0.72` at
+    depth ≥ 0.18 m). Standard alpha blending attenuates the bed by
+    `dst * (1 - alpha)`, so the shader scales the remaining bed transmittance
+    `(1 - opacity)` by `wet` and rescales the water colour by
+    `opacity / wet_opacity`, leaving body, reflection, foam and fog surface
+    radiance unchanged. Water region RGB improved `[86.9, 79.4, 61.4]` →
+    `[83.9, 76.6, 59.4]` (Blender `[75.1, 69.3, 48.4]`; delta `[+11.8,
+    +10.1, +12.9]` → `[+8.8, +7.3, +11.0]`), whole frame `[108.3, 99.6, 80.6]`
+    → `[107.7, 99.0, 80.2]`, p50 `87.4` → `86.2` (Blender `78.7`), p10/p90
+    unchanged (`44.3 / 197.1`). A stronger `wet = 0.62` variant darkened the
+    already-slightly-dark left half of the stream too far (quadrant `x 56–104`
+    `[76.8, 69.9, 53.9]` vs Blender `[84.6, 78.8, 57.2]`), so `0.72` was kept.
+    `Coastal Island` cross-check: 768.3 FPS (1.30 ms/frame), mean RGB `[158.8,
+    184.9, 187.6]` vs `[165.4, 189.7, 189.4]` before — the turquoise shallows
+    read deeper with the dock shadow and reflection intact. GPU telemetry
+    during the Pine Forest capture: 43.6 °C, 671 MiB, 512–564 ms/frame hidden
+    (75,275 instances, 523,316,675 tris, 144 draw calls / 442 shadow draws).
 
 ### Twig-atlas resolution A/B (2026-12-28)
 - Fixed a resumable-bake defect in `tools/blender_bake_materials.py`: baking a
@@ -119,9 +140,9 @@ Blender `[170.8,160.5,139.3]`, final `[141.0,131.4,111.7]`; canopy
   4096 px source textures, not its bake resolution, is the limiting factor.
 
 ## Honest remaining gaps
-- Water is still ~10-13 RGB brighter than Blender's `[75.1, 69.3, 48.4]`
-  (submerged rocks still lack wet-surface darkening), and SSR cannot reflect
-  off-screen canopy.
+- Water is still ~7-11 RGB brighter than Blender's `[75.1, 69.3, 48.4]`
+  (mostly the right half of the stream, where SSR cannot reflect off-screen
+  canopy and the surface, not the bed, dominates the brightness).
 - `pine_twig-base.png` / `fir_twig-base.png` atlases have sparse green needles
   and broad UV-padded regions, leaving the canopy ~12/8 RGB darker in R/G and
   ~5 RGB bluer than Cycles' multi-scattering needles (a transmission tint did

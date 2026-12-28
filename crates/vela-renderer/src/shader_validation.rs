@@ -378,6 +378,13 @@ fn the_water_sky_fallback_respects_canopy_occlusion() {
         body.contains("sky_reflection(reflection_direction, roughness)"),
         "water must still reflect the shared sky"
     );
+    // Submerged bed darkening preserves the water surface radiance while
+    // attenuating the dry bed term of the alpha blend.
+    assert!(
+        body.contains("let wet_opacity = clamp(1.0 - (1.0 - opacity) * wet")
+            && body.contains("color *= opacity / max(wet_opacity, 0.01)"),
+        "water must darken the submerged bed without dimming the surface"
+    );
 }
 
 #[test]

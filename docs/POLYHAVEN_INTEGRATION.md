@@ -207,3 +207,21 @@ generated artifacts and are git-ignored; the 132 sidecars total 51.1 MB.
   `--representative pine_twig=PLANE,fir_twig=PLANE` for UV-space cutout
   atlases). 1024 px twig atlases matched the 512 px colour/alpha distribution
   exactly but gave no canopy capture gain, so the project keeps its 512 px maps.
+
+### Water-level wet-bed darkening (2026-12-28)
+- `scene.wgsl` now attenuates the submerged riverbed/rocks (`wet = 0.72`
+  below 18 cm, fading to dry at the shoreline) without dimming the water
+  surface: the alpha blend's bed term `dst * (1 - alpha)` is scaled by `wet`
+  and the water colour is rescaled by `opacity / wet_opacity` before fog.
+- Bounded 40 m Pine Forest A/B (`rt_forest26.png` → `rt_forest29_wet072.png`):
+  water region `[86.9, 79.4, 61.4]` → `[83.9, 76.6, 59.4]` vs Blender
+  `[75.1, 69.3, 48.4]` (delta `[+11.8, +10.1, +12.9]` → `[+8.8, +7.3, +11.0]`);
+  whole frame `[108.3, 99.6, 80.6]` → `[107.7, 99.0, 80.2]` (Blender
+  `[105.7, 96.3, 72.2]`); p50 `87.4` → `86.2` (Blender `78.7`), p90 `197.1`
+  (Blender `203.1`). `wet = 0.62` overshot the already-slightly-dark left
+  quadrant and was not kept. `Coastal Island` cross-check: 768.3 FPS,
+  1.30 ms/frame, dock shadow/reflection intact; its shallows read a deeper
+  turquoise (`[158.8, 184.9, 187.6]` vs `[165.4, 189.7, 189.4]`). Shader
+  regression test `the_water_sky_fallback_respects_canopy_occlusion` pins the
+  wet-bed formulas; renderer tests 160 pass. GPU 43.6 °C / 671 MiB during the
+  forest capture.
