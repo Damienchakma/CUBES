@@ -347,6 +347,37 @@ fn the_scene_shader_lights_the_surfaces_with_the_environment() {
         ibl_sky.contains("pow(cos_sun, 3.0)"),
         "ibl_sky.wgsl must include broad HDRI solar halo"
     );
+    // The background HDRI pass restores the visible white-gold solar glow
+    // independently of the irradiance map's tuned halo.
+    let environment = include_str!("shaders/environment.wgsl");
+    assert!(
+        environment.contains("pow(cos_sun, 3.0) * 0.9"),
+        "environment.wgsl must include the broad HDRI background solar glow"
+    );
+}
+
+#[test]
+fn the_water_sky_fallback_respects_canopy_occlusion() {
+    // Where SSR misses, the HDRI sky is the fallback. In a forest the canopy
+    // hides most of that sky above the stream, so the sun's shadow visibility
+    // at the water point has to attenuate the fallback rather than reflecting
+    // an unoccluded sky over shaded water.
+    let scene = include_str!("shaders/scene.wgsl");
+    let start = scene
+        .find("fn shade_water(")
+        .expect("shade_water function exists");
+    let end = scene[start..]
+        .find("/// The haze between the camera and a point in the world.")
+        .expect("shade_water ends at apply_fog");
+    let body = &scene[start..start + end];
+    assert!(
+        body.contains("mix(0.42, 1.0, shadow)"),
+        "water sky fallback must be attenuated by canopy shadow"
+    );
+    assert!(
+        body.contains("sky_reflection(reflection_direction, roughness)"),
+        "water must still reflect the shared sky"
+    );
 }
 
 #[test]

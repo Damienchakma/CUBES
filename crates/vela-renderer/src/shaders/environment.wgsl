@@ -86,8 +86,11 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
         if (has_light > 0.5) {
             let sun_dir = -globals.light_direction.xyz / light_length;
             let cos_sun = max(dot(direction, sun_dir), 0.0);
-            let glow = pow(cos_sun, 3.0) * 0.7
-                + pow(cos_sun, 24.0) * 0.9
+            // The imported LDR HDRI has no solar dynamic range; restore the
+            // broad white-gold glow of the reference sky without touching the
+            // irradiance or prefiltered maps that light the scene and water.
+            let glow = pow(cos_sun, 3.0) * 0.9
+                + pow(cos_sun, 24.0) * 1.2
                 + smoothstep(0.9995, 0.9999, cos_sun) * 4.0;
             color += globals.light_color.rgb * glow
                 * (globals.environment_params.z / 8.0);

@@ -824,8 +824,19 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
     // picture). Where it leaves the screen there is nothing to reflect, and
     // the sky environment is the fallback — the honest limit of SSR, which
     // cannot know about off-screen trees.
+    // Canopy occlusion of the sky fallback: the sun's shadow visibility at
+    // the water point measures how open the canopy is overhead. Shaded forest
+    // streams reflect the dark understory rather than an unoccluded HDRI sky,
+    // while sunlit reaches keep the full sky reflection.
+    let shadow = shadow_visibility(input.world_position, surface_normal);
     let reflection_direction = reflect(-view_direction, surface_normal);
-    var reflected = sky_reflection(reflection_direction, roughness) * 0.85;
+    // The LDR-converted HDRI is brighter than the sky radiance of a shaded
+    // forest clearing, so scale the unoccluded fallback down before applying
+    // Fresnel; the sun's shadow visibility darkens the reaches under canopy,
+    // where the reflection is mostly understory rather than open sky.
+    var reflected = sky_reflection(reflection_direction, roughness)
+        * 0.45
+        * mix(0.42, 1.0, shadow);
     let ssr = screen_space_reflection(
         input.world_position + surface_normal * 0.05,
         reflection_direction,
@@ -870,19 +881,15 @@ fn shade_water(input: VertexOutput, view_direction: vec3<f32>) -> vec4<f32> {
             * geometry_schlick(max(dot(surface_normal, light_direction), 0.0), roughness);
         let sun_fresnel = f0 + (vec3<f32>(1.0) - f0)
             * pow(1.0 - max(dot(halfway, view_direction), 0.0), 5.0);
-        let visibility = shadow_visibility(input.world_position, surface_normal);
         specular = distribution * geometry * sun_fresnel
             / max(4.0 * normal_dot_view * max(dot(surface_normal, light_direction), 0.0), 0.001)
             * globals.light_color.rgb
             * max(dot(surface_normal, light_direction), 0.0)
-            * visibility;
+            * shadow;
         // A mirror surface produces an almost infinite highlight at the exact mirror
         // angle. The highlight is kept, but it is not allowed to wash out the pond.
         specular = min(specular, vec3<f32>(6.0));
     }
-
-    // The shadow of the trees falls on the water as well.
-    let shadow = shadow_visibility(input.world_position, surface_normal);
 
     // Modulate the body tint by scene ambient without an unshadowed bright
     // floor (+0.12 lifted dark forest streams into pale grey), and boost

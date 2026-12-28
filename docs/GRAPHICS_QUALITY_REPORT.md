@@ -23,7 +23,15 @@ resized to 480×270 for side-by-side comparison
 | `compare_15_terrain.png` | CPU Cycles 1024×1024 `main_terrain` re-bake (16× texel density; ORM packed) | same | 101.6/93.8/77.4, 94.2 (water 100.x, VRAM 131.2 → 146.2 MiB) | 39.6/82.1/191.5 |
 | **`compare_16_water.png`** | **calm shallow-stream wave amplitude (`depth_calm`), 64-step SSR march with wider grazing angle & thickness, grazing Fresnel opacity** | **same** | **101.5/93.6/77.2, 94.1 (water 98.3/91.1/75.0)** | **39.6/82.3/191.5** |
 | `compare_17_ibl.png` | broad Mie solar halo in `ibl_sky.wgsl` (0.7 / 0.9, no sharp disc) | same | 117.6/108.1/86.7, 108.6 | 47.9/101.5/196.0 |
-| **`compare_18_ibl.png`** | **tuned HDRI IBL solar halo (0.35 / 0.45) for warmer sky/foliage without washing shadows** | **same** | **110.3/101.4/82.2, 101.9** | **44.3/92.7/193.6** |
+| `compare_18_ibl.png` | tuned HDRI IBL solar halo (0.35 / 0.45) for warmer sky/foliage without washing shadows | same | 110.3/101.4/82.2, 101.9 | 44.3/92.7/193.6 |
+| **`compare_26_final.png`** | **canopy-occluded, calibrated water sky fallback (0.45 × mix(0.42, 1, shadow)) + broader background HDRI solar glow (0.9 / 1.2)** | **same** | **108.3/99.6/80.6, 100.1 (water 86.9/79.4/61.4)** | **44.3/87.4/197.1** |
+
+Fixed regions (`tools/compare_forest_regions.py`, 480x270 reference coordinates,
+`rt_forest26.png` vs `pine_baseline_19.png`): water `(56,212)-(248,232)`
+Blender `[75.1,69.3,48.4]`, baseline `[102.2,94.6,75.3]`, final
+`[86.9,79.4,61.4]` (delta `+27` → `+12`); sky gap `(348,36)-(444,96)`
+Blender `[170.8,160.5,139.3]`, final `[141.0,131.4,111.7]`; canopy
+`(0,48)-(176,108)` Blender `[89.7,78.1,50.7]`, final `[77.7,70.1,55.5]`.
 
 ## Root causes fixed
 1. Curve-based GN prototypes stored `UVMap` as a `FLOAT_VECTOR` corner
@@ -75,21 +83,39 @@ resized to 480×270 for side-by-side comparison
     irradiance and prefiltered reflections match `environment.wgsl`. Tuned to
     `0.35 / 0.45` (`compare_18_ibl.png`: mean RGB `[110.3, 101.4, 82.2]`, lum
     `101.9` vs Blender `[105.7, 96.3, 72.2]`, lum `96.5`).
+12. Calibrated the water sky fallback in `scene.wgsl`: the LDR-converted HDRI
+    overstates sky radiance, so SSR misses and rays leaving the screen are
+    scaled by `0.45` and further attenuated by `mix(0.42, 1.0, shadow)` where
+    the sun's shadow map says the stream lies under canopy. Shadow
+    visibility is now computed once per water fragment and shared with the
+    body tint and sun specular (no extra shadow fetch). Water region RGB
+    improved `[102.2, 94.6, 75.3]` → `[86.9, 79.4, 61.4]` (Blender
+    `[75.1, 69.3, 48.4]`), with the warm R−B ratio now matching (`25.5` vs
+    `26.7`). Raising water opacity from `0.36` to `0.62` was tested and
+    reverted: it made the water brighter because the water surface is
+    brighter than the submerged bed. Broadening the background-only HDRI
+    solar glow in `environment.wgsl` (`0.7/0.9` → `0.9/1.2`) raised visible
+    sky pixels `[198.0, 189.8, 170.1]` → `[199.5, 191.7, 172.8]` and p90
+    `193.6` → `197.1` (Blender `203.1`) without changing surface irradiance.
+    A cutout-foliage warm transmission tint was A/B tested and reverted
+    (canopy changed by < 0.2 RGB: the gap is the atlas, not the transmission
+    colour). `Coastal Island` cross-check: 733.4 FPS (1.36 ms/frame), mean
+    RGB `[165.4, 189.7, 189.4]` vs `[168.1, 191.9, 192.8]` before.
 
 ## Honest remaining gaps
-- Water still reflects bright unoccluded HDRI sky where SSR rays miss or exit
-  the screen (and submerged rocks lack wet-surface darkening); water RGB
-  `[98.3, 91.1, 75.0]` is still brighter and cooler than Blender's
-  `[74.9, 70.0, 49.4]`.
+- Water is still ~10-13 RGB brighter than Blender's `[75.1, 69.3, 48.4]`
+  (submerged rocks still lack wet-surface darkening), and SSR cannot reflect
+  off-screen canopy.
 - `pine_twig-base.png` / `fir_twig-base.png` atlases have sparse green needles
-  and broad UV-padded regions, leaving the canopy greyer than Cycles'
-  multi-scattering needles.
-- Sky still lacks Blender's bright white-gold sun glow; the loaded HDRI is
-  `assets/textures/evening_road_sky_rotated.png` (`[114.6, 122.3, 114.0]`).
+  and broad UV-padded regions, leaving the canopy ~12/8 RGB darker in R/G and
+  ~5 RGB bluer than Cycles' multi-scattering needles (a transmission tint did
+  not fix it: the atlas is the limiting factor).
+- The sky gap's `-30` RGB delta is mostly *occlusion coverage*, not sky
+  brightness: CUBES has ~37% bright-sky pixels there vs Blender's ~56%, while
+  sky pixels themselves are within ~10-20 RGB (`[199.5,191.7,172.8]` vs
+  `[209.0,204.9,193.8]`).
 - The original compositor's volumetric `fog` view layer is approximated by
   uniform exponential scene fog.
 - Bounded 40 m instance distance omits far trees and the distant hillside
   ground cover; full fidelity (6.68 B tris) is unstable on this GPU under
   bounded safety rules.
-- Full re-export of Pine Forest through the patched `blender_export_forest.py`
-  was not rerun (existing `export2/` and project files remain intact).

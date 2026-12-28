@@ -117,14 +117,14 @@ editor/runtime.
 `projects/Pine Forest` integrates the **exact original** `polyhaven_pine_fir_forest.blend` from
 `pine_forest.zip` (source and ZIP remain immutable). Nothing in the forest is regenerated or
 approximated: `tools/blender_export_forest.py` exports the real render depsgraph (1,116,683
-instances / 132 prototypes + 143 static objects), `tools/blender_bake_materials.py` bakes the 46
+instances / 132 prototypes + 140 statics after transform-matched dedupe), `tools/blender_bake_materials.py` bakes the 46
 original shader graphs into CUBES PBR maps, and `tools/blender_translate_forest.py` writes the
 `.velascene` with `Instances` sidecars, the original camera and sun, and the rotated/tinted world
 HDRI. The renderer expands `VEINST01` sidecars with per-instance frustum and shadow-cascade culling.
 
 Because the unmodified scene submits 6.68 B triangles in the original camera frame, a configurable
 `render.instanceDistance` cull bounds the draw distance (`0` = full fidelity): at 40 m the bounded
-scene draws 524 M triangles at ~0.9 s/frame on an RTX 3060 Ti, while unbounded full-fidelity
+scene draws 523 M triangles at ~0.5-0.6 s/frame on an RTX 3060 Ti, while unbounded full-fidelity
 submissions exceeded the GPU command timeout on the development machine. Visual parity is an ongoing
 effort (sky glow, compositor fog layer and translucent needle shading are approximated); see
 [docs/POLYHAVEN_INTEGRATION.md](docs/POLYHAVEN_INTEGRATION.md) for measured captures and limitations.

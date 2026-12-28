@@ -186,3 +186,19 @@ generated artifacts and are git-ignored; the 132 sidecars total 51.1 MB.
   foliage reads greyer/less lush than Blender's Cycles translucent needles,
   and the foreground stream/rocks are paler; the compositor's volumetric
   golden fog layer is approximated by uniform scene fog.
+
+### Reusable adapter end-to-end verification (2026-12-28)
+- Ran the patched `tools/blender_export_forest.py` against the immutable
+  `D:\polyhaven-pine-forest\source\polyhaven_pine_fir_forest.blend` into a
+  separate output directory `D:\polyhaven-pine-forest\export3` (CPU-only render
+  depsgraph hook; no rendering, no writes to the `.blend`, whose timestamp is
+  still 2026-12-23). Existing `export2/`, generated project assets and backups
+  were left untouched.
+- `export3/manifest.json`: 132 prototypes, 140 statics — identical prototype
+  name set to `export2` (132), with exactly one static removed: `river_water`,
+  the duplicate static matching an emitted instance matrix. This confirms the
+  dedupe fix end-to-end and explains why `pine_forest.velascene` had to hide
+  entity `257` from the earlier export.
+- Added `tools/compare_forest_regions.py` to measure fixed water, sky-gap,
+  canopy and whole-frame regions consistently between captures and the Blender
+  reference. See `docs/GRAPHICS_QUALITY_REPORT.md` for measured A/B results.
