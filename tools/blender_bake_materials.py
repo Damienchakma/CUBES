@@ -1,7 +1,8 @@
 """Bake a Blender scene's materials into PBR maps for CUBES.
 
     blender --background <scene.blend> --python tools/blender_bake_materials.py -- \
-        --output <dir> [--max 512] [--only material_a,material_b] \
+        --output <dir> [--max 512] [--samples 1] [--margin 4] \
+        [--only material_a,material_b] \
         [--include-all] [--representative mat=object,mat=PLANE]
 
 CUBES renders PBR texture maps; Blender renders shader node graphs. This
@@ -100,11 +101,14 @@ def main() -> None:
     # CPU only: this script never touches the GPU.
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    # The baked passes (diffuse colour, roughness, normal) are noise-free:
-    # one sample is enough and sixteen made the bake hours long.
-    scene.cycles.samples = 1
-    scene.render.bake.margin = 4
+    # The baked passes (diffuse colour, roughness, normal) are noise-free on
+    # broad UV islands: one sample is enough there and sixteen made the bake
+    # hours long. Thin needle UV islands can miss their texel centre at higher
+    # resolutions, so --samples lets a resumable re-bake cover them.
+    scene.cycles.samples = max(1, int(setting(argv, "--samples", "1")))
+    scene.render.bake.margin = max(0, int(setting(argv, "--margin", "4")))
     scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
 
     # A representative object per material: baking needs UVs, a surface and
     # an object that can be selected in the view layer.
@@ -124,6 +128,9 @@ def main() -> None:
                 all_objects.setdefault(slot.material.name, []).append(obj.name)
 
     passes = {
+        # The base image carries alpha, which Cycles' DIFFUSE/COLOR bake writes
+        # from the shader's alpha socket when the target image has an alpha
+        # channel (foliage cutouts read it from this same texture at runtime).
         "base": ("DIFFUSE", {"pass_filter": {"COLOR"}}),
         "rough": ("ROUGHNESS", {}),
         "normal": ("NORMAL", {}),
@@ -205,7 +212,10 @@ def main() -> None:
                     if os.path.exists(target):
                         continue
                     image = bpy.data.images.new(
-                        f"bake-{material_name}-{pass_name}", size, size, alpha=False
+                        f"bake-{material_name}-{pass_name}",
+                        size,
+                        size,
+                        alpha=pass_name == "base",
                     )
                     image.colorspace_settings.name = "sRGB" if pass_name == "base" else "Non-Color"
                     image_node.image = image

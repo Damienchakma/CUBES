@@ -102,6 +102,22 @@ Blender `[170.8,160.5,139.3]`, final `[141.0,131.4,111.7]`; canopy
     colour). `Coastal Island` cross-check: 733.4 FPS (1.36 ms/frame), mean
     RGB `[165.4, 189.7, 189.4]` vs `[168.1, 191.9, 192.8]` before.
 
+### Twig-atlas resolution A/B (2026-12-28)
+- Fixed a resumable-bake defect in `tools/blender_bake_materials.py`: baking a
+  cutout material in isolation (`--only`) chose a tiny 2-polygon needle card as
+  its representative and wrote a black atlas, and base PNGs had `alpha=False`
+  so the shader's cutout mask was lost. The base bake now writes RGBA with
+  alpha, `--samples`/`--margin` are configurable, and UV-space materials such
+  as `pine_twig`/`fir_twig` use `--representative pine_twig=PLANE,fir_twig=PLANE`.
+  A 1024 px bake reproduces the verified 512 px atlas's mean RGB and alpha
+  coverage exactly (`pine_twig` `[68.3,61.1,50.2]`, 77.6% vs 77.7% opaque;
+  `fir_twig` `[31.6,27.4,16.9]`, 47.2% vs 47.7%).
+- Adopting those 1024 px atlases in `projects/Pine Forest/assets/baked/`
+  changed the canopy region from `[77.7,70.1,55.5]` to `[77.7,70.1,55.5]`
+  (no measurable gain) and raised GPU VRAM 638 → 671 MiB. Reverted to the 512 px
+  originals (SHA-256 verified). The atlas's needle colour/coverage in the
+  4096 px source textures, not its bake resolution, is the limiting factor.
+
 ## Honest remaining gaps
 - Water is still ~10-13 RGB brighter than Blender's `[75.1, 69.3, 48.4]`
   (submerged rocks still lack wet-surface darkening), and SSR cannot reflect

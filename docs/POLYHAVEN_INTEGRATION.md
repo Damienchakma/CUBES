@@ -202,3 +202,8 @@ generated artifacts and are git-ignored; the 132 sidecars total 51.1 MB.
 - Added `tools/compare_forest_regions.py` to measure fixed water, sky-gap,
   canopy and whole-frame regions consistently between captures and the Blender
   reference. See `docs/GRAPHICS_QUALITY_REPORT.md` for measured A/B results.
+- Fixed resumable isolated material bakes in `tools/blender_bake_materials.py`
+  (RGBA base bake with alpha mask, `--samples`/`--margin`, and
+  `--representative pine_twig=PLANE,fir_twig=PLANE` for UV-space cutout
+  atlases). 1024 px twig atlases matched the 512 px colour/alpha distribution
+  exactly but gave no canopy capture gain, so the project keeps its 512 px maps.
