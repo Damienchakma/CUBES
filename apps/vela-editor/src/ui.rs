@@ -1569,24 +1569,15 @@ fn record_dragged_panel_size(
     }
 }
 
-fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size: f32) {
-    // Never fight the pointer: while a drag is in progress - and on the
-    // frame it is released, where egui has not yet stored the final size -
-    // the panel's own size wins, and the record calls below track it into
-    // the stored preferences. Driving the stored size every frame (as
-    // before) snapped a dragged panel straight back.
-    if root.input(|input| input.pointer.any_down() || input.pointer.any_released()) {
-        return;
-    }
-    let ctx = root.ctx();
-    // Mirror `Panel::new`'s id derivation exactly (scope + IdSalt of the
-    // same string the panel was constructed with).
-    let id = root.scope_id().with_salt(egui::IdSalt::new(id_salt));
-    let Some(mut panel_state) = egui::PanelState::load(ctx, id) else {
-        return;
-    };
-    let rect = panel_state.outer_rect;
-    panel_state.outer_rect = if axis == 0 {
+/// Persisted state id of a dock panel, mirroring `Panel::new`'s derivation
+/// (root scope + IdSalt of the panel's id string).
+fn panel_state_id(root: &Ui, id_salt: &str) -> Id {
+    root.scope_id().with_salt(egui::IdSalt::new(id_salt))
+}
+
+/// Moves a panel's stored outer rect to `size`, keeping its fixed edge.
+fn set_panel_outer_size(rect: &mut Rect, axis: usize, align_end: bool, size: f32) {
+    *rect = if axis == 0 {
         if align_end {
             Rect::from_min_max(Pos2::new(rect.max.x - size, rect.min.y), rect.max)
         } else {
@@ -1597,38 +1588,86 @@ fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size
     } else {
         Rect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.min.y + size))
     };
+}
+
+fn drive_panel_size(root: &Ui, id_salt: &str, axis: usize, align_end: bool, size: f32) {
+    let ctx = root.ctx();
+    let id = panel_state_id(root, id_salt);
+    let resize_id = id.with("__resize");
+    // Never fight a real resize-handle drag: while that gesture is active,
+    // egui's Panel owns the size and the record call after the show persists
+    // it. A plain press or release anywhere else must not stop the drive:
+    // content-driven panel widths made the docks jump under the pointer on
+    // every click (which broke double-clicks when a list row shifted between
+    // the two clicks).
+    if ctx.is_being_dragged(resize_id) || ctx.dragged_id() == Some(resize_id) {
+        return;
+    }
+    let Some(mut panel_state) = egui::PanelState::load(ctx, id) else {
+        return;
+    };
+    set_panel_outer_size(&mut panel_state.outer_rect, axis, align_end, size);
     ctx.data_mut(|data| data.insert_persisted(id, panel_state));
 }
 
+/// Settles a dock panel after `Panel::show`.
+///
+/// Only a resize-handle drag (or the frame it is released) may change the
+/// stored size, and only that size is recorded into preferences. On every
+/// other frame the stored outer rect is pinned back to the layout-driven
+/// size, so a widget that briefly demands extra width can never ratchet the
+/// dock wider one click at a time.
+fn finish_panel(
+    root: &Ui,
+    id_salt: &str,
+    axis: usize,
+    align_end: bool,
+    driven_size: f32,
+    record: impl FnOnce(&mut EditorState, f32),
+    state: &mut EditorState,
+) {
+    let ctx = root.ctx();
+    let id = panel_state_id(root, id_salt);
+    let resize_id = id.with("__resize");
+    let response = ctx.read_response(resize_id);
+    let stopped = response.as_ref().is_some_and(|r| r.drag_stopped());
+    let dragging =
+        ctx.is_being_dragged(resize_id) || response.as_ref().is_some_and(|r| r.dragged());
+    if stopped {
+        record_dragged_panel_size(root, id_salt, axis, driven_size, record, state);
+        return;
+    }
+    if dragging {
+        return;
+    }
+    if let Some(mut panel_state) = egui::PanelState::load(ctx, id) {
+        set_panel_outer_size(&mut panel_state.outer_rect, axis, align_end, driven_size);
+        ctx.data_mut(|data| data.insert_persisted(id, panel_state));
+    }
+}
+
 fn hierarchy_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    // Persisted-layout safety (§2.2): a clamped width is derived at layout
+    // time only - recording it would overwrite the user's stored width on
+    // every small-window frame. Only a real resize-handle drag records a new
+    // width, read from egui's own panel state on the release frame.
     drive_panel_size(root, "hierarchy", 0, false, effective.hierarchy_width);
-    let _response = egui::Panel::left("hierarchy")
+    egui::Panel::left("hierarchy")
         .resizable(true)
         .default_size(effective.hierarchy_width)
         .min_size(effective.hierarchy_min_width)
         .max_size(effective.hierarchy_max_width)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| hierarchy_content(ui, state));
-    let pointer_released = root.input(|input| input.pointer.any_released());
-    // Persisted-layout safety (§2.2): a clamped width is derived at
-    // layout time only - recording it would overwrite the user's stored
-    // width on every small-window frame. A deliberate drag is the one
-    // exception, and it is recorded from egui's own panel state on the
-    // release frame: the rect egui reports carries the frame's chrome
-    // (margins + separator), which differs between contexts (7 pt in the
-    // app, 14 in the test harness), so recording it crept the panel by
-    // that chrome after every drag. `PanelState.outer_rect` is exactly
-    // the size `drive_panel_size` writes back.
-    if pointer_released {
-        record_dragged_panel_size(
-            root,
-            "hierarchy",
-            0,
-            effective.hierarchy_width,
-            |state, width| state.record_hierarchy_width(width),
-            state,
-        );
-    }
+    finish_panel(
+        root,
+        "hierarchy",
+        0,
+        false,
+        effective.hierarchy_width,
+        |state, width| state.record_hierarchy_width(width),
+        state,
+    );
 }
 
 /// Claim the whole area a dock panel was given.
@@ -1653,11 +1692,18 @@ fn hierarchy_content(ui: &mut Ui, state: &mut EditorState) {
     let mut search_focused = false;
     ui.horizontal(|ui| {
         let query_active = !state.hierarchy_search.trim().is_empty();
-        let clear_width = if query_active { 30.0 } else { 0.0 };
+        let spacing = ui.spacing().item_spacing.x;
+        // Reserve the clear button (when shown) and the panel's close button
+        // plus their item spacing before sizing the search field. Sizing the
+        // field to the full available width left the close button outside the
+        // row, which widened the hierarchy panel by 7-8 pt every frame.
+        let clear_width = if query_active { 26.0 + spacing } else { 0.0 };
+        let close_reserve = 26.0 + spacing + 2.0;
+        let search_width = (ui.available_width() - clear_width - close_reserve).max(48.0);
         let response = ui.add(
             egui::TextEdit::singleline(&mut state.hierarchy_search)
                 .hint_text("Filter nodes...")
-                .desired_width((ui.available_width() - clear_width).max(48.0)),
+                .desired_width(search_width),
         );
         search_focused = response.has_focus();
         if query_active && design::svg_icon_button(ui, "close", "Clear filter", false, true) {
@@ -2252,26 +2298,24 @@ fn reparent_payload(state: &mut EditorState, parent: Option<vela_core::EntityId>
 }
 
 fn inspector_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDockLayout) {
+    // Persisted-layout safety (§2.2): see `hierarchy_panel`.
     drive_panel_size(root, "inspector", 0, true, effective.inspector_width);
-    let _response = egui::Panel::right("inspector")
+    egui::Panel::right("inspector")
         .resizable(true)
         .default_size(effective.inspector_width)
         .min_size(effective.inspector_min_width)
         .max_size(effective.inspector_max_width)
         .frame(design::panel_frame(root.visuals().dark_mode))
         .show(root, |ui| inspector_content(ui, state));
-    // Persisted-layout safety (§2.2): see `hierarchy_panel`.
-    let pointer_released = root.input(|input| input.pointer.any_released());
-    if pointer_released {
-        record_dragged_panel_size(
-            root,
-            "inspector",
-            0,
-            effective.inspector_width,
-            |state, width| state.record_inspector_width(width),
-            state,
-        );
-    }
+    finish_panel(
+        root,
+        "inspector",
+        0,
+        true,
+        effective.inspector_width,
+        |state, width| state.record_inspector_width(width),
+        state,
+    );
 }
 
 fn inspector_content(ui: &mut Ui, state: &mut EditorState) {
@@ -3299,10 +3343,13 @@ fn object_inspector(ui: &mut Ui, state: &mut EditorState) {
             }
 
             material_bool_row!(properties::PropertyKey::Sway, "Sway", sway);
-            ui.label(
-                RichText::new("Sways in the wind at full vegetation strength.")
-                    .weak()
-                    .small(),
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Sways in the wind at full vegetation strength.")
+                        .weak()
+                        .small(),
+                )
+                .wrap(),
             );
             material_bool_row!(
                 properties::PropertyKey::TerrainPaint,
@@ -5634,13 +5681,25 @@ fn vector3_editor(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> (bool, bool
     }
     let mut changed = false;
     let mut drag_started = false;
-    ui.horizontal(|ui| {
-        for (index, axis) in ["X", "Y", "Z"].iter().enumerate() {
-            ui.label(*axis);
-            let response = ui.add(egui::DragValue::new(&mut value[index]).speed(0.05));
-            changed |= response.changed();
-            drag_started |= response.drag_started();
-        }
+    // Three axes must fit in the inspector column even when the row also
+    // carries a revert icon: compact padding/spacing and small axis glyphs
+    // keep X/Y/Z fields inside the available width instead of widening the
+    // panel by ~23pt per transform row.
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().button_padding = vec2(2.0, 2.0);
+        ui.horizontal(|ui| {
+            for (index, axis) in ["X", "Y", "Z"].iter().enumerate() {
+                ui.label(RichText::new(*axis).weak().small());
+                let response = ui.add(
+                    egui::DragValue::new(&mut value[index])
+                        .speed(0.05)
+                        .max_decimals(2),
+                );
+                changed |= response.changed();
+                drag_started |= response.drag_started();
+            }
+        });
     });
     (changed, drag_started)
 }
@@ -5667,20 +5726,18 @@ fn bottom_panel(root: &mut Ui, state: &mut EditorState, effective: &EffectiveDoc
         .max_size(effective.bottom_max_height)
         .frame(design::dock_host_frame(root.visuals().dark_mode))
         .show(root, |ui| bottom_content(ui, state));
-    // The per-frame drive above keeps the layout settled; only a release on
-    // the dock's separator records a dragged height (§2.2, the same rule as
-    // the side panels: a plain click must never bake a clamped height in).
-    let pointer_released = root.input(|input| input.pointer.any_released());
-    if pointer_released {
-        record_dragged_panel_size(
-            root,
-            "assets_console",
-            1,
-            effective.bottom_height,
-            |state, height| state.record_bottom_height(height),
-            state,
-        );
-    }
+    // The per-frame drive above keeps the layout settled; only a real
+    // separator drag records a new height (§2.2, the same rule as the side
+    // panels: a plain click never bakes a clamped or content-pushed height in).
+    finish_panel(
+        root,
+        "assets_console",
+        1,
+        true,
+        effective.bottom_height,
+        |state, height| state.record_bottom_height(height),
+        state,
+    );
 }
 
 /// One narrow-window toggle overlay (UI_SPEC §2.2 <640pt minimal mode
@@ -6590,6 +6647,14 @@ fn terrain_maker(ui: &mut Ui, state: &mut EditorState) {
 const ASSET_FOOTER_HEIGHT: f32 = 30.0;
 /// Width of the folder sidebar when the dock is wide enough to show it.
 const ASSET_SIDEBAR_WIDTH: f32 = 168.0;
+/// Fixed widths of the asset-browser toolbar controls. The search field takes
+/// the leftover; reserving the real widths (rather than label text estimates)
+/// keeps every control inside the dock.
+const ASSET_SORT_COMBO_WIDTH: f32 = 136.0;
+const ASSET_KIND_COMBO_WIDTH: f32 = 96.0;
+const ASSET_VIEW_BUTTON_WIDTH: f32 = 44.0;
+const ASSET_TOOLBAR_ICON_WIDTH: f32 = 26.0;
+const ASSET_TOOLBAR_SPACING: f32 = 6.0;
 /// Below this browser width (540pt: the sidebar plus three grid columns)
 /// the sidebar is hidden and the breadcrumb is the only navigation, so the
 /// grid keeps a usable number of columns.
@@ -6759,6 +6824,22 @@ fn compare_asset_files(
 /// Collects the entries the browser shows for the current folder, search
 /// text, type filter and sort order. A search covers the whole project; an
 /// empty search lists the current folder (sub-folders first, then files).
+/// Resolves a project-relative folder (`""` for the root) through the nested
+/// directory tree the scanner stores. `FileSystemCache::scan` keeps only the
+/// root in `directories` and nests every child under `DirectoryCache::dirs`,
+/// so looking a folder path up directly in `directories` always missed and
+/// the browser fell back to showing the project root for every folder.
+fn find_asset_directory<'a>(
+    cache: &'a vela_assets::FileSystemCache,
+    path: &str,
+) -> Option<&'a vela_assets::DirectoryCache> {
+    let mut directory = cache.directories.get("")?;
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        directory = directory.dirs.get(part)?;
+    }
+    Some(directory)
+}
+
 fn collect_asset_entries(
     cache: &vela_assets::FileSystemCache,
     grid_dir: &str,
@@ -6783,7 +6864,7 @@ fn collect_asset_entries(
             scoped_files = files.len();
             entries = files.into_iter().map(AssetEntry::File).collect();
         }
-    } else if let Some(directory) = cache.directories.get(grid_dir).or(root) {
+    } else if let Some(directory) = find_asset_directory(cache, grid_dir).or(root) {
         let mut folders: Vec<AssetEntry> = directory
             .dirs
             .values()
@@ -6840,25 +6921,24 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
 
     // ---- toolbar: search, sort, type filter, view mode, rescan ----
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        // Reserve the measured widths of the controls that follow the
-        // search field, so the search field takes the leftover room and the
-        // row never overflows a narrow dock.
-        let small = FontId::proportional(design::FONT_SMALL);
-        let reserved = measured_text_width(ui, state.asset_sort.label(), small.clone())
-            + 40.0
-            + measured_text_width(ui, state.asset_kind_filter.label(), small)
-            + 40.0
-            + 48.0
-            + 48.0
-            + 30.0
-            + 6.0 * 6.0;
-        let clear_width = if state.asset_search.is_empty() {
+        ui.spacing_mut().item_spacing.x = ASSET_TOOLBAR_SPACING;
+        // Reserve the real outer widths of the controls that follow the
+        // search field (two combo boxes, Grid/List buttons, the rescan icon
+        // and the gaps between them) so the search field takes exactly the
+        // leftover room. Estimating combo widths from their label text was
+        // ~58pt too small and pushed List/rescan past the dock's right edge.
+        let controls = ASSET_SORT_COMBO_WIDTH
+            + ASSET_KIND_COMBO_WIDTH
+            + 2.0 * ASSET_VIEW_BUTTON_WIDTH
+            + ASSET_TOOLBAR_ICON_WIDTH
+            + 5.0 * ASSET_TOOLBAR_SPACING
+            + 2.0;
+        let clear_extra = if state.asset_search.is_empty() {
             0.0
         } else {
-            26.0
+            ASSET_TOOLBAR_ICON_WIDTH + ASSET_TOOLBAR_SPACING
         };
-        let search_width = (ui.available_width() - reserved - clear_width).clamp(72.0, 360.0);
+        let search_width = (ui.available_width() - controls - clear_extra).clamp(72.0, 360.0);
         let search = ui.add(
             egui::TextEdit::singleline(&mut state.asset_search)
                 .hint_text("Search project files…")
@@ -6878,7 +6958,7 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
         let mut sort = state.asset_sort;
         egui::ComboBox::from_id_salt("asset-sort")
             .selected_text(RichText::new(sort.label()).small())
-            .width(136.0)
+            .width(ASSET_SORT_COMBO_WIDTH)
             .show_ui(ui, |ui| {
                 for option in AssetSort::ALL {
                     ui.selectable_value(&mut sort, option, option.label());
@@ -6888,7 +6968,7 @@ fn asset_browser(ui: &mut Ui, state: &mut EditorState) {
         let mut kind_filter = state.asset_kind_filter;
         egui::ComboBox::from_id_salt("asset-kind-filter")
             .selected_text(RichText::new(kind_filter.label()).small())
-            .width(96.0)
+            .width(ASSET_KIND_COMBO_WIDTH)
             .show_ui(ui, |ui| {
                 for option in AssetKindFilter::ALL {
                     ui.selectable_value(&mut kind_filter, option, option.label());
@@ -7411,10 +7491,8 @@ fn asset_folder_card(
     actions: &mut Vec<AssetAction>,
 ) {
     let t = design::tokens::of(ui.visuals().dark_mode);
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(width, design::tokens::ASSET_CELL_HEIGHT),
-        Sense::click(),
-    );
+    let (rect, response) =
+        asset_card_slot(ui, vec2(width, design::tokens::ASSET_CELL_HEIGHT), path);
     let hovered = response.hovered();
     let painter = ui.painter_at(rect);
     let radius = CornerRadius::same(design::tokens::RADIUS_MD);
@@ -7517,9 +7595,10 @@ fn asset_file_card(
 ) {
     let t = design::tokens::of(ui.visuals().dark_mode);
     let selected = state.asset_is_selected(&file.path);
-    let (rect, response) = ui.allocate_exact_size(
+    let (rect, response) = asset_card_slot(
+        ui,
         vec2(width, design::tokens::ASSET_CELL_HEIGHT),
-        Sense::click(),
+        &file.path,
     );
     let hovered = response.hovered();
     let painter = ui.painter_at(rect);
@@ -7646,6 +7725,25 @@ fn asset_file_card(
         actions,
         &tooltip,
     );
+}
+
+/// Stable widget id of one asset card or list row. Hit-testing and the
+/// in-process event tests address the exact painted card through this id
+/// instead of guessing pixel positions.
+pub(crate) fn asset_card_id(path: &str) -> Id {
+    Id::unique(("asset_card", path))
+}
+
+/// Reserves one asset card's slot and registers its interaction.
+///
+/// Cards must sense drags as well as clicks: `Response::dnd_set_drag_payload`
+/// only publishes a payload when the widget's drag starts, and a click-only
+/// widget never reports `drag_started()`. With `Sense::click()` the payload
+/// was never set, so dragging an asset onto the viewport silently did nothing.
+fn asset_card_slot(ui: &mut Ui, size: egui::Vec2, path: &str) -> (Rect, egui::Response) {
+    let (_, rect) = ui.allocate_space(size);
+    let response = ui.interact(rect, asset_card_id(path), Sense::click_and_drag());
+    (rect, response)
 }
 
 /// Shared pointer semantics of grid cards and list rows: selection with
@@ -7836,9 +7934,14 @@ fn asset_list_view(
             }
             let small = FontId::proportional(design::FONT_SMALL);
             for entry in &view.entries {
-                let (rect, response) = ui.allocate_exact_size(
+                let entry_path = match entry {
+                    AssetEntry::Folder { path, .. } => path.as_str(),
+                    AssetEntry::File(file) => file.path.as_str(),
+                };
+                let (rect, response) = asset_card_slot(
+                    ui,
                     vec2(available, design::tokens::ASSET_LIST_ROW_HEIGHT),
-                    Sense::click(),
+                    entry_path,
                 );
                 let hovered = response.hovered();
                 let painter = ui.painter_at(rect);
@@ -8012,40 +8115,44 @@ fn asset_sidebar(
     actions: &mut Vec<AssetAction>,
 ) {
     let t = design::tokens::of(ui.visuals().dark_mode);
-    ui.label(
-        RichText::new("FAVORITES")
-            .font(design::fira_bold(design::FONT_CAPTION))
-            .color(t.text_faint),
-    );
-    ui.add_space(2.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        for (label, path) in ASSET_FAVORITES {
-            if !path.is_empty() && !cache.directories.contains_key(path) {
-                continue;
-            }
-            let selected = state.asset_grid_dir == path;
-            let tooltip = if path.is_empty() {
-                "res:// (project root)"
-            } else {
-                path
-            };
-            if asset_chip(ui, label, selected, tooltip) {
-                actions.push(AssetAction::Navigate(path.to_owned()));
-            }
-        }
-    });
-    ui.add_space(8.0);
-    ui.label(
-        RichText::new("FOLDERS")
-            .font(design::fira_bold(design::FONT_CAPTION))
-            .color(t.text_faint),
-    );
-    ui.add_space(2.0);
+    // One scroll region for favourites + folder tree. A fixed favourites
+    // header over a minimum-height tree ScrollArea exceeded the body height
+    // in the 1280x720 dock, pushed the footer and panel frame past the bottom
+    // of the screen and shrank the visible dock.
     egui::ScrollArea::vertical()
         .id_salt("asset-tree-scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.label(
+                RichText::new("FAVORITES")
+                    .font(design::fira_bold(design::FONT_CAPTION))
+                    .color(t.text_faint),
+            );
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for (label, path) in ASSET_FAVORITES {
+                    if !path.is_empty() && find_asset_directory(cache, path).is_none() {
+                        continue;
+                    }
+                    let selected = state.asset_grid_dir == path;
+                    let tooltip = if path.is_empty() {
+                        "res:// (project root)"
+                    } else {
+                        path
+                    };
+                    if asset_chip(ui, label, selected, tooltip) {
+                        actions.push(AssetAction::Navigate(path.to_owned()));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("FOLDERS")
+                    .font(design::fira_bold(design::FONT_CAPTION))
+                    .color(t.text_faint),
+            );
+            ui.add_space(2.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             let root_selected = state.asset_grid_dir.is_empty();
             if asset_tree_row(ui, "res://", 0, root_selected, true, false) {
@@ -13818,6 +13925,51 @@ mod tests {
     }
 
     #[test]
+    fn asset_browser_resolves_nested_folders_through_the_directory_tree() {
+        // FileSystemCache::scan stores children under `DirectoryCache::dirs`
+        // (only the root sits in `directories`); looking a folder path up
+        // directly in `directories` always missed and showed the root instead.
+        let cache = sample_asset_cache();
+        assert!(find_asset_directory(&cache, "").is_some());
+        assert!(find_asset_directory(&cache, "assets").is_some());
+        assert!(find_asset_directory(&cache, "assets/audio").is_some());
+        assert!(find_asset_directory(&cache, "assets/missing").is_none());
+        let audio = collect_asset_entries(
+            &cache,
+            "assets/audio",
+            "",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        let names: Vec<&str> = audio
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                AssetEntry::File(file) => file.name.as_str(),
+                AssetEntry::Folder { name, .. } => name.as_str(),
+            })
+            .collect();
+        assert_eq!(names, ["bell.wav"]);
+        // An unknown folder still falls back to the root listing.
+        let missing = collect_asset_entries(
+            &cache,
+            "assets/missing",
+            "",
+            AssetKindFilter::All,
+            AssetSort::NameAsc,
+        );
+        let root_names: Vec<&str> = missing
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                AssetEntry::Folder { name, .. } => name.as_str(),
+                AssetEntry::File(file) => file.name.as_str(),
+            })
+            .collect();
+        assert_eq!(root_names, ["assets", "main.velascene"]);
+    }
+
+    #[test]
     fn asset_browser_search_spans_the_whole_project_and_respects_the_type_filter() {
         let cache = sample_asset_cache();
         let pngs = collect_asset_entries(
@@ -14184,5 +14336,456 @@ mod tests {
         output.textures_delta.clear();
         assert!(state.selected.is_none());
         assert!(state.selected_ids.is_empty());
+    }
+
+    /// A live editor UI driven by synthetic egui events, the way
+    /// `egui_winit::State` drives it from a real window: the monitor's native
+    /// scale arrives on the viewport, the editor owns only the zoom factor, and
+    /// the window is measured in physical pixels then converted to logical
+    /// points. Used by the asset drag/double-click and DPI interaction tests.
+    struct LiveUi {
+        context: egui::Context,
+        state: EditorState,
+        root: PathBuf,
+        physical: egui::Vec2,
+        native_scale: f32,
+        time: f64,
+    }
+
+    impl LiveUi {
+        fn new(label: &str, physical: egui::Vec2, native_scale: f32) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "cubes-live-ui-{label}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            let mut state = EditorState::default();
+            state.show_welcome = false;
+            state
+                .create_project(&root.join("game"), "Live UI Test")
+                .expect("the temporary project is created");
+            let assets = root.join("game/assets");
+            std::fs::create_dir_all(assets.join("textures")).unwrap();
+            std::fs::write(assets.join("hero.glb"), b"glTF import test").unwrap();
+            std::fs::write(assets.join("notes.txt"), b"notes").unwrap();
+            let pixels = [
+                220, 40, 40, 255, 40, 200, 90, 255, 40, 80, 230, 255, 240, 220, 60, 255,
+            ];
+            vela_renderer::write_rgba_png(&assets.join("palette.png"), &pixels, 2, 2).unwrap();
+            vela_renderer::write_rgba_png(&assets.join("textures/icon.png"), &pixels, 2, 2)
+                .unwrap();
+            state
+                .refresh_asset_database()
+                .expect("the test project scans");
+            state.tour.active = false;
+            state.preferences.show_bottom_panel = true;
+            state.set_bottom_tab(BottomDockTab::Assets);
+            state.set_asset_view_mode(AssetViewMode::Grid);
+            let context = egui::Context::default();
+            // The editor owns the zoom factor; egui-winit owns the native scale.
+            crate::app::sync_ui_scale(&context, 1.0);
+            Self {
+                context,
+                state,
+                root,
+                physical,
+                native_scale,
+                time: 0.0,
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.time += 1.0 / 60.0;
+            let pixels_per_point = self.context.zoom_factor() * self.native_scale;
+            let screen_rect =
+                egui::Rect::from_min_size(egui::Pos2::ZERO, self.physical / pixels_per_point);
+            let mut viewports = egui::ViewportIdMap::default();
+            viewports.insert(
+                egui::ViewportId::ROOT,
+                egui::ViewportInfo {
+                    native_pixels_per_point: Some(self.native_scale),
+                    ..Default::default()
+                },
+            );
+            let input = egui::RawInput {
+                screen_rect: Some(screen_rect),
+                viewports,
+                focused: true,
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let context = self.context.clone();
+            let state = &mut self.state;
+            let mut output = context.run_ui(input, |root| super::show(root, state));
+            output.textures_delta.clear();
+        }
+
+        fn settle(&mut self, frames: usize) {
+            for _ in 0..frames {
+                self.frame(Vec::new());
+            }
+        }
+
+        /// Lets more than egui's 0.3 s double-click window pass so the next
+        /// click at the same spot is not classified as a triple-click.
+        fn wait_out_double_click(&mut self) {
+            self.settle(24);
+        }
+
+        fn card_rect(&self, path: &str) -> Rect {
+            self.context
+                .read_response(super::asset_card_id(path))
+                .unwrap_or_else(|| panic!("asset card '{path}' was not painted"))
+                .rect
+        }
+
+        fn pointer_button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![egui::Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+
+        fn double_click(&mut self, pos: Pos2) {
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.pointer_button(pos, true);
+            self.pointer_button(pos, false);
+            self.pointer_button(pos, true);
+            self.pointer_button(pos, false);
+            self.frame(Vec::new());
+        }
+
+        /// Presses on `from`, carries the pointer to `to` in eight move frames
+        /// and releases; returns the drag payload seen while carrying.
+        fn drag(&mut self, from: Pos2, to: Pos2) -> Option<String> {
+            self.frame(vec![egui::Event::PointerMoved(from)]);
+            self.pointer_button(from, true);
+            let mut carried: Option<String> = None;
+            for step in 1..=8 {
+                let t = step as f32 / 8.0;
+                let pos = from + (to - from) * t;
+                self.frame(vec![egui::Event::PointerMoved(pos)]);
+                if carried.is_none() {
+                    carried = egui::DragAndDrop::payload::<String>(&self.context)
+                        .map(|payload| (*payload).clone());
+                }
+            }
+            // One more pass with the pointer already resting on the target so
+            // the viewport drop zone sees the pointer inside its rect.
+            self.frame(vec![egui::Event::PointerMoved(to)]);
+            self.pointer_button(to, false);
+            self.frame(Vec::new());
+            carried
+        }
+    }
+
+    impl Drop for LiveUi {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn has_model_entity(state: &EditorState, asset: &str) -> bool {
+        state.scene.entities.values().any(|entity| {
+            matches!(
+                entity.components.get(&ComponentKind::Mesh),
+                Some(Component::Mesh(mesh)) if mesh.asset.as_deref() == Some(asset)
+            )
+        })
+    }
+
+    #[test]
+    fn dragging_the_hierarchy_splitter_persists_the_new_width() {
+        let mut ui = LiveUi::new("splitter", egui::vec2(1280.0, 720.0), 1.0);
+        ui.settle(3);
+        let viewport = ui.state.viewport_rect;
+        // The hierarchy dock's resizable edge is the viewport's left border.
+        let grab = egui::pos2(viewport.min.x, viewport.center().y);
+        let target = grab + egui::vec2(48.0, 0.0);
+        ui.frame(vec![egui::Event::PointerMoved(grab)]);
+        ui.pointer_button(grab, true);
+        for step in 1..=6 {
+            let t = step as f32 / 6.0;
+            ui.frame(vec![egui::Event::PointerMoved(grab + (target - grab) * t)]);
+        }
+        ui.pointer_button(target, false);
+        ui.settle(2);
+        let width = ui.state.preferences.layout.hierarchy_width;
+        assert!(width > 290.0, "the panel followed the drag: {width}");
+        assert!(width < 340.0, "the panel stayed within the drag: {width}");
+        let after = ui.state.viewport_rect;
+        assert!(
+            after.min.x > viewport.min.x + 20.0,
+            "the viewport moved with the hierarchy edge: {viewport:?} -> {after:?}"
+        );
+        // A plain click afterwards must leave the dragged width alone.
+        ui.wait_out_double_click();
+        ui.frame(vec![egui::Event::PointerMoved(after.center())]);
+        ui.pointer_button(after.center(), true);
+        ui.pointer_button(after.center(), false);
+        ui.settle(2);
+        assert_eq!(ui.state.preferences.layout.hierarchy_width, width);
+    }
+
+    #[test]
+    fn clicks_and_modified_inspector_rows_never_resize_the_docks() {
+        // Regression: the inspector's Transform/Mesh/Material cards demanded
+        // more width than the dock (vector3 rows, modified rows with a revert
+        // icon, a slider asking for its default 100pt width) and egui grew the
+        // panel; a plain pointer release then recorded that content-pushed
+        // width as a user resize. Every click widened the hierarchy and
+        // inspector a little more and the rows jumped out from under the
+        // pointer. Opening a model selects it, which shows all those cards.
+        let mut ui = LiveUi::new("dock-stability", egui::vec2(1280.0, 720.0), 1.0);
+        ui.settle(3);
+        let stored = |ui: &LiveUi| {
+            (
+                ui.state.preferences.layout.hierarchy_width,
+                ui.state.preferences.layout.inspector_width,
+                ui.state.preferences.layout.bottom_height,
+            )
+        };
+        let before = stored(&ui);
+        assert_eq!(before, (270.0, 320.0, 270.0));
+        let viewport_before = ui.state.viewport_rect;
+        // Open the model through the live UI (folder double-click, search,
+        // model double-click): several real press/release frames.
+        ui.double_click(ui.card_rect("assets").center());
+        assert_eq!(ui.state.asset_grid_dir, "assets");
+        ui.wait_out_double_click();
+        ui.state.asset_search = "hero".to_owned();
+        ui.settle(2);
+        ui.double_click(ui.card_rect("assets/hero.glb").center());
+        assert!(has_model_entity(&ui.state, "assets/hero.glb"));
+        ui.settle(3);
+        assert_eq!(
+            stored(&ui),
+            before,
+            "clicks and the selected model's Inspector cards must not rewrite dock sizes"
+        );
+        assert_eq!(
+            ui.state.viewport_rect, viewport_before,
+            "the viewport keeps its exact rectangle when a modified entity is selected"
+        );
+        // Switching to the list and clicking a row is also a plain click: it
+        // must leave the stored layout and the viewport untouched.
+        ui.wait_out_double_click();
+        ui.state.set_asset_view_mode(AssetViewMode::List);
+        ui.settle(2);
+        let row = ui.card_rect("assets/hero.glb");
+        ui.frame(vec![egui::Event::PointerMoved(row.center())]);
+        ui.pointer_button(row.center(), true);
+        ui.pointer_button(row.center(), false);
+        ui.settle(2);
+        assert_eq!(
+            stored(&ui),
+            before,
+            "a single list-row click resizes nothing"
+        );
+        assert_eq!(ui.state.viewport_rect, viewport_before);
+        // And the panel that hosts those rows stays inside the screen: the
+        // Inspector is 320pt wide at the right edge, the hierarchy 270pt at
+        // the left of the viewport.
+        let viewport = ui.state.viewport_rect;
+        assert!((viewport.min.x - 342.0).abs() < 1.0, "{viewport:?}");
+        assert!((viewport.max.x - 960.0).abs() < 1.0, "{viewport:?}");
+    }
+
+    #[test]
+    fn live_asset_cards_sense_drags_and_payloads_reach_the_viewport() {
+        // Regression: asset cards used `Sense::click()`, which never reports a
+        // drag start, so `Response::dnd_set_drag_payload` was never called and
+        // dragging a model onto the viewport silently did nothing. Real egui
+        // pointer events drive the whole gesture here, not a direct state call.
+        let mut ui = LiveUi::new("drag", egui::vec2(1280.0, 720.0), 1.0);
+        ui.settle(3);
+        assert!(!has_model_entity(&ui.state, "assets/hero.glb"));
+        ui.double_click(ui.card_rect("assets").center());
+        assert_eq!(ui.state.asset_grid_dir, "assets");
+        ui.state.asset_search = "hero".to_owned();
+        ui.settle(2);
+        let card = ui.card_rect("assets/hero.glb");
+        let viewport = ui.state.viewport_rect;
+        assert!(viewport.contains(viewport.center()));
+        assert!(!viewport.intersects(egui::Rect::from_min_size(card.min, egui::vec2(1.0, 1.0))));
+        let carried = ui.drag(card.center(), viewport.center());
+        assert_eq!(
+            carried.as_deref(),
+            Some("assets/hero.glb"),
+            "the browser publishes the project-relative asset path while dragging"
+        );
+        assert!(
+            has_model_entity(&ui.state, "assets/hero.glb"),
+            "releasing the drag over the viewport places the model in the scene"
+        );
+        let placed = ui.state.selected.expect("the placed model is selected");
+        assert!(matches!(
+            ui.state
+                .scene
+                .entity(placed)
+                .unwrap()
+                .components
+                .get(&ComponentKind::Mesh),
+            Some(Component::Mesh(mesh)) if mesh.asset.as_deref() == Some("assets/hero.glb")
+        ));
+        assert!(!ui.context.input(|input| input.pointer.any_down()));
+    }
+
+    #[test]
+    fn double_clicking_a_folder_then_a_model_opens_them_through_the_live_ui() {
+        let mut ui = LiveUi::new("double-click", egui::vec2(1280.0, 720.0), 1.0);
+        ui.settle(3);
+        // A single click only selects the folder card; the second click of the
+        // double-click enters it.
+        let folder = ui.card_rect("assets");
+        ui.frame(vec![egui::Event::PointerMoved(folder.center())]);
+        ui.pointer_button(folder.center(), true);
+        ui.pointer_button(folder.center(), false);
+        assert_eq!(ui.state.asset_grid_dir, "");
+        ui.pointer_button(folder.center(), true);
+        ui.pointer_button(folder.center(), false);
+        ui.frame(Vec::new());
+        assert_eq!(
+            ui.state.asset_grid_dir, "assets",
+            "double-clicking the folder card navigates into it"
+        );
+        ui.settle(1);
+        assert!(
+            ui.context
+                .read_response(super::asset_card_id("assets/hero.glb"))
+                .is_some(),
+            "entering a real folder lists its own files instead of falling back to the root"
+        );
+        // Nested folders resolve through the scanned directory tree too.
+        ui.wait_out_double_click();
+        ui.double_click(ui.card_rect("assets/textures").center());
+        ui.settle(1);
+        assert_eq!(ui.state.asset_grid_dir, "assets/textures");
+        assert!(
+            ui.context
+                .read_response(super::asset_card_id("assets/textures/icon.png"))
+                .is_some(),
+            "the second-level folder's file card is painted"
+        );
+        // Double-clicking a model file adds it to the scene. The file card sits
+        // in the folder card's former cell, so let the double-click window
+        // expire first or egui rightly counts a third click at that spot as a
+        // triple-click, not a new double-click.
+        ui.wait_out_double_click();
+        ui.state.asset_search = "hero".to_owned();
+        ui.settle(2);
+        assert!(!has_model_entity(&ui.state, "assets/hero.glb"));
+        ui.double_click(ui.card_rect("assets/hero.glb").center());
+        assert!(
+            has_model_entity(&ui.state, "assets/hero.glb"),
+            "double-clicking the model opens (places) it"
+        );
+        // The same double-click in list mode works on the row widget.
+        ui.wait_out_double_click();
+        ui.state.set_asset_view_mode(AssetViewMode::List);
+        ui.state.set_bottom_tab(BottomDockTab::Console);
+        ui.settle(1);
+        ui.state.set_bottom_tab(BottomDockTab::Assets);
+        ui.settle(2);
+        let before = ui.state.scene.entities.len();
+        ui.double_click(ui.card_rect("assets/hero.glb").center());
+        assert_eq!(
+            ui.state.scene.entities.len(),
+            before + 1,
+            "the list row double-click opens the model too"
+        );
+    }
+
+    #[test]
+    fn dpi_and_ui_scale_changes_keep_hit_testing_and_layout_in_points() {
+        // 1280x720 logical at a 150 % monitor scale: 1920x1080 physical. The
+        // first frame must use 1.5 px/pt (not 2.25) and the layout must remain
+        // 1280x720 points.
+        let mut ui = LiveUi::new("dpi", egui::vec2(1920.0, 1080.0), 1.5);
+        ui.settle(3);
+        assert!((ui.context.pixels_per_point() - 1.5).abs() < 1e-4);
+        let viewport = ui.context.viewport_rect();
+        assert!((viewport.width() - 1280.0).abs() < 0.01, "{viewport:?}");
+        assert!((viewport.height() - 720.0).abs() < 0.01, "{viewport:?}");
+        let before = ui.state.scene.entities.len();
+        ui.double_click(ui.card_rect("assets").center());
+        assert_eq!(ui.state.asset_grid_dir, "assets");
+        ui.wait_out_double_click();
+        ui.state.asset_search = "hero".to_owned();
+        ui.settle(2);
+        ui.double_click(ui.card_rect("assets/hero.glb").center());
+        assert_eq!(ui.state.scene.entities.len(), before + 1);
+        ui.wait_out_double_click();
+        // DPI change 150 % -> 200 % on the same logical window (2560x1440
+        // physical): the very next frame is 2.0 px/pt, not 3.0.
+        ui.physical = egui::vec2(2560.0, 1440.0);
+        ui.native_scale = 2.0;
+        ui.frame(Vec::new());
+        assert!((ui.context.pixels_per_point() - 2.0).abs() < 1e-4);
+        let viewport = ui.state.viewport_rect;
+        assert!(
+            viewport.min.x >= 0.0 && viewport.max.x <= 1280.0,
+            "{viewport:?}"
+        );
+        assert!(
+            viewport.min.y >= 0.0 && viewport.max.y <= 720.0,
+            "{viewport:?}"
+        );
+        // DPI change down to 125 % (1600x900 physical), then editor UI slow
+        // scale 1.5: 1.25 x 1.5 = 1.875 px/pt with a 1280x720 logical window
+        // at 2400x1350 physical. A click (and double-click) must still land on
+        // the card painted under the pointer at that fractional scale.
+        ui.physical = egui::vec2(1600.0, 900.0);
+        ui.native_scale = 1.25;
+        ui.frame(Vec::new());
+        assert!((ui.context.pixels_per_point() - 1.25).abs() < 1e-4);
+        crate::app::sync_ui_scale(&ui.context, 1.5);
+        ui.physical = egui::vec2(2400.0, 1350.0);
+        ui.settle(3);
+        assert!((ui.context.pixels_per_point() - 1.875).abs() < 1e-4);
+        let viewport = ui.context.viewport_rect();
+        assert!((viewport.width() - 1280.0).abs() < 0.01, "{viewport:?}");
+        assert!((viewport.height() - 720.0).abs() < 0.01, "{viewport:?}");
+        let card = ui.card_rect("assets/hero.glb");
+        let screen = ui.context.viewport_rect();
+        assert!(
+            screen.contains_rect(card),
+            "the searched card stays inside the screen at 1.875 px/pt: {card:?} in {screen:?}"
+        );
+        let before = ui.state.scene.entities.len();
+        let selection_before = ui.state.asset_selection.clone();
+        let hero_card = ui.card_rect("assets/hero.glb");
+        eprintln!(
+            "DEBUG dpi card={hero_card:?} screen={screen:?} ppp={} dir={:?} search={:?}",
+            ui.context.pixels_per_point(),
+            ui.state.asset_grid_dir,
+            ui.state.asset_search
+        );
+        ui.double_click(hero_card.center());
+        eprintln!(
+            "DEBUG dpi after: selection_before={selection_before:?} after={:?} selected_asset={:?} entities {}->{} logs={:?}",
+            ui.state.asset_selection,
+            ui.state.selected_asset,
+            before,
+            ui.state.scene.entities.len(),
+            ui.state
+                .logs
+                .iter()
+                .rev()
+                .take(3)
+                .map(|entry| entry.message.clone())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            ui.state.scene.entities.len(),
+            before + 1,
+            "double-click hit-testing uses logical points at fractional DPI"
+        );
     }
 }

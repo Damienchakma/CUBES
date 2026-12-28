@@ -1174,7 +1174,20 @@ pub fn property_row<R>(
     let mut revert = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).weak());
-        value = Some(widget(ui));
+        // Reserve the revert icon's slot *before* running the widget. A
+        // flexible widget (a text field or the vector editor) used to take
+        // the whole remaining width, then the 26pt revert icon was appended
+        // and pushed the row past the inspector edge - every modified row
+        // widened the panel by another 33pt.
+        let spacing = ui.spacing().item_spacing.x;
+        let reserve = if modified { 26.0 + spacing } else { 0.0 };
+        let widget_width = (ui.available_width() - reserve).max(24.0);
+        let response = ui.allocate_ui_with_layout(
+            egui::vec2(widget_width, 0.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| widget(ui),
+        );
+        value = Some(response.inner);
         if modified && icon_button(ui, Icon::Undo, revert_tooltip, false, true) {
             revert = true;
         }
@@ -1192,14 +1205,14 @@ pub struct SliderNumericResponse {
 }
 
 /// The house-standard slider + numeric row (UI_SPEC §6.4): weak label
-/// (112pt) → slider (flex remainder, ≥120pt at normal inspector widths,
-/// shrinking when the panel is narrow) → numeric `DragValue` (72pt,
-/// mono, unit suffix) → revert icon iff `modified` — the exact
-/// [`property_row`] revert contract, so callers handle `revert` with
-/// their existing `state.revert_property(key)` call. `speed`/`decimals`
-/// tune the numeric entry only (the slider pointer drag is range-bound
-/// either way); wide-range fields whose slider would be hostile keep
-/// their bare `DragValue` rows in `ui.rs` and just gain unit suffixes.
+/// (112pt at normal inspector widths, 88/64pt in narrower rows) → slider (the
+/// exact flex remainder) → numeric `DragValue` (72pt, mono, unit suffix) →
+/// revert icon iff `modified` — the exact [`property_row`] revert contract, so
+/// callers handle `revert` with their existing `state.revert_property(key)`
+/// call. `speed`/`decimals` tune the numeric entry only (the slider pointer
+/// drag is range-bound either way); wide-range fields whose slider would be
+/// hostile keep their bare `DragValue` rows in `ui.rs` and just gain unit
+/// suffixes.
 // The parameter list mirrors the UI_SPEC §6.4 signature plus the
 // numeric-entry tuning (`speed`/`decimals`).
 #[allow(clippy::too_many_arguments)]
@@ -1216,22 +1229,41 @@ pub fn slider_numeric_row(
 ) -> SliderNumericResponse {
     let mut response = SliderNumericResponse::default();
     ui.horizontal(|ui| {
+        // Label column is 112pt at normal inspector widths and shrinks in
+        // steps when the panel is narrow so the slider never pushes the
+        // numeric field or revert icon past the row edge (UI_SPEC §6.4).
+        let spacing = ui.spacing().item_spacing.x;
+        let row_width = ui.available_width();
+        let label_width = if row_width >= 260.0 {
+            112.0
+        } else if row_width >= 220.0 {
+            88.0
+        } else {
+            64.0
+        };
         ui.allocate_ui_with_layout(
-            vec2(112.0, 24.0),
+            vec2(label_width, 24.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.label(RichText::new(label).weak());
+                ui.set_min_width(label_width);
+                ui.add(egui::Label::new(RichText::new(label).weak()).truncate());
             },
         );
-        // Reserve the numeric field (72pt) and the revert icon (26pt +
-        // spacing) so the slider gets the flex remainder, never ≥120pt
-        // only at the expense of pushing the number off-panel.
-        let reserve = 72.0 + if modified { 34.0 } else { 0.0 } + 8.0;
-        let slider_width = (ui.available_width() - reserve).max(48.0);
+        // Reserve the numeric field (72pt), the gaps between the remaining
+        // widgets and the revert icon (26pt) so the slider gets exactly the
+        // flex remainder.
+        let reserve = 72.0 + if modified { spacing + 26.0 } else { 0.0 };
+        let slider_width = (ui.available_width() - spacing - reserve).max(24.0);
         ui.allocate_ui_with_layout(
             vec2(slider_width, 24.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
+                // A Slider always asks for `spacing.slider_width` (100pt by
+                // default) regardless of its container, so a flex remainder
+                // narrower than 100pt used to overflow the row and widen the
+                // inspector. Point the style's slider width at the space the
+                // row actually has before adding the slider.
+                ui.spacing_mut().slider_width = slider_width;
                 let slider = ui.add(
                     egui::Slider::new(value, range.clone())
                         .show_value(false)

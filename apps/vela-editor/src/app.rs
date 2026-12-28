@@ -51,6 +51,105 @@ pub struct EditorOptions {
     /// Asset folder to open in the browser (`res://` path without the scheme),
     /// for automated captures of thumbnail streaming in a specific folder.
     pub asset_dir: Option<String>,
+    /// An in-process pointer gesture injected into egui on the live editor
+    /// (captures and automated verification; no OS input is synthesized).
+    pub ui_gesture: Option<UiGesture>,
+}
+
+/// A pointer gesture the editor injects into its own egui input for a capture.
+///
+/// The events travel through the same `RawInput` path as winit mouse input,
+/// but are addressed from the painted widget rects (stable asset-card ids and
+/// the viewport rect) so they do not depend on desktop focus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UiGesture {
+    /// Double-click the asset card at this project-relative `res://` path.
+    DoubleClick(String),
+    /// Drag the asset card at this path and release it over the viewport.
+    DragToViewport(String),
+}
+
+/// Progress of an injected gesture across frames.
+struct InjectedGestureRun {
+    gesture: UiGesture,
+    stage: u32,
+    reported: bool,
+}
+
+impl InjectedGestureRun {
+    fn new(gesture: UiGesture) -> Self {
+        Self {
+            gesture,
+            stage: 0,
+            reported: false,
+        }
+    }
+
+    fn path(&self) -> &str {
+        match &self.gesture {
+            UiGesture::DoubleClick(path) | UiGesture::DragToViewport(path) => path,
+        }
+    }
+
+    fn completion_stage(&self) -> u32 {
+        match self.gesture {
+            UiGesture::DoubleClick(_) => 5,
+            UiGesture::DragToViewport(_) => 9,
+        }
+    }
+}
+
+/// One frame of pointer events for an injected gesture. `start` is the centre
+/// of the target asset card, `target` the centre of the viewport (only used by
+/// the drag). Returns no events once the gesture has completed.
+fn injected_gesture_events(
+    run: &mut InjectedGestureRun,
+    start: egui::Pos2,
+    target: egui::Pos2,
+) -> Vec<egui::Event> {
+    let mut events = Vec::new();
+    if run.stage >= run.completion_stage() {
+        return events;
+    }
+    let button = |pressed| egui::Event::PointerButton {
+        pos: start,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    match run.gesture {
+        UiGesture::DoubleClick(_) => {
+            let event = match run.stage {
+                0 => egui::Event::PointerMoved(start),
+                1 => button(true),
+                2 => button(false),
+                3 => button(true),
+                4 => button(false),
+                _ => return events,
+            };
+            events.push(event);
+            run.stage += 1;
+        }
+        UiGesture::DragToViewport(_) => {
+            match run.stage {
+                0 => events.push(egui::Event::PointerMoved(start)),
+                1 => events.push(button(true)),
+                2..=7 => {
+                    let t = (run.stage - 1) as f32 / 6.0;
+                    events.push(egui::Event::PointerMoved(start + (target - start) * t));
+                }
+                8 => events.push(egui::Event::PointerButton {
+                    pos: target,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }),
+                _ => return events,
+            }
+            run.stage += 1;
+        }
+    }
+    events
 }
 
 pub struct EditorApplication {
@@ -269,6 +368,8 @@ pub struct EditorApp {
     next_frame: Instant,
     /// An offscreen frame capture, when the editor was started to take one.
     capture: Option<CaptureRequest>,
+    /// An injected in-process pointer gesture, when one was requested.
+    ui_gesture: Option<InjectedGestureRun>,
     /// Whether the window is in borderless fullscreen.
     fullscreen: bool,
 }
@@ -322,6 +423,7 @@ impl EditorApp {
             ui_scale,
             use_scene_camera,
             asset_dir,
+            ui_gesture,
             ..
         } = options;
         let mut state = EditorState::default();
@@ -529,8 +631,7 @@ impl EditorApp {
         );
 
         let ui_scale = project_render.ui_scale * state.preferences.ui_scale;
-        egui_context
-            .set_pixels_per_point(ui_pixels_per_point(window.scale_factor() as f32, ui_scale));
+        sync_ui_scale(&egui_context, ui_scale);
         state.graphics.adapter = gpu.report.name.clone();
         state.graphics.requested_backend = backend_policy.as_str().to_owned();
         state.graphics.backend = gpu.report.backend.clone();
@@ -608,6 +709,7 @@ impl EditorApp {
                 frames_left: frames.max(1),
                 target: None,
             }),
+            ui_gesture: ui_gesture.map(InjectedGestureRun::new),
             fullscreen,
         })
     }
@@ -873,6 +975,76 @@ impl EditorApp {
         }
     }
 
+    /// Feeds synthetic pointer events for the requested gesture into the
+    /// `RawInput` egui-winit produced for this frame. Cards are addressed by
+    /// their stable widget ids and the viewport by its painted rect, so the
+    /// gesture starts only once the target exists on-screen and never depends
+    /// on desktop focus.
+    fn inject_ui_gesture(&mut self, raw_input: &mut egui::RawInput) {
+        let Some(run) = self.ui_gesture.as_mut() else {
+            return;
+        };
+        if run.stage >= run.completion_stage() {
+            return;
+        }
+        let card = self
+            .egui_context
+            .read_response(crate::ui::asset_card_id(run.path()))
+            .map(|response| response.rect);
+        let Some(card) = card else {
+            return;
+        };
+        if !card.is_positive()
+            || raw_input
+                .screen_rect
+                .is_some_and(|screen| !screen.intersects(card))
+        {
+            return;
+        }
+        let start = card.center();
+        let target = self.state.viewport_rect.center();
+        raw_input
+            .events
+            .extend(injected_gesture_events(run, start, target));
+    }
+
+    /// Logs the settled outcome of an injected gesture once it has finished
+    /// and the UI has processed its release frame.
+    fn report_injected_gesture(&mut self) {
+        let Some(run) = self.ui_gesture.as_mut() else {
+            return;
+        };
+        if run.reported || run.stage < run.completion_stage() {
+            return;
+        }
+        run.reported = true;
+        match &run.gesture {
+            UiGesture::DoubleClick(path) => {
+                log::info!(
+                    "injected ui gesture double-click:{path} complete (asset folder '{}', scene entities {})",
+                    self.state.asset_grid_dir,
+                    self.state.scene.entities.len()
+                );
+            }
+            UiGesture::DragToViewport(path) => {
+                let placed = self.state.selected.is_some_and(|id| {
+                    matches!(
+                        self.state
+                            .scene
+                            .entity(id)
+                            .ok()
+                            .and_then(|entity| entity.components.get(&ComponentKind::Mesh)),
+                        Some(Component::Mesh(mesh)) if mesh.asset.as_deref() == Some(path.as_str())
+                    )
+                });
+                log::info!(
+                    "injected ui gesture drag:{path} complete (placed={placed}, scene entities {})",
+                    self.state.scene.entities.len()
+                );
+            }
+        }
+    }
+
     pub fn draw(&mut self) -> Result<()> {
         // A device that was lost cannot be used any more. Drawing on it anyway would
         // submit work to a driver that has already given up, which turns a single
@@ -944,11 +1116,9 @@ impl EditorApp {
             .map(|project| project.manifest().render.ui_scale)
             .unwrap_or(1.0)
             * self.state.preferences.ui_scale;
-        let pixels_per_point = ui_pixels_per_point(self.window.scale_factor() as f32, ui_scale);
-        if (self.egui_context.pixels_per_point() - pixels_per_point).abs() > f32::EPSILON {
-            self.egui_context.set_pixels_per_point(pixels_per_point);
-        }
-        let raw_input = self.egui_state.take_egui_input(&self.window);
+        sync_ui_scale(&self.egui_context, ui_scale);
+        let mut raw_input = self.egui_state.take_egui_input(&self.window);
+        self.inject_ui_gesture(&mut raw_input);
         let ui_start = Instant::now();
         let output = {
             let EditorApp {
@@ -959,6 +1129,7 @@ impl EditorApp {
             egui_context.run_ui(raw_input, |root| ui::show(root, state))
         };
         let ui_time_ms = ui_start.elapsed().as_secs_f32() * 1_000.0;
+        self.report_injected_gesture();
         if self.capture.is_none() {
             // A capture run must not rewrite the user's saved layout.
             self.state.save_preferences_if_dirty();
@@ -2799,13 +2970,32 @@ fn presentation_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu::Pres
     }
 }
 
-fn ui_pixels_per_point(scale_factor: f32, ui_scale: f32) -> f32 {
-    let ui_scale = if ui_scale.is_finite() {
+/// The editor's effective UI zoom: the project's UI scale times the user's
+/// preference, clamped to a usable range. The monitor's native DPI is applied
+/// by egui-winit, so this is a zoom factor, never a pixels-per-point value.
+fn effective_ui_scale(ui_scale: f32) -> f32 {
+    if ui_scale.is_finite() {
         ui_scale.clamp(0.5, 3.0)
     } else {
         1.0
-    };
-    scale_factor * ui_scale
+    }
+}
+
+/// Keeps egui's zoom factor in step with the editor's UI scale.
+///
+/// egui 0.37 computes pixels-per-point as `zoom_factor * native_pixels_per_point`,
+/// where the native factor comes from the window's scale factor and is owned by
+/// egui-winit. Calling `Context::set_pixels_per_point(scale_factor * ui_scale)`
+/// made egui divide by the *old* native factor and then multiplied by the new
+/// native factor again, so on a 125/150 % display - and for one frame after
+/// every DPI change - the whole interface was scaled twice. Only the zoom is
+/// the editor's to set; egui-winit carries the monitor scale through every
+/// frame and DPI transition.
+pub(crate) fn sync_ui_scale(context: &egui::Context, ui_scale: f32) {
+    let wanted = effective_ui_scale(ui_scale);
+    if (context.zoom_factor() - wanted).abs() > f32::EPSILON {
+        context.set_zoom_factor(wanted);
+    }
 }
 
 fn texture_key(root: &Path, texture: &ImportedTexture) -> String {
@@ -2974,11 +3164,152 @@ mod tests {
         assert!(!viewport_post_enabled(&custom_off));
     }
 
+    /// One pass driven the way `egui_winit::State::take_egui_input` drives it:
+    /// the viewport reports the monitor's native scale, the window is measured
+    /// in physical pixels and converted to points with the current zoom and
+    /// native scale. Returns the logical viewport rectangle egui used.
+    fn winit_style_frame(
+        context: &egui::Context,
+        physical: egui::Vec2,
+        native_scale: f32,
+    ) -> egui::Rect {
+        let pixels_per_point = context.zoom_factor() * native_scale;
+        let mut viewports = egui::ViewportIdMap::default();
+        viewports.insert(
+            egui::ViewportId::ROOT,
+            egui::ViewportInfo {
+                native_pixels_per_point: Some(native_scale),
+                ..Default::default()
+            },
+        );
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                physical / pixels_per_point,
+            )),
+            viewports,
+            focused: true,
+            ..Default::default()
+        };
+        let mut viewport = egui::Rect::NOTHING;
+        let mut output = context.run_ui(input, |root| {
+            viewport = root.ctx().viewport_rect();
+        });
+        output.textures_delta.clear();
+        viewport
+    }
+
     #[test]
-    fn ui_scale_combines_with_the_window_scale_factor_safely() {
-        assert_eq!(ui_pixels_per_point(1.5, 2.0), 3.0);
-        assert_eq!(ui_pixels_per_point(1.0, 0.25), 0.5);
-        assert_eq!(ui_pixels_per_point(1.0, f32::NAN), 1.0);
+    fn injected_gesture_events_run_double_click_and_drag_sequences() {
+        let start = egui::pos2(10.0, 20.0);
+        let target = egui::pos2(110.0, 80.0);
+
+        let mut run = InjectedGestureRun::new(UiGesture::DoubleClick("assets".to_owned()));
+        let mut kinds = Vec::new();
+        while run.stage < run.completion_stage() {
+            let events = injected_gesture_events(&mut run, start, target);
+            assert_eq!(events.len(), 1);
+            kinds.push(match &events[0] {
+                egui::Event::PointerMoved(pos) => {
+                    assert_eq!(*pos, start);
+                    "move"
+                }
+                egui::Event::PointerButton {
+                    pos, pressed: true, ..
+                } => {
+                    assert_eq!(*pos, start);
+                    "down"
+                }
+                egui::Event::PointerButton {
+                    pos,
+                    pressed: false,
+                    ..
+                } => {
+                    assert_eq!(*pos, start);
+                    "up"
+                }
+                other => panic!("unexpected event {other:?}"),
+            });
+        }
+        assert_eq!(kinds, ["move", "down", "up", "down", "up"]);
+        assert!(injected_gesture_events(&mut run, start, target).is_empty());
+
+        let mut run =
+            InjectedGestureRun::new(UiGesture::DragToViewport("assets/hero.glb".to_owned()));
+        let mut moves = Vec::new();
+        let mut downs = 0;
+        let mut ups = 0;
+        while run.stage < run.completion_stage() {
+            let events = injected_gesture_events(&mut run, start, target);
+            assert_eq!(events.len(), 1);
+            match &events[0] {
+                egui::Event::PointerMoved(pos) => moves.push(*pos),
+                egui::Event::PointerButton {
+                    pos, pressed: true, ..
+                } => {
+                    assert_eq!(*pos, start);
+                    downs += 1;
+                }
+                egui::Event::PointerButton {
+                    pos,
+                    pressed: false,
+                    ..
+                } => {
+                    assert_eq!(*pos, target);
+                    ups += 1;
+                }
+                other => panic!("unexpected event {other:?}"),
+            }
+        }
+        assert_eq!((downs, ups), (1, 1));
+        // Hover to the card, then six drag moves: the last lands on the
+        // viewport centre, where the release (above) is delivered.
+        assert_eq!(moves.len(), 7);
+        assert_eq!(moves.first().copied(), Some(start));
+        assert_eq!(moves.last().copied(), Some(target));
+        assert_eq!(run.stage, run.completion_stage());
+        assert_eq!(run.path(), "assets/hero.glb");
+    }
+
+    #[test]
+    fn dpi_changes_do_not_double_apply_the_scale_factor() {
+        let context = egui::Context::default();
+        // Startup on a 150 % display with the editor at 100 %: egui-winit
+        // reports native 1.5, the editor only owns zoom 1.0. The first frame
+        // must already be 1.5 px/pt (the old set_pixels_per_point path applied
+        // 1.5 x 1.5 = 2.25 on this frame).
+        sync_ui_scale(&context, 1.0);
+        let viewport = winit_style_frame(&context, egui::vec2(1920.0, 1080.0), 1.5);
+        assert!((context.pixels_per_point() - 1.5).abs() < 1e-4);
+        assert!((viewport.width() - 1280.0).abs() < 0.01, "{viewport:?}");
+        assert!((viewport.height() - 720.0).abs() < 0.01, "{viewport:?}");
+        // DPI change 150 % -> 200 % on the same 1280x720 logical window: the
+        // very first frame after the change is 2.0, with no double-scaled jump.
+        let viewport = winit_style_frame(&context, egui::vec2(2560.0, 1440.0), 2.0);
+        assert!((context.pixels_per_point() - 2.0).abs() < 1e-4);
+        assert!((viewport.width() - 1280.0).abs() < 0.01, "{viewport:?}");
+        assert!((viewport.height() - 720.0).abs() < 0.01, "{viewport:?}");
+        // DPI change down 200 % -> 125 % (1600x900 physical).
+        let viewport = winit_style_frame(&context, egui::vec2(1600.0, 900.0), 1.25);
+        assert!((context.pixels_per_point() - 1.25).abs() < 1e-4);
+        assert!((viewport.width() - 1280.0).abs() < 0.01, "{viewport:?}");
+        // Editor UI scale 1.5 on a 125 % display: 1.25 x 1.5 = 1.875 on the
+        // first frame. The physical window stays 1600x900, so the screen is
+        // 853.33x480 logical points (not the 1280x720 points of the 100 %
+        // editor scale).
+        sync_ui_scale(&context, 1.5);
+        let viewport = winit_style_frame(&context, egui::vec2(1600.0, 900.0), 1.25);
+        assert!((context.pixels_per_point() - 1.875).abs() < 1e-4);
+        assert!((viewport.width() - 853.333).abs() < 0.05, "{viewport:?}");
+        assert!((viewport.height() - 480.0).abs() < 0.05, "{viewport:?}");
+        // And the zoom is stable on the following frame (no creep).
+        let viewport = winit_style_frame(&context, egui::vec2(1600.0, 900.0), 1.25);
+        assert!((context.pixels_per_point() - 1.875).abs() < 1e-4);
+        assert!((viewport.width() - 853.333).abs() < 0.05, "{viewport:?}");
+        // Invalid and out-of-range scales clamp to the same [0.5, 3.0] range.
+        assert_eq!(effective_ui_scale(f32::NAN), 1.0);
+        assert_eq!(effective_ui_scale(0.1), 0.5);
+        assert_eq!(effective_ui_scale(9.0), 3.0);
     }
 
     #[test]

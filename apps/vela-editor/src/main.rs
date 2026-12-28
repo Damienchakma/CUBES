@@ -50,6 +50,7 @@ fn run() -> Result<()> {
         ui_scale: parse_ui_scale_argument(&arguments),
         use_scene_camera: arguments.iter().any(|value| value == "--use-scene-camera"),
         asset_dir: parse_asset_dir_argument(&arguments),
+        ui_gesture: parse_ui_gesture_argument(&arguments),
     };
     let mut application = EditorApplication::new(options);
     event_loop.run_app(&mut application)?;
@@ -221,6 +222,29 @@ fn parse_asset_dir_argument(arguments: &[String]) -> Option<String> {
     None
 }
 
+/// Parses `--ui-gesture <double-click|drag>:<res path>`: an in-process pointer
+/// gesture injected into the live editor after the named asset card is on
+/// screen, for focus-independent capture verification.
+fn parse_ui_gesture_argument(arguments: &[String]) -> Option<app::UiGesture> {
+    let mut iter = arguments.iter();
+    while let Some(argument) = iter.next() {
+        if argument == "--ui-gesture" {
+            let spec = iter.next()?;
+            let (kind, path) = spec.split_once(':')?;
+            let path = path.trim_start_matches("res://").trim();
+            if path.is_empty() {
+                return None;
+            }
+            return match kind.to_ascii_lowercase().replace('_', "-").as_str() {
+                "double-click" => Some(app::UiGesture::DoubleClick(path.to_owned())),
+                "drag" | "drag-viewport" => Some(app::UiGesture::DragToViewport(path.to_owned())),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
 /// Parses `--capture <path> [--capture-frames N]`: an offscreen capture run
 /// that renders N frames (default 3), writes the PNG and exits.
 fn parse_capture_argument(arguments: &[String]) -> Option<(PathBuf, u32)> {
@@ -272,6 +296,38 @@ mod tests {
         );
         assert_eq!(parse_asset_dir_argument(&arguments(&["--asset-dir"])), None);
         assert_eq!(parse_asset_dir_argument(&arguments(&[])), None);
+    }
+
+    #[test]
+    fn the_ui_gesture_argument_parses() {
+        assert_eq!(
+            parse_ui_gesture_argument(&arguments(&[
+                "--ui-gesture",
+                "double-click:res://assets/models"
+            ])),
+            Some(app::UiGesture::DoubleClick("assets/models".to_owned()))
+        );
+        assert_eq!(
+            parse_ui_gesture_argument(&arguments(&["--ui-gesture", "drag:assets/hero.glb"])),
+            Some(app::UiGesture::DragToViewport("assets/hero.glb".to_owned()))
+        );
+        assert_eq!(
+            parse_ui_gesture_argument(&arguments(&["--ui-gesture", "drag-viewport:assets/a.glb"])),
+            Some(app::UiGesture::DragToViewport("assets/a.glb".to_owned()))
+        );
+        assert_eq!(
+            parse_ui_gesture_argument(&arguments(&["--ui-gesture", "tap:assets"])),
+            None
+        );
+        assert_eq!(
+            parse_ui_gesture_argument(&arguments(&["--ui-gesture", "drag:"])),
+            None
+        );
+        assert_eq!(
+            parse_ui_gesture_argument(&arguments(&["--ui-gesture"])),
+            None
+        );
+        assert_eq!(parse_ui_gesture_argument(&arguments(&[])), None);
     }
 
     #[test]
