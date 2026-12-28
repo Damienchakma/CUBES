@@ -469,6 +469,34 @@ fn the_scene_shader_lights_the_surfaces_with_the_point_lights() {
 }
 
 #[test]
+fn the_point_light_loop_does_not_overwrite_the_surface_albedo() {
+    // `base_color` feeds the ambient and IBL terms after the point light loop.
+    // A leftover debug assignment of the cube-shadow factor to `base_color`
+    // turned the ambient of every surface near a lantern into un-albedoed grey
+    // (and black inside a point shadow).
+    let scene = include_str!("shaders/scene.wgsl");
+    let start = scene
+        .find("for (var point_index = 0u;")
+        .expect("the point light loop is missing");
+    let end = scene[start..]
+        .find("let spot_count")
+        .expect("the point light loop has no end")
+        + start;
+    let body = &scene[start..end];
+    assert!(
+        body.contains("let shadow = point_shadow_factor(")
+            && body.contains(
+                "point_direct += terms * radiance * attenuation * point_normal_dot_light * shadow;"
+            ),
+        "the point light term must be scaled by its cube shadow exactly once"
+    );
+    assert!(
+        !body.contains("base_color ="),
+        "the point light loop must not overwrite the surface albedo used by ambient and IBL"
+    );
+}
+
+#[test]
 fn the_environment_maps_are_built_from_the_same_sky_as_the_background() {
     // The sky cube map is the environment of the scene, so it has to be the same sky
     // that the background pass draws.

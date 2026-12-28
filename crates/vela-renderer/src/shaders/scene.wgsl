@@ -1188,7 +1188,6 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {    let uv = in
         let radiance = color_intensity.rgb * color_intensity.w;
         // The cube shadow of this light, when it casts one.
         let shadow = point_shadow_factor(point_index, input.world_position, position_range.xyz);
-        base_color = vec3<f32>(point_shadow_factor(point_index, input.world_position, position_range.xyz));
         point_direct += terms * radiance * attenuation * point_normal_dot_light * shadow;
     }
 

@@ -122,6 +122,24 @@ Blender `[89.7,78.1,50.7]`, final `[77.7,70.1,55.5]`.
     read deeper with the dock shadow and reflection intact. GPU telemetry
     during the Pine Forest capture: 43.6 °C, 671 MiB, 512–564 ms/frame hidden
     (75,275 instances, 523,316,675 tris, 144 draw calls / 442 shadow draws).
+14. Removed a leftover debug assignment in `scene.wgsl`'s point-light loop
+    (`base_color = vec3<f32>(point_shadow_factor(...))`, introduced with the
+    cube-shadow commit `ee0315b`). `base_color` feeds the ambient and IBL
+    terms evaluated after the loop, so every surface near a point light lost
+    its albedo in ambient/IBL (becoming un-albedoed grey, or black inside a
+    point shadow). Verified on `Dark Fantasy Village` — used only as the one
+    existing scene with point lights (9, no cube shadows), with **no project
+    content or scene file changed** — bounded 1280×720 runtime A/B
+    (`village_before_pointbug.png` → `village_after_pointfix.png`, 3 warmup +
+    2 measured frames): 104,383 px (11.3%) changed, bottom half mean RGB
+    `[71.4, 61.5, 109.3]` → `[62.1, 53.4, 97.4]`; lit roofs, walls and
+    lantern ground pools regain their authored albedo/warm pools instead of a
+    uniform washed purple-grey, while the sky/top half is unchanged. Frame
+    time 1.33 → 1.51 ms/frame (660 FPS), 26 draw calls / 41 shadow calls, GPU
+    48–50 °C, 625 MiB. New regression test
+    `the_point_light_loop_does_not_overwrite_the_surface_albedo` (renderer
+    suite 161 tests) pins that the loop uses its cube-shadow factor only in
+    the point-light term and never assigns `base_color`.
 
 ### Twig-atlas resolution A/B (2026-12-28)
 - Fixed a resumable-bake defect in `tools/blender_bake_materials.py`: baking a
